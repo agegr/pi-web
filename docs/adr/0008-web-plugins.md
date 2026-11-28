@@ -37,10 +37,9 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
 
 1. **A web plugin is a pi package with a `piWeb` key.** The key sits in the
    package's own `package.json` beside `pi`. There is no new config file and no
-   new key in pi's `settings.json`. Install, update, enable and disable stay in
-   Settings › Plugins (`/api/plugins`), which already manages the package.
-   Disabling the package turns both halves off. A project package's web half loads
-   only once the project is trusted, the same gate as its extension.
+   new key in pi's `settings.json`. Distribution is pi's: the package installs,
+   updates and is removed in Settings › Plugins (`/api/plugins`), and it is listed
+   in pi's gallery under the `pi-package` keyword with its changelog.
 
    ```json
    {
@@ -57,29 +56,50 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
    Version 1 has one kind of entry, `toolCards`: a tool name mapped to an HTML file
    in the package.
 
-2. **The extension half stays an ordinary pi extension.** It registers the tool,
+2. **A card is active only where pi registered its tool from that package.** pi-web
+   keeps no plugin switch, list or trust check of its own. A session's card for
+   `ask_user` exists only while that session has a tool named `ask_user` whose
+   `sourceInfo` (`session.getAllTools()`: `source`, `scope`) is the package that
+   declares the card. pi-web finds the package's root through
+   `DefaultPackageManager.resolve()` (each resource's `metadata.packageRoot`;
+   missing sources skipped, never installed) and reads `piWeb` from there. A tool
+   from a standalone extension file has no package and gets no card.
+
+   So every case where pi would not load the extension also turns the card off,
+   by pi's own rule:
+   - the package or its extension disabled or filtered out
+   - a project package in an untrusted folder
+   - Chat only
+   - a side chat's tool allow-list
+   - a subagent profile without the tool
+
+   And another package's tool of the same name never borrows the card.
+
+3. **The extension half stays an ordinary pi extension.** It registers the tool,
    asks through `ctx.ui`, and works unchanged in the pi CLI. The web half only
    changes how pi-web shows that tool and how the person answers it. Nothing in the
    web half can change what the agent does, so tools, prompts and session contents
    stay pi's.
 
-3. **The web half runs in a sandboxed iframe.** pi-web serves the package's files
-   from `GET /api/web-plugins/<package>/<path>`, which passes the same web
-   password check as every route and only serves files inside the package root.
+4. **The web half runs in a sandboxed iframe.** pi-web serves the card's files from
+   `GET /api/web-plugins/<sessionId>/<toolName>/<path>`. The route resolves the
+   package root by point 2's rule for that session, so it serves nothing pi did not
+   load there. It passes the same web password check as every route and serves only
+   regular files inside that root.
    The frame is `sandbox="allow-scripts"` without `allow-same-origin`, under a CSP
    with `connect-src 'none'`. It has no cookies, no `/api`, no network and no access
-   to the page. It talks to pi-web only through the `postMessage` bridge in point 5.
+   to the page. It talks to pi-web only through the `postMessage` bridge in point 6.
    This makes the contract a set of messages, so pi-web can refactor
    `MessageView` or `ChatWindow` without breaking plugins. A broken plugin breaks
    only its own card.
 
-4. **The plugin owns the card's body; pi-web keeps its frame.** The tool card's
+5. **The plugin owns the card's body; pi-web keeps its frame.** The tool card's
    header, status, timing, Process details folding, copy and search stay pi-web's.
    The iframe takes the body's place, both while the tool runs and after it
    finishes. An entry that fails to load, or that names an `apiVersion` pi-web does
    not speak, falls back to the default tool card.
 
-5. **Bridge, version 1.** Messages are JSON. Anything a plugin sends past a size cap
+6. **Bridge, version 1.** Messages are JSON. Anything a plugin sends past a size cap
    (64 KiB) is dropped.
 
    - Host to plugin:
@@ -89,14 +109,14 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
        (`content` and `details`) once it exists.
      - `update`: the same fields when the theme, status or result changes.
      - `interaction`: `{ requestId }` when the tool is waiting on an answer the
-       plugin may give (point 6), and `{ requestId: null }` when that ends.
+       plugin may give (point 7), and `{ requestId: null }` when that ends.
    - Plugin to host:
      - `ready`
      - `resize`: `{ height }`, capped by the host.
      - `answer`: `{ requestId, value }`
      - `cancel`: `{ requestId }`
 
-6. **Answers go through `ctx.ui.custom`, not a side channel.** The extension opens its
+7. **Answers go through `ctx.ui.custom`, not a side channel.** The extension opens its
    TUI component with `ctx.ui.custom` as it does for the CLI. Inside the factory,
    before its first `await`, it emits `pi-web/v1/claim-ui` with `{ toolCallId }` on
    pi's event bus (`pi.events`). The factory's `done` is the only way an answer
@@ -107,7 +127,8 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
      factory itself, and the bus delivers synchronously (a Node `EventEmitter`), so
      a claim emitted during the synchronous part of that call belongs to that
      request. A claim is honoured only when `toolCallId` is a running call of a
-     tool that an enabled web plugin lists in `toolCards`.
+     tool that has an active card by point 2's rule, so the tool was registered by
+     the package that declares the card.
    - **A claimed request stays a pending custom request** in `pendingUiRequests`.
      The awaiting-input dot, browser and push notifications, keeping a hidden tab's
      stream, replay to a reloaded or second page, and Stop (`done(undefined)`) all
@@ -116,19 +137,19 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
      command that carries the JSON value to `done(value)`. The command is accepted
      only for a claimed request.
    - **Fallback costs nothing.** The TUI component exists either way. If the frame
-     does not send `ready` in time, or the plugin is off, pi-web draws the panel and
+     does not send `ready` in time, or fails to load, pi-web draws the panel and
      forwards keys as it does today.
    - **The event bus is the only pi-web convention in the extension half.** It uses
      pi's public bus, adds no `ctx.ui` option and no `extension_ui_request` field,
      and the CLI ignores the message. It is versioned by its channel name.
 
-7. **Out of version 1:** panels or tabs, server routes, Settings sections,
+8. **Out of version 1:** panels or tabs, server routes, Settings sections,
    composer or sidebar slots, CSS injection and themes. The composer and sidebar
    still change too often to expose. A server route runs code in the server with
    more reach than an extension needs. Themes stay out under CONTRIBUTING's
    appearance rule. Each can be decided later, against what version 1 teaches.
 
-8. **Compatibility.** A breaking change to the bridge or the claim takes a new
+9. **Compatibility.** A breaking change to the bridge or the claim takes a new
    `apiVersion` and channel name. pi-web keeps speaking the previous version for at
    least one minor release and says so in the release notes.
 
@@ -150,8 +171,9 @@ ships no tools of its own. pi-web's tests use a small fixture package.
   number keys, Enter and Esc. After the answer, the same file shows a one-line
   summary that expands to the full questions and answers.
 - **What it proves**: rendering from `args` and `result`, an answer through
-  `done`, the awaiting-input state, replay after a reload, Stop, the fallback, and
-  theme following.
+  `done`, the awaiting-input state, replay after a reload, Stop, the fallback,
+  theme following, and the card going away wherever pi does not register the
+  package's tool (disabled, untrusted, Chat only, side chat).
 
 ## Consequences
 
@@ -160,7 +182,8 @@ ships no tools of its own. pi-web's tests use a small fixture package.
   plugin for its display, a pull request for fixes.
 - New code:
   - `app/api/web-plugins/[...path]/route.ts`
-  - a loader that reads `piWeb` from the packages `/api/plugins` already lists
+  - a resolver from a session's tools (`sourceInfo`) to their package's root
+    (`resolve()`'s `packageRoot`) and its `piWeb` entries
   - the bridge and the frame in the tool card
   - the claim and the answer command in `lib/rpc-manager.ts`
   - a topic note in `docs/agents/`
