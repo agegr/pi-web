@@ -10,6 +10,7 @@ import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
 import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, getTurnAnchors, hasAssistantAnswer, hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks, liveOutputPreview, LIVE_OUTPUT_PREVIEW_LINES, sumCost } from "@/lib/message-display";
+import { groupAdjacentToolCalls, NO_TOOL_RUN, responseToolFamily, type ToolRunMembership } from "@/lib/tool-call-runs";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
@@ -262,6 +263,78 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
       )}
     </div>
   );
+}
+
+/**
+ * A run's tool calls as one row: `bash ×19` instead of nineteen near-identical
+ * lines, with the nineteen one click away. Collapsed by default, so what it
+ * buys is quiet rather than space.
+ */
+function ToolRunRow({ count, toolName, children, t }: { count: number; toolName: string; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
+  const [open, setOpen] = useState(false);
+  const label = `${toolName} ×${count}`;
+  return (
+    <div style={{ marginBottom: 2 }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          minHeight: 24,
+          padding: "2px 0",
+          border: "none",
+          background: "transparent",
+          color: "var(--text-muted)",
+          cursor: "pointer",
+          fontSize: 12,
+          textAlign: "left",
+        }}
+        title={open ? t("chat.collapseProcess") : t("chat.expandProcess")}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
+          <polyline points="4 2.5 7.5 6 4 9.5" />
+        </svg>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{label}</span>
+      </button>
+      {open && <div style={{ marginTop: 4 }}>{children}</div>}
+    </div>
+  );
+}
+
+/** A view of a turn's workings, tagged with the tool family it could merge into. */
+interface ProcessView extends ToolRunMembership {
+  node: ReactNode;
+  messageIdx: number;
+}
+
+/**
+ * A turn's workings with its adjacent same-family tool calls merged: the calls
+ * of one family that follow each other become one row, whatever the stretch
+ * they sit in. A revealed stretch is left alone — what the search hit is inside
+ * has to stay on screen.
+ */
+function mergeToolRunViews(views: readonly ProcessView[], t: (key: string, params?: Record<string, string | number>) => string, revealed: boolean): ReactNode[] {
+  if (revealed) return views.map((view) => view.node);
+  const merged: ReactNode[] = [];
+  for (const group of groupAdjacentToolCalls(views, (view) => view)) {
+    if (group.kind === "single") {
+      merged.push(group.items[0].node);
+      continue;
+    }
+    // A run's identity is its first member, so a run that grows while it streams
+    // keeps the reader's place instead of remounting.
+    const first = group.items[0];
+    merged.push(
+      <ToolRunRow key={`tool-run-${first.messageIdx}`} count={group.callCount} toolName={first.toolName ?? ""} t={t}>
+        {group.items.map((view) => view.node)}
+      </ToolRunRow>,
+    );
+  }
+  return merged;
 }
 
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
@@ -1164,9 +1237,27 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
+                  // A running turn groups exactly as it will once it is history:
+                  // the calls of one family that follow each other become one row,
+                  // so a run being written shows one row however long it gets.
+                  const liveViews: ProcessView[] = [];
+                  let revealLive = false;
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx));
+                    const liveMessage = messages[renderIdx];
+                    // A tool result shows under its own call, so it is no view of
+                    // its own here: skipping it is what lets the calls on either
+                    // side of it read as one run.
+                    if (liveMessage.role === "toolResult") continue;
+                    const liveAssistant = liveMessage.role === "assistant" ? liveMessage : null;
+                    const liveBlocks = liveAssistant ? getDisplayableAssistantBlocks(liveAssistant) : [];
+                    revealLive ||= liveAssistant !== null && Boolean(pendingSearchScroll && entryIds[renderIdx] === pendingSearchScroll.entryId && (!searchBlock || liveBlocks.includes(searchBlock)));
+                    liveViews.push({
+                      node: renderMessage(renderIdx),
+                      messageIdx: renderIdx,
+                      ...(liveAssistant ? responseToolFamily(liveBlocks) : NO_TOOL_RUN),
+                    });
                   }
+                  rendered.push(...mergeToolRunViews(liveViews, t, revealLive));
                   idx = endIdx;
                   continue;
                 }
@@ -1181,7 +1272,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 const finalViews = getFinalAnswerViews(finalAnswerViewCache, messages[finalAssistantIdx] as AssistantMessage);
                 const finalAnswerMessage = finalViews.answer;
 
-                const processViews: ReactNode[] = [];
+                const processViews: ProcessView[] = [];
                 // processViews also holds the notice lines of steps that show nothing else.
                 let processMessageCount = 0;
                 let processToolCount = 0;
@@ -1195,7 +1286,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     if (isHiddenCustomMessage(processMessage)) continue;
                     revealProcess ||= Boolean(pendingSearchScroll && pendingSearchScroll.entryId === entryIds[processIdx]);
                     processMessageCount += 1;
-                    processViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }));
+                    processViews.push({ node: renderMessage(processIdx, { attachRef: false, keyPrefix: "process" }), messageIdx: processIdx, ...NO_TOOL_RUN });
                     continue;
                   }
                   if (processMessage.role !== "assistant") continue;
@@ -1205,24 +1296,32 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const blocks = getDisplayableAssistantBlocks(message);
                   if (blocks.length === 0) {
                     const notices = withNotices ? getTranscriptNotices(processMessage) : [];
-                    if (notices.length > 0) processViews.push(<TranscriptNoticeLines key={`process-notices-${messageKeys[processIdx]}`} notices={notices} />);
+                    if (notices.length > 0) processViews.push({ node: <TranscriptNoticeLines key={`process-notices-${messageKeys[processIdx]}`} notices={notices} />, messageIdx: processIdx, ...NO_TOOL_RUN });
                     continue;
                   }
                   processRefIdx ??= visibleRefIndexByMessage.get(processIdx);
                   processToolCount += countToolCallBlocks(blocks);
                   processMessageCount += 1;
                   revealProcess ||= Boolean(pendingSearchScroll && entryIds[processIdx] === pendingSearchScroll.entryId && (!searchBlock || blocks.includes(searchBlock)));
-                  processViews.push(renderMessage(processIdx, {
-                    attachRef: false,
-                    keyPrefix: "process",
-                    messageOverride: message,
-                    showTimestamp: false,
-                    withNotices,
-                  }));
+                  processViews.push({
+                    node: renderMessage(processIdx, {
+                      attachRef: false,
+                      keyPrefix: "process",
+                      messageOverride: message,
+                      showTimestamp: false,
+                      withNotices,
+                    }),
+                    messageIdx: processIdx,
+                    ...responseToolFamily(blocks),
+                  });
                 }
 
+                // The steps inside the fold, merged: a stretch's adjacent calls of
+                // one family read as one row, and a revealed stretch is left as it
+                // is so a search hit inside it stays on screen.
+                const mergedProcessViews = mergeToolRunViews(processViews, t, revealProcess);
                 // Only notice lines, from steps that show nothing else: no fold for them.
-                if (processMessageCount === 0) rendered.push(...processViews);
+                if (processMessageCount === 0) rendered.push(...mergedProcessViews);
                 else if (processViews.length > 0) {
                   const answered = collapsesProcessDetails(finalAnswerMessage);
                   // The steps inside the fold: the final message's own notices and usage go under its answer.
@@ -1238,7 +1337,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           switching between an answered and an unanswered leaf of the same
                           turn. Manual toggles survive every other re-render. */}
                       <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
-                        {processViews}
+                        {mergedProcessViews}
                       </ProcessDetailsGroup>
                     </div>,
                   );

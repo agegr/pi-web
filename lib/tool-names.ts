@@ -32,3 +32,24 @@ export function isApplyPatchToolName(toolName: string): boolean {
     name.endsWith(".apply_patch") ||
     name.endsWith("_apply_patch");
 }
+
+/**
+ * The shell tools, whose `command` input is a shell command line.
+ * `bash (local)` is what a bash command the user typed in the composer shows as.
+ */
+const SHELL_TOOL_NAMES = new Set(["bash", "powershell", "bash (local)"]);
+
+export function isShellToolName(toolName: string): boolean {
+  return SHELL_TOOL_NAMES.has(toolName.toLowerCase());
+}
+
+/**
+ * `read` and its decorated forms, the tool whose result is a file's content.
+ */
+export function isReadToolName(toolName: string): boolean {
+  const name = toolName.toLowerCase();
+  return name === "read" ||
+    name.startsWith("read_") ||
+    name.endsWith(".read") ||
+    name.endsWith("_read");
+}
