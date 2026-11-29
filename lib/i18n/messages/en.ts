@@ -950,8 +950,6 @@ export const enLocale: LocalePlugin = {
     "chat.sendNotReceived": "The message did not reach the server. Its text is back in the input box.",
     "chat.tokensSaved": "{saved} saved",
     "chatMinimap.earlierTurns": "Earlier turns not loaded: {count}. Click to load",
-    "chatMinimap.locateAssistant": "Locate assistant message",
-    "chatMinimap.toolCalls": "Tool calls this turn: {count}",
     "chatMinimap.extensionTurn": "Started by an extension ({type})",
     "chatMinimap.lockPreview": "Lock: don't open the preview on hover",
     "chatMinimap.unlockPreview": "Unlock the hover preview",

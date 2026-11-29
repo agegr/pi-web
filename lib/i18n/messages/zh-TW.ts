@@ -950,8 +950,6 @@ export const zhTWLocale: LocalePlugin = {
     "chat.sendNotReceived": "訊息沒有送達伺服器，原文已移回輸入框。",
     "chat.tokensSaved": "已節省 {saved}",
     "chatMinimap.earlierTurns": "更早的 {count} 輪尚未載入，點擊載入",
-    "chatMinimap.locateAssistant": "定位助理訊息",
-    "chatMinimap.toolCalls": "本輪 {count} 次工具呼叫",
     "chatMinimap.extensionTurn": "由擴充功能發起（{type}）",
     "chatMinimap.lockPreview": "鎖定：懸停時不展開預覽",
     "chatMinimap.unlockPreview": "解鎖懸停預覽",

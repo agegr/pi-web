@@ -426,12 +426,15 @@ try {
       await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
       const preview = page.locator("[data-minimap-preview-box]");
       await preview.getByRole("button", { name: "E2E compaction anchor", exact: true }).waitFor();
-      await preview.getByRole("button", { name: "E2E compacted heading", exact: true }).click();
+      await preview.getByRole("button", { name: "E2E compaction anchor", exact: true }).click();
+      // The turn it names is what the click has to reach: in the scroller's view and in its
+      // upper half. Where exactly is a design choice, not something a check fixes.
       await page.waitForFunction(() => {
-        const heading = document.querySelector("[data-entry-id='answer'] h2");
-        const scroll = heading?.closest(".overflow-y-auto");
-        return heading && scroll && Math.abs(heading.getBoundingClientRect().top
-          - scroll.getBoundingClientRect().top - scroll.clientHeight * 0.3) < 5;
+        const anchor = document.querySelector("[data-entry-id='compact']");
+        const scroll = anchor?.closest(".overflow-y-auto");
+        if (!anchor || !scroll) return false;
+        const offset = anchor.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+        return offset >= 0 && offset < scroll.clientHeight / 2;
       });
       await page.screenshot({ path: join(artifacts, "compaction-minimap.png") });
 

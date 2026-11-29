@@ -1,68 +1,59 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { createRequire } from "node:module";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
-registerHooks({
-  load(url, context, nextLoad) {
-    if (!url.endsWith(".module.css")) return nextLoad(url, context);
-    return {
-      format: "module",
-      shortCircuit: true,
-      source: "export default new Proxy({}, { get: (_, key) => String(key) });",
-    };
-  },
-});
+// Node needs the hook to answer the component's `.module.css` import with class names; Bun
+// loads CSS modules itself, and exports no `registerHooks`, so the hook is installed only
+// where it exists. Reached through `require` so a runtime without it does not fail the import.
+const { registerHooks } = createRequire(import.meta.url)("node:module");
+if (typeof registerHooks === "function") {
+  registerHooks({
+    load(url, context, nextLoad) {
+      if (!url.endsWith(".module.css")) return nextLoad(url, context);
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "export default new Proxy({}, { get: (_, key) => String(key) });",
+      };
+    },
+  });
+}
 
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { ChatMinimap, getUserPreview } = await jiti.import("./ChatMinimap.tsx");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
-test("renders math in headings without disabling heading navigation", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(AssistantOutline, {
-      markdown: String.raw`# Inline $f_{k,t+1}$
-
-## Parentheses \(x^2 + y^2\)`,
-      onHeadingClick() {},
+test("a preview row shows the message a person sent", () => {
+  assert.equal(getUserPreview({ role: "user", content: "  run the tests  " }), "run the tests");
+  assert.equal(
+    getUserPreview({
+      role: "user",
+      content: [{ type: "text", text: "first" }, { type: "text", text: "second" }],
     }),
+    "first\nsecond",
+  );
+});
+
+test("the rail renders nothing until the chat scrolls", () => {
+  // A smoke check after the preview's rewrite: with no scroll box to measure
+  // there is nothing to position, and the minimap stays out of the way.
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatMinimap, {
+      messages: [{ role: "user", content: "hello" }],
+      getStreamingMessage: () => null,
+      scrollContainer: { current: null },
+      messageRefs: { current: [] },
+      onRevealHistory() {},
+      turnsBefore: 0,
+      turnAnchors: [true],
+    })),
   );
 
-  assert.match(html, /class="katex"/);
-  assert.match(html, /data-preview-heading-index="0"/);
-  assert.match(html, /data-preview-heading-index="1"/);
-  assert.doesNotMatch(html, /disabled=""/);
-});
-
-test("counts tool calls per assistant reply, including replies that also answer", () => {
-  // A reply can both answer and call tools, so counting text-less messages
-  // would undercount this turn.
-  assert.equal(countToolCalls({
-    role: "assistant",
-    content: [
-      { type: "text", text: "Let me check that file." },
-      { type: "toolCall", toolCallId: "1", toolName: "read", input: {} },
-      { type: "toolCall", toolCallId: "2", toolName: "grep", input: {} },
-    ],
-  }), 2);
-
-  assert.equal(countToolCalls({
-    role: "assistant",
-    content: [{ type: "toolCall", toolCallId: "3", toolName: "bash", input: {} }],
-  }), 1);
-
-  assert.equal(countToolCalls({
-    role: "assistant",
-    content: [{ type: "text", text: "Done." }],
-  }), 0);
-});
-
-test("counts no tool calls for non-assistant or string-content messages", () => {
-  assert.equal(countToolCalls({ role: "user", content: "run the tests" }), 0);
-  assert.equal(countToolCalls({ role: "assistant", content: "plain string" }), 0);
-  assert.equal(countToolCalls({ role: "assistant" }), 0);
+  assert.equal(html, "");
 });
