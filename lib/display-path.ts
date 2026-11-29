@@ -9,6 +9,17 @@ export function shortenPath(path: string): string {
 }
 
 /**
+ * A path inside `root` as it is written from there (`src/x.ts`), else `null`.
+ * A literal `/` prefix match, so a path that is not under `root` is left to the
+ * caller as written: no `~`, no separator guessing.
+ */
+export function relativeToRoot(path: string, root: string | undefined): string | null {
+  const base = root?.replace(/\/+$/, "");
+  if (!base || !path.startsWith(`${base}/`)) return null;
+  return path.slice(base.length + 1);
+}
+
+/**
  * A path inside `root` as `./relative`, anything else as `shortenPath()`.
  * Only a whole leading folder counts, so `/repo-other/x` is not inside `/repo`.
  */

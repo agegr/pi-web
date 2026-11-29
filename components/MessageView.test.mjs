@@ -1162,9 +1162,9 @@ done();
 
 const TWO_COLUMN_GRID = "grid-template-columns:minmax(0, 1fr) minmax(0, 1fr)";
 
-function renderPatchFiles(files, layout) {
+function renderPatchFiles(files, layout, cwd) {
   return renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(PatchDiffFiles, { files, layout })),
+    React.createElement(I18nProvider, null, React.createElement(PatchDiffFiles, { files, layout, cwd })),
   );
 }
 
@@ -1262,6 +1262,42 @@ test("one column names a file section by the file's own path, not by Before and 
   assert.ok(html.includes("b/one.ts"), "the first file names its section");
   assert.ok(html.includes("b/two.ts"), "the second file names its section");
   assert.ok(!html.includes(">Before<") && !html.includes(">After<"), "two labels over one column read as two columns");
+});
+
+test("a diff's file headers read from the session's directory", () => {
+  const files = parseUnifiedPatch(`--- /repo/app/src/one.ts
++++ /repo/app/src/one.ts
+@@ -1 +1 @@
+-a
++b
+--- /repo/appx/src/two.ts
++++ /repo/appx/src/two.ts
+@@ -1 +1 @@
+-c
++d
+`);
+
+  const stacked = renderPatchFiles(files, "stacked", "/repo/app");
+  assert.ok(stacked.includes(">src/one.ts<"), "the path under the session's directory reads from there");
+  assert.ok(stacked.includes("/repo/appx/src/two.ts"), "a sibling that only shares the prefix stays as written");
+
+  // The two-column headers carry the same names, in their own title attributes.
+  const split = renderPatchFiles(files, "split", "/repo/app");
+  assert.ok(split.includes('title="src/one.ts"'), "the two-column headers shorten too");
+  assert.ok(split.includes('title="/repo/appx/src/two.ts"'));
+
+  // Without a directory every path stays as it was written.
+  assert.ok(renderPatchFiles(files, "stacked").includes("/repo/app/src/one.ts"));
+});
+
+test("a tool card's header reads its path from the session's directory", () => {
+  const block = { type: "toolCall", toolCallId: "call-path-cwd", toolName: "write", input: { path: "/repo/app/src/x.ts", content: "x" } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  assert.match(renderMessage(message, { cwd: "/repo/app" }), />src\/x\.ts</);
+  // A path outside the session's directory stays as written, not as ~ or a guess.
+  const outside = { role: "assistant", provider: "anthropic", model: "claude-test", content: [{ type: "toolCall", toolCallId: "call-path-outside", toolName: "write", input: { path: "/repo/other/x.ts" } }] };
+  assert.match(renderMessage(outside, { cwd: "/repo/app" }), />\/repo\/other\/x\.ts</);
+  assert.match(renderMessage(message), />\/repo\/app\/src\/x\.ts</);
 });
 
 test("the layout is the viewport's choice, taken once for both the patch input and the patch result", () => {

@@ -30,6 +30,7 @@ import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
 import { toolFieldsOfInput, toolInputPreview, type ToolField } from "@/lib/tool-fields";
+import { relativeToRoot } from "@/lib/display-path";
 import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
 import { mcpToolLabel, prettyMcpResultText } from "@/lib/mcp-tool-display";
 import { streamRateKey, streamRateStart, streamTokensPerSecond, type StreamRateStart } from "@/lib/stream-token-rate";
@@ -988,7 +989,7 @@ function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming,
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
+    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} clock={toolClocks?.get(tc.toolCallId)} cwd={cwd} onOpenSubagent={onOpenSubagent} />;
   }
   return null;
 }
@@ -1181,7 +1182,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
+function ToolCallBlock({ block, result, notRun, duration, clock, cwd, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; cwd?: string; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
   const toggleExpanded = () => {
@@ -1287,7 +1288,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
           <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
             {isStreamingInput
               ? t("chat.generatingToolInput")
-              : (patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : toolInputPreview(block.input, resultPatchPath, block.toolName)))}
+              : (patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : toolInputPreview(block.input, resultPatchPath, block.toolName, cwd)))}
           </span>
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
@@ -1377,14 +1378,14 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
       {/* ── Expanded: a pending edit's diff, from its arguments ── */}
       {editPreview && (
         <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
-          <SplitFilesView files={editPreview} />
+          <SplitFilesView files={editPreview} cwd={cwd} />
         </div>
       )}
 
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
         <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
-          <SplitFilesView files={patchFiles} />
+          <SplitFilesView files={patchFiles} cwd={cwd} />
         </div>
       )}
 
@@ -1400,6 +1401,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
         resultDiff ? (
           <PairedDiffResult
             diff={resultDiff}
+            cwd={cwd}
           />
         ) : (!resultIsEmpty || resultImages.length === 0) && (
           <PairedResult
@@ -1418,8 +1420,9 @@ interface ResultDiff {
   text: string;
 }
 
-function PairedDiffResult({ diff }: {
+function PairedDiffResult({ diff, cwd }: {
   diff: ResultDiff;
+  cwd?: string;
 }) {
   return (
     <div
@@ -1428,15 +1431,15 @@ function PairedDiffResult({ diff }: {
         background: "var(--bg)",
       }}
     >
-      <SplitPatchView text={diff.text} />
+      <SplitPatchView text={diff.text} cwd={cwd} />
     </div>
   );
 }
 
-function SplitPatchView({ text }: { text: string }) {
+function SplitPatchView({ text, cwd }: { text: string; cwd?: string }) {
   const files = useMemo(() => parseUnifiedPatch(text), [text]);
   if (!files) return <PatchTextView text={text} />;
-  return <SplitFilesView files={files} />;
+  return <SplitFilesView files={files} cwd={cwd} />;
 }
 
 /** Two code columns side by side, or one column of patch lines. */
@@ -1448,18 +1451,22 @@ export type PatchDiffLayout = "split" | "stacked";
  * — a removed line above the line that replaces it, each with its own number —
  * the way the file viewer's diff has always been drawn. See `unifiedDiffLines()`.
  */
-function SplitFilesView({ files }: { files: SplitDiffFile[] }) {
+function SplitFilesView({ files, cwd }: { files: SplitDiffFile[]; cwd?: string }) {
   const layout: PatchDiffLayout = useIsMobile() ? "stacked" : "split";
-  return <PatchDiffFiles files={files} layout={layout} />;
+  return <PatchDiffFiles files={files} layout={layout} cwd={cwd} />;
 }
 
-export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layout: PatchDiffLayout }) {
+export function PatchDiffFiles({ files, layout, cwd }: { files: SplitDiffFile[]; layout: PatchDiffLayout; cwd?: string }) {
   const { t } = useI18n();
   const showFileHeaders = files.length > 1;
+  // A file header names the file from where the session runs, when it is under it.
+  const shown = (path: string) => relativeToRoot(path, cwd) ?? path;
 
   return (
     <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", background: "var(--bg)" }}>
-      {files.map((file, fileIndex) => (
+      {files.map((file, fileIndex) => {
+        const stackedPath = stackedFilePath(file);
+        return (
         <div
           key={fileIndex}
           style={{
@@ -1483,14 +1490,14 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
                 borderBottom: "1px solid var(--border)",
               }}
             >
-               <SplitDiffHeader title={file.oldPath || t("i18n.before")} side="left" />
-               <SplitDiffHeader title={file.newPath || t("i18n.after")} side="right" />
+               <SplitDiffHeader title={shown(file.oldPath || "") || t("i18n.before")} side="left" />
+               <SplitDiffHeader title={shown(file.newPath || "") || t("i18n.after")} side="right" />
             </div>
           )}
 
-          {showFileHeaders && layout === "stacked" && stackedFilePath(file) && (
+          {showFileHeaders && layout === "stacked" && stackedPath && (
             <div
-              title={stackedFilePath(file)}
+              title={shown(stackedPath)}
               style={{
                 position: "sticky",
                 top: 0,
@@ -1504,7 +1511,7 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
                 whiteSpace: "nowrap",
               }}
             >
-              {stackedFilePath(file)}
+              {shown(stackedPath)}
             </div>
           )}
 
@@ -1534,7 +1541,8 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
               : <StackedDiffLineView key={lineIndex} line={line} />
           ))}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
