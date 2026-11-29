@@ -13,7 +13,7 @@ import {
   parseGitPorcelainV1,
   type GitPorcelainEntry,
 } from "./git-status";
-import { projectGitEnvironment } from "./git-environment";
+import { readOnlyGitEnvironment } from "./git-environment";
 import { resolveExistingPath } from "./paths";
 
 const execFileAsync = promisify(execFile);
@@ -23,18 +23,29 @@ const GIT_STATUS_MAX_BUFFER = 8 * 1024 * 1024;
 // A 1 MiB patch is already far past what the viewer can usefully render.
 const GIT_DIFF_MAX_BYTES = 1024 * 1024;
 
-async function git(cwd: string, args: string[], maxBuffer = GIT_STATUS_MAX_BUFFER): Promise<string> {
+/** What one git child gets: a bigger buffer, and the request whose abort kills it. */
+interface GitRunOptions {
+  maxBuffer?: number;
+  signal?: AbortSignal;
+}
+
+async function git(
+  cwd: string,
+  args: string[],
+  { maxBuffer = GIT_STATUS_MAX_BUFFER, signal }: GitRunOptions = {},
+): Promise<string> {
   const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
-    env: projectGitEnvironment(),
+    env: readOnlyGitEnvironment(),
+    signal,
   });
   return stdout;
 }
 
-async function findRepositoryRoot(cwd: string): Promise<string | null> {
+async function findRepositoryRoot(cwd: string, signal?: AbortSignal): Promise<string | null> {
   try {
-    return (await git(cwd, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "") || null;
+    return (await git(cwd, ["rev-parse", "--show-toplevel"], { signal })).replace(/\r?\n$/, "") || null;
   } catch {
     return null;
   }
@@ -60,6 +71,7 @@ function toGitPath(filePath: string): string {
 async function readStatusEntries(
   repositoryRoot: string,
   gitConfig: readonly string[] = [],
+  signal?: AbortSignal,
 ): Promise<GitPorcelainEntry[]> {
   const output = await git(repositoryRoot, [
     ...gitConfig,
@@ -67,13 +79,14 @@ async function readStatusEntries(
     "--porcelain=v1",
     "-z",
     "--untracked-files=all",
-  ]);
+  ], { signal });
   return parseGitPorcelainV1(output);
 }
 
 async function readTrackedLineStats(
   repositoryRoot: string,
   cwd: string,
+  signal?: AbortSignal,
 ): Promise<{ additions: number; deletions: number }> {
   const relativeCwd = toGitPath(path.relative(repositoryRoot, cwd));
   const pathspec = relativeCwd || ".";
@@ -87,7 +100,7 @@ async function readTrackedLineStats(
       "HEAD",
       "--",
       pathspec,
-    ]);
+    ], { signal });
     let additions = 0;
     let deletions = 0;
     for (const line of output.split(/\r?\n/)) {
@@ -163,7 +176,10 @@ async function countUntrackedLines(filePaths: readonly string[], signal?: AbortS
 
 /** `signal`: the request's; once it aborts the scan stops and this throws. */
 export async function getGitStatus(cwd: string, signal?: AbortSignal): Promise<GitStatusResponse> {
-  const repositoryRoot = await findRepositoryRoot(cwd);
+  const repositoryRoot = await findRepositoryRoot(cwd, signal);
+  // A replaced request has already killed this scan's git children: it reports
+  // itself aborted, not the "not a repository" a killed rev-parse falls back to.
+  signal?.throwIfAborted();
   if (!repositoryRoot) {
     return {
       isGitRepository: false,
@@ -180,9 +196,12 @@ export async function getGitStatus(cwd: string, signal?: AbortSignal): Promise<G
   const realRoot = resolveExistingPath(repositoryRoot);
   const realCwd = resolveExistingPath(cwd);
   const [entries, trackedLineStats] = await Promise.all([
-    readStatusEntries(repositoryRoot),
-    readTrackedLineStats(realRoot, realCwd),
+    readStatusEntries(repositoryRoot, [], signal),
+    readTrackedLineStats(realRoot, realCwd, signal),
   ]);
+  // The rejected commands above are how a replaced refresh ends, and there is no
+  // listing to report for it.
+  signal?.throwIfAborted();
   const files: GitFileStatus[] = [];
   for (let index = 0; index < entries.length; index++) {
     // Tens of thousands of paths take long enough to stall the server on their own.
@@ -258,7 +277,7 @@ async function createTrackedFilePatch(
       "HEAD",
       "--",
       ...paths,
-    ], GIT_DIFF_MAX_BYTES);
+    ], { maxBuffer: GIT_DIFF_MAX_BYTES });
   } catch {
     return null;
   }
