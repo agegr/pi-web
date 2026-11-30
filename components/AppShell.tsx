@@ -11,7 +11,8 @@ import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs } from "@/lib/panel-tab-order";
-import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
+import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
+import { fileViewCache } from "@/lib/file-view-cache";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -590,9 +591,26 @@ export function AppShell() {
     return () => ro.disconnect();
   }, [activeTopPanel, isMobile]);
 
-  // Files unmount when inactive; workspace terminals stay mounted until closed.
+  // Keep up to MAX_KEPT_FILE_TABS file viewers mounted (hidden when inactive)
+  // for instant switching; evicted tabs restore from fileViewCache + viewerState.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
+  const [keptFileTabIds, setKeptFileTabIds] = useState<string[]>([]);
+  const effectiveKeptFileTabIds = useMemo(
+    () => updateKeptFileTabIds(keptFileTabIds, fileTabs, activeFileTabId),
+    [activeFileTabId, fileTabs, keptFileTabIds],
+  );
+  useEffect(() => {
+    if (effectiveKeptFileTabIds !== keptFileTabIds) {
+      setKeptFileTabIds(effectiveKeptFileTabIds);
+    }
+  }, [effectiveKeptFileTabIds, keptFileTabIds]);
+  const mountedFileTabs = useMemo(() => {
+    const keptSet = new Set(effectiveKeptFileTabIds);
+    // Render in stable `fileTabs` order so toggling tabs never reorders DOM
+    // nodes (which would reload embedded HTML/PDF iframes).
+    return fileTabs.filter((tab) => Boolean(tab.filePath) && keptSet.has(tab.id));
+  }, [effectiveKeptFileTabIds, fileTabs]);
   const fileWorkspaceStatesRef = useRef(new Map<string, ParkedFileWorkspace>());
   // Bumped on every workspace switch. The active viewer reports its state as
   // it unmounts, tagged with the generation it rendered in, so the report of a
@@ -699,6 +717,7 @@ export function AppShell() {
     fileWorkspaceGenerationRef.current += 1;
     setFileWorkspaceGeneration(fileWorkspaceGenerationRef.current);
     setFileTabs(next.tabs);
+    setKeptFileTabIds(next.activeTabId ? [next.activeTabId] : []);
     // Subagent tabs are project-scoped; side tabs are saved under their main session.
     setAgentTabs((tabs) => tabs.filter((tab) => tab.side));
     if (sideTabsReadyRef.current && sideTabOwnerRef.current) {
@@ -1368,7 +1387,9 @@ export function AppShell() {
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
+    fileViewCache.deleteByPathPrefix(from);
     setFileTabs((prev) => retargetFileTabs(prev, from, to));
+    setKeptFileTabIds((ids) => ids.map((id) => retargetFileTabId(id, from, to)));
     setActiveFileTabId((id) => (id ? retargetFileTabId(id, from, to) : id));
     setPanelTabOrder((order) => order.map((id) => retargetFileTabId(id, from, to)));
     for (const [key, workspace] of fileWorkspaceStatesRef.current) {
@@ -1381,6 +1402,7 @@ export function AppShell() {
   }, []);
 
   const handleFileEntryDeleted = useCallback((deleted: string) => {
+    fileViewCache.deleteByPathPrefix(deleted);
     const remaining = dropDeletedFileTabs(fileTabs, deleted);
     if (remaining !== fileTabs) {
       setFileTabs(remaining);
@@ -3122,39 +3144,52 @@ export function AppShell() {
           </button>
         </div>
 
-        {/* Only the active viewer is mounted. Lightweight per-tab state is restored on activation. */}
+        {/* Keep up to 3 recent file viewers mounted (hidden when inactive) so switching
+            tabs is instant and preserves iframe state; inactive tabs disable file watches
+            and global selection/keyboard listeners. */}
         <div style={{ flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: "env(safe-area-inset-bottom)" }}>
-          {activeFileTab?.filePath ? (
-            <FileViewer
-              key={`${fileWorkspaceGeneration}:${activeFileTab.id}:${activeFileTab.viewerRevision ?? 0}`}
-              filePath={activeFileTab.filePath}
-              cwd={activeCwd ?? undefined}
-              sourceSessionId={activeFileTab.sourceSessionId}
-              gitRefreshKey={explorerRefreshKey}
-              initialDisplayMode={activeFileTab.initialDisplayMode}
-              initialPage={activeFileTab.page}
-              initialLines={activeFileTab.lines}
-              initialState={activeFileTab.viewerState}
-              watchEnabled={rightPanelOpen}
-              onStateChange={(viewerState) => handleFileViewerStateChange(
-                fileWorkspaceGeneration,
-                activeFileTab.id,
-                activeFileTab.viewerRevision ?? 0,
-                viewerState,
-              )}
-              onMentionLines={rightPanelOpen ? handleFileLineMention : undefined}
-              onAtMention={handleAtMention}
-              onOpenFile={(filePath, target) => handleOpenFile(
-                filePath,
-                getFileName(filePath),
-                { sourceSessionId: activeFileTab.sourceSessionId, target },
-              )}
-            />
-          ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab ? (
+          {mountedFileTabs.map((tab) => {
+            const isActive = tab.id === activeFileTabId;
+            const activeAndOpen = rightPanelOpen && isActive;
+            const tabRevision = tab.viewerRevision ?? 0;
+            return (
+              <div
+                key={`${fileWorkspaceGeneration}:${tab.id}:${tabRevision}`}
+                hidden={!isActive}
+                style={{ width: "100%", height: "100%" }}
+              >
+                <FileViewer
+                  filePath={tab.filePath!}
+                  cwd={activeCwd ?? undefined}
+                  sourceSessionId={tab.sourceSessionId}
+                  gitRefreshKey={explorerRefreshKey}
+                  initialDisplayMode={tab.initialDisplayMode}
+                  initialPage={tab.page}
+                  initialLines={tab.lines}
+                  initialState={tab.viewerState}
+                  watchEnabled={activeAndOpen}
+                  onStateChange={(viewerState) => handleFileViewerStateChange(
+                    fileWorkspaceGeneration,
+                    tab.id,
+                    tabRevision,
+                    viewerState,
+                  )}
+                  onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
+                  onAtMention={handleAtMention}
+                  onOpenFile={(filePath, target) => handleOpenFile(
+                    filePath,
+                    getFileName(filePath),
+                    { sourceSessionId: tab.sourceSessionId, target },
+                  )}
+                />
+              </div>
+            );
+          })}
+          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
                {translate("files.noneOpen")}
             </div>
-          ) : null}
+          )}
           {terminalTabs.map((tab) => (
             <div key={tab.id} hidden={tab.id !== activeFileTabId} style={{ width: "100%", height: "100%" }}>
               <TerminalPanel

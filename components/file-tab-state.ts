@@ -128,6 +128,34 @@ export function saveParkedFileViewerState(
   }
 }
 
+export const MAX_KEPT_FILE_TABS = 3;
+
+export function updateKeptFileTabIds(
+  currentIds: readonly string[],
+  openTabs: readonly Tab[],
+  activeTabId: string | null,
+  maxKept = MAX_KEPT_FILE_TABS,
+): string[] {
+  const openIds = new Set(openTabs.map((tab) => tab.id));
+  const next: string[] = [];
+  if (activeTabId && openIds.has(activeTabId) && maxKept > 0) {
+    next.push(activeTabId);
+  }
+  for (const id of currentIds) {
+    if (next.length >= maxKept) break;
+    if (openIds.has(id) && !next.includes(id)) {
+      next.push(id);
+    }
+  }
+  if (
+    next.length === currentIds.length
+    && next.every((id, index) => id === currentIds[index])
+  ) {
+    return currentIds as string[];
+  }
+  return next;
+}
+
 export function saveFileViewerState(
   tabs: Tab[],
   tabId: string,
