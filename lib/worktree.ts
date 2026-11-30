@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { existsSync, mkdirSync, readFileSync, realpath, realpathSync } from "fs";
-import { access } from "fs/promises";
+import { access, lstat } from "fs/promises";
 import { basename, dirname, join, resolve } from "path";
 import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
@@ -281,11 +281,14 @@ async function resolveProjectUncached(cwd: string): Promise<ProjectInfo> {
   } catch (error) {
     // A transient failure propagates so resolveProject keeps it out of the
     // cache; whatever git itself answered is this folder's identity for now.
-    // A checkout that is still there with its `.git` pointer gone (an
-    // interrupted `git worktree remove`) is the same worktree as one whose
-    // folder is gone, and groups back the same way.
+    // A checkout still standing after an interrupted `git worktree remove`
+    // (its `.git` file deleted, or pointing at the admin dir git already
+    // removed) is the same worktree as one whose folder is gone, and groups
+    // back the same way. A `.git` directory is a repository of its own, never
+    // a linked worktree, however git refused it (dubious ownership, damage).
     if (isTransientGitError(error)) throw error;
-    info = (await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
+    const ownRepository = await lstat(join(cwd, ".git")).then((s) => s.isDirectory(), () => false);
+    info = (ownRepository ? null : await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
   }
 
   return info;
