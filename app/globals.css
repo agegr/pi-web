@@ -814,6 +814,19 @@ html[data-keyboard-open] .terminal-extra-keys {
   color: var(--terminal-accent);
 }
 
+/* The same keys as an extension custom panel's last row (ExtensionCustomPanel in
+   ChatWindow.tsx). The panel follows the app theme, not the terminal's, and sits
+   above the composer, away from the screen's bottom edge. */
+.extension-custom-panel .terminal-extra-keys {
+  --terminal-border: var(--border);
+  --terminal-header-bg: var(--bg);
+  --terminal-hover-bg: var(--bg-hover);
+  --terminal-key: var(--text);
+  --terminal-accent: var(--accent);
+  flex-shrink: 0;
+  padding-bottom: 0;
+}
+
 .terminal-xterm-host {
   width: 100%;
   height: 100%;

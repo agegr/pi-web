@@ -9,6 +9,7 @@ import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
 import { asBracketedPaste, toTerminalKeyData } from "@/lib/terminal-input";
+import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, getTurnAnchors, hasAssistantAnswer, hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks, liveOutputPreview, LIVE_OUTPUT_PREVIEW_LINES, sumCost } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
@@ -24,6 +25,7 @@ import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
+import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { useI18n } from "@/hooks/useI18n";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices, type NoticeItem } from "@/hooks/useAgentSession";
@@ -2043,6 +2045,14 @@ function ExtensionCustomPanel({
   const [collapsed, setCollapsed] = useState(false);
   const displayLines = normalizeCustomPanelLines(request.lines);
   const summary = displayLines.map(stripAnsi).find((line) => line.trim())?.trim();
+  // A phone's soft keyboard has no arrows or Esc, which most panels navigate with.
+  // The panel is keyed by its request, so a pending CTRL or ALT ends with it.
+  const showExtraKeys = useTerminalExtraKeysVisible();
+  const { modifiers, consumeModifiers, toggleModifier } = useTerminalModifiers();
+  const sendTyped = (data: string) => onInput(request, applyTerminalModifiers(data, consumeModifiers()));
+  // pi's TUI never turns on application cursor mode, so the terminal it runs in sends
+  // CSI arrows (`ESC [ A`), as a hardware arrow key does here (toTerminalKeyData).
+  const sendExtraKey = (key: TerminalExtraKey) => onInput(request, terminalExtraKeySequence(key, consumeModifiers(), false));
 
   useEffect(() => {
     if (!collapsed) inputRef.current?.focus();
@@ -2102,6 +2112,7 @@ function ExtensionCustomPanel({
       ) : (
       <div
         role="dialog"
+        className="extension-custom-panel"
         onClick={(event) => {
           if (!(event.target as HTMLElement).closest("button")) inputRef.current?.focus();
         }}
@@ -2137,13 +2148,13 @@ function ExtensionCustomPanel({
             if (!data) return;
             event.preventDefault();
             event.stopPropagation();
-            onInput(request, data);
+            sendTyped(data);
           }}
           onInput={(event) => {
             if (composingRef.current || event.nativeEvent.isComposing) return;
             const text = event.currentTarget.value;
             event.currentTarget.value = "";
-            if (text) onInput(request, text);
+            if (text) sendTyped(text);
           }}
           onCompositionStart={() => {
             composingRef.current = true;
@@ -2154,13 +2165,13 @@ function ExtensionCustomPanel({
             queueMicrotask(() => {
               const text = input.value;
               input.value = "";
-              if (text) onInput(request, text);
+              if (text) sendTyped(text);
             });
           }}
           onPaste={(event) => {
             event.preventDefault();
             const text = event.clipboardData.getData("text");
-            if (text) onInput(request, asBracketedPaste(text));
+            if (text) sendTyped(asBracketedPaste(text));
           }}
           style={{
             position: "absolute",
@@ -2231,6 +2242,7 @@ function ExtensionCustomPanel({
         >
           <AnsiText text={displayLines.join("\n")} />
         </pre>
+        {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
       </div>
       )}
     </div>
