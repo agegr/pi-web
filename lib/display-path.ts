@@ -16,7 +16,9 @@ export function shortenPath(path: string): string {
 export function relativeToRoot(path: string, root: string | undefined): string | null {
   const base = root?.replace(/\/+$/, "");
   if (!base || !path.startsWith(`${base}/`)) return null;
-  return path.slice(base.length + 1);
+  // `/repo/app/` is the root itself and `/repo/app//x` is `x`: neither may read
+  // as an empty name or as `/x` at the top of the disk.
+  return path.slice(base.length).replace(/^\/+/, "") || null;
 }
 
 /**
