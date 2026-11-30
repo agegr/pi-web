@@ -29,12 +29,17 @@ interface GitRunOptions {
   signal?: AbortSignal;
 }
 
+// `git diff` refreshes the index's stat cache under `.git/index.lock` once it met a
+// file whose stat changed but whose content did not, and `GIT_OPTIONAL_LOCKS=0`
+// does not stop that: these diffs only read.
+const READ_ONLY_GIT_CONFIG = ["-c", "diff.autoRefreshIndex=false"];
+
 async function git(
   cwd: string,
   args: string[],
   { maxBuffer = GIT_STATUS_MAX_BUFFER, signal }: GitRunOptions = {},
 ): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
+  const { stdout } = await execFileAsync("git", ["-C", cwd, ...READ_ONLY_GIT_CONFIG, ...args], {
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
     env: readOnlyGitEnvironment(),
