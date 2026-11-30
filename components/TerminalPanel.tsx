@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
@@ -10,17 +10,10 @@ import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { readFontWeight } from "@/lib/font-preferences";
 import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
 import { pageId, trackEventSource } from "@/lib/page-debug";
-import {
-  applyTerminalModifiers,
-  NO_TERMINAL_MODIFIERS,
-  terminalExtraKeySequence,
-  type TerminalExtraKey,
-  type TerminalModifier,
-  type TerminalModifiers,
-} from "@/lib/terminal-extra-keys";
+import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import type { TerminalEvent } from "@/lib/terminal-manager";
 import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
-import { TerminalExtraKeys, useTerminalExtraKeysVisible } from "./TerminalExtraKeys";
+import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import type { TerminalTab } from "./terminal-tab-state";
 
 interface Props {
@@ -50,8 +43,7 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
   const [error, setError] = useState<string | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [reconnectKey, setReconnectKey] = useState(0);
-  const [modifiers, setModifiers] = useState<TerminalModifiers>(NO_TERMINAL_MODIFIERS);
-  const modifiersRef = useRef(modifiers);
+  const { modifiers, consumeModifiers, toggleModifier } = useTerminalModifiers();
   const showExtraKeys = useTerminalExtraKeysVisible();
   const theme = useTerminalTheme();
   const themeRef = useRef(theme);
@@ -61,24 +53,11 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
   fontSizeRef.current = fontSize;
   const refitRef = useRef<() => void>(() => {});
 
-  const consumeModifiers = useCallback(() => {
-    const current = modifiersRef.current;
-    if (current.ctrl || current.alt) {
-      modifiersRef.current = NO_TERMINAL_MODIFIERS;
-      setModifiers(NO_TERMINAL_MODIFIERS);
-    }
-    return current;
-  }, []);
   const sendExtraKey = (key: TerminalExtraKey) => {
     const terminal = terminalRef.current;
     if (!terminal) return;
     const sequence = terminalExtraKeySequence(key, consumeModifiers(), terminal.modes.applicationCursorKeysMode);
     terminal.input(sequence, true);
-  };
-  const toggleModifier = (modifier: TerminalModifier) => {
-    const next = { ...modifiersRef.current, [modifier]: !modifiersRef.current[modifier] };
-    modifiersRef.current = next;
-    setModifiers(next);
   };
 
   useEffect(() => {
