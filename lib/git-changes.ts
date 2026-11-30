@@ -76,16 +76,55 @@ function toGitPath(filePath: string): string {
 async function readStatusEntries(
   repositoryRoot: string,
   gitConfig: readonly string[] = [],
-  signal?: AbortSignal,
+  { pathspec, signal }: { pathspec?: string; signal?: AbortSignal } = {},
 ): Promise<GitPorcelainEntry[]> {
   const output = await git(repositoryRoot, [
     ...gitConfig,
+    ...(pathspec === undefined ? [] : ["--literal-pathspecs"]),
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all",
+    ...(pathspec === undefined ? [] : ["--", pathspec]),
   ], { signal });
   return parseGitPorcelainV1(output);
+}
+
+/**
+ * The path a staged rename came from. A status limited to the new name filters the old
+ * one out before rename detection, so the rename reads as an addition there; the index
+ * against HEAD still pairs them, and reading it stats no file in the work tree.
+ */
+async function readStagedRenameSource(
+  repositoryRoot: string,
+  relativePath: string,
+  gitConfig: readonly string[],
+): Promise<string | undefined> {
+  try {
+    const records = (await git(repositoryRoot, [
+      ...gitConfig,
+      "diff",
+      "--cached",
+      "--no-ext-diff",
+      "-M",
+      "--name-status",
+      "-z",
+      "HEAD",
+    ])).split("\0");
+    // `-z` writes each change as its status, then one path, or two for a rename or copy.
+    for (let i = 0; i < records.length && records[i];) {
+      const status = records[i];
+      if (status.startsWith("R") || status.startsWith("C")) {
+        if (status.startsWith("R") && records[i + 2] === relativePath) return records[i + 1];
+        i += 3;
+      } else {
+        i += 2;
+      }
+    }
+  } catch {
+    // An unborn HEAD has nothing to rename from.
+  }
+  return undefined;
 }
 
 async function readTrackedLineStats(
@@ -201,7 +240,7 @@ export async function getGitStatus(cwd: string, signal?: AbortSignal): Promise<G
   const realRoot = resolveExistingPath(repositoryRoot);
   const realCwd = resolveExistingPath(cwd);
   const [entries, trackedLineStats] = await Promise.all([
-    readStatusEntries(repositoryRoot, [], signal),
+    readStatusEntries(repositoryRoot, [], { signal }),
     readTrackedLineStats(realRoot, realCwd, signal),
   ]);
   // The rejected commands above are how a replaced refresh ends, and there is no
@@ -332,9 +371,15 @@ export async function getGitFileDiff(cwd: string, filePath: string): Promise<Git
 
   const resolvedFilePath = path.resolve(filePath);
   const relativePath = toGitPath(path.relative(realRoot, realFilePath));
-  const entries = await readStatusEntries(repositoryRoot, gitConfig);
-  const entry = entries.find((candidate) => candidate.path === relativePath);
+  // Only this path's status: a whole-repository status stats every tracked file, which on
+  // a slow mount (a Windows folder through WSL) is seconds for one click.
+  const entries = await readStatusEntries(repositoryRoot, gitConfig, { pathspec: relativePath });
+  let entry = entries.find((candidate) => candidate.path === relativePath);
   if (!entry) return { supported: false };
+  if (entry.indexStatus === "A") {
+    const originalPath = await readStagedRenameSource(repositoryRoot, relativePath, gitConfig);
+    if (originalPath) entry = { ...entry, indexStatus: "R", originalPath };
+  }
 
   const { status } = classifyGitStatus(entry);
   if (status === "deleted") {
