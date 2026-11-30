@@ -234,8 +234,12 @@ export function subagentFinalText(run: SubagentRunInfo): string {
   if (run.status === "aborted") return withWorktree(`Subagent ${run.sessionId} was stopped.`);
   if (run.status === "interrupted") return `Subagent ${run.sessionId} was interrupted before completion.`;
   const failure = withWorktree(`Subagent ${run.sessionId} failed: ${run.error ?? "Unknown error"}`);
-  const partial = run.result?.trim();
-  return partial ? `${failure}\n\nPartial output:\n\n${partial}` : failure;
+  // A failed run's text is every answer it gave before the failure, then whatever its last message
+  // got out. The answers can be a finished report, written before a turn limit, a provider error on
+  // a steer's turn or a failed compaction ended the run; only the last message can be cut off. So
+  // the label says when the text was written, not that it is partial (#1854).
+  const output = run.result?.trim();
+  return output ? `${failure}\n\nOutput before the failure:\n\n${output}` : failure;
 }
 
 /**
