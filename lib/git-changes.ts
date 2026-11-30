@@ -9,12 +9,9 @@ import type {
   GitStatusResponse,
 } from "./git-types";
 import {
-  classifyFileDiff,
   classifyGitStatus,
   parseGitPorcelainV1,
-  parseNameStatusZ,
   type GitPorcelainEntry,
-  type IndexChange,
 } from "./git-status";
 import { projectGitEnvironment } from "./git-environment";
 import { resolveExistingPath } from "./paths";
@@ -63,15 +60,55 @@ function toGitPath(filePath: string): string {
 async function readStatusEntries(
   repositoryRoot: string,
   gitConfig: readonly string[] = [],
+  pathspec?: string,
 ): Promise<GitPorcelainEntry[]> {
   const output = await git(repositoryRoot, [
     ...gitConfig,
+    ...(pathspec === undefined ? [] : ["--literal-pathspecs"]),
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all",
+    ...(pathspec === undefined ? [] : ["--", pathspec]),
   ]);
   return parseGitPorcelainV1(output);
+}
+
+/**
+ * The path a staged rename came from. A status limited to the new name filters the old
+ * one out before rename detection, so the rename reads as an addition there; the index
+ * against HEAD still pairs them, and reading it stats no file in the work tree.
+ */
+async function readStagedRenameSource(
+  repositoryRoot: string,
+  relativePath: string,
+  gitConfig: readonly string[],
+): Promise<string | undefined> {
+  try {
+    const records = (await git(repositoryRoot, [
+      ...gitConfig,
+      "diff",
+      "--cached",
+      "--no-ext-diff",
+      "-M",
+      "--name-status",
+      "-z",
+      "HEAD",
+    ])).split("\0");
+    // `-z` writes each change as its status, then one path, or two for a rename or copy.
+    for (let i = 0; i < records.length && records[i];) {
+      const status = records[i];
+      if (status.startsWith("R") || status.startsWith("C")) {
+        if (status.startsWith("R") && records[i + 2] === relativePath) return records[i + 1];
+        i += 3;
+      } else {
+        i += 2;
+      }
+    }
+  } catch {
+    // An unborn HEAD has nothing to rename from.
+  }
+  return undefined;
 }
 
 async function readTrackedLineStats(
@@ -257,10 +294,6 @@ async function createTrackedFilePatch(
       "diff",
       "--no-color",
       "--no-ext-diff",
-      // A conversion filter a repository configures (`*.pdf diff=pdf`) would run on the file
-      // behind the click and print something that is not the file. The raw bytes decide, and
-      // Git calls a binary file's diff binary, which this route answers with nothing.
-      "--no-textconv",
       "--unified=3",
       "HEAD",
       "--",
@@ -269,89 +302,6 @@ async function createTrackedFilePatch(
   } catch {
     return null;
   }
-}
-
-/**
- * What the index holds for every path against HEAD, so a rename can be named with the path
- * it came from. This reads the index and the trees, never the work tree: a whole `git status`
- * stats every file in the repository, which is the cost one file's diff must not pay.
- */
-async function readIndexChanges(
-  repositoryRoot: string,
-  gitConfig: readonly string[],
-): Promise<Map<string, IndexChange> | null> {
-  try {
-    const output = await git(repositoryRoot, [
-      ...gitConfig,
-      "diff",
-      "--cached",
-      "-M",
-      "--name-status",
-      "-z",
-      "HEAD",
-    ]);
-    return parseNameStatusZ(output);
-  } catch {
-    // A repository without commits has no HEAD, and a git that failed answers nothing.
-    return null;
-  }
-}
-
-/** Whether Git's index holds the path; an unmerged path answers with one line per stage. */
-async function readPathInIndex(
-  repositoryRoot: string,
-  relativePath: string,
-  gitConfig: readonly string[],
-): Promise<boolean | null> {
-  try {
-    const output = await git(repositoryRoot, [
-      ...gitConfig,
-      "--literal-pathspecs",
-      "ls-files",
-      "-z",
-      "--",
-      relativePath,
-    ]);
-    return output.length > 0;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether Git's ignore rules cover the path, which is what no changed listing shows and so
- * nothing shows here either. `check-ignore` exits 1 for "not ignored", which is an answer
- * rather than a failure; it consults the index, so a tracked path is never called ignored.
- */
-async function readPathIgnored(
-  repositoryRoot: string,
-  relativePath: string,
-  gitConfig: readonly string[],
-): Promise<boolean | null> {
-  try {
-    await git(repositoryRoot, [...gitConfig, "check-ignore", "-q", "--", relativePath]);
-    return true;
-  } catch (error) {
-    return gitExitCode(error) === 1 ? false : null;
-  }
-}
-
-/** The exit code of a git run that ended non-zero; undefined when it never ran or was killed. */
-function gitExitCode(error: unknown): number | undefined {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "number" ? code : undefined;
-}
-
-/**
- * The text of the file a diff is asked for, or null when it cannot be read or holds a NUL
- * anywhere: content no source view shows. Git calls a file binary by its first bytes alone,
- * so reading the file is the wider rule, and it is what kept a configured conversion filter
- * from running behind a click before this route stopped reading files at all.
- */
-async function readDiffableFileText(filePath: string): Promise<string | null> {
-  const buffer = await fs.promises.readFile(filePath).catch(() => null);
-  if (!buffer || hasNullByte(buffer)) return null;
-  return buffer.toString("utf8");
 }
 
 // The file's own repository, not the cwd's: a session may start in a plain folder
@@ -398,64 +348,56 @@ export async function getGitFileDiff(cwd: string, filePath: string): Promise<Git
 
   const resolvedFilePath = path.resolve(filePath);
   const relativePath = toGitPath(path.relative(realRoot, realFilePath));
-  // A path that is not a file has no diff to show; a deleted file has no stat at all and is
-  // answered from its patch, as it always was.
-  const onDisk = await fs.promises.lstat(resolvedFilePath).catch(() => null);
-  if (onDisk && !onDisk.isFile()) return { supported: false };
+  // Only this path's status: a whole-repository status stats every tracked file, which on
+  // a slow mount (a Windows folder through WSL) is seconds for one click.
+  const entries = await readStatusEntries(repositoryRoot, gitConfig, relativePath);
+  let entry = entries.find((candidate) => candidate.path === relativePath);
+  if (!entry) return { supported: false };
+  if (entry.indexStatus === "A") {
+    const originalPath = await readStagedRenameSource(repositoryRoot, relativePath, gitConfig);
+    if (originalPath) entry = { ...entry, indexStatus: "R", originalPath };
+  }
 
-  // Four questions about this one path, asked at once, none of which reads the rest of the
-  // work tree. The listing that covers the whole repository instead — `git status` — stats
-  // every file in it, which is the whole cost of one file's answer.
-  const [headDiff, indexChanges, inIndex, ignored] = await Promise.all([
-    createTrackedFilePatch(repositoryRoot, relativePath, undefined, gitConfig),
-    readIndexChanges(repositoryRoot, gitConfig),
-    readPathInIndex(repositoryRoot, relativePath, gitConfig),
-    readPathIgnored(repositoryRoot, relativePath, gitConfig),
-  ]);
-  const indexChange = indexChanges?.get(relativePath);
-  // A path HEAD holds needs no working-copy bytes: `git diff HEAD` reads the blobs, its
-  // output is capped (GIT_DIFF_MAX_BYTES), and a binary answers "Binary files … differ"
-  // with no hunk — so a tracked file's diff shows however large the file is. A new file
-  // (untracked, a staged addition, a conflict with no HEAD blob) may need its bytes for an
-  // added-file patch, and only those are bounded by the preview's cap. `cat-file` is what
-  // tells the two apart: a both-added conflict also prints a "new file mode" header.
+  const { status } = classifyGitStatus(entry);
+  if (status === "deleted") {
+    const patch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath, gitConfig);
+    if (!patch?.includes("\n@@ ")) return { supported: false };
+    return { supported: true, status, patch };
+  }
+
+  // The path as given, not its real path: a link (a file turned into one, say)
+  // would show its target's diff, and a submodule is a directory.
+  const stat = await fs.promises.lstat(resolvedFilePath).catch(() => null);
+  if (!stat?.isFile()) return { supported: false };
+
+  // A path in HEAD needs no working-copy bytes: `git diff HEAD` reads the blobs,
+  // its output is capped, and a binary file answers "Binary files … differ" with
+  // no hunk. A new file (untracked, a staged addition, a conflict with no HEAD
+  // blob) may need its bytes for an added-file patch, so only those are bounded.
   // A rename's blob lives under its old name in HEAD.
-  const headPath = indexChange?.originalPath ?? relativePath;
-  const needsWorkingCopy = !(headDiff !== null && await hasHeadBlob(repositoryRoot, headPath, gitConfig));
-  if (needsWorkingCopy && onDisk && onDisk.size > TEXT_PREVIEW_MAX_BYTES) return { supported: false };
-  // A NUL anywhere in a file is content no source view shows, and Git calls a file binary
-  // by its first bytes alone, so the file answers for itself here, once.
-  const fileText = needsWorkingCopy && onDisk ? await readDiffableFileText(resolvedFilePath) : null;
-  const decision = classifyFileDiff({
-    headDiff,
-    indexChange,
-    comparedWithHead: indexChanges !== null,
-    inIndex,
-    ignored,
-    onDisk: onDisk !== null,
-  });
-  if (!decision) return { supported: false };
-  // The bytes of a file that is there have to be showable; a path the reader is told was
-  // deleted is answered from its patch, as it always was.
-  if (needsWorkingCopy && onDisk && fileText === null && decision.status !== "deleted") return { supported: false };
+  const hasHeadFile = status !== "untracked"
+    && await hasHeadBlob(repositoryRoot, entry.originalPath ?? relativePath, gitConfig);
+  let newContent: string | undefined;
+  if (!hasHeadFile) {
+    if (stat.size > TEXT_PREVIEW_MAX_BYTES) return { supported: false };
+    const buffer = fs.readFileSync(resolvedFilePath);
+    if (hasNullByte(buffer)) return { supported: false };
+    newContent = buffer.toString("utf8");
+  }
 
-  let patch: string | null;
-  if (decision.source === "content") {
-    if (fileText === null) return { supported: false };
-    patch = createAddedFilePatch(relativePath, fileText);
+  let patch: string;
+  if (status === "untracked") {
+    patch = createAddedFilePatch(relativePath, newContent!);
   } else {
-    patch = decision.source === "rename-patch"
-      ? await createTrackedFilePatch(repositoryRoot, relativePath, indexChange?.originalPath, gitConfig)
-      : headDiff;
-    if (patch === null) {
-      // Git compared the path with nothing at all. Only a file HEAD never held has an answer
-      // in its own bytes, under the same size and binary rules as anywhere else here.
-      if (decision.status !== "added" || fileText === null) return { supported: false };
-      patch = createAddedFilePatch(relativePath, fileText);
+    const trackedPatch = await createTrackedFilePatch(repositoryRoot, relativePath, entry.originalPath, gitConfig);
+    if (trackedPatch === null) {
+      if (status !== "added" || newContent === undefined) return { supported: false };
+      patch = createAddedFilePatch(relativePath, newContent);
+    } else {
+      patch = trackedPatch;
     }
   }
 
-  // A hunk's removed side comes from HEAD, where the bytes can be anything.
-  if (!patch.includes("\n@@ ") || patch.includes("\0")) return { supported: false };
-  return { supported: true, status: decision.status, patch };
+  if (!patch.includes("\n@@ ")) return { supported: false };
+  return { supported: true, status, patch };
 }

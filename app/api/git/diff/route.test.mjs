@@ -210,10 +210,14 @@ test("rejects parent traversal and keeps an absent untracked path unsupported", 
 test("a staged rename is shown with the name the file had", async () => {
   const root = fixture();
   fs.writeFileSync(path.join(root, "old.txt"), "one\ntwo\n");
+  fs.writeFileSync(path.join(root, "README"), "readme\n");
   git(root, "add", ".");
   git(root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "fixture");
   git(root, "mv", "old.txt", "new.txt");
   fs.writeFileSync(path.join(root, "new.txt"), "one\ntwo\nthree\n");
+  // Another staged change whose path starts like a rename's status letter.
+  fs.writeFileSync(path.join(root, "README"), "changed\n");
+  git(root, "add", "README");
 
   const result = await (await request(root, path.join(root, "new.txt"))).json();
   assert.equal(result.supported, true);
