@@ -6,6 +6,17 @@ const os = require("node:os");
 const forwardedSignals = ["SIGINT", "SIGTERM"];
 const shutdownTimeoutMs = 5_000;
 
+// The app or terminal that started pi-web may close its end of our stdout and
+// stderr and go on (a GUI manager that quit, a closed `| tee`). Node ignores
+// SIGPIPE, so every later write fails with EPIPE (EIO for a terminal that is
+// gone) as an 'error' event on the stream. Unhandled, the first one ended the
+// launcher mid-relay, before it could stop Next.js, and the server ran on with
+// nobody left to stop it (#1856). Output with nowhere to go is no reason to
+// stop serving, so it is dropped.
+function ignoreClosedOutput(streams = [process.stdout, process.stderr]) {
+  for (const stream of streams) stream.on("error", () => {});
+}
+
 function getSignalExitCode(signal) {
   const signalNumber = signal ? os.constants.signals[signal] : undefined;
   return typeof signalNumber === "number" ? 128 + signalNumber : 1;
@@ -78,4 +89,4 @@ function wireChildProcessLifecycle(
   });
 }
 
-module.exports = { wireChildProcessLifecycle };
+module.exports = { ignoreClosedOutput, wireChildProcessLifecycle };
