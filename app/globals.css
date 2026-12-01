@@ -337,6 +337,102 @@ html.dark .catppuccin-file-icon {
   box-sizing: border-box;
 }
 
+/*
+ * Motion, one vocabulary for the app. What the hand turns on shows at once:
+ * a hover, a press, keyboard focus, a list's active option. What it leaves
+ * fades out (--motion-hover-out), so a pointer sweeping a list leaves a
+ * short trail instead of a strobe and never waits on a fade to see what is
+ * under it. In the base layer at zero specificity: a component's own
+ * transition, Tailwind's utilities and inline styles all win. `.hover-fade`
+ * opts in an element no role names (a row drawn by a div).
+ */
+:root {
+  --motion-hover-out: 150ms;
+  --motion-open: 140ms;
+  --motion-dialog: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, text-decoration-color;
+    transition-duration: var(--motion-hover-out);
+    transition-timing-function: ease-out;
+  }
+
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:hover, :active, :focus-visible, [aria-selected="true"]) {
+    transition-duration: 0s;
+  }
+}
+
+/* A theme switch repaints every color in the same frame (hooks/useTheme.ts). */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/*
+ * Opening. A surface the user opens (a menu, a dropdown, a top panel, a
+ * dialog) comes in from its trigger's side, 4px and faded, or a dialog from
+ * 97% of its size. A list that follows typing (the composer's completions)
+ * shows at once, and closing is instant: the next thing never waits on the
+ * last. The individual transform properties (translate, scale) leave a
+ * surface's own `transform` alone (a dropdown placed above its trigger).
+ */
+.motion-open-down {
+  animation: motion-open-down var(--motion-open) var(--motion-ease);
+}
+
+.motion-open-up {
+  animation: motion-open-up var(--motion-open) var(--motion-ease);
+}
+
+.motion-open-dialog {
+  animation: motion-open-dialog var(--motion-dialog) var(--motion-ease);
+}
+
+/* A dialog's backdrop: only its shade fades in, not the dialog it holds. */
+.motion-open-backdrop {
+  animation: motion-open-backdrop var(--motion-dialog) ease-out;
+}
+
+@keyframes motion-open-down {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+@keyframes motion-open-up {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes motion-open-dialog {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes motion-open-backdrop {
+  from {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-open-down,
+  .motion-open-up,
+  .motion-open-dialog,
+  .motion-open-backdrop {
+    animation: none;
+  }
+}
+
 html, body {
   width: 100%;
   height: 100vh;
@@ -1039,7 +1135,6 @@ html[data-keyboard-open] .terminal-extra-keys {
 
 button.extension-widget-trigger {
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 button.extension-widget-trigger:hover,
@@ -1158,7 +1253,6 @@ button.extension-widget-trigger:focus-visible {
   line-height: 1.45;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 .extension-status-command:hover:not(:disabled) {
@@ -1771,6 +1865,21 @@ pre, code {
   background: rgba(0, 0, 0, 0.72);
 }
 
+/* A modal <dialog>'s shade fades in as the other backdrops do (Motion,
+   above). Literal timing: before Chrome 122 ::backdrop inherits no custom
+   properties. */
+.image-preview-dialog::backdrop,
+.mermaid-zoom-dialog::backdrop {
+  animation: motion-open-backdrop 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-preview-dialog::backdrop,
+  .mermaid-zoom-dialog::backdrop {
+    animation: none;
+  }
+}
+
 .image-preview-image {
   display: block;
   max-width: 100%;
@@ -1798,7 +1907,6 @@ pre, code {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 0.12s, color 0.12s;
 }
 
 .image-preview-close:hover {
@@ -2208,7 +2316,6 @@ pre, code {
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
-  transition: background 0.12s;
 }
 
 .new-session-update:hover,
@@ -2295,7 +2402,6 @@ pre, code {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 /* Above a fresh composer (inline): no box until hovered or open, 12px, the

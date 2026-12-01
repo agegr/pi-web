@@ -197,7 +197,6 @@
   font-size: 12px;
   font-weight: 400;
   text-align: left;
-  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .config-sidebar-item:not(:disabled):hover,
@@ -1315,7 +1314,6 @@
   letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .config-button-default {
@@ -1607,7 +1605,6 @@
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
-  transition: color 0.15s ease;
 }
 
 .settings-section-tab::after {

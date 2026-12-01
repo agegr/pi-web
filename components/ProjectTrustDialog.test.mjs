@@ -218,7 +218,7 @@ test("an empty file, a missing one, and an unchecked listing", () => {
 
 test("while the listing loads it says so, and Trust waits for it", () => {
   const html = render(h(ProjectTrustDialog, { cwd: "/repo", busy: false, error: null, onCancel() {}, onConfirm() {} }));
-  assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="project-trust-title" aria-describedby="project-trust-description" tabindex="-1" class="project-trust-dialog"/);
+  assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="project-trust-title" aria-describedby="project-trust-description" tabindex="-1" class="project-trust-dialog motion-open-dialog"/);
   assert.match(html, /<p id="project-trust-mcp-status" role="status" class="project-trust-mcp-status">Reading \.pi\/mcp\.json…<\/p>/);
   assert.match(html, /<button type="button" class="project-trust-button is-primary" disabled="" aria-describedby="project-trust-mcp-status">Trust project<\/button>/);
   assert.match(html, /<button type="button" class="project-trust-button">Cancel<\/button>/);

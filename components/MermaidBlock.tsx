@@ -242,7 +242,7 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
         onClose();
       }}
     >
-      <div className="mermaid-zoom-layout">
+      <div className="mermaid-zoom-layout motion-open-dialog">
         <div className="mermaid-zoom-toolbar">
           <span className="mermaid-zoom-title">{title}</span>
           <div className="mermaid-zoom-actions">

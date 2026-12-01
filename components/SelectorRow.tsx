@@ -50,6 +50,7 @@ export function SelectorRow({
 
   return (
     <div
+      className="hover-fade"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -59,7 +60,6 @@ export function SelectorRow({
       style={{
         position: "relative",
         background: active ? "var(--bg-selected)" : hovered ? "var(--bg-hover)" : "transparent",
-        transition: "background 0.1s",
       }}
     >
       <button
@@ -115,7 +115,6 @@ export function SelectorRow({
             cursor: "pointer",
             opacity: showSave ? 1 : 0,
             pointerEvents: showSave ? "auto" : "none",
-            transition: "opacity 0.1s, background 0.12s, color 0.12s, border-color 0.12s",
           }}
           onMouseEnter={(event) => {
             event.currentTarget.style.background = "var(--bg-selected)";

@@ -1793,6 +1793,7 @@ function ExtensionDialog({
       <div
         ref={dialogRef}
         role="dialog"
+        className="motion-open-dialog"
         aria-label={stripAnsi(request.title)}
         style={{
           pointerEvents: "auto",
@@ -2112,7 +2113,7 @@ function ExtensionCustomPanel({
       ) : (
       <div
         role="dialog"
-        className="extension-custom-panel"
+        className="extension-custom-panel motion-open-dialog"
         onClick={(event) => {
           if (!(event.target as HTMLElement).closest("button")) inputRef.current?.focus();
         }}
