@@ -55,6 +55,8 @@ import {
   VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
 import { errorMessage } from "@/lib/errors";
+import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
+import { useWebCards } from "@/hooks/useWebCards";
 
 interface Props {
   session: SessionInfo | null;
@@ -306,6 +308,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
     notices, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    webCardWaits, webCardsRevision, answerWebCard, fallBackWebCard,
     isAutoModelSelection,
     isAutoThinkingSelection,
     defaultModel,
@@ -783,6 +786,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
+  const webCardSessionId = session?.id;
+  const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
+  const webCardContext = useMemo<WebCardContextValue | null>(() => (
+    webCardSessionId && messageCwd && webCards.size > 0
+      ? { sessionId: webCardSessionId, cwd: messageCwd, cards: webCards, waits: webCardWaits, answer: answerWebCard, fallBack: fallBackWebCard }
+      : null
+  ), [answerWebCard, fallBackWebCard, messageCwd, webCardSessionId, webCardWaits, webCards]);
   const promptAnchorSpacerRef = useRef<HTMLDivElement | null>(null);
   const promptAnchorSpacerHeightRef = useRef(0);
   const promptAnchorMeasureFrameRef = useRef<number | null>(null);
@@ -966,6 +976,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }
 
   return (
+    <WebCardContext.Provider value={webCardContext}>
     <div
       className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -1432,6 +1443,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         />
       )}
     </div>
+    </WebCardContext.Provider>
   );
 }
 
