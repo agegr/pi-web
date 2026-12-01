@@ -212,9 +212,12 @@ are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations
 ## The example: `pi-ask-user`
 
 The first plugin is an `ask_user` tool, kept in its own package so pi-web still
-ships no tools of its own. The same folder also works unpackaged, as pi's
-directory extension `~/.pi/agent/extensions/ask-user/index.ts` with `web/` beside
-it. pi-web's tests use a small fixture extension.
+ships no tools of its own. It lives in this repository, in `examples/pi-ask-user/`,
+so a change to the messages or the module shape changes it in the same pull
+request, and pi-web's tests install it as pi installs a local package. The npm
+package ships none of `examples/`. The same folder also works copied into
+`~/.pi/agent/extensions/`, where pi reads its `package.json` manifest. It moves
+to a repository of its own once the contract settles.
 
 - **Schema**, after Claude Code's AskUserQuestion: 1 to 4 questions, each with a
   `question`, a short `header`, 2 to 4 options with `label` and `description`, and
@@ -223,7 +226,9 @@ it. pi-web's tests use a small fixture extension.
 - **Extension half** (`extension.ts`): `execute()` opens the questionnaire with
   `ctx.ui.custom`, as pi's example does, and emits the claim. It returns the
   answers as text for the model and as `details` for the card. A cancelled dialog
-  returns "the user declined to answer".
+  returns "the user declined to answer". Each answer is
+  `{ selected, other? }`, and the extension checks the card's against the
+  questions as it checks the TUI's.
 - **Browser half** (`web/ask-user.ts`): tabs per question; options with
   descriptions; radio buttons or checkboxes; "Other" with a text field; a preview
   pane; arrow keys, number keys, Enter and Esc. After the answer, a one-line

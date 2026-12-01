@@ -136,8 +136,10 @@ const SHELL_SCRIPT = `
       }
     };
   }
+  // The card's own box, not the document's: a document is never shorter than its frame,
+  // so its height could grow with the card but never shrink back.
   function measure() {
-    var height = Math.ceil(document.documentElement.scrollHeight);
+    var height = Math.ceil(root.getBoundingClientRect().height);
     if (height !== lastHeight) { lastHeight = height; post({ type: "pi-web-card:resize", height: height }); }
   }
   function fail(error) {
@@ -160,7 +162,7 @@ const SHELL_SCRIPT = `
         return module.default(card(state));
       }).then(function (handle) {
         api = handle && typeof handle === "object" ? handle : null;
-        if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(document.documentElement);
+        if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(root);
         measure();
         post({ type: "pi-web-card:ready" });
       }).catch(fail);
