@@ -6,6 +6,7 @@ import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib
 import { clearDraft } from "@/lib/draft-store";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
+import { cancelHoverPrefetch, prefetchSessionView, prefetchSessionViewOnHover, selectWhenSessionViewReady } from "@/lib/session-view-prefetch";
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import {
@@ -1584,11 +1585,27 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // Done on the click path (not via the selectedCwd prop sync) so it also
   // works when the prop value won't change — e.g. re-clicking the already
   // open session after manually switching worktrees.
+  // Another session opens once its view is read (lib/session-view-prefetch.ts),
+  // so the chat shows the old session until it can show the new one instead of
+  // a "Loading session..." frame. The cwd moves with the pick, not before it.
   const handleSelectSessionFromList = useCallback((s: SessionInfo, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
-    setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
-    if (s.cwd) setSelectedCwd(s.cwd);
-    onSelectSession(s, false, entryId, blockIndex, options);
+    const select = () => {
+      setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
+      if (s.cwd) setSelectedCwd(s.cwd);
+      onSelectSession(s, false, entryId, blockIndex, options);
+    };
+    if (s.id === selectedSessionIdRef.current) select();
+    else selectWhenSessionViewReady(s.id, select);
   }, [onSelectSession]);
+
+  // A row the pointer rests on, or presses, is read ahead. Never the open
+  // session: its view is cached when the chat leaves it, wider than a read.
+  const handlePrefetchFamily = useCallback((family: SessionFamily, immediate: boolean) => {
+    const id = family.root.id;
+    if (id === selectedSessionIdRef.current) return;
+    if (immediate) void prefetchSessionView(id);
+    else prefetchSessionViewOnHover(id);
+  }, []);
 
   // Every "new session" goes through here. The cwd moves first, on the click
   // path like a session pick, and the shell gets the target's project so it
@@ -3049,6 +3066,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     confirmDeleteRootId,
     activeMenuRowKey,
     onSelectFamily: handleSelectFamily,
+    onPrefetchFamily: handlePrefetchFamily,
+    onPrefetchCancel: cancelHoverPrefetch,
     onToggleGroup: handleToggleGroup,
     onShowMore: handleShowMore,
     onShowLess: handleShowLess,

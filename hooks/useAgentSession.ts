@@ -25,6 +25,7 @@ import {
   setSessionViewSnapshot,
   snapshotCoversLoadedEntries,
 } from "@/lib/session-view-cache";
+import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
@@ -639,6 +640,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const dataRef = useRef<SessionData | null>(null);
   const messagesRef = useRef<AgentMessage[]>([]);
   const entryIdsRef = useRef<string[]>([]);
+  // The server revision of the history window on screen: a cache restore or an
+  // applied read sets it. The view cache can hold a snapshot this chat never
+  // showed (a sidebar read-ahead landing after the chat mounted), so a read is
+  // compared against this, not against the cache.
+  const shownRevisionRef = useRef<{ sid: string; revision: string } | null>(null);
   const activeLeafIdRef = useRef<string | null>(null);
   const historyCursorRef = useRef<string | null>(null);
   const hasEarlierMessagesRef = useRef(false);
@@ -854,9 +860,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const afterRun = !agentRunningRef.current;
     try {
       if (showLoading) setLoading(true);
-      const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", tree: "summary" });
-      if (options?.force) params.set("force", "1");
-      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}?${params}`);
+      const res = await fetch(sessionViewReadUrl(sid, options?.force));
       if (res.status === 404) {
         if (showLoading) {
           setData(null);
@@ -867,6 +871,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setHasEarlierMessages(false);
           setEarlierTurnCount(0);
           setError(null);
+          shownRevisionRef.current = null;
         }
         deleteSessionViewSnapshot(sid);
         return null;
@@ -877,16 +882,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if ((lastReadContextRef.current?.seq ?? 0) < readSeq) {
         lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       }
-      // Freshness check: when the disk snapshot is unchanged (same opaque
-      // revision), keep any history the user already paged in instead of
-      // collapsing back to the fresh 50-entry window. The state hooks then
-      // only need the server's tree/leaf/stats — never a history reset.
+      // Freshness check: when the window on screen has the disk's revision,
+      // keep any history the user already paged in instead of collapsing back
+      // to the fresh 50-entry window. The state hooks then only need the
+      // server's tree/leaf/stats — never a history reset.
       const cached = getSessionViewSnapshot(sid);
+      const shown = shownRevisionRef.current;
       const revisionUnchanged = Boolean(
         d.snapshotRevision
-        && cached?.revision === d.snapshotRevision
-        && cached.entryIds.length >= (d.context.entryIds ?? []).length,
+        && shown?.sid === sid
+        && shown.revision === d.snapshotRevision
+        && entryIdsRef.current.length >= (d.context.entryIds ?? []).length,
       );
+      shownRevisionRef.current = d.snapshotRevision ? { sid, revision: d.snapshotRevision } : null;
       const persistedMessages = revisionUnchanged ? messagesRef.current : d.context.messages;
       setData(revisionUnchanged
         ? {
@@ -940,24 +948,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
       setCurrentThinkingOverride(null);
       setError(null);
-      if (!revisionUnchanged && d.treeFormat === "summary" && d.snapshotRevision) {
-        setSessionViewSnapshot({
-          sessionId: sid,
-          revision: d.snapshotRevision,
-          messages: d.context.messages,
-          entryIds: d.context.entryIds ?? [],
-          leafId: d.leafId,
-          oldestEntryId: d.context.oldestEntryId,
-          hasMore: d.context.hasMore,
-          turnsBefore: d.context.turnsBefore ?? 0,
-          summaryTree: d.tree,
-          thinkingLevel: d.context.thinkingLevel,
-          model: d.context.model,
-          stats: d.stats,
-          totalActiveMs: d.totalActiveMs,
-          loadedEntryIds: d.context.entryIds ?? [],
-        });
-      }
+      const readSnapshot = revisionUnchanged ? null : snapshotOfSessionRead(sid, d);
+      if (readSnapshot) setSessionViewSnapshot(readSnapshot);
       if (d.wrapperRebuilt) {
         eventConnectionRef.current?.close("rebuilt");
         eventConnectionRef.current?.maintain(sid);
@@ -3430,6 +3422,54 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     };
   }, [requestLease, session?.id]);
 
+  // A cached view is restored before the first paint. In a layout effect: a
+  // passive one runs after the browser painted the "Loading session..." frame
+  // whenever the mount did not come from a discrete event (a sidebar pick that
+  // waited for its read, lib/session-view-prefetch.ts; a restore). Only the
+  // settled history fields are restored — no streaming, queue, or run state —
+  // and the background read below remains authoritative.
+  const restoredFromCacheRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!session) return;
+    sessionIdRef.current = session.id;
+    const cached = getSessionViewSnapshot(session.id);
+    if (!cached) return;
+    restoredFromCacheRef.current = true;
+    shownRevisionRef.current = { sid: session.id, revision: cached.revision };
+    setData({
+      sessionId: session.id,
+      filePath: "",
+      totalActiveMs: cached.totalActiveMs ?? 0,
+      tree: cached.summaryTree as SessionData["tree"],
+      leafId: cached.leafId,
+      context: {
+        messages: cached.messages,
+        entryIds: cached.entryIds,
+        oldestEntryId: cached.oldestEntryId,
+        hasMore: cached.hasMore,
+        turnsBefore: cached.turnsBefore,
+        thinkingLevel: cached.thinkingLevel,
+        model: cached.model,
+      },
+      stats: cached.stats as SessionData["stats"],
+    });
+    activeLeafIdRef.current = cached.leafId;
+    messagesRef.current = cached.messages;
+    entryIdsRef.current = cached.entryIds;
+    historyCursorRef.current = cached.oldestEntryId;
+    hasEarlierMessagesRef.current = cached.hasMore;
+    earlierTurnCountRef.current = cached.turnsBefore;
+    setActiveLeafId(cached.leafId);
+    setMessages(cached.messages);
+    setEntryIds(cached.entryIds);
+    setHistoryCursor(cached.oldestEntryId);
+    setHasEarlierMessages(cached.hasMore);
+    setEarlierTurnCount(cached.turnsBefore);
+    setError(null);
+    setLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Load session on mount
   useEffect(() => {
     sessionHookMountedRef.current = true;
@@ -3437,45 +3477,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     contextUsageAppliedIdRef.current = contextUsageRequestIdRef.current;
     if (session) {
       sessionIdRef.current = session.id;
-      // Snapshot fast path: show the cached history window immediately, then
-      // run the normal forced read in the background as the freshness check.
-      // Only the settled history fields are restored — no streaming, queue, or
-      // run state — and the background read remains authoritative.
-      const cached = getSessionViewSnapshot(session.id);
-      if (cached) {
-        setData({
-          sessionId: session.id,
-          filePath: "",
-          totalActiveMs: cached.totalActiveMs ?? 0,
-          tree: cached.summaryTree as SessionData["tree"],
-          leafId: cached.leafId,
-          context: {
-            messages: cached.messages,
-            entryIds: cached.entryIds,
-            oldestEntryId: cached.oldestEntryId,
-            hasMore: cached.hasMore,
-            turnsBefore: cached.turnsBefore,
-            thinkingLevel: cached.thinkingLevel,
-            model: cached.model,
-          },
-          stats: cached.stats as SessionData["stats"],
-        });
-        activeLeafIdRef.current = cached.leafId;
-        messagesRef.current = cached.messages;
-        entryIdsRef.current = cached.entryIds;
-        historyCursorRef.current = cached.oldestEntryId;
-        hasEarlierMessagesRef.current = cached.hasMore;
-        earlierTurnCountRef.current = cached.turnsBefore;
-        setActiveLeafId(cached.leafId);
-        setMessages(cached.messages);
-        setEntryIds(cached.entryIds);
-        setHistoryCursor(cached.oldestEntryId);
-        setHasEarlierMessages(cached.hasMore);
-        setEarlierTurnCount(cached.turnsBefore);
-        setError(null);
-        setLoading(false);
-      }
-      loadSession(session.id, !cached, true, { force: true }).then((loadedAgentState) => {
+      loadSession(session.id, !restoredFromCacheRef.current, true, { force: true }).then((loadedAgentState) => {
         applyLoadedAgentState(session.id, loadedAgentState);
       });
     }

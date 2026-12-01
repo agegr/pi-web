@@ -51,7 +51,7 @@ const MAX_UPLOAD_TOTAL_BYTES = 100 * 1024 * 1024;
 const MAX_UPLOAD_REQUEST_BYTES = MAX_UPLOAD_TOTAL_BYTES + 16 * 1024 * 1024;
 
 // The source view highlights every language here but text, pdf and word with
-// the Prism grammar of that name (refractor/all); a name it lacks renders
+// the Prism grammar of that name (lib/prism-language-table.ts); a name it lacks renders
 // plain. "html" and "markdown" also turn on FileViewer's Preview, so templates
 // that are not pages take "markup". `.m` stays plain: Objective-C and MATLAB
 // both use it.

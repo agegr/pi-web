@@ -252,3 +252,46 @@ test("switching to another branch without a full read drops the stale snapshot o
     env.cleanup();
   }
 });
+
+test("a snapshot cached while the first read is in flight does not blank the chat", async () => {
+  const env = setup();
+  let mounted;
+  try {
+    // The sidebar gave up waiting for its read-ahead and opened the session;
+    // that read lands in the cache after the chat mounted and before the
+    // chat's own read returns, with the same revision.
+    const serverFetch = globalThis.fetch;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    globalThis.fetch = async (requestUrl) => {
+      const response = await serverFetch(requestUrl);
+      if (new URL(requestUrl, "http://pi.test").pathname === "/api/sessions/A") await held;
+      return response;
+    };
+    const mounting = env.mount();
+    await settle();
+    setSessionViewSnapshot({
+      sessionId: "A",
+      revision: "r:e1,e2,e3,e4",
+      messages: [user("three"), assistant("four")],
+      entryIds: ["e3", "e4"],
+      leafId: "e4",
+      oldestEntryId: "e3",
+      hasMore: true,
+      turnsBefore: 1,
+      summaryTree: [],
+      thinkingLevel: "off",
+      model: null,
+      loadedEntryIds: ["e3", "e4"],
+    });
+    release();
+    mounted = await mounting;
+    await mounted.flush();
+    assert.deepEqual(env.texts(mounted.hook), ["three", "four"]);
+    assert.deepEqual(mounted.hook.result.entryIds, ["e3", "e4"]);
+    assert.deepEqual(getSessionViewSnapshot("A")?.entryIds, ["e3", "e4"]);
+  } finally {
+    mounted?.hook.unmount();
+    env.cleanup();
+  }
+});
