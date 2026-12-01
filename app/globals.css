@@ -66,223 +66,6 @@ html.dark,
   --bg-subtle: rgba(255,255,255,0.04);
 }
 
-[data-theme="mist"] {
-  color-scheme: light;
-  --bg: #f4f8f7;
-  --bg-panel: #e9f0ee;
-  --bg-hover: #e0eae7;
-  --bg-selected: #d7e4df;
-  --border: #afc4ba;
-  --text: #202e2b;
-  --text-muted: #455f56;
-  --text-dim: #52685f;
-  --accent: #1e6559;
-  --accent-hover: #174f46;
-  --accent-contrast: #ffffff;
-  --user-bg: #e0efeb;
-  --assistant-bg: #f4f8f7;
-  --tool-bg: #ecf3f0;
-  --bg-subtle: rgba(24,65,50,0.04);
-}
-
-[data-theme="rose"] {
-  color-scheme: light;
-  --bg: #fcf7f8;
-  --bg-panel: #f3edef;
-  --bg-hover: #eee3e7;
-  --bg-selected: #e8dce1;
-  --border: #cdb5bf;
-  --text: #34282e;
-  --text-muted: #65505a;
-  --text-dim: #705b65;
-  --accent: #914360;
-  --accent-hover: #76324d;
-  --accent-contrast: #ffffff;
-  --user-bg: #f3e4eb;
-  --assistant-bg: #fcf7f8;
-  --tool-bg: #f7eef2;
-  --bg-subtle: rgba(89,39,62,0.04);
-}
-
-html[data-theme="pine"],
-[data-theme="pine"] {
-  color-scheme: dark;
-  --bg: #19201f;
-  --bg-panel: #212b28;
-  --bg-hover: #2b3632;
-  --bg-selected: #35433c;
-  --border: #4a5f52;
-  --text: #e6ede8;
-  --text-muted: #c3d0c6;
-  --text-dim: #afc2b5;
-  --accent: #acccb7;
-  --accent-hover: #d0e2d3;
-  --accent-contrast: #182b20;
-  --user-bg: #25382f;
-  --assistant-bg: #19201f;
-  --tool-bg: #222d29;
-  --bg-subtle: rgba(210,236,219,0.04);
-}
-
-[data-theme="sand"] {
-  color-scheme: light;
-  --bg: #faf6ee;
-  --bg-panel: #f1ebdf;
-  --bg-hover: #ebe3d4;
-  --bg-selected: #e4dac8;
-  --border: #cdbfa6;
-  --text: #2e2a22;
-  --text-muted: #5c5243;
-  --text-dim: #665b4b;
-  --accent: #7a4f10;
-  --accent-hover: #613f0b;
-  --accent-contrast: #ffffff;
-  --user-bg: #f2e8d5;
-  --assistant-bg: #faf6ee;
-  --tool-bg: #f5efe4;
-  --bg-subtle: rgba(92,70,30,0.04);
-}
-
-html[data-theme="slate"],
-[data-theme="slate"] {
-  color-scheme: dark;
-  --bg: #161b26;
-  --bg-panel: #1d2331;
-  --bg-hover: #262d3d;
-  --bg-selected: #2f3749;
-  --border: #435069;
-  --text: #e3e8f2;
-  --text-muted: #bcc5d6;
-  --text-dim: #a7b1c5;
-  --accent: #8ccfe0;
-  --accent-hover: #b3e2ec;
-  --accent-contrast: #0f2229;
-  --user-bg: #232c3f;
-  --assistant-bg: #161b26;
-  --tool-bg: #1b2130;
-  --bg-subtle: rgba(200,215,245,0.04);
-}
-
-html[data-theme="dusk"],
-[data-theme="dusk"] {
-  color-scheme: dark;
-  --bg: #1e1a24;
-  --bg-panel: #26212e;
-  --bg-hover: #302a39;
-  --bg-selected: #3a3345;
-  --border: #54496a;
-  --text: #ebe6f0;
-  --text-muted: #c9c0d4;
-  --text-dim: #b5abc3;
-  --accent: #cdb4f0;
-  --accent-hover: #e0d0f7;
-  --accent-contrast: #261a38;
-  --user-bg: #2e2638;
-  --assistant-bg: #1e1a24;
-  --tool-bg: #241f2b;
-  --bg-subtle: rgba(225,210,245,0.04);
-}
-
-[data-theme="lilac"] {
-  color-scheme: light;
-  --bg: #f8f6fc;
-  --bg-panel: #efebf6;
-  --bg-hover: #e8e2f2;
-  --bg-selected: #e0d8ed;
-  --border: #c4b8d8;
-  --text: #2b2635;
-  --text-muted: #574d68;
-  --text-dim: #625873;
-  --accent: #6a43a8;
-  --accent-hover: #56348c;
-  --accent-contrast: #ffffff;
-  --user-bg: #ece4f7;
-  --assistant-bg: #f8f6fc;
-  --tool-bg: #f3eff9;
-  --bg-subtle: rgba(60,30,110,0.04);
-}
-
-html[data-theme="ember"],
-[data-theme="ember"] {
-  color-scheme: dark;
-  --bg: #1f1a16;
-  --bg-panel: #28211c;
-  --bg-hover: #322a23;
-  --bg-selected: #3d332b;
-  --border: #5a4a3d;
-  --text: #ede4da;
-  --text-muted: #cfc0b0;
-  --text-dim: #bba996;
-  --accent: #e8b27a;
-  --accent-hover: #f2cba0;
-  --accent-contrast: #2b1a0c;
-  --user-bg: #33291f;
-  --assistant-bg: #1f1a16;
-  --tool-bg: #251f1a;
-  --bg-subtle: rgba(245,220,190,0.04);
-}
-
-/* High contrast: every text token reaches WCAG AAA (7:1) on every surface. */
-[data-theme="contrast-light"] {
-  color-scheme: light;
-  --bg: #ffffff;
-  --bg-panel: #f3f3f3;
-  --bg-hover: #e6e6e6;
-  --bg-selected: #d9d9d9;
-  --border: #5c5c5c;
-  --text: #000000;
-  --text-muted: #1f1f1f;
-  --text-dim: #2e2e2e;
-  --accent: #0034a0;
-  --accent-hover: #002678;
-  --accent-contrast: #ffffff;
-  --user-bg: #eaf0ff;
-  --assistant-bg: #ffffff;
-  --tool-bg: #f7f7f7;
-  --bg-subtle: rgba(0,0,0,0.05);
-}
-
-html[data-theme="contrast-dark"],
-[data-theme="contrast-dark"] {
-  color-scheme: dark;
-  --bg: #000000;
-  --bg-panel: #0f0f0f;
-  --bg-hover: #1f1f1f;
-  --bg-selected: #2e2e2e;
-  --border: #a3a3a3;
-  --text: #ffffff;
-  --text-muted: #ebebeb;
-  --text-dim: #d6d6d6;
-  --accent: #ffd60a;
-  --accent-hover: #ffe566;
-  --accent-contrast: #000000;
-  --user-bg: #1a1a1a;
-  --assistant-bg: #000000;
-  --tool-bg: #0d0d0d;
-  --bg-subtle: rgba(255,255,255,0.06);
-}
-
-/* Zenburn's own colors (Jani Nurminen's low-contrast scheme); dim text lifted for WCAG AA. */
-html[data-theme="zenburn"],
-[data-theme="zenburn"] {
-  color-scheme: dark;
-  --bg: #3f3f3f;
-  --bg-panel: #383838;
-  --bg-hover: #474747;
-  --bg-selected: #4f4f4f;
-  --border: #6f6f6f;
-  --text: #dcdccc;
-  --text-muted: #cfcfbf;
-  --text-dim: #c6c6b6;
-  --accent: #f0dfaf;
-  --accent-hover: #f8eccb;
-  --accent-contrast: #3f3f3f;
-  --user-bg: #4a4a42;
-  --assistant-bg: #3f3f3f;
-  --tool-bg: #3a3a3a;
-  --bg-subtle: rgba(220,220,204,0.04);
-}
-
 /* WebKit reports dvh/innerHeight without the status-bar strip for installed
    home-screen apps even though the layout still starts at the screen's top.
    In standalone mode there is no browser toolbar to make vh unstable, and vh
@@ -1189,9 +972,9 @@ button.extension-widget-trigger:focus-visible {
    by the same query (useTouchRows, hooks/useIsMobile.ts). */
 :root {
   --top-bar-height: 36px;
-  --row-height: 28px;
+  --row-height: 32px;
   --row-button: 24px;
-  --row-height-compact: 24px;
+  --row-height-compact: 28px;
   --row-button-compact: 20px;
 }
 @media (max-width: 640px), (pointer: coarse) {
@@ -3044,3 +2827,97 @@ span.token.table {
     display: none !important;
   }
 }
+
+/* local-ui: flat look — every theme border resolves to transparent, so panel
+   dividers, cell separators and card outlines disappear while widths (and so
+   layout) stay untouched. Accent/error/focus colours that are hard-coded or
+   mixed from --accent are intentionally not affected. */
+:root,
+html.dark,
+[data-theme] {
+  --border: transparent;
+  --color-border: transparent;
+
+  /* local-ui: minimal surface — sidebar (set in AppShell), message blocks and
+     subtle strips share the window background. Floating menus keep
+     --bg-panel, so they stay readable without borders. */
+  --bg-subtle: transparent;
+  --user-bg: var(--bg);
+  --assistant-bg: var(--bg);
+  --tool-bg: var(--bg);
+}
+
+/* local-ui: PI-Desktop structure with an indigo accent on cool grays.
+   Light: white surfaces, slate ink, indigo-600 accent.
+   Dark:  #0f1116/#161a21 surfaces, pure-white ink, indigo-400 accent. */
+:root,
+[data-theme] {
+  --font-ui: "JetBrainsMono NF", "JetBrainsMono Nerd Font", "JetBrainsMono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg: #ffffff;
+  --bg-panel: #f6f7f9;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-selected: rgba(15, 23, 42, 0.09);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-dim: #94a3b8;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-contrast: #ffffff;
+}
+
+html.dark,
+[data-theme="dark"] {
+  --bg: #0f1116;
+  --bg-panel: #161a21;
+  --bg-hover: rgba(226, 232, 240, 0.06);
+  --bg-selected: rgba(226, 232, 240, 0.11);
+  --text: #ffffff;
+  --text-muted: rgba(226, 232, 240, 0.72);
+  --text-dim: rgba(226, 232, 240, 0.45);
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --accent-contrast: #0b0e14;
+}
+
+/* local-ui: elevation — raised modules over the page surface. A drop shadow, a
+   top highlight (bevel) and a faint vertical tint build the depth; light and
+   dark need different shadow densities. */
+:root {
+  --elev-1: 0 1px 2px rgba(16, 18, 22, 0.06), 0 14px 30px -16px rgba(16, 18, 22, 0.45);
+  --elev-panel: 0 12px 40px -18px rgba(16, 18, 22, 0.35), 0 0 0 1px rgba(16, 18, 22, 0.05);
+  --elev-composer: 0 14px 40px -18px rgba(16, 18, 22, 0.40), inset 0 1px 0 #ffffff;
+  --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --surface-tint: linear-gradient(180deg, rgba(16, 18, 22, 0.02), transparent 62%);
+}
+
+html.dark,
+[data-theme="dark"] {
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.6), 0 16px 36px -18px rgba(0, 0, 0, 0.95);
+  --elev-panel: 0 14px 46px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --elev-composer: 0 16px 44px -18px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --surface-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent 62%);
+}
+
+.sidebar-container,
+.right-panel-container {
+  box-shadow: var(--elev-panel), var(--bevel);
+  background-image: var(--surface-tint);
+}
+
+.markdown-code-block {
+  background: var(--bg-panel);
+  background-image: var(--surface-tint);
+  box-shadow: var(--elev-1), var(--bevel);
+}
+
+.chat-composer-row {
+  background-image: var(--surface-tint);
+  box-shadow: var(--elev-composer);
+}
+
+/* local-ui: PI-Desktop surface shapes.
+   Composer: --ds-composer-radius (= radius-xl, 20px), --ds-bg-composer,
+   --ds-shadow-composer (0 7px 24px, 9% ink) — set inline in ChatInput.tsx
+   because that row's surface is an inline style. Sidebar rows: radius-sm
+   (10px) is applied at the end of app/sidebar.css, after its own 7px rules. */

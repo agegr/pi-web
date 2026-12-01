@@ -98,13 +98,13 @@ function model(projects) {
   });
 }
 
-const GHOST_HEIGHT = 28;
+const GHOST_HEIGHT = 32;
 const TREE_TOP = 60;
 
 /**
- * A tree of collapsed groups (the list's 8px spacer, then 28px headers with
- * an 8px spacer between two, then the footer's spacer and its row: /a 8..36,
- * /b 44..72, /c 80..108) in a list box 100px from the top of the page.
+ * A tree of collapsed groups (the list's 8px spacer, then 32px headers with
+ * an 8px spacer between two, then the footer's spacer and its row: /a 8..40,
+ * /b 48..80, /c 88..120) in a list box 100px from the top of the page.
  */
 function setup({ projects = ["/a", "/b", "/c"], clientHeight = 400, enabled = true } = {}) {
   const { rows } = model(projects);
@@ -143,7 +143,7 @@ function setup({ projects = ["/a", "/b", "/c"], clientHeight = 400, enabled = tr
     return {
       isConnected: true,
       captured,
-      getBoundingClientRect: () => ({ top: SCROLL_TOP_EDGE + rowTop(key) - scroll.scrollTop, left: 6, width: 228, height: 28 }),
+      getBoundingClientRect: () => ({ top: SCROLL_TOP_EDGE + rowTop(key) - scroll.scrollTop, left: 6, width: 228, height: 32 }),
       setPointerCapture: (id) => captured.add(id),
       hasPointerCapture: (id) => captured.has(id),
       releasePointerCapture: (id) => captured.delete(id),
@@ -216,7 +216,7 @@ test("a mouse drag starts after a few pixels, follows the pointer and drops next
   const view = tree.hook.result.view;
   assert.equal(view.phase, "dragging");
   assert.equal(view.projectKey, "/a");
-  assert.deepEqual(view.source, { key: "/a", pinned: false, top: 8, bottom: 36, gapAbove: 8, gapBelow: 8 });
+  assert.deepEqual(view.source, { key: "/a", pinned: false, top: 8, bottom: 40, gapAbove: 8, gapBelow: 8 });
   assert.equal(view.drop, null, "still over itself");
   assert.ok(element.captured.has(1), "the header holds the pointer");
   // The ghost is a copy of the header (left 6, 228 wide, 28 high), held
@@ -225,20 +225,20 @@ test("a mouse drag starts after a few pixels, follows the pointer and drops next
   assert.equal(tree.ghost.style.top, `${start + DRAG_START_PX - 10 - TREE_TOP}px`);
   assert.equal(tree.ghost.style.left, "6px");
   assert.equal(tree.ghost.style.width, "228px");
-  assert.equal(tree.ghost.style.height, "28px");
+  assert.equal(tree.ghost.style.height, "32px");
 
-  // Past the middle of /c (80..108): after it, the line in the middle of the
+  // Past the middle of /c (88..120): after it, the line in the middle of the
   // footer's spacer. The ghost follows the pointer both ways, over the line.
-  tree.move(tree.at(100), { x: 70 });
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 112 });
-  assert.equal(tree.ghost.style.top, `${tree.at(100) - 10 - TREE_TOP}px`);
+  tree.move(tree.at(112), { x: 70 });
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 124 });
+  assert.equal(tree.ghost.style.top, `${tree.at(112) - 10 - TREE_TOP}px`);
   assert.equal(tree.ghost.style.left, "26px");
-  // The line in the spacer between /b and /c (76).
-  tree.move(tree.at(78));
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/b", position: "after", lineY: 76 });
-  tree.move(tree.at(64));
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/b", position: "after", lineY: 76 });
-  tree.release(tree.at(100));
+  // The line in the spacer between /b and /c (84).
+  tree.move(tree.at(84));
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/b", position: "after", lineY: 84 });
+  tree.move(tree.at(70));
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/b", position: "after", lineY: 84 });
+  tree.release(tree.at(112));
   assert.deepEqual(tree.moves, [["/a", "/c", "after"]], "the drop is taken where the pointer is let go");
   assert.equal(tree.hook.result.view, null);
   assert.equal(element.captured.size, 0, "capture released");
@@ -352,11 +352,11 @@ test("touch: a swipe scrolls, a long-press picks the group up and holds the list
   tree.move(start + DRAG_START_PX, { pointerType: "touch" });
   assert.equal(tree.hook.result.view.phase, "dragging");
   assert.equal(element.captured.size, 0, "touch keeps its implicit capture");
-  tree.move(tree.at(95), { pointerType: "touch" });
+  tree.move(tree.at(112), { pointerType: "touch" });
   // A finger would hide it: the ghost keeps the header's column, above the finger.
-  assert.equal(tree.ghost.style.top, `${tree.at(95) - GHOST_GAP_PX - GHOST_HEIGHT - TREE_TOP}px`);
+  assert.equal(tree.ghost.style.top, `${tree.at(112) - GHOST_GAP_PX - GHOST_HEIGHT - TREE_TOP}px`);
   assert.equal(tree.ghost.style.left, "6px");
-  tree.release(tree.at(95));
+  tree.release(tree.at(112));
   assert.deepEqual(tree.moves, [["/a", "/c", "after"]]);
   assert.equal(tree.click(), true);
 
@@ -421,14 +421,14 @@ test("new rows without the dragged group cancel it; with it, the drop is taken a
   const start = tree.at(15);
   tree.press("/a", { y: start });
   tree.move(tree.at(120));
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 112 });
-  // /d joins at the bottom (116..144): the pointer is now over /d's upper
-  // half, the line in the spacer between /c and /d.
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 124 });
+  // /d joins at the bottom (128..160): the pointer is now over /d's lower
+  // half, the line in the footer's spacer.
   const grown = model(["/a", "/b", "/c", "/d"]);
   tree.hook.rerender({ ...tree.props, rows: grown.rows, offsets: getRowOffsets(grown.rows, "desktop") });
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 112 });
-  tree.move(tree.at(135));
-  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/d", position: "after", lineY: 148 });
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/c", position: "after", lineY: 124 });
+  tree.move(tree.at(150));
+  assert.deepEqual(tree.hook.result.view.drop, { anchorKey: "/d", position: "after", lineY: 164 });
   const gone = model(["/b", "/c", "/d"]);
   tree.hook.rerender({ ...tree.props, rows: gone.rows, offsets: getRowOffsets(gone.rows, "desktop") });
   assert.equal(tree.hook.result.view, null, "archived in another window");

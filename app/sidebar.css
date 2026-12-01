@@ -1765,3 +1765,120 @@ a.session-tree-main {
     animation: none;
   }
 }
+
+/* local-ui: DSH-style left rail. 14px text on the tree's 28px rows, a
+   full-width New session bar under the brand row, the view tabs as a
+   vertical nav, and a "Workspaces" label over the tree. Placed after this
+   file's own rules so it wins at equal specificity. */
+:root {
+  --sidebar-control-bg: var(--bg);
+  --sidebar-hairline: color-mix(in srgb, var(--text) 14%, transparent);
+}
+html.dark,
+[data-theme="dark"] {
+  --sidebar-control-bg: color-mix(in srgb, var(--text) 7%, var(--bg));
+}
+
+/* New session: a full-width raised bar (38px, 12px radius), the rail's
+   primary action. */
+.sidebar-new-row {
+  flex: none;
+  padding: 4px 8px 6px;
+}
+.sidebar-new-row .sidebar-new-button {
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  padding: 0 12px;
+  gap: 6px;
+  justify-content: center;
+  border: 0.5px solid var(--sidebar-hairline);
+  border-radius: 12px;
+  background: var(--sidebar-control-bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: var(--elev-1);
+}
+.sidebar-new-row .sidebar-new-button:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.sidebar-new-label {
+  display: inline;
+}
+
+/* The view tabs, stacked: the same rows as the list, icon then label. */
+.sidebar-tabs-list {
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
+  margin: 2px 0 6px;
+}
+.sidebar-tabs-list .sidebar-tab {
+  flex: none;
+  height: 32px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 14px;
+}
+.sidebar-tabs-list .sidebar-tab:hover {
+  background: var(--bg-hover);
+}
+.sidebar-tabs-list .sidebar-tab.is-selected {
+  border-top-color: transparent;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.sidebar-tabs-list .sidebar-tab.is-selected .sidebar-tab-icon {
+  color: var(--text-muted);
+}
+.sidebar-tab-count {
+  font-size: 11px;
+}
+
+/* The "Workspaces" label over the tree. */
+.sidebar-section-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 8px 0 9px;
+  margin: 4px 0 2px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.sidebar-section-label {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Rows: 12px radius, 14px titles. The row height keeps the tree's 28px
+   desktop rhythm; the tree's virtualizer owns it in JS. */
+.session-tree-row,
+.session-tree-session,
+.session-tree-group {
+  border-radius: 12px;
+}
+.session-tree-group-name,
+.session-tree-title {
+  font-size: 14px;
+  line-height: 20px;
+}
+.session-tree-meta {
+  font-size: 10px;
+  line-height: 16px;
+}
+.session-tree-session:hover,
+.session-tree-session.is-selected {
+  background: var(--bg-hover);
+}
+.session-tree-session.is-selected:not(.is-confirming)::before {
+  display: none;
+}

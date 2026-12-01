@@ -1804,11 +1804,11 @@
   margin: 6px 0 0;
 }
 
-/* Fifteen columns: System spans the first row; then five light themes and five dark ones
-   (three columns each), and a row of three wide tiles (five columns each). */
+/* local-ui: only System, Light and Dark remain — System spans the row, the two
+   palettes split the next one. */
 .settings-theme-options {
   display: grid;
-  grid-template-columns: repeat(15, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   grid-auto-rows: 40px;
   gap: 10px;
   max-width: 428px;
@@ -1826,10 +1826,6 @@
 
 .settings-theme-option[data-system] {
   grid-column: 1 / -1;
-}
-
-.settings-theme-option[data-wide] {
-  grid-column: span 5;
 }
 
 .settings-theme-swatch {
@@ -1863,14 +1859,6 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-/* "High contrast light" outgrows a third of the row on a phone: let the wide names take two lines. */
-.settings-theme-option[data-wide] .settings-theme-name {
-  font-size: 11px;
-  line-height: 1.2;
-  text-align: center;
-  white-space: normal;
 }
 
 .settings-theme-system {

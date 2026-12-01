@@ -1995,7 +1995,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   }, [stacked, selectedTabButton]);
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
     const next: SidebarTab = event.key === "Home" ? "sessions"
       : event.key === "End" ? "files"
@@ -3242,61 +3242,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onSelect={(path) => void commitCustomPath(path)}
         />
       )}
-      {/* One toolbar row, in the cells of the chat's top bar beside it (its
-          line continues that bar's): Sessions | Files, then New and the
-          search of the tab in view, then Sort by date, always there. Only the two tabs are the tablist. With the files
-          below the sessions there is nothing to choose: the brand stands
-          there (the panel's anchor, the versions on a click), and the
-          search is the sessions'. */}
+      {/* One row in the cells of the chat's top bar beside it (its line
+          continues that bar's): the brand, then the search of the tab in
+          view and Sort by date. The view tabs sit below it, over a
+          full-width New session bar (the left rail's arrangement). */}
       <div ref={headerRef} className="sidebar-header">
-        {stacked && <PiWebTitle onWidthChange={fitHeader} />}
-        {!stacked && (
-          <div className="sidebar-tabs-list" role="tablist" aria-label={t("sidebar.tabsLabel")}>
-            <button
-              ref={sessionsTabRef}
-              type="button"
-              role="tab"
-              id="session-sidebar-tab-sessions"
-              aria-selected={sidebarTab === "sessions"}
-              aria-controls="session-sidebar-panel-sessions"
-              tabIndex={sidebarTab === "sessions" ? 0 : -1}
-              className={`sidebar-tab${sidebarTab === "sessions" ? " is-selected" : ""}`}
-              onClick={() => switchTab("sessions")}
-              onKeyDown={handleTabKeyDown}
-            >
-              <MessageIcon size={13} className="sidebar-tab-icon" />
-              <span className="sidebar-tab-label">{t("sidebar.tabSessions")}</span>
-            </button>
-            <button
-              ref={filesTabRef}
-              type="button"
-              role="tab"
-              id="session-sidebar-tab-files"
-              aria-selected={sidebarTab === "files"}
-              aria-controls="session-sidebar-panel-files"
-              tabIndex={sidebarTab === "files" ? 0 : -1}
-              title={changedFilesTitle}
-              className={`sidebar-tab${sidebarTab === "files" ? " is-selected" : ""}`}
-              onClick={() => switchTab("files")}
-              onKeyDown={handleTabKeyDown}
-            >
-              <FolderIcon size={13} className="sidebar-tab-icon" />
-              <span className="sidebar-tab-label">{t("sidebar.tabFiles")}</span>
-              {explorerCwd && changesCount > 0 && <span className="sidebar-tab-count" aria-hidden="true">{changesCount}</span>}
-            </button>
-          </div>
-        )}
+        <PiWebTitle onWidthChange={fitHeader} />
         <span className="sidebar-header-spacer" />
-        <button
-          type="button"
-          className="sidebar-new-button"
-          onClick={handleNewSession}
-          disabled={!selectedCwd}
-          title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
-        >
-          <PlusIcon size={12} />
-          <span className="sidebar-new-label">{t("sidebar.new")}</span>
-        </button>
         <button
           ref={searchButtonRef}
           type="button"
@@ -3334,6 +3286,56 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         </button>
       </div>
 
+      <div className="sidebar-new-row">
+        <button
+          type="button"
+          className="sidebar-new-button"
+          onClick={handleNewSession}
+          disabled={!selectedCwd}
+          title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
+        >
+          <PlusIcon size={14} />
+          <span className="sidebar-new-label">{t("sidebar.new")}</span>
+        </button>
+      </div>
+
+      {!stacked && (
+        <div className="sidebar-tabs-list" role="tablist" aria-orientation="vertical" aria-label={t("sidebar.tabsLabel")}>
+          <button
+            ref={sessionsTabRef}
+            type="button"
+            role="tab"
+            id="session-sidebar-tab-sessions"
+            aria-selected={sidebarTab === "sessions"}
+            aria-controls="session-sidebar-panel-sessions"
+            tabIndex={sidebarTab === "sessions" ? 0 : -1}
+            className={`sidebar-tab${sidebarTab === "sessions" ? " is-selected" : ""}`}
+            onClick={() => switchTab("sessions")}
+            onKeyDown={handleTabKeyDown}
+          >
+            <MessageIcon size={16} className="sidebar-tab-icon" />
+            <span className="sidebar-tab-label">{t("sidebar.tabSessions")}</span>
+          </button>
+          <button
+            ref={filesTabRef}
+            type="button"
+            role="tab"
+            id="session-sidebar-tab-files"
+            aria-selected={sidebarTab === "files"}
+            aria-controls="session-sidebar-panel-files"
+            tabIndex={sidebarTab === "files" ? 0 : -1}
+            title={changedFilesTitle}
+            className={`sidebar-tab${sidebarTab === "files" ? " is-selected" : ""}`}
+            onClick={() => switchTab("files")}
+            onKeyDown={handleTabKeyDown}
+          >
+            <FolderIcon size={16} className="sidebar-tab-icon" />
+            <span className="sidebar-tab-label">{t("sidebar.tabFiles")}</span>
+            {explorerCwd && changesCount > 0 && <span className="sidebar-tab-count" aria-hidden="true">{changesCount}</span>}
+          </button>
+        </div>
+      )}
+
       {/* Sessions: every project's sessions, or the archive. A tab's panel,
           or the top section, always shown, filling what the files leave. */}
       <div
@@ -3346,6 +3348,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         className="sidebar-panel sidebar-sessions-panel"
         onScrollCapture={rememberScroll}
       >
+        <div className="sidebar-section-header">
+          <span className="sidebar-section-label">{t("sidebar.workspaces")}</span>
+        </div>
         {sessionSearchOpen && (
           <div className="sidebar-search">
             <input

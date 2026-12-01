@@ -50,7 +50,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
         // of the bar (--top-bar-height), squeezing the tabs or clipping their tops (#1225).
         display: "flex",
         alignItems: "stretch",
-        background: "var(--bg-panel)",
+        background: "var(--bg)",
         overflowX: "auto",
         overflowY: "hidden",
         flexShrink: 0,

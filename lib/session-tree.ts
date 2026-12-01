@@ -42,7 +42,7 @@ export type SidebarRowKind =
  * pointer, the CSS tokens' query).
  */
 export const ROW_SIZES: Record<SidebarLayout, { regular: number; compact: number }> = {
-  desktop: { regular: 28, compact: 24 },
+  desktop: { regular: 32, compact: 28 },
   mobile: { regular: 44, compact: 36 },
 };
 
