@@ -640,6 +640,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const dataRef = useRef<SessionData | null>(null);
   const messagesRef = useRef<AgentMessage[]>([]);
   const entryIdsRef = useRef<string[]>([]);
+  // The server revision of the history window on screen: a cache restore or an
+  // applied read sets it. The view cache can hold a snapshot this chat never
+  // showed (a sidebar read-ahead landing after the chat mounted), so a read is
+  // compared against this, not against the cache.
+  const shownRevisionRef = useRef<{ sid: string; revision: string } | null>(null);
   const activeLeafIdRef = useRef<string | null>(null);
   const historyCursorRef = useRef<string | null>(null);
   const hasEarlierMessagesRef = useRef(false);
@@ -866,6 +871,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setHasEarlierMessages(false);
           setEarlierTurnCount(0);
           setError(null);
+          shownRevisionRef.current = null;
         }
         deleteSessionViewSnapshot(sid);
         return null;
@@ -876,16 +882,19 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if ((lastReadContextRef.current?.seq ?? 0) < readSeq) {
         lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       }
-      // Freshness check: when the disk snapshot is unchanged (same opaque
-      // revision), keep any history the user already paged in instead of
-      // collapsing back to the fresh 50-entry window. The state hooks then
-      // only need the server's tree/leaf/stats — never a history reset.
+      // Freshness check: when the window on screen has the disk's revision,
+      // keep any history the user already paged in instead of collapsing back
+      // to the fresh 50-entry window. The state hooks then only need the
+      // server's tree/leaf/stats — never a history reset.
       const cached = getSessionViewSnapshot(sid);
+      const shown = shownRevisionRef.current;
       const revisionUnchanged = Boolean(
         d.snapshotRevision
-        && cached?.revision === d.snapshotRevision
-        && cached.entryIds.length >= (d.context.entryIds ?? []).length,
+        && shown?.sid === sid
+        && shown.revision === d.snapshotRevision
+        && entryIdsRef.current.length >= (d.context.entryIds ?? []).length,
       );
+      shownRevisionRef.current = d.snapshotRevision ? { sid, revision: d.snapshotRevision } : null;
       const persistedMessages = revisionUnchanged ? messagesRef.current : d.context.messages;
       setData(revisionUnchanged
         ? {
@@ -3426,6 +3435,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const cached = getSessionViewSnapshot(session.id);
     if (!cached) return;
     restoredFromCacheRef.current = true;
+    shownRevisionRef.current = { sid: session.id, revision: cached.revision };
     setData({
       sessionId: session.id,
       filePath: "",
