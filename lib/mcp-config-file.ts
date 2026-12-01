@@ -170,24 +170,32 @@ export function insertMcpServerEntry(
   for (const [key, value] of entries) defineEntry(servers, key, value);
 }
 
+/** Strips a single leading UTF-8 BOM, matching the SDK's `stripBom()` (`utils/text.js`). */
+function stripBom(text: string): string {
+  return text.startsWith("\uFEFF") ? text.slice(1) : text;
+}
+
 /** The SDK's output for a document read from `originalText`: its first indentation, then a newline. */
 export function serializeMcpConfig(document: Record<string, unknown>, originalText: string | undefined): string {
-  const indent = (originalText && /^([ \t]+)\S/m.exec(originalText)?.[1]) || "  ";
+  const text = originalText === undefined ? undefined : stripBom(originalText);
+  const indent = (text && /^([ \t]+)\S/m.exec(text)?.[1]) || "  ";
   return `${JSON.stringify(document, null, indent)}\n`;
 }
 
 /**
  * The document the SDK's editors read: `{}` for a missing file, else the
- * parsed text, which must be an object whose `mcpServers` is an object when
- * present. No byte-order mark is stripped, as the SDK strips none. A syntax
- * error never quotes the file (`jsonErrorMessage()`), which may hold secrets.
+ * parsed text (with a leading UTF-8 BOM stripped, as the SDK's `editMcpServers()`
+ * strips it), which must be an object whose `mcpServers` is an object when
+ * present. A syntax error never quotes the file (`jsonErrorMessage()`), which
+ * may hold secrets.
  */
 export function parseMcpConfigDocument(text: string | undefined, path: string): Record<string, unknown> {
+  const source = text === undefined ? undefined : stripBom(text);
   let parsed: unknown;
   try {
-    parsed = text === undefined ? {} : JSON.parse(text);
+    parsed = source === undefined ? {} : JSON.parse(source);
   } catch (error) {
-    throw new McpConfigWriteError("unparsable", path, `${path}: ${jsonErrorMessage(error, text ?? "")}`);
+    throw new McpConfigWriteError("unparsable", path, `${path}: ${jsonErrorMessage(error, source ?? "")}`);
   }
   if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
     throw new McpConfigWriteError("invalid-shape", path, `${path}: expected an object with an "mcpServers" object`);
