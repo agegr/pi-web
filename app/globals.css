@@ -632,6 +632,22 @@ html.dark .web-login-error {
   cursor: not-allowed;
 }
 
+/* The reveal toggle sits beside the password field: a quiet icon button, not
+   the accent-filled submit. */
+.web-login-form .web-login-reveal {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.web-login-form .web-login-reveal:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 /* The terminal has its own light/dark choice (lib/terminal-theme.ts), apart
    from the app theme. Its backgrounds match the xterm palettes there. */
 .terminal-panel {
