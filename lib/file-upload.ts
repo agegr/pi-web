@@ -21,10 +21,11 @@ export function parseUploadConflictStrategy(value: string | null): UploadConflic
 /**
  * `.git` is never listed, so nothing the explorer shows is it or inside it.
  * Compared as a case-insensitive disk (macOS, Windows) and Windows' dropping
- * of trailing dots and spaces would: `.GIT` and `.git.` are the same folder there.
+ * of trailing dots, spaces, and NTFS stream/attribute suffixes would: `.GIT`,
+ * `.git.`, `.git::$INDEX_ALLOCATION`, and `.git::$DATA` name the same entry there.
  */
 export function isGitName(name: string): boolean {
-  return name.replace(/[. ]+$/, "").toLowerCase() === ".git";
+  return name.replace(/:.*$/, "").replace(/[. ]+$/, "").toLowerCase() === ".git";
 }
 
 function invalidNameError(name: string): string | null {
@@ -43,6 +44,9 @@ export function validateUploadFileNames(fileNames: string[]): string | null {
     if (invalid) return invalid;
     if (fileName.includes("/") || fileName.includes("\\") || path.basename(fileName) !== fileName) {
       return `File names must not contain a path: ${fileName}`;
+    }
+    if (process.platform === "win32" && fileName.includes(":")) {
+      return `Invalid file name: ${fileName}`;
     }
     if (seen.has(fileName)) return `Duplicate file name in upload: ${fileName}`;
     seen.add(fileName);
@@ -69,9 +73,11 @@ export function validateUploadPaths(paths: string[]): string | null {
     for (const segment of segments) {
       const invalid = invalidNameError(segment);
       if (invalid) return `${invalid} in ${uploadPath || "(empty)"}`;
-      // A drive (`C:`) or anything else the platform reads as more than a name.
-      if (path.basename(segment) !== segment) return `Invalid file name: ${segment} in ${uploadPath}`;
       if (isGitName(segment)) return `Cannot upload into .git: ${uploadPath}`;
+      // A drive (`C:`), NTFS stream (`name:stream`), or anything else the platform reads as more than a name.
+      if (path.basename(segment) !== segment || (process.platform === "win32" && segment.includes(":"))) {
+        return `Invalid file name: ${segment} in ${uploadPath}`;
+      }
     }
     if (seen.has(uploadPath)) return `Duplicate file name in upload: ${uploadPath}`;
     seen.add(uploadPath);

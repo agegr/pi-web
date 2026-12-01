@@ -86,9 +86,18 @@ test("refuses writes outside the roots and on the project folder", async () => {
 
   // A project folder nested in another (a worktree) is the sidebar's.
   fs.mkdirSync(path.join(root, "wt"));
+  fs.writeFileSync(path.join(root, "wt", "keep.txt"), "keep");
   globalThis.__piAllowedRootsCache.roots.add(path.join(root, "wt"));
   assert.equal((await call(path.join(root, "wt"), "delete")).status, 403);
-  assert.ok(fs.existsSync(path.join(root, "wt")));
+  if (process.platform === "win32") {
+    // NTFS `::$INDEX_ALLOCATION` resolves to the folder while keeping the suffix.
+    assert.equal((await call(path.join(root, "wt::$INDEX_ALLOCATION"), "delete")).status, 403);
+    assert.equal((await call(path.join(root, "wt:$I30:$INDEX_ALLOCATION"), "delete")).status, 403);
+    assert.equal((await call(path.join(root, "src::$INDEX_ALLOCATION"), "mkdir", { name: "x" })).status, 403);
+    assert.equal((await call(root, "mkdir", { name: "bad:stream" })).status, 400);
+    assert.equal((await call(path.join(root, "b.txt"), "move", { destination: root, name: "b.txt:hidden" })).status, 400);
+  }
+  assert.ok(fs.existsSync(path.join(root, "wt", "keep.txt")));
 });
 
 test("a link is deleted itself, not its target", async () => {
@@ -115,17 +124,21 @@ test(".git and anything in it are refused, in any case", async () => {
   const root = fixture();
   fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
   fs.writeFileSync(path.join(root, ".git", "HEAD"), "ref");
-  // `.GIT` and `.git.` are `.git` on a case-insensitive disk and on Windows.
-  for (const name of [".git", ".GIT", ".Git", ".git."]) {
+  // `.GIT`, `.git.`, and NTFS stream forms are `.git` on a case-insensitive disk and on Windows.
+  for (const name of [".git", ".GIT", ".Git", ".git.", ".git::$INDEX_ALLOCATION", ".git:$I30:$INDEX_ALLOCATION", ".git::$DATA"]) {
     assert.equal((await call(path.join(root, name), "delete")).status, 403, name);
     assert.equal((await call(root, "mkdir", { name })).status, 400, name);
     assert.equal((await call(path.join(root, "b.txt"), "move", { destination: root, name })).status, 400, name);
   }
   assert.equal((await call(path.join(root, ".git", "HEAD"), "delete")).status, 403);
   assert.equal((await call(path.join(root, ".GIT", "HEAD"), "delete")).status, 403);
+  assert.equal((await call(path.join(root, ".git::$INDEX_ALLOCATION", "HEAD"), "delete")).status, 403);
+  assert.equal((await call(path.join(root, ".git:$I30:$INDEX_ALLOCATION", "HEAD"), "delete")).status, 403);
   assert.equal((await call(path.join(root, ".git", "HEAD"), "move", { destination: root, name: "HEAD" })).status, 403);
   assert.equal((await call(path.join(root, "b.txt"), "move", { destination: path.join(root, ".git", "hooks"), name: "pre-commit" })).status, 403);
+  assert.equal((await call(path.join(root, "b.txt"), "move", { destination: path.join(root, ".git::$INDEX_ALLOCATION", "hooks"), name: "pre-commit" })).status, 403);
   assert.equal((await call(path.join(root, ".git"), "mkdir", { name: "x" })).status, 403);
+  assert.equal((await call(path.join(root, ".git::$INDEX_ALLOCATION"), "mkdir", { name: "x" })).status, 403);
   assert.equal(fs.readFileSync(path.join(root, ".git", "HEAD"), "utf8"), "ref");
   assert.equal(fs.existsSync(path.join(root, ".git", "hooks", "pre-commit")), false);
   assert.ok(fs.existsSync(path.join(root, "b.txt")));
