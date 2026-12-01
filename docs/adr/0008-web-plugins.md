@@ -2,8 +2,9 @@
 
 ## Status
 
-Proposed. If accepted, it replaces the "plugin or UI-slot system" example in
-CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
+Accepted and implemented. CONTRIBUTING's out-of-scope list now names "UI slots beyond
+an extension tool's web card" instead of "a plugin or UI-slot system". Maintainer notes
+are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations.md`.
 
 ## Context
 
@@ -38,6 +39,11 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
   state.
 - **The npm package ships a prebuilt `.next`.** A plugin cannot be compiled into
   the bundle. It has to load at run time.
+- **pi-web binds extensions in pi's RPC mode, and draws `custom()` anyway.**
+  pi's own RPC mode answers `custom()` with nothing, and pi's docs tell authors
+  to guard it with `ctx.mode === "tui"`. A card's extension guards on
+  `ctx.hasUI` instead, which is true in pi's TUI and in pi-web. Which mode pi-web
+  reports is a separate decision.
 - **Extensions must behave the same in the CLI** (AGENTS.md). No `ctx.ui.*`
   option, `extension_ui_request` field or tool-definition field may exist only for
   pi-web.
@@ -85,17 +91,20 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
 3. **pi decides where a card exists; pi-web keeps no plugin state.**
    - **Listening before load.** pi-web passes its own `createEventBus()` to each
      session's resource loader (`eventBus` in `DefaultResourceLoaderOptions`) and
-     subscribes before extensions load. Each session records its `tool-card`
-     registrations; a reload of its extensions clears and re-records them. The
-     first registration for a tool name wins; a later one is ignored and shown in
-     the Debug panel.
+     subscribes before extensions load. pi caches extension modules but runs their
+     factories on every load, so each session, and each reload, registers again.
+     The last registration for a tool wins: a reload sends the same one again, so
+     nothing has to be cleared.
    - **When a card is active.** A registration is resolved when it is used, not
      when it is sent. It is active only while the session has a tool of that name.
      Its `entry` resolves against that tool's own root, found from the tool's
      `sourceInfo` (`session.getAllTools()`):
-     - for a package, the package root (`DefaultPackageManager.resolve()`'s
-       `metadata.packageRoot`; missing sources skipped, never installed);
-     - otherwise, the directory of the extension file (`sourceInfo.path`).
+     - for a package, its `sourceInfo.baseDir`, which pi's package manager sets
+       to the package root;
+     - otherwise, the extension's own folder: `sourceInfo.path` when pi names a
+       directory, else that file's directory. Never pi's shared extensions folder
+       or the agent dir, which is what `baseDir` is for an auto-discovered
+       extension.
 
      The entry must stay inside that root, so a registration can never point at
      files outside the tool's own package or folder, and the card's route never
@@ -107,6 +116,10 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
      - Chat only
      - a side chat's tool allow-list
      - a subagent profile without the tool
+   - **A session read without a runtime** draws its past calls with the cards its
+     folder's last normal session loaded in this server process. After a restart,
+     nothing is remembered until a session starts there, and those calls show the
+     default card.
 
 4. **The browser half is a module written like a `ctx.ui.custom` factory.**
 
@@ -134,22 +147,26 @@ CONTRIBUTING's out-of-scope list with this ADR's narrower rule. Not implemented.
    - **Files.** `.js` and `.mjs` are served as they are. `.ts` gets its types
      stripped by Node's `module.stripTypeScriptTypes()` (erasable syntax only, the
      same rule as Node's type stripping; Node ≥ 22.19 is already required), cached
-     by modification time. Nothing is bundled: imports must be relative paths inside
-     the tool's root, and bare package imports do not resolve.
+     by modification time. The module is one self-contained file: the frame imports
+     it from a blob URL (point 5), so its imports do not resolve. Bundle a bigger
+     card first.
 
 5. **The module runs in a sandboxed iframe.**
-   - **The route.** pi-web serves the card's shell page and files from
-     `GET /api/web-plugins/<sessionId>/<toolName>/<path>`. It resolves the root by
-     point 3 for that session, serves only regular files inside it, and passes the
-     same web password check as every route.
-   - **The sandbox.** The frame is `sandbox="allow-scripts"` without
-     `allow-same-origin`. Its CSP has `default-src 'none'`, scripts only from the
-     card's route, styles from the route plus inline, images from `data:`, and
-     `connect-src 'none'`. It has no cookies, no `/api`, no network and no access
-     to the page.
-   - **The bridge.** The shell imports the module, applies the theme, and passes
-     messages both ways. pi-web accepts a message only from that frame
-     (`event.source`), as JSON under 64 KiB.
+   - **The route.** `GET /api/web-plugins?session=&cwd=` lists the session's card
+     tools, and `&tool=` returns one card's module. Both resolve by point 3, read
+     only a regular file inside the tool's real folder, start no session, and pass
+     the same web password check as every route.
+   - **The sandbox.** The shell is a `srcDoc` frame with `sandbox="allow-scripts"`
+     and without `allow-same-origin`, like the HTML preview. Its CSP has
+     `default-src 'none'`, inline and `blob:` scripts, inline styles, `data:` and
+     `blob:` images, and `connect-src 'none'`. It has no cookies, no `/api`, no
+     network and no access to the page.
+   - **The bridge.** The page fetches the module (same origin, so the password's
+     cookie goes with it) and posts it to the frame, which imports it from a blob
+     URL. An opaque-origin frame fetching a module URL itself would send no
+     cookie. The shell applies the theme and passes messages both ways. pi-web
+     accepts a message only from that frame (`event.source`), and an answer only
+     as JSON up to 64 KiB.
 
    A broken plugin breaks only its own card, and pi-web can refactor `MessageView`
    or `ChatWindow` without touching plugins.
@@ -225,12 +242,14 @@ it. pi-web's tests use a small fixture extension.
 - New code:
   - `lib/web-plugins.ts`: per-session registrations, root resolution from
     `sourceInfo`, type stripping
-  - `app/api/web-plugins/[...path]/route.ts`: the shell page and module files
+  - `lib/web-card-shell.ts`: the frame's shell page and its messages
+  - `app/api/web-plugins/route.ts`: the card list and module
   - the event bus, the two listeners, the claim, the answer command, replay and
     the card list in session state, all in `lib/rpc-manager.ts`
   - the claimed-request handling in `hooks/useAgentSession.ts`
-  - `components/PluginToolCard.tsx` (the frame and bridge) and its use in
-    `components/MessageView.tsx`
+  - `components/PluginToolCard.tsx` (the frame and bridge),
+    `components/web-card-context.ts` and `hooks/useWebCards.ts`, and their use in
+    `components/MessageView.tsx` and `components/ChatWindow.tsx`
   - a topic note in `docs/agents/`
 - What it does not solve: packaging and branding forks, and forks that change
   layout, sidebar or composer. Changes the CLI would also want still belong
@@ -239,13 +258,14 @@ it. pi-web's tests use a small fixture extension.
 
 ## Open questions
 
-- **A factory that awaits before it claims.** Should the claim also be honoured
-  while the component is being built, or must it stay strictly synchronous?
+- **A factory that awaits before it claims.** Version 1 honours only a claim from
+  the factory's synchronous part; a later one is ignored and the panel shows.
 - **iOS 16.2 Safari.** Check the iframe's height and focus with the on-screen
   keyboard.
-- **The composer while a claimed card waits.** Should it behave as it does beside
-  an open custom panel today, or should the card take focus and the composer stay
-  disabled until the answer?
+- **The composer while a claimed card waits.** Version 1 treats the request as open
+  extension UI, as beside a custom panel: the composer's menus hide and the card
+  takes focus, but the composer can still steer. Whether it should be disabled
+  until the answer is still open.
 - **The helper package.** Its name, and whether it lives in this repository.
 - **Upstream.** If pi gives tool definitions a frontend-neutral field for a web
   card, that field replaces the `tool-card` message. Propose it once version 1 has
