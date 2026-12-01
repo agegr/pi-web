@@ -98,6 +98,30 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       assert.equal(commands.slice(before).some(command => command.type === "abort"), false, "Dialog Esc must not abort the agent");
     }
 
+    // Esc outside an open extension UI stops nothing: in pi's TUI the UI holds the keys, so
+    // Esc never reaches the editor's interrupt. A long-lived panel (a game a command keeps
+    // open while the agent plays) must survive an Esc meant for something else.
+    {
+      const composer = await page.locator("textarea").last().elementHandle();
+      await page.mouse.move(0, 0);
+      await page.locator("[data-minimap-preview-box]").waitFor({ state: "hidden" });
+      await composer.fill("/e2e-dialog panel");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const panel = page.getByRole("dialog").filter({ hasText: "E2E panel" });
+      await panel.waitFor();
+      const before = commands.length;
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur());
+      await page.keyboard.press("Escape");
+      await composer.focus();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      assert.equal(commands.slice(before).some(command => command.type === "abort"), false, "Esc outside an extension UI must not stop the run");
+      assert.ok(await panel.isVisible(), "The panel stays open");
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      await panel.waitFor({ state: "hidden" });
+      await finish("panel", "closed");
+    }
+
     const timed = await start("timeout");
     const countdown = timed.getByText(/expires in \ds/);
     await countdown.waitFor();

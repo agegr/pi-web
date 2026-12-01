@@ -6,6 +6,10 @@ Accepted and implemented. CONTRIBUTING's out-of-scope list now names "UI slots b
 an extension tool's web card" instead of "a plugin or UI-slot system". Maintainer notes
 are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations.md`.
 
+Amended 2026-11-30: extensions are bound with `ctx.mode` `"tui"` (point 10,
+implemented). Cards outside a tool call are proposed, not implemented (see
+"Proposed: cards for long-lived UIs").
+
 ## Context
 
 - **Forks carry their changes in the core files.** On 2026-11-28, 58 of the 150
@@ -39,11 +43,12 @@ are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations
   state.
 - **The npm package ships a prebuilt `.next`.** A plugin cannot be compiled into
   the bundle. It has to load at run time.
-- **pi-web binds extensions in pi's RPC mode, and draws `custom()` anyway.**
-  pi's own RPC mode answers `custom()` with nothing, and pi's docs tell authors
-  to guard it with `ctx.mode === "tui"`. A card's extension guards on
-  `ctx.hasUI` instead, which is true in pi's TUI and in pi-web. Which mode pi-web
-  reports is a separate decision.
+- **pi-web told extensions it was pi's RPC mode.** It bound them with
+  `ctx.mode` `"rpc"`. pi's docs tell authors to guard `ctx.ui.custom()` with
+  `ctx.mode === "tui"`, because pi's own RPC mode answers `custom()` with
+  nothing. So an extension written to the docs never opened the component pi-web
+  can draw: 13 of pi's examples, `pi-dynamic-workflows` (#1551), and every card
+  this ADR describes, unless its author left the guard out.
 - **Extensions must behave the same in the CLI** (AGENTS.md). No `ctx.ui.*`
   option, `extension_ui_request` field or tool-definition field may exist only for
   pi-web.
@@ -209,6 +214,28 @@ are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations
    `pi-web/v2/...` channels. pi-web keeps v1 for at least one minor release and says
    so in the release notes.
 
+10. **Extensions are bound with `ctx.mode` `"tui"`.** `ctx.mode` answers "can I
+    draw a TUI component?", and in pi-web the answer is yes: `custom()` is drawn
+    in the extension panel and factory widgets are drawn from their lines. It
+    reverses the comment on #1551 that pi-web must not report a mode it is not in;
+    that comment assumed the cost would fall on extensions branching on the mode,
+    and checking them showed the reverse. What `"tui"` turns on, checked in the
+    browser:
+    - pi's own tic-tac-toe example, unchanged, plays several rounds through one
+      long-lived `custom()` (see "Proposed" below for its gaps).
+    - `/mcp login` opens pi's TUI sign-in view in the panel: its link opens,
+      pasting the redirect URL works, Esc cancels. A bare `/mcp` still opens
+      Settings › MCP.
+    - An extension that hands the terminal over (`tui.stop()`, a child with
+      inherited stdio, `tui.start()`: pi's `interactive-shell` example) gets a
+      `tui` whose `stop()` and `start()` throw a named error before it spawns
+      anything. `custom()` then resolves `undefined`, as pi's RPC mode does, and
+      the extension reports its own failure. One that spawns with inherited stdio
+      without `tui.stop()` would block the server; nothing can guard that.
+
+    Input events keep `source: "rpc"`: that field says where the text came from,
+    not what can be drawn.
+
 ## The example: `pi-ask-user`
 
 The first plugin is an `ask_user` tool, kept in its own package so pi-web still
@@ -239,6 +266,49 @@ to a repository of its own once the contract settles.
   wherever pi does not register the tool (disabled, untrusted, Chat only, side
   chat).
 
+## Proposed: cards for long-lived UIs
+
+Not implemented. Version 1 only replaces a tool call's card, but the panel already
+carries longer interactions, and a card should be able to take them over too.
+
+- **How pi extensions do several rounds.** pi's tic-tac-toe example opens one
+  `custom()` from a command and keeps it open. The component and the extension
+  share state in a closure. A key in `handleInput` calls back into the extension,
+  which sends `pi.sendMessage({ customType, … }, { triggerTurn: true })`. The
+  agent answers with tool calls that change that state and call
+  `tui.requestRender()`. `registerMessageRenderer` draws the turns in the
+  transcript, and `appendEntry` plus `session_start` rebuild the state after a
+  reload. All of this works in pi-web today, drawn as ANSI lines in the panel.
+- **The claim without a tool call.** `pi-web/v1/claim-ui` with
+  `{ entry, props, onMessage }` instead of `{ toolCallId }`, emitted from the
+  factory's synchronous part as in point 7. It maps onto the component pi already
+  asks the extension for:
+  - `props()` is the card's `render`. It returns a JSON snapshot of the state,
+    read when the extension calls `tui.requestRender()` and posted to the card as
+    `card.props`.
+  - `card.send(message)` is the card's `handleInput`. It reaches the extension's
+    `onMessage(message)`, which does what the component's keys do, such as
+    `pi.sendMessage(…, { triggerTurn: true })`.
+  - `card.done(value)` and `card.cancel()` are the factory's `done`, as in
+    version 1.
+  - `entry` resolves against the claiming extension's own folder, by point 3's
+    rule.
+- **Placement from pi's own options.** A `custom()` with `overlay: true` and an
+  `overlayOptions.anchor` on the right (`right-center`, `top-right`,
+  `bottom-right`) opens as a tab in the right panel, beside files, terminal and
+  agents, so the chat stays usable while it is open. Any other request takes the
+  extension panel's place above the composer. `onHandle`'s `hide`, `focus` and
+  `unfocus` show, select and leave that tab.
+- **Gaps, seen with tic-tac-toe:**
+  - fixed: an Esc outside an open extension UI stopped the run;
+  - Stop cancels every open custom UI, so a long-lived one closes with an error
+    notice;
+  - the session shows awaiting input while the agent is playing its turn, since
+    the open `custom()` counts as a question to the person.
+- **What it changes in this ADR.** Point 8's "panels or tabs" becomes one tab,
+  opened only by an extension's own `custom()`. CONTRIBUTING's out-of-scope line
+  names UI slots beyond an extension's claimed `custom()`.
+
 ## Consequences
 
 - CONTRIBUTING: the "plugin or UI-slot system" example becomes "UI slots beyond
@@ -263,13 +333,16 @@ to a repository of its own once the contract settles.
 
 ## Open questions
 
+- **`ctx.mode` and output.** A `"tui"` extension may write to `process.stdout`
+  expecting a terminal. Nothing found does so outside a terminal handover, which
+  now fails by name (point 10).
 - **A factory that awaits before it claims.** Version 1 honours only a claim from
   the factory's synchronous part; a later one is ignored and the panel shows.
 - **iOS 16.2 Safari.** Check the iframe's height and focus with the on-screen
   keyboard.
-- **The composer while a claimed card waits.** Version 1 treats the request as open
-  extension UI, as beside a custom panel: the composer's menus hide and the card
-  takes focus, but the composer can still steer. Whether it should be disabled
+- **The composer while a claimed card waits.** The card takes focus, and an Esc
+  outside it stops nothing, as beside a custom panel; the composer keeps its menus
+  and can still steer. Whether it should be disabled
   until the answer is still open.
 - **The helper package.** Its name, and whether it lives in this repository.
 - **Upstream.** If pi gives tool definitions a frontend-neutral field for a web
