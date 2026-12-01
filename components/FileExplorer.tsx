@@ -22,13 +22,14 @@ import {
   summarizeNames,
   uploadFiles,
   uploadTopEntries,
-  uploadTotalBytes,
+  multipartUploadBytes,
   type CollectedUpload,
   type DroppedItem,
   type UploadConflictStrategy,
   type UploadItem,
   type UploadResponse,
 } from "@/lib/file-upload-client";
+import { savedUploadId } from "@/lib/resumable-upload-client";
 import { formatImageBytes } from "@/lib/model-image-limits";
 import { buildSearchTree, type SearchTreeNode } from "@/lib/search-tree";
 import type { FileTreeHiddenReason } from "@/lib/file-tree-visibility";
@@ -1191,7 +1192,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     if (skipped.length > 0) parts.push(t("files.skippedCount", { count: skipped.length }));
     if (errors.length > 0) {
       const failures = summarizeNames(
-        errors.map((item) => (item.error ? `${item.name} (${item.error})` : item.name)),
+        errors.map((item) => {
+          const reason = item.canResume ? t("files.uploadInterrupted") : item.error;
+          return reason ? `${item.name} (${reason})` : item.name;
+        }),
         (count) => t("files.moreNames", { count }),
       );
       parts.push(`${t("files.failedCount", { count: errors.length })}: ${failures}`);
@@ -1226,7 +1230,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     try {
       const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress);
       if (status === 409 && data.conflicts?.length) {
-        askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
+        const handled = new Set([...(data.uploaded ?? []), ...(data.skipped ?? []), ...(data.errors ?? []).map((item) => item.name)]);
+        if (handled.size) applyUploadResult(data, directory, []);
+        askConflictRef.current({ directory, items: items.filter((item) => !handled.has(item.path)), conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
         return;
       }
       if (status < 200 || status >= 300) {
@@ -1274,7 +1280,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         if (notes.length > 0) notify({ message: notes.join(" · ") });
         return;
       }
-      const total = uploadTotalBytes(items);
+      const total = multipartUploadBytes(items);
       if (total > MAX_UPLOAD_TOTAL_BYTES) {
         notify({
           message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }),
@@ -1295,8 +1301,15 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       if (!res.ok) throw new Error(data.error ?? `Upload check failed (HTTP ${res.status})`);
 
       if (data.conflicts?.length) {
-        askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
-        return;
+        // A file already published by an interrupted upload can have a saved
+        // receipt. Recover it with the original no-overwrite policy. If any
+        // other path conflicts, show every affected name in the usual prompt.
+        const pending = new Set(items.filter((item) => savedUploadId(directory, item.file, "error")).map((item) => item.path));
+        const canRecover = items.every((item) => item.path === item.file.name) && data.conflicts.every((name) => pending.has(name));
+        if (!canRecover) {
+          askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
+          return;
+        }
       }
 
       await performUpload(items, "error", directory, notes);

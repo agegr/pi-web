@@ -125,3 +125,22 @@ test("a drop over the upload limit is refused before anything is sent (#1786)", 
   assert.deepEqual(calls.uploads, []);
   assert.deepEqual(calls.notices, [["error", 'files.uploadTooLarge {"size":"101 MiB","limit":"100 MiB"}']]);
 });
+
+test("a standalone chat attachment over the multipart limit still takes the file upload path", async () => {
+  const large = new File([], "archive.bin");
+  Object.defineProperty(large, "size", { value: 101 * 1024 * 1024 });
+  const calls = await attach([large], { response: { status: 200, data: { uploaded: ["archive.bin"] } } });
+  assert.deepEqual(calls.uploads, [["/project", ["archive.bin"], "skip"]]);
+  assert.deepEqual(calls.mentions, ["@archive.bin "]);
+});
+
+test("only an interrupted file with a saved checkpoint gets the reselect hint", async () => {
+  const calls = await attach([report, log], { response: {
+    status: 207,
+    data: { errors: [
+      { name: "report.pdf", error: "Failed to fetch", canResume: true },
+      { name: "server.log", error: "Disk full" },
+    ] },
+  } });
+  assert.deepEqual(calls.notices, [["error", 'chat.dropFailed {"message":"report.pdf: files.uploadInterrupted, server.log: Disk full"}']]);
+});

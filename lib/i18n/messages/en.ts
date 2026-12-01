@@ -723,6 +723,7 @@ export const enLocale: LocalePlugin = {
     "files.conflictSummary": "{count} file{countSuffix} already exist: {files}",
     "files.cannotReplace": "Cannot replace: {files}",
     "files.folderEmpty": "Nothing to upload in {names}",
+    "files.uploadInterrupted": "Connection interrupted. Select the same file again in this tab to resume.",
     "files.uploadTooLarge": "Uploads must total {limit} or less; this one is {size}. Send a folder this size with scp or the terminal.",
     "files.moreNames": "+{count} more",
     "files.replace": "Replace",

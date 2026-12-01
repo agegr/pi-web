@@ -723,6 +723,7 @@ export const koLocale: LocalePlugin = {
     "files.conflictSummary": "이미 같은 이름의 파일 {count}개가 있습니다: {files}",
     "files.cannotReplace": "덮어쓸 수 없음: {files}",
     "files.folderEmpty": "{names} 안에 업로드할 파일이 없습니다",
+    "files.uploadInterrupted": "연결이 끊겼습니다. 이 탭에서 같은 파일을 다시 선택하면 업로드를 이어갈 수 있습니다.",
     "files.uploadTooLarge": "한 번에 최대 {limit}까지만 업로드할 수 있습니다(현재 {size}). 대용량 폴더는 scp나 터미널을 이용하세요.",
     "files.moreNames": "외 {count}개",
     "files.replace": "덮어쓰기",

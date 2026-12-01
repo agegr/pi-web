@@ -723,6 +723,7 @@ export const zhCNLocale: LocalePlugin = {
     "files.conflictSummary": "已有 {count} 个文件：{files}",
     "files.cannotReplace": "无法替换：{files}",
     "files.folderEmpty": "{names} 中没有可上传的文件",
+    "files.uploadInterrupted": "连接中断。在此标签页重新选择同一文件即可续传。",
     "files.uploadTooLarge": "一次上传总计不能超过 {limit}，这次是 {size}。这么大的文件夹请用 scp 或终端传送。",
     "files.moreNames": "等另外 {count} 项",
     "files.replace": "替换",

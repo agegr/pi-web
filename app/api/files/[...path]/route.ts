@@ -29,6 +29,7 @@ import {
   replaceUploadFile,
   validateUploadPaths,
 } from "@/lib/file-upload";
+import { handleChunkedUpload } from "@/lib/chunked-upload";
 import { parseFormDataWithinLimit, RequestBodyTooLargeError } from "@/lib/bounded-form-data";
 import { filePathFromApiSegments, samePath } from "@/lib/paths";
 import { hasParentDirectorySegment } from "@/lib/path-security";
@@ -184,6 +185,9 @@ export async function POST(
     const uploadDirectory = await getUploadDirectory(segments);
     if ("response" in uploadDirectory) return uploadDirectory.response;
     const { directory } = uploadDirectory;
+    if (["upload-start", "upload-status", "upload-chunk", "upload-finish", "upload-cancel"].includes(type)) {
+      return handleChunkedUpload(request, directory, type);
+    }
 
     // Each file's path is relative to the upload folder: its name, or
     // `folder/sub/name` for a file of an uploaded folder.

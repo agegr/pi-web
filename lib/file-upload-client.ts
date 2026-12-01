@@ -1,4 +1,6 @@
 import { buildAtMentionsText } from "./file-fuzzy";
+import { UPLOAD_CHUNK_BYTES } from "./file-upload-shared";
+import { uploadLargeFile } from "./resumable-upload-client";
 import { encodeFilePathForApi } from "./file-paths";
 
 /** Browser side of `POST /api/files/[...path]?type=upload`; mirrors `lib/file-upload.ts`. */
@@ -7,6 +9,7 @@ export type UploadConflictStrategy = "error" | "overwrite" | "skip";
 export interface UploadError {
   name: string;
   error: string;
+  canResume?: boolean;
 }
 
 export interface UploadResponse {
@@ -27,11 +30,17 @@ export interface UploadItem {
   path: string;
 }
 
-/** What one upload may total, checked here before anything is sent; the server checks it too. */
+/** File content allowed in the multipart portion of a selection. */
 export const MAX_UPLOAD_TOTAL_BYTES = 100 * 1024 * 1024;
 
-export function uploadTotalBytes(items: readonly UploadItem[]): number {
-  return items.reduce((total, item) => total + item.file.size, 0);
+function multipartItems(items: readonly UploadItem[]): readonly UploadItem[] {
+  // A folder drop, including anything dropped next to it, is one multipart upload.
+  if (items.some((item) => item.path !== item.file.name)) return items;
+  return items.filter((item) => item.file.size <= UPLOAD_CHUNK_BYTES);
+}
+
+export function multipartUploadBytes(items: readonly UploadItem[]): number {
+  return multipartItems(items).reduce((total, item) => total + item.file.size, 0);
 }
 
 /** Files written under their own names. */
@@ -67,8 +76,51 @@ export function pickedFolderItems(files: readonly File[]): UploadItem[] {
  * @param onProgress Upload progress in percent, when the browser reports it
  * @returns The HTTP status and the parsed response body
  */
-export function uploadFiles(
+export async function uploadFiles(
   targetDirectory: string,
+  items: readonly UploadItem[],
+  strategy: UploadConflictStrategy,
+  onProgress?: (progress: number) => void,
+): Promise<{ status: number; data: UploadResponse }> {
+  const url = `/api/files/${encodeFilePathForApi(targetDirectory)}`;
+  const multipart = multipartItems(items);
+  if (multipart.length === items.length) return uploadMultipart(url, items, strategy, onProgress);
+  const large = items.filter((item) => item.file.size > UPLOAD_CHUNK_BYTES);
+  // A split selection must still reject duplicate names before writing any files.
+  const names = new Set<string>();
+  for (const { path } of items) {
+    if (names.has(path)) return { status: 400, data: { error: `Duplicate file name in upload: ${path}` } };
+    names.add(path);
+  }
+  const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
+  let completed = 0;
+  const progress = (bytes: number) => onProgress?.(Math.min(99, Math.floor(100 * (completed + bytes) / totalBytes)));
+  const uploaded: string[] = [];
+  const skipped: string[] = [];
+  const errors: UploadError[] = [];
+  const groups = [...(multipart.length ? [multipart] : []), ...large.map((item) => [item])];
+  for (const group of groups) {
+    const bytes = group.reduce((sum, item) => sum + item.file.size, 0);
+    try {
+      const { status, data } = group === multipart
+        ? await uploadMultipart(url, group, strategy, (percent) => progress(bytes * percent / 100))
+        : await uploadLargeFile(targetDirectory, group[0].file, strategy, progress);
+      if (status === 409 && data.conflicts?.length) return { status, data: { ...data, uploaded, skipped, errors } };
+      if (status < 200 || status >= 300) throw new Error(data.error ?? `Upload failed (HTTP ${status})`);
+      uploaded.push(...data.uploaded ?? []);
+      skipped.push(...data.skipped ?? []);
+      errors.push(...data.errors ?? []);
+    } catch (error) {
+      for (const item of group) errors.push({ name: item.path, error: error instanceof Error ? error.message : String(error) });
+    }
+    completed += bytes;
+  }
+  onProgress?.(100);
+  return { status: errors.length ? 207 : 200, data: { uploaded, skipped, errors } };
+}
+
+function uploadMultipart(
+  url: string,
   items: readonly UploadItem[],
   strategy: UploadConflictStrategy,
   onProgress?: (progress: number) => void,
@@ -81,7 +133,7 @@ export function uploadFiles(
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
-      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}`,
+      `${url}?type=upload&conflict=${strategy}`,
     );
     xhr.upload.onprogress = (event) => {
       if (onProgress && event.lengthComputable && event.total > 0) {

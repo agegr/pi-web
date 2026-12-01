@@ -14,7 +14,7 @@ import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBl
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import { collectDroppedItems, dropMentionText, MAX_UPLOAD_TOTAL_BYTES, splitDroppedItems, summarizeNames, uploadFiles, uploadTotalBytes, type DroppedItem } from "@/lib/file-upload-client";
+import { collectDroppedItems, dropMentionText, MAX_UPLOAD_TOTAL_BYTES, splitDroppedItems, summarizeNames, uploadFiles, multipartUploadBytes, type DroppedItem } from "@/lib/file-upload-client";
 import { formatImageBytes } from "@/lib/model-image-limits";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
@@ -694,7 +694,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       }
       if (empty.length > 0) addNotice({ type: "warning", message: t("files.folderEmpty", { names: empty.join(", ") }) });
       if (items.length === 0) return;
-      const total = uploadTotalBytes(items);
+      const total = multipartUploadBytes(items);
       if (total > MAX_UPLOAD_TOTAL_BYTES) {
         addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
         return;
@@ -714,7 +714,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       }
       const errors = data.errors ?? [];
       if (errors.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(errors.map((failure) => `${failure.name}: ${failure.error}`)) }) });
+        const failures = errors.map((failure) => {
+          const reason = failure.canResume ? t("files.uploadInterrupted") : failure.error;
+          return `${failure.name}: ${reason}`;
+        });
+        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(failures) }) });
       }
     } catch (uploadError) {
       addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });

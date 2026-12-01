@@ -723,6 +723,7 @@ export const zhTWLocale: LocalePlugin = {
     "files.conflictSummary": "{count} 個檔案已存在：{files}",
     "files.cannotReplace": "無法取代：{files}",
     "files.folderEmpty": "{names} 中沒有可上傳的檔案",
+    "files.uploadInterrupted": "連線中斷。在此分頁重新選取同一個檔案即可續傳。",
     "files.uploadTooLarge": "一次上傳總計不能超過 {limit}，這次是 {size}。這麼大的資料夾請用 scp 或終端機傳送。",
     "files.moreNames": "等另外 {count} 項",
     "files.replace": "取代",
