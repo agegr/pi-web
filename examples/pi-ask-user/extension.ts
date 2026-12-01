@@ -50,9 +50,7 @@ export default function askUser(pi: ExtensionAPI) {
       const questions: Question[] = params.questions;
       const problem = questionsProblem(questions);
       if (problem) throw new Error(problem);
-      // Pi Web binds extensions in RPC mode and draws custom() itself, so the guard is a UI,
-      // not ctx.mode "tui". pi's own RPC mode draws none: custom() gives undefined, a decline.
-      if (!ctx.hasUI) {
+      if (ctx.mode !== "tui") {
         return { content: [{ type: "text", text: "Questions need an interactive session." }], details: { questions, answers: null } };
       }
 

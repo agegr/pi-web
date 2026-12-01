@@ -60,8 +60,8 @@ A pi extension can draw one of its tools in Pi Web's own controls instead of
 the terminal panel its `ctx.ui.custom` component shows there ([ADR
 0008](adr/0008-web-plugins.md)). The extension stays an ordinary pi extension:
 the pi CLI loads the same file and ignores both messages below. Pi Web binds
-extensions in pi's RPC mode but draws `custom()`, so guard it with `ctx.hasUI`
-rather than the `ctx.mode === "tui"` pi's docs recommend, which Pi Web fails.
+extensions with `ctx.mode` `"tui"`, so the guard pi's docs recommend before
+`custom()` (`if (ctx.mode !== "tui") …`) lets it through.
 
 ```js
 export default function (pi) {
