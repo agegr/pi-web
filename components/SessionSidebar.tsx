@@ -31,6 +31,7 @@ import {
   startOfLocalDay,
   type RecentListInput,
   type RecentSection,
+  type RecentSort,
   type SidebarListMode,
   type SidebarProject,
   type SidebarRow,
@@ -44,6 +45,7 @@ import {
   loadNonGitCwds,
   loadPinnedCollapsed,
   loadRecentCollapsed,
+  loadRecentSort,
   loadShowIgnoredFiles,
   loadSidebarTab,
   rememberCwdGitStatus,
@@ -53,6 +55,7 @@ import {
   saveListMode,
   savePinnedCollapsed,
   saveRecentCollapsed,
+  saveRecentSort,
   saveShowIgnoredFiles,
   saveSidebarTab,
   type SidebarTab,
@@ -114,6 +117,7 @@ import { FileExplorer, type FileExplorerHandle, type FileExplorerToast } from ".
 import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
 import { SessionSearch } from "./SessionSearch";
+import { SidebarTimeSort } from "./SidebarTimeSort";
 import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
@@ -122,7 +126,6 @@ import {
   ChangesIcon,
   CheckIcon,
   ChevronIcon,
-  ClockIcon,
   DotIcon,
   DotOutlineIcon,
   EyeIcon,
@@ -686,6 +689,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
   const [listMode, setListMode] = useState<SidebarListMode>("projects");
+  const [recentSort, setRecentSort] = useState<RecentSort>("activity");
   const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>([]);
   // True once the mount effect below has put the browser's folds back: set
   // in the same batch, so a render that has it has them too.
@@ -929,6 +933,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     if (Object.keys(groups).length > 0) setGroupExpansion(groups);
     if (loadPinnedCollapsed()) setPinnedCollapsed(true);
     if (loadListMode() === "recent") setListMode("recent");
+    setRecentSort(loadRecentSort());
     const recentFolds = loadRecentCollapsed();
     if (recentFolds.length > 0) setRecentCollapsed(recentFolds);
     const archiveFolds = loadArchiveCollapsed();
@@ -1733,8 +1738,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The recent list: the viewer's day and the folded date sections.
   const today = useLocalDayStart();
   const recentList = useMemo<RecentListInput>(
-    () => ({ today, collapsed: new Set(recentCollapsed) }),
-    [today, recentCollapsed],
+    () => ({ today, collapsed: new Set(recentCollapsed), sort: recentSort }),
+    [today, recentCollapsed, recentSort],
   );
   const model = useMemo(() => buildSessionTree({
     sessions: allSessions,
@@ -2663,10 +2668,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // the row's widths never change with the view: on the files tab or over
   // the archive view it shows the session list, as the recent one (as the
   // search opens the sessions' where the files have none to offer).
-  const handleToggleListMode = () => {
-    const listInView = (stacked || sidebarTab === "sessions") && !archiveView;
-    const next: SidebarListMode = listInView && listMode === "recent" ? "projects" : "recent";
-    if (!listInView) {
+  const showListMode = (next: SidebarListMode) => {
+    if (!(stacked || sidebarTab === "sessions") || archiveView) {
       switchTab("sessions");
       if (archiveView) setArchiveView(false);
     }
@@ -3341,16 +3344,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         >
           <SearchIcon size={16} />
         </button>
-        <button
-          type="button"
-          className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
-          aria-pressed={listModePressed}
-          aria-label={t("sidebar.listRecent")}
-          title={t("sidebar.listRecent")}
-          onClick={handleToggleListMode}
-        >
-          <ClockIcon size={15} />
-        </button>
+        <SidebarTimeSort
+          pressed={listModePressed} sort={recentSort} sheet={isMobile} allowHover={menu === null}
+          onToggle={() => showListMode(listModePressed ? "projects" : "recent")}
+          onSort={(sort) => {
+            setRecentSort(sort);
+            saveRecentSort(sort);
+            showListMode("recent");
+          }}
+        />
       </div>
 
       {/* Sessions: every project's sessions, or the archive. A tab's panel,

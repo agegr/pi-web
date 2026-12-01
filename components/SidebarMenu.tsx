@@ -132,6 +132,8 @@ export interface SidebarMenuProps {
   classic?: boolean;
   /** Shown after the items, outside the list (a classic worktree menu's "New worktree…" form). */
   footer?: ReactNode;
+  /** A hover preview must not move keyboard focus away from, for example, the composer. */
+  focusOnOpen?: boolean;
   /** Focus goes into the menu again whenever this changes (a body swapped in or out). */
   focusKey?: string;
 }
@@ -586,6 +588,7 @@ export function SidebarMenu({
   width,
   classic = false,
   footer,
+  focusOnOpen = true,
   focusKey = "",
 }: SidebarMenuProps) {
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -665,22 +668,22 @@ export function SidebarMenu({
   const openedRef = useRef(false);
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!visible || !surface) {
-      // Closed: the next run is an opening again.
+    if (!visible || !surface || !focusOnOpen) {
+      // Closed or only previewed: the next deliberate opening takes focus.
       openedRef.current = false;
       return;
     }
     const opening = !openedRef.current;
     openedRef.current = true;
     (opening ? initialFocusTarget(surface) : menuBodyFocusTarget(surface))?.focus({ preventScroll: true });
-  }, [visible, sheet, custom, focusKey]);
+  }, [visible, sheet, custom, focusKey, focusOnOpen]);
 
   // On close, focus returns to the opener unless the user put it elsewhere.
   // The opener is taken now, as the menu opens: the parent closes it by
   // dropping its state, `returnFocusTo` included, before this cleanup runs.
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!visible || !surface) return;
+    if (!visible || !surface || !focusOnOpen) return;
     const opener = returnFocusToRef.current;
     return () => {
       const active = document.activeElement;
@@ -693,7 +696,7 @@ export function SidebarMenu({
       // takes focus, as if it had never been hidden.
       if (opener && target !== opener && isRendered(opener)) opener.focus({ preventScroll: true });
     };
-  }, [visible, sheet]);
+  }, [visible, sheet, focusOnOpen]);
 
   // Keys, in the capture phase on `document`: they reach the menu before any
   // bubble-phase listener, including the window-level Escape that stops a
@@ -720,7 +723,7 @@ export function SidebarMenu({
       const target = event.target instanceof Element ? event.target : null;
       const inside = target !== null && surface.contains(target);
       const onPage = target === null || target === document.body || target === document.documentElement;
-      if (!inside && !onPage) return;
+      if (!inside && (!onPage || !focusOnOpen)) return;
       if (event.key === "Tab") {
         // No focus trap: Tab out of the menu closes it, and focus goes on from the opener.
         if (!inside || tabLeavesSurface(surface, target as Element, event.shiftKey)) onCloseRef.current("outside");
@@ -752,7 +755,7 @@ export function SidebarMenu({
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [visible, custom]);
+  }, [visible, custom, focusOnOpen]);
 
   // A press anywhere else closes a desktop menu and goes on to whatever it was
   // on (another row is selected by the same click). The sheet's backdrop

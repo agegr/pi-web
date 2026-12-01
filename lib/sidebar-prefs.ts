@@ -1,5 +1,5 @@
 import { getBrowserStorage } from "./browser-storage";
-import { RECENT_SECTIONS, type RecentSection, type SidebarListMode } from "./session-tree";
+import { RECENT_SECTIONS, type RecentSection, type RecentSort, type SidebarListMode } from "./session-tree";
 
 /**
  * Per-browser sidebar preferences: the active tab (sessions or files), the
@@ -25,6 +25,7 @@ const LEGACY_GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups";
 const ARCHIVE_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-archive-collapsed";
 const PINNED_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-pins-collapsed";
 const LIST_MODE_STORAGE_KEY = "pi-web:sidebar-list-mode";
+const RECENT_SORT_STORAGE_KEY = "pi-web:sidebar-recent-sort";
 const RECENT_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-recent-collapsed";
 const SHOW_IGNORED_FILES_STORAGE_KEY = "pi-web:sidebar-files-show-ignored";
 const FILES_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-files-collapsed";
@@ -197,6 +198,23 @@ export function saveListMode(mode: SidebarListMode, storage: StorageLike | null 
   if (!storage) return;
   try {
     storage.setItem(LIST_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Persistence is best-effort.
+  }
+}
+
+/** Remember the date used for sorting independently of switching back to project groups. */
+export function loadRecentSort(storage: StorageLike | null = getBrowserStorage()): RecentSort {
+  try {
+    return storage?.getItem(RECENT_SORT_STORAGE_KEY) === "created" ? "created" : "activity";
+  } catch {
+    return "activity";
+  }
+}
+
+export function saveRecentSort(sort: RecentSort, storage: StorageLike | null = getBrowserStorage()): void {
+  try {
+    storage?.setItem(RECENT_SORT_STORAGE_KEY, sort);
   } catch {
     // Persistence is best-effort.
   }
