@@ -340,9 +340,9 @@ carries longer interactions, and a card should be able to take them over too.
   the factory's synchronous part; a later one is ignored and the panel shows.
 - **iOS 16.2 Safari.** Check the iframe's height and focus with the on-screen
   keyboard.
-- **The composer while a claimed card waits.** Version 1 treats the request as open
-  extension UI, as beside a custom panel: the composer's menus hide and the card
-  takes focus, but the composer can still steer. Whether it should be disabled
+- **The composer while a claimed card waits.** The card takes focus, and an Esc
+  outside it stops nothing, as beside a custom panel; the composer keeps its menus
+  and can still steer. Whether it should be disabled
   until the answer is still open.
 - **The helper package.** Its name, and whether it lives in this repository.
 - **Upstream.** If pi gives tool definitions a frontend-neutral field for a web
