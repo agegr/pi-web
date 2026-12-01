@@ -299,9 +299,10 @@ carries longer interactions, and a card should be able to take them over too.
   agents, so the chat stays usable while it is open. Any other request takes the
   extension panel's place above the composer. `onHandle`'s `hide`, `focus` and
   `unfocus` show, select and leave that tab.
-- **Gaps to fix first, seen with tic-tac-toe:**
-  - the global Esc stops the run, and Stop cancels every open custom UI, so a
-    long-lived one closes with an error notice;
+- **Gaps, seen with tic-tac-toe:**
+  - fixed: an Esc outside an open extension UI stopped the run;
+  - Stop cancels every open custom UI, so a long-lived one closes with an error
+    notice;
   - the session shows awaiting input while the agent is playing its turn, since
     the open `custom()` counts as a question to the person.
 - **What it changes in this ADR.** Point 8's "panels or tabs" becomes one tab,

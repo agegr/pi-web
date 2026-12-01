@@ -114,7 +114,8 @@ interface Props {
   /**
    * An extension's dialog or panel is open over the chat. Its layer sits under the composer's
    * menus, so the history, `/` and `@` menus hide meanwhile and come back once it closes: typing
-   * `/` in a fresh composer is what shows a dialog session_start asks (#1678).
+   * `/` in a fresh composer is what shows a dialog session_start asks (#1678). Esc does not stop
+   * the run meanwhile: as in pi's TUI, where the extension's UI holds the keys, Esc is that UI's.
    */
   extensionUiOpen?: boolean;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
@@ -2177,8 +2178,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         return;
       }
 
-      // Esc stops the agent when no slash/@/history menu or IME composition is active.
-      if (e.key === "Escape" && !isComposing && isStreaming && onAbort) {
+      // Esc stops the agent when no slash/@/history menu, IME composition or extension UI is open.
+      if (e.key === "Escape" && !isComposing && isStreaming && onAbort && !extensionUiOpen) {
         e.preventDefault();
         onAbort();
         return;
