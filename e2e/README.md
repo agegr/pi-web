@@ -48,7 +48,8 @@ Coverage:
   creates, copies or prompts a session; a missing session's link selects none
   in a fresh profile; a keyboard Fork puts focus on the copy row's link.
 - Project groups offer Open in new tab (`project-navigation.mjs`, desktop
-  and mobile Chromium): the current linked worktree, another project's root,
+  and mobile Chromium): the current project's root (from a session in its
+  linked worktree), another project's root,
   and a pinned project without sessions open as fresh composers. Reload keeps
   that destination, not a remembered session. The original tab keeps its
   session, directory, draft, files and group expansion; + still opens in the
@@ -75,6 +76,12 @@ Coverage:
   with Fork into another folder…; the directory picker's choice forks it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px).
+- From a session in a removed `<repo>-worktrees/` worktree, New, the
+  project's "+" and Ctrl+Alt+N open a fresh composer in the repository's
+  root, with its branch shown above the composer; from a session whose
+  project folder is gone, New opens "Select directory": Cancel keeps the
+  session, and a chosen folder gets the composer. No session is created
+  (`missing-cwd-new-session.mjs`, 1280 and 390px).
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.

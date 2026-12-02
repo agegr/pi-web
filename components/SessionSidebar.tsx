@@ -71,6 +71,7 @@ import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import {
   mergeProjectChoices,
   newSessionContextKey,
+  newSessionFolderExists,
   newSessionTargetForProject,
   projectForCwd,
   withProjectAlias,
@@ -289,6 +290,8 @@ interface Props {
 export interface SessionSidebarControl {
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
+  /** The header's New (Ctrl+Alt+N): a new session in the current project's root, or the folder picker when it is gone. */
+  startNewSession(): void;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -1630,8 +1633,37 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     return true;
   };
 
+  // New, a group's + and Ctrl+Alt+N start in a project's root, checked when
+  // pressed: the list may predate its removal. A root that is gone opens the
+  // folder picker instead; the folder chosen there gets the session, and
+  // Cancel leaves everything as it was. The latest press wins.
+  const newSessionCheckRef = useRef(0);
+  const startNewSessionInProject = useCallback(async (target: NewSessionTarget) => {
+    const check = ++newSessionCheckRef.current;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const exists = await newSessionFolderExists(target.cwd);
+    if (check !== newSessionCheckRef.current) return;
+    if (exists) {
+      startNewSessionInRef.current(target);
+      return;
+    }
+    folderPickRef.current = (picked) => startNewSessionInRef.current(picked);
+    folderReturnFocusRef.current = opener;
+    setCustomPathError(null);
+    setCustomPathOpen("new-session");
+  }, []);
+
+  // Header "+" and Ctrl+Alt+N: a new session in the current project's root.
+  const handleNewSession = useCallback(() => {
+    if (!selectedProject) return;
+    void startNewSessionInProject(newSessionTargetForProject(selectedProject));
+  }, [selectedProject, startNewSessionInProject]);
+  const handleNewSessionRef = useRef(handleNewSession);
+  handleNewSessionRef.current = handleNewSession;
+
   useImperativeHandle(controlRef, () => ({
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
+    startNewSession: () => handleNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
@@ -1647,12 +1679,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     refreshWorktrees,
     createWorktree,
   }), [createWorktree, refreshWorktrees]);
-
-  // Header "+": a new session in the sidebar's current cwd (worktree).
-  const handleNewSession = useCallback(() => {
-    if (!selectedCwd) return;
-    startNewSessionIn({ cwd: selectedCwd });
-  }, [selectedCwd, startNewSessionIn]);
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
@@ -2575,15 +2601,14 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     saveArchiveFolds(expanded ? others : [...others, projectKey]);
   }, [archiveCollapsed, saveArchiveFolds, setAllArchiveGroupsExpanded]);
 
-  // A group's "+": a new session at once. The current project starts in the
-  // sidebar's worktree, another one in its root (the main checkout); the bar
-  // above the fresh composer picks another worktree. The group's own key and
-  // root go along, so a worktree is never taken for another project, and a
-  // pinned project without sessions keeps its server identity.
+  // A group's "+": a new session in its root (the main checkout), as New;
+  // the bar above the fresh composer picks a worktree. The group's own key
+  // and root go along, so a worktree is never taken for another project, and
+  // a pinned project without sessions keeps its server identity.
   const handleGroupNew = useCallback((project: SidebarProject) => {
     setMenu(null);
-    startNewSessionIn(newSessionTargetForProject(project, selectedCwd));
-  }, [selectedCwd, startNewSessionIn]);
+    void startNewSessionInProject(newSessionTargetForProject(project));
+  }, [startNewSessionInProject]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -2708,7 +2733,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   };
 
   const openProjectInNewTab = (project: SidebarProject) => {
-    const { cwd } = newSessionTargetForProject(project, selectedCwd);
+    const { cwd } = newSessionTargetForProject(project);
     // Navigation only, synchronous in the menu action so the browser permits it.
     window.open(newSessionDeepLink(cwd), "_blank", "noopener,noreferrer");
   };
@@ -3310,8 +3335,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           type="button"
           className="sidebar-new-button"
           onClick={handleNewSession}
-          disabled={!selectedCwd}
-          title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
+          disabled={!selectedProject}
+          title={selectedProject ? t("sidebar.newSessionTitle", { path: selectedProject.root }) : t("sidebar.selectProject")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>

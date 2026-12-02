@@ -1103,7 +1103,12 @@ export function AppShell() {
 
   // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
   useGlobalKeyboardShortcuts({
-    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    // The sidebar's New: the project's root, checked first.
+    onNewSession: (cwd: string) => {
+      const sidebar = sidebarControlRef.current;
+      if (sidebar) sidebar.startNewSession();
+      else handleNewSession(`kb-${Date.now()}`, cwd);
+    },
     activeCwd,
   });
 

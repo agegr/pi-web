@@ -1,5 +1,6 @@
 // #1207: a project group's menu opens its fresh composer in another browser
-// tab, using the same directory as + and leaving this tab's work alone.
+// tab, using the same directory as + (the project's root) and leaving this
+// tab's work alone.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -140,7 +141,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           fileInstance = await fileFrame.evaluate(() => window.previewInstance);
         }
         for (const [key, cwd, label] of [
-          [current.projectKey, current.cwd, "current worktree"],
+          [current.projectKey, current.projectRoot, "current project's root, from its worktree"],
           [other.projectKey, other.projectRoot, "other project"],
           [empty.projectKey, empty.cwd, "pinned project without sessions"],
         ]) {
@@ -174,12 +175,12 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           await tab.close();
           console.log("PASS: an unavailable project's new tab shows the validation error, not another session");
         }
-        // + still means New here, not another tab, and chooses the same worktree.
+        // + still means New here, not another tab, and starts in the same root.
         await showSessions();
         await group(current.projectKey).hover();
         await group(current.projectKey).getByRole("button", { name: /^New session in / }).click();
         await page.locator(".new-session-hero").waitFor({ state: "visible" });
-        await page.waitForURL((url) => url.searchParams.get("cwd") === current.cwd);
+        await page.waitForURL((url) => url.searchParams.get("cwd") === current.projectRoot);
         assert.equal(context.pages().length, 1);
         assert.deepEqual(forbidden, [], "no session created, copied, prompted or stopped");
         assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);

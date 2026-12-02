@@ -3,8 +3,8 @@
  * to change it: the project and, at the top of a git checkout, its worktrees.
  * The sidebar owns the cwd and the project identity; it reports a
  * `NewSessionContext` for its cwd, and every move goes back through it
- * (`SessionSidebarControl`). Pure and client-safe, so the rules are testable
- * without a DOM.
+ * (`SessionSidebarControl`). Client-safe and pure apart from one request,
+ * which takes its `fetch`, so the rules are testable without a DOM.
  */
 
 import { projectNameOf, type SidebarProject } from "./session-tree";
@@ -71,16 +71,33 @@ export interface NewSessionMove {
   branch: string | null;
 }
 
-/** The group's + and Open in new tab use the same directory and project identity. */
-export function newSessionTargetForProject(
-  project: Pick<SidebarProject, "key" | "root" | "current">,
-  selectedCwd: string | null,
-): NewSessionTarget {
-  return {
-    cwd: project.current && selectedCwd ? selectedCwd : project.root,
-    projectKey: project.key,
-    projectRoot: project.root,
-  };
+/**
+ * Where the header's New, a group's +, Ctrl+Alt+N and a group's Open in new
+ * tab start: the project's root (a repository's main checkout), whichever
+ * session or worktree is open. The open worktree may have been removed, and
+ * the bar above the fresh composer lists the worktrees that still exist.
+ */
+export function newSessionTargetForProject(project: Pick<SidebarProject, "key" | "root">): NewSessionTarget {
+  return { cwd: project.root, projectKey: project.key, projectRoot: project.root };
+}
+
+/**
+ * Whether `cwd` can take a new session, asked when New is pressed: the
+ * session list can be older than a folder's removal. `/api/cwd/validate`
+ * answers 400 for a path that does not exist or is not a directory; any other
+ * failure (offline, a 500) is no answer, and the session starts as asked.
+ */
+export async function newSessionFolderExists(cwd: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const res = await fetchImpl("/api/cwd/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cwd }),
+    });
+    return res.status !== 400;
+  } catch {
+    return true;
+  }
 }
 
 /**
