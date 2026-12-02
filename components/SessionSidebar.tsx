@@ -68,9 +68,11 @@ import {
 } from "@/lib/sidebar-actions";
 import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
+import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
   mergeProjectChoices,
   newSessionContextKey,
+  newSessionCwdOf,
   newSessionTargetForProject,
   projectForCwd,
   withProjectAlias,
@@ -289,6 +291,8 @@ interface Props {
 export interface SessionSidebarControl {
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
+  /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in. */
+  startNewSession(): boolean;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -609,6 +613,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const filesPickerRef = useRef<ProjectWorktreePickerHandle>(null);
   const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
   const [worktreeLoadingCwd, setWorktreeLoadingCwd] = useState<string | null>(null);
+  /** The cwd whose worktree listing answered that its folder is gone. */
+  const [missingCwd, setMissingCwd] = useState<string | null>(null);
   // Folders the listing last found outside any git repository, loaded from
   // the browser's memory of them (after a reload too: the default dated
   // folder is one) on the first client render: while one is listed, no
@@ -1387,6 +1393,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; error?: string }) => {
         if (cancelled) return;
         setWorktreeLoadingCwd(null);
+        setMissingCwd(missingCwdFromBody(d) === selectedCwd ? selectedCwd : null);
         if (d.error || !d.projectRoot) {
           setWorktreeState(null);
           return;
@@ -1630,8 +1637,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     return true;
   };
 
+  const startNewSessionRef = useRef<() => boolean>(() => false);
+
   useImperativeHandle(controlRef, () => ({
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
+    startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
@@ -1648,11 +1658,17 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     createWorktree,
   }), [createWorktree, refreshWorktrees]);
 
+  // Where the "+" buttons start: the sidebar's cwd, or its project's root
+  // once the cwd's folder is known to be gone (a removed worktree, #1875).
+  const newSessionCwd = newSessionCwdOf(selectedCwd, missingCwd, selectedProject?.root);
+
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
-    if (!selectedCwd) return;
-    startNewSessionIn({ cwd: selectedCwd });
-  }, [selectedCwd, startNewSessionIn]);
+    if (!newSessionCwd) return false;
+    startNewSessionIn({ cwd: newSessionCwd });
+    return true;
+  }, [newSessionCwd, startNewSessionIn]);
+  startNewSessionRef.current = handleNewSession;
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
@@ -2582,8 +2598,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // pinned project without sessions keeps its server identity.
   const handleGroupNew = useCallback((project: SidebarProject) => {
     setMenu(null);
-    startNewSessionIn(newSessionTargetForProject(project, selectedCwd));
-  }, [selectedCwd, startNewSessionIn]);
+    startNewSessionIn(newSessionTargetForProject(project, newSessionCwd));
+  }, [newSessionCwd, startNewSessionIn]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -2708,7 +2724,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   };
 
   const openProjectInNewTab = (project: SidebarProject) => {
-    const { cwd } = newSessionTargetForProject(project, selectedCwd);
+    const { cwd } = newSessionTargetForProject(project, newSessionCwd);
     // Navigation only, synchronous in the menu action so the browser permits it.
     window.open(newSessionDeepLink(cwd), "_blank", "noopener,noreferrer");
   };
@@ -3310,8 +3326,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           type="button"
           className="sidebar-new-button"
           onClick={handleNewSession}
-          disabled={!selectedCwd}
-          title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
+          disabled={!newSessionCwd}
+          title={newSessionCwd ? t("sidebar.newSessionTitle", { path: newSessionCwd }) : t("sidebar.selectProject")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>
