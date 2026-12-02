@@ -166,13 +166,15 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         if (mobile) {
           // A gone directory stays an explicit failed destination; it must
           // not turn into another project/session or recreate the directory.
+          // Named once, then forgotten: the address drops its `cwd` so a
+          // reload does not ask again (#1879).
           rmSync(fixture.empty, { recursive: true });
           const tab = await openTab(empty.projectKey);
           await tab.getByText(`Directory does not exist: ${empty.cwd}`, { exact: true }).waitFor();
-          assert.equal(new URL(tab.url()).searchParams.get("cwd"), empty.cwd);
+          await tab.waitForURL((url) => !url.searchParams.has("cwd"));
           assert.equal(await selected(tab).count(), 0);
           await tab.close();
-          console.log("PASS: an unavailable project's new tab shows the validation error, not another session");
+          console.log("PASS: an unavailable project's new tab shows the validation error once, not another session");
         }
         // + still means New here, not another tab, and chooses the same worktree.
         await showSessions();
