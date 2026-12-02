@@ -26,9 +26,11 @@ export function referenceTitle(target: SessionReferenceTarget): string {
 }
 
 /** The token for one reference. Brackets in the title become spaces: a `]` in
- *  the link text would end the token early and it would never read back. */
+ *  the link text would end the token early and it would never read back. So do
+ *  backticks: an odd one (a first message cut mid-span) opens an inline code
+ *  span with the next backtick, and the token after it stays unexpanded. */
 export function sessionReferenceToken(target: SessionReferenceTarget): string {
-  return `[${referenceTitle(target).replace(/[[\]]/g, " ")}](#session:${target.id})`;
+  return `[${referenceTitle(target).replace(/[[\]`]/g, " ")}](#session:${target.id})`;
 }
 
 /** Every reference's token, one per line; empty when there are none. */
