@@ -4,6 +4,7 @@ import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, re
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
+import { cwdMissingBody } from "@/lib/missing-cwd";
 
 /** Same gate as /api/files: only session cwds / project roots / explicitly
  *  allowed dirs may be inspected or mutated through this endpoint. */
@@ -21,6 +22,12 @@ export async function GET(req: Request) {
     const cwd = new URL(req.url).searchParams.get("cwd");
     if (!cwd) {
       return NextResponse.json({ error: "cwd is required" }, { status: 400 });
+    }
+    // A removed worktree's folder is gone, so the existing-path check below
+    // would refuse it as outside the roots: answer the typed refusal instead,
+    // for a path the roots allow by name, so a new session leaves it (#1875).
+    if (!existsSync(cwd) && isFilePathAllowed(cwd, await getAllowedFileRoots())) {
+      return NextResponse.json(cwdMissingBody(cwd), { status: 400 });
     }
     const denied = await checkCwdAllowed(cwd);
     if (denied) return denied;

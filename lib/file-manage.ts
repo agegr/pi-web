@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { hasParentDirectorySegment, isPathWithinRoots, resolveRealRoots } from "./path-security";
+import { hasParentDirectorySegment, hasWindowsStreamSegment, isPathWithinRoots, resolveRealRoots } from "./path-security";
 import { isGitName, validateUploadFileNames } from "./file-upload";
 
 /**
@@ -34,9 +34,9 @@ function refuseGitPath(target: string, roots: Iterable<string>): void {
 
 function validateEntryName(name: unknown): string {
   if (typeof name !== "string") throw new FileManageError(400, "name must be a string");
+  if (isGitName(name)) throw new FileManageError(400, `Cannot use the name ${name}`);
   const error = validateUploadFileNames([name]);
   if (error) throw new FileManageError(400, error);
-  if (isGitName(name)) throw new FileManageError(400, `Cannot use the name ${name}`);
   return name;
 }
 
@@ -47,6 +47,9 @@ export function resolveManagedDirectory(directory: string, allowedRoots: Set<str
     throw new FileManageError(403, "Access denied");
   }
   refuseGitPath(path.resolve(directory), allowedRoots);
+  if (hasWindowsStreamSegment(directory)) {
+    throw new FileManageError(403, "Access denied");
+  }
   let stat: fs.Stats;
   try {
     stat = fs.statSync(directory);
@@ -59,6 +62,9 @@ export function resolveManagedDirectory(directory: string, allowedRoots: Set<str
     throw new FileManageError(403, "Access denied");
   }
   refuseGitPath(realDirectory, resolveRealRoots(allowedRoots));
+  if (hasWindowsStreamSegment(realDirectory)) {
+    throw new FileManageError(403, "Access denied");
+  }
   return realDirectory;
 }
 
@@ -70,6 +76,15 @@ interface ManagedEntry {
 function resolveManagedEntry(entryPath: string, allowedRoots: Set<string>): ManagedEntry {
   const name = path.basename(entryPath);
   if (isGitName(name)) throw new FileManageError(403, "Cannot change .git");
+  if (
+    !name
+    || name === "."
+    || name === ".."
+    || hasParentDirectorySegment(entryPath)
+    || hasWindowsStreamSegment(entryPath)
+  ) {
+    throw new FileManageError(403, "Access denied");
+  }
   const parent = resolveManagedDirectory(path.dirname(entryPath), allowedRoots);
   const resolved = path.join(parent, name);
   let stat: fs.Stats;
