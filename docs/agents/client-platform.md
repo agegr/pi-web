@@ -17,6 +17,11 @@
 - There is no shell setting and no `shell` field on `POST /api/terminal`: one default, and anyone who wants cmd or Git Bash types `cmd` / `bash` in the tab. A refreshed page's tabs reconnect to their own PTY (`createTerminal()` returns the record for a known id), so they keep the shell they started with; only new tabs pick it again.
 - `POST /api/terminal` on a folder that no longer exists answers 400 with `cwdMissingBody()` (`reason: "cwd-missing"`), like `/api/agent/new` and `/api/models`, not a 500 with the OS error; the terminal tab shows its text.
 
+## Several terminals per folder (`components/terminal-tab-state.ts`)
+- The server never limited terminals per folder: it keys shells by the tab's id. The terminal header's + (`terminal.new`) adds a tab with a new id and the same cwd. The Files pane's terminal button still shows the folder's first terminal and starts one only when there is none.
+- A tab's `n` is its number within its folder, shown as "name (2)" from the second on. It is fixed for the tab's life and a restart keeps it, so closing one terminal never renames another; a new terminal takes the lowest free number. It is saved with the tabs in `sessionStorage`; a tab saved without one is its folder's first.
+- Every open terminal holds its event stream while hidden. Over HTTP/1.1 a browser allows six connections per host, shared with the session's and file watches' streams, so many open terminals can hold up other requests.
+
 ## Terminal extra keys (`components/TerminalExtraKeys.tsx`, `lib/terminal-extra-keys.ts`)
 - A touch device held in portrait gets Termux's two key rows under the terminal (`ESC / - HOME ↑ END PGUP`, `TAB CTRL ALT ← ↓ → PGDN`). Portrait comes from `screen.orientation` (then `window.orientation`), never from the viewport: the soft keyboard makes the viewport wider than tall, and the keys must stay while it is open. Left and right are Noto Sans Mono's `↓` and `↑` rotated 90deg: its latin subset has `↑`/`↓` but no `←`/`→`, which would fall back to a heavier system font.
 - The keys are the panel's last grid row, so xterm's `ResizeObserver` refits above them instead of being covered. Buttons call `preventDefault()` on pointer and mouse down so the hidden xterm textarea keeps focus and the keyboard stays up.
