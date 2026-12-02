@@ -139,8 +139,8 @@ export interface SessionTreeProps {
   onRenameProjectCancel(): void;
   onDeleteConfirm(family: SessionFamily, event: ReactMouseEvent): void;
   onDeleteCancel(): void;
-  /** A group's "+": a new session in that project at once. */
-  onGroupNew(project: SidebarProject): void;
+  /** A group's "+": a new session in that project at once, or the folder picker when its folder is gone (focus back to `opener` on Cancel). */
+  onGroupNew(project: SidebarProject, opener?: HTMLElement): void;
   onGroupMenu(project: SidebarProject, opener: HTMLElement): void;
   /** An unpinned empty group's "Pin to keep": without sessions, only a pin keeps it listed. */
   onPinEmptyGroup(project: SidebarProject): void;
@@ -1001,7 +1001,7 @@ const GroupRowView = memo(function GroupRowView({
           title={t("sidebar.newSessionInProject", { name: project.name })}
           onClick={(event) => {
             event.stopPropagation();
-            handlers.current.onGroupNew(project);
+            handlers.current.onGroupNew(project, event.currentTarget);
           }}
         >
           <PlusIcon size={13} />

@@ -72,6 +72,7 @@ import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
   mergeProjectChoices,
   newSessionContextKey,
+  newSessionCwdIsGone,
   newSessionCwdOf,
   newSessionTargetForProject,
   projectForCwd,
@@ -117,7 +118,7 @@ import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
 import { SessionSearch } from "./SessionSearch";
 import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
-import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
+import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
   ArchiveIcon,
@@ -291,7 +292,7 @@ interface Props {
 export interface SessionSidebarControl {
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
-  /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in. */
+  /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in; true when it asks for one because that folder is gone. */
   startNewSession(): boolean;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
@@ -490,6 +491,12 @@ function focusIfHidden(target: HTMLElement | null): void {
     return;
   }
   focusIfLost(document, target);
+}
+
+/** The element that has focus, for a dialog to give it back to (Ctrl+Alt+N's composer). */
+function focusedElement(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
 /** The key nearest `key` in its group that is still enabled, the next one first. */
@@ -1661,14 +1668,29 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd's folder is known to be gone (a removed worktree, #1875).
   const newSessionCwd = newSessionCwdOf(selectedCwd, missingCwd, selectedProject?.root);
+  // That folder is itself gone when no repository could be traced (a worktree
+  // outside `<repo>-worktrees/`, a removed plain folder): ask for one instead.
+  const newSessionCwdGone = newSessionCwdIsGone(selectedCwd, missingCwd, selectedProject?.root);
+
+  // The folder picker, as the composer's "Open another project…" opens it:
+  // the new session starts in the chosen folder and joins its project, and
+  // Cancel leaves everything as it was, focus back on `opener`.
+  const askFolderForNewSession = useCallback((opener: HTMLElement | null) => {
+    folderPickRef.current = (target) => startNewSessionInRef.current(target);
+    folderReturnFocusRef.current = opener;
+    setCustomPathError(null);
+    setCustomPathOpen("new-session");
+  }, []);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
-  const handleNewSession = useCallback(() => {
+  // Ctrl+Alt+N calls it with no opener: focus goes back where it was.
+  const handleNewSession = useCallback((opener?: HTMLElement | null) => {
     if (!newSessionCwd) return false;
-    startNewSessionIn({ cwd: newSessionCwd });
+    if (newSessionCwdGone) askFolderForNewSession(opener ?? focusedElement());
+    else startNewSessionIn({ cwd: newSessionCwd });
     return true;
-  }, [newSessionCwd, startNewSessionIn]);
-  startNewSessionRef.current = handleNewSession;
+  }, [askFolderForNewSession, newSessionCwd, newSessionCwdGone, startNewSessionIn]);
+  startNewSessionRef.current = () => handleNewSession();
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
@@ -2596,10 +2618,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // above the fresh composer picks another worktree. The group's own key and
   // root go along, so a worktree is never taken for another project, and a
   // pinned project without sessions keeps its server identity.
-  const handleGroupNew = useCallback((project: SidebarProject) => {
+  const handleGroupNew = useCallback((project: SidebarProject, opener?: HTMLElement) => {
     setMenu(null);
-    startNewSessionIn(newSessionTargetForProject(project, newSessionCwd));
-  }, [newSessionCwd, startNewSessionIn]);
+    const target = newSessionTargetForProject(project, newSessionCwd);
+    if (newSessionCwdGone && target.cwd === newSessionCwd) askFolderForNewSession(opener ?? focusedElement());
+    else startNewSessionIn(target);
+  }, [askFolderForNewSession, newSessionCwd, newSessionCwdGone, startNewSessionIn]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -3272,7 +3296,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
             folderReturnFocusRef.current = null;
             setCustomPathOpen(false);
             setCustomPathError(null);
-            if (opener) focusAfterCommit(() => (opener.isConnected ? opener : null));
+            // A group's "+" is hidden once the pointer has left its row: its
+            // toggle takes focus instead, as after the group's menu.
+            if (opener) focusAfterCommit(() => menuFocusReturnTarget(opener));
           }}
           onSelect={(path) => void commitCustomPath(path)}
         />
@@ -3325,9 +3351,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={handleNewSession}
+          onClick={(event) => handleNewSession(event.currentTarget)}
           disabled={!newSessionCwd}
-          title={newSessionCwd ? t("sidebar.newSessionTitle", { path: newSessionCwd }) : t("sidebar.selectProject")}
+          title={newSessionCwd
+            ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd })
+            : t("sidebar.selectProject")}
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>

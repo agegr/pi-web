@@ -81,6 +81,16 @@ export function newSessionCwdOf(cwd: string | null, missingCwd: string | null, p
   return cwd !== null && cwd === missingCwd && projectRoot ? projectRoot : cwd;
 }
 
+/**
+ * Whether the folder `newSessionCwdOf()` gives is itself known to be gone: a
+ * gone folder whose repository could not be traced (a worktree outside
+ * `<repo>-worktrees/`, a removed plain project folder) is its own project's
+ * root. The sidebar then asks for a folder instead of starting there.
+ */
+export function newSessionCwdIsGone(cwd: string | null, missingCwd: string | null, projectRoot: string | null | undefined): boolean {
+  return cwd !== null && newSessionCwdOf(cwd, missingCwd, projectRoot) === missingCwd;
+}
+
 /** The group's + and Open in new tab use the same directory and project identity. */
 export function newSessionTargetForProject(
   project: Pick<SidebarProject, "key" | "root" | "current">,

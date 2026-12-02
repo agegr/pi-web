@@ -513,6 +513,7 @@ export const koLocale: LocalePlugin = {
     "layout.resizeHint": "드래그해 크기를 조절합니다. 더블 클릭하거나 Enter를 누르면 기본 크기로 돌아갑니다.",
     "sidebar.new": "새 세션",
     "sidebar.newSessionTitle": "{path}에서 새 세션 시작",
+    "sidebar.newSessionFolderGone": "{path} 폴더가 존재하지 않습니다. 새 세션을 시작할 폴더를 선택하세요",
     "sidebar.refresh": "새로고침",
     "sidebar.selectProject": "프로젝트 선택…",
     "sidebar.filterProjects": "프로젝트 검색…",

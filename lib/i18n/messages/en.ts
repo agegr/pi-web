@@ -513,6 +513,7 @@ export const enLocale: LocalePlugin = {
     "layout.resizeHint": "Drag to resize. Double-click or press Enter to reset.",
     "sidebar.new": "New",
     "sidebar.newSessionTitle": "New session in {path}",
+    "sidebar.newSessionFolderGone": "{path} no longer exists. Choose a folder for a new session",
     "sidebar.refresh": "Refresh",
     "sidebar.selectProject": "Select project…",
     "sidebar.filterProjects": "Filter projects…",
