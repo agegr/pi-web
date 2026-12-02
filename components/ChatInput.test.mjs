@@ -11,7 +11,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, autoGrowTextarea, scrollTextareaCaretIntoView, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isExactSlashCommand, isRunEndStrayClick, modelSupportsImageInput, offersBuiltinSlashCommandWhileStreaming, replaceLinksWithMarkdown, readImageFile, replaceTextareaRange, stacksComposerLayout, submitsSlashCommandOnEnter } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, IntegrationIssueBanner, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, autoGrowTextarea, scrollTextareaCaretIntoView, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isExactSlashCommand, isRunEndStrayClick, modelSupportsImageInput, offersBuiltinSlashCommandWhileStreaming, replaceLinksWithMarkdown, readImageFile, replaceTextareaRange, stacksComposerLayout, submitsSlashCommandOnEnter } = await jiti.import("./ChatInput.tsx");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
@@ -440,6 +440,42 @@ test("renders enabledModels scope warnings", () => {
     renderToStaticMarkup(
       React.createElement(I18nProvider, null, React.createElement(ModelScopeWarningBanner, { warnings: [] })),
     ),
+    "",
+  );
+});
+
+test("renders the integration issues that kept this machine's setup degraded", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(IntegrationIssueBanner, {
+        issues: [
+          {
+            type: "warning",
+            message: 'Extension: /Users/me/.pi/agent/npm/node_modules/pi-smart-fetch: Dynamic require of "path" is not supported',
+          },
+          { type: "error", message: "Invalid models.json schema: providers.custom.models is not a list" },
+        ],
+      }),
+    ),
+  );
+
+  assert.match(html, /role="alert"/);
+  assert.match(html, /Integration warning/);
+  assert.match(html, /pi-smart-fetch: Dynamic require of &quot;path&quot; is not supported/);
+  assert.match(html, /providers\.custom\.models is not a list/);
+});
+
+test("does not render an integration banner when nothing degraded", () => {
+  assert.equal(
+    renderToStaticMarkup(
+      React.createElement(I18nProvider, null, React.createElement(IntegrationIssueBanner, { issues: [] })),
+    ),
+    "",
+  );
+  assert.equal(
+    renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(IntegrationIssueBanner, {}))),
     "",
   );
 });

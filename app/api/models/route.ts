@@ -16,6 +16,7 @@ import { llamaCppExtension } from "@/lib/pi-sdk-internals";
 import { providerDisplayNames, rememberProviderModels, withDeferredProviderModels } from "@/lib/deferred-provider-models";
 import { inferRemovedWorktree } from "@/lib/worktree";
 import { cwdMissingBody } from "@/lib/missing-cwd";
+import { collectStartupIssues, limitStartupNotices } from "@/lib/startup-issues";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,16 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
   });
   const modelError = services.modelRuntime.getError();
+  // A package whose import exits the process, or a syntax error in one extension, is
+  // what pi's TUI prints at startup. The page learns it here, before a session exists:
+  // rpc-manager sends the same list to a session's notices (lib/startup-issues.ts).
+  const integrationIssues = limitStartupNotices(
+    collectStartupIssues({
+      diagnostics: services.diagnostics,
+      modelsJsonError: modelError,
+      extensions: services.resourceLoader.getExtensions(),
+    }),
+  );
   const settings: SettingsManager = services.settingsManager;
   await rememberProviderModels(services.modelRuntime);
   const providerNames = providerDisplayNames(services.modelRuntime);
@@ -92,6 +103,7 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
       thinkingLevelMaps,
       thinkingLevelPins,
       ...(warnings.length > 0 ? { modelScopeWarnings: warnings } : {}),
+      ...(integrationIssues.length > 0 ? { integrationIssues } : {}),
       isScoped: scopeAll ? false : scope.scopedModels.length > 0,
     },
     modelError,

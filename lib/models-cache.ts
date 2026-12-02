@@ -1,3 +1,5 @@
+import type { StartupIssue } from "./startup-issues";
+
 export interface ModelsData {
   models: Record<string, string>;
   modelList: { id: string; name: string; provider: string; providerName: string; input?: string[] }[];
@@ -15,6 +17,13 @@ export interface ModelsData {
   modelScopeWarnings?: string[];
   /** True when enabledModels is active and restricting the model list. */
   isScoped?: boolean;
+  /**
+   * What a session would warn about at startup (an extension that failed to load,
+   * a broken `models.json`), capped by `limitStartupNotices()`. The composer shows
+   * them so a machine whose packages broke says so before the first message
+   * instead of only in the server log or in a session's notices.
+   */
+  integrationIssues?: StartupIssue[];
 }
 
 interface ModelsCacheState {

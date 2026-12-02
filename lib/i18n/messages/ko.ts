@@ -859,6 +859,7 @@ export const koLocale: LocalePlugin = {
     "chat.cwdMissingFork": "다른 폴더로 세션 포크…",
     "chat.modelScopeWarning": "모델 필터(enabledModels) 경고",
     "chat.modelScopeWarnings": "모델 필터(enabledModels) 경고",
+    "chat.integrationIssues": "통합 경고",
     "chat.send": "전송",
     "chat.selectionActions": "선택 텍스트 빠른 작업",
     "chat.quoteSelection": "인용",

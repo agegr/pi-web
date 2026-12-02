@@ -859,6 +859,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.cwdMissingFork": "分叉到其他資料夾…",
     "chat.modelScopeWarning": "模型範圍警告",
     "chat.modelScopeWarnings": "模型範圍警告",
+    "chat.integrationIssues": "整合警告",
     "chat.send": "傳送",
     "chat.selectionActions": "選取文字的操作",
     "chat.quoteSelection": "引用",

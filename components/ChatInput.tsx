@@ -41,6 +41,7 @@ import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
+import type { StartupIssue } from "@/lib/startup-issues";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
@@ -77,6 +78,8 @@ interface Props {
   onForkMissingCwd?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
   modelScopeWarnings?: string[];
+  /** Why this machine's own setup degraded: an extension that failed to load, a broken models.json. */
+  integrationIssues?: StartupIssue[];
   /** Every available model, once loaded for the selector's "all" scope. */
   allModelList?: { id: string; name: string; provider: string; providerName?: string }[] | null;
   /** Set only while `enabledModels` narrows the list: loads `allModelList`. */
@@ -828,6 +831,20 @@ export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
   );
 }
 
+/** Surfaces a broken package or models.json once, before the first message: the same list a session gets as startup notices. */
+export function IntegrationIssueBanner({ issues }: { issues?: StartupIssue[] }) {
+  const { t } = useI18n();
+  const shown = issues ?? [];
+  if (shown.length === 0) return null;
+  return (
+    <ModelNoticeBanner
+      tone={shown.some((issue) => issue.type === "error") ? "error" : "warning"}
+      title={t("chat.integrationIssues")}
+      body={shown.map((issue) => issue.message).join("\n")}
+    />
+  );
+}
+
 // Keep the slash and argument-completion palettes visually consistent.
 function paletteShellStyle(maxHeight: string): React.CSSProperties {
   return {
@@ -885,7 +902,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, integrationIssues, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -2451,6 +2468,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
+        <IntegrationIssueBanner issues={integrationIssues} />
         {showImageUnsupportedWarning && (() => {
           const entry = modelList?.find((m) => m.provider === model?.provider && m.id === model?.modelId);
           return (

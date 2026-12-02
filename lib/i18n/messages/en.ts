@@ -859,6 +859,7 @@ export const enLocale: LocalePlugin = {
     "chat.cwdMissingFork": "Fork into another folder…",
     "chat.modelScopeWarning": "Model scope warning",
     "chat.modelScopeWarnings": "Model scope warnings",
+    "chat.integrationIssues": "Integration warnings",
     "chat.send": "Send",
     "chat.selectionActions": "Selected text actions",
     "chat.quoteSelection": "Quote",
