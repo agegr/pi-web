@@ -291,6 +291,8 @@ interface Props {
 export interface SessionSidebarControl {
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
+  /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in. */
+  startNewSession(): boolean;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -1635,8 +1637,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     return true;
   };
 
+  const startNewSessionRef = useRef<() => boolean>(() => false);
+
   useImperativeHandle(controlRef, () => ({
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
+    startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
@@ -1659,9 +1664,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
-    if (!newSessionCwd) return;
+    if (!newSessionCwd) return false;
     startNewSessionIn({ cwd: newSessionCwd });
+    return true;
   }, [newSessionCwd, startNewSessionIn]);
+  startNewSessionRef.current = handleNewSession;
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
