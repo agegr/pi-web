@@ -80,6 +80,8 @@ export const enLocale: LocalePlugin = {
     "settings.mcp": "MCP",
     "auth.prompt": "Sign in to continue",
     "auth.password": "Password",
+    "auth.showPassword": "Show password",
+    "auth.hidePassword": "Hide password",
     "auth.logIn": "Log in",
     "auth.loggingIn": "Logging in...",
     "auth.invalidPassword": "Incorrect password",

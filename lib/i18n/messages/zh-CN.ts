@@ -80,6 +80,8 @@ export const zhCNLocale: LocalePlugin = {
     "settings.mcp": "MCP",
     "auth.prompt": "登录后继续使用",
     "auth.password": "密码",
+    "auth.showPassword": "显示密码",
+    "auth.hidePassword": "隐藏密码",
     "auth.logIn": "登录",
     "auth.loggingIn": "正在登录...",
     "auth.invalidPassword": "密码不正确",
