@@ -494,6 +494,7 @@ export const enLocale: LocalePlugin = {
     "debug.overlay.starts": "started {count}×",
     "workspace.opening": "Opening workspace...",
     "workspace.unable": "Unable to open workspace",
+    "workspace.startNewSession": "Start a new session",
     "workspace.selectSession": "Select a session from the sidebar",
     "workspace.getStarted": "Get Started",
     "workspace.selectProject": "Select a project directory from the sidebar",

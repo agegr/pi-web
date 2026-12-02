@@ -494,6 +494,7 @@ export const koLocale: LocalePlugin = {
     "debug.overlay.starts": "{count}회 시작됨",
     "workspace.opening": "워크스페이스 여는 중...",
     "workspace.unable": "워크스페이스를 열 수 없습니다",
+    "workspace.startNewSession": "새 세션 시작",
     "workspace.selectSession": "사이드바에서 세션을 선택하세요",
     "workspace.getStarted": "시작하기",
     "workspace.selectProject": "사이드바에서 프로젝트 폴더를 선택하세요",

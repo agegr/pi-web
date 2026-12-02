@@ -21,6 +21,19 @@ export function getInitialNavigation(
 }
 
 /**
+ * The address's query without its `cwd` parameter, or `""` when nothing else
+ * is left. Used when a folder failed to open: the address must stop naming a
+ * folder that is gone, and the other parameters (`sidebar`, `theme`) are the
+ * sidebar's memory rather than part of the failure (#1879).
+ */
+export function withoutCwdParameter(search: string): string {
+  const params = new URLSearchParams(search);
+  if (!params.has("cwd")) return search.replace(/^\?/, "");
+  params.delete("cwd");
+  return params.toString();
+}
+
+/**
  * Apply per-tab memory to a navigation snapshot that was taken from the URL
  * alone. Returns the same object when the URL already chose a cwd or session,
  * or when this tab has nothing stored.
@@ -38,8 +51,7 @@ export function withTabOpen(
   navigation: InitialNavigation,
   tabOpen: TabOpen | null,
 ): InitialNavigation {
-  if (navigation.requestedCwd || navigation.sessionId || !tabOpen) {
-    return navigation;
+  if (navigation.requestedCwd || navigation.sessionId || !tabOpen) {    return navigation;
   }
   if (tabOpen.kind === "session") {
     return { ...navigation, sessionId: tabOpen.sessionId, sessionFromTab: true };

@@ -102,6 +102,29 @@ export function setTabOpenNewSession(
   }
 }
 
+/**
+ * Forget this tab's new-session composer when it points at `cwd`.
+ *
+ * A folder that no longer validates must not come back on the next reload:
+ * `withTabOpen()` would put it back into `requestedCwd` from an address that
+ * no longer carries `?cwd=` (#1879). Only a matching composer is cleared, so a
+ * stale store cannot make this call forget a live one.
+ */
+export function clearTabOpenNewSession(
+  cwd: string,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  const trimmed = cwd.trim();
+  if (!storage || !trimmed) return;
+  try {
+    const current = parseTabOpen(storage.getItem(STORAGE_KEY));
+    if (current?.kind !== "new" || current.cwd !== trimmed) return;
+    storage.removeItem(STORAGE_KEY);
+  } catch {
+    // storage unavailable — memory is best-effort
+  }
+}
+
 /** Forget this tab's session when it matches `sessionId`. */
 export function clearTabOpenSession(
   sessionId: string,

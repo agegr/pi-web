@@ -43,8 +43,8 @@ import {
 import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
-import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
-import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
+import { getInitialNavigation, linkedSessionId, withTabOpen, withoutCwdParameter } from "@/lib/initial-navigation";
+import { clearTabOpenNewSession, clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
 import {
@@ -854,6 +854,16 @@ export function AppShell() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        // The folder is gone or never was a folder. Name it once, then forget
+        // the two pointers that would ask again on every reload: this tab's
+        // remembered composer (`withTabOpen()` restores it from an address
+        // that has no `?cwd=`) and the address's own `cwd` (#1879).
+        clearTabOpenNewSession(requestedCwd);
+        const currentSearch = window.location.search;
+        const nextSearch = withoutCwdParameter(currentSearch);
+        if (nextSearch !== currentSearch.replace(/^\?/, "")) {
+          router.replace(nextSearch ? `/?${nextSearch}` : "/", { scroll: false });
+        }
         setInitialCwdError(errorMessage(error));
         setInitialCwdStatus("error");
       });
@@ -3011,6 +3021,28 @@ export function AppShell() {
                 {initialNavigation.requestedCwd}
               </div>
               <div style={{ maxWidth: 720, fontSize: 12 }}>{initialCwdError}</div>
+              {/* The address and this tab's memory no longer point at the
+                  folder, so the only remaining step is to leave this screen
+                  without the sidebar (closed at phone width) (#1879). */}
+              <button
+                type="button"
+                onClick={() => {
+                  setInitialCwdError(null);
+                  setInitialCwdStatus("idle");
+                }}
+                style={{
+                  marginTop: 4,
+                  padding: "6px 12px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  background: "transparent",
+                  color: "var(--text)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                {translate("workspace.startNewSession")}
+              </button>
             </div>
           ) : showPlaceholder ? (
             activeCwd ? (

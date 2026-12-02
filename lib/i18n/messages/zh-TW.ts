@@ -494,6 +494,7 @@ export const zhTWLocale: LocalePlugin = {
     "debug.overlay.starts": "啟動 {count} 次",
     "workspace.opening": "正在開啟工作區...",
     "workspace.unable": "無法開啟工作區",
+    "workspace.startNewSession": "開始新對話",
     "workspace.selectSession": "從側邊欄選擇工作階段",
     "workspace.getStarted": "開始使用",
     "workspace.selectProject": "從側邊欄選擇專案目錄",
