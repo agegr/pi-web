@@ -6,7 +6,7 @@ import { scanSessionFileInfo } from "./session-list-scanner";
 import { readSubagentRun } from "./subagents";
 import { SIDE_SESSION_NAME } from "./session-family";
 import { createSessionToolSelectionEntry, readSessionToolSelection } from "./session-tool-selection";
-import { createSideBoundaryEntry, createSideMetadataEntry, readSideRelation } from "./side-session";
+import { createSideBoundaryEntry, createSideMetadataEntry, readSideRelation, sideExecutableToolNames } from "./side-session";
 import type { SessionEntry } from "./types";
 
 /**
@@ -96,7 +96,10 @@ export function createSideSession(
   firstEntry.parentId = metadata.id;
   const leaf = JSON.parse(rest.at(-1) ?? first) as { id: string };
   const pin = copy.toolSelection && createSessionToolSelectionEntry(copy.toolSelection, `side-tools-${randomUUID()}`, leaf.id);
-  const boundary = createSideBoundaryEntry(`side-boundary-${randomUUID()}`, pin?.id ?? leaf.id);
+  // The tools the side chat may run, so the boundary message names them
+  // (its request sends the parent's full loadout instead, ADR 0007).
+  const permittedTools = sideExecutableToolNames(copy.toolSelection, copy.branchSystemMessages);
+  const boundary = createSideBoundaryEntry(`side-boundary-${randomUUID()}`, pin?.id ?? leaf.id, permittedTools);
   const added = [...(pin ? [pin] : []), boundary].map((entry) => JSON.stringify(entry));
   writeFileSync(copy.path, [header, JSON.stringify(metadata), JSON.stringify(firstEntry), ...rest, ...added].join("\n") + "\n", { encoding: "utf8" });
   return { sessionId: copy.sessionId, path: copy.path };
@@ -146,7 +149,7 @@ function copySessionBranch(
   sourcePath: string,
   liveLeafId: string | null | undefined,
   nameFor: (source: SessionManager) => string | undefined,
-): { sessionId: string; path: string; name: string | undefined; sourceSessionId: string; toolSelection: string[] | undefined } {
+): { sessionId: string; path: string; name: string | undefined; sourceSessionId: string; toolSelection: string[] | undefined; branchSystemMessages: ReturnType<typeof collectBranchSystemMessages> } {
   const live = liveLeafId !== undefined;
   // SessionManager.open() of a missing path silently starts an empty session.
   if (!existsSync(sourcePath)) {
@@ -181,6 +184,7 @@ function copySessionBranch(
   const name = nameFor(manager);
   const sourceSessionId = manager.getSessionId();
   const toolSelection = readSessionToolSelection(manager.getEntries() as unknown as SessionEntry[]);
+  const branchSystemMessages = collectBranchSystemMessages(branch);
   const path = manager.createBranchedSession(leafId);
   // Appended to the copy's file; a shell-only copy keeps it in memory until
   // it is written below.
@@ -195,5 +199,10 @@ function copySessionBranch(
     }
   }
   if (!path || !existsSync(path)) throw new Error("Failed to fork the session");
-  return { sessionId: manager.getSessionId(), path, name, sourceSessionId, toolSelection };
+  return { sessionId: manager.getSessionId(), path, name, sourceSessionId, toolSelection, branchSystemMessages };
+}
+
+/** The branch's system messages: they carry the prompt and the tool loadout. */
+function collectBranchSystemMessages(branch: ReturnType<SessionManager["getBranch"]>) {
+  return branch.flatMap((entry) => (entry.type === "message" && entry.message.role === "system" ? [entry.message] : []));
 }

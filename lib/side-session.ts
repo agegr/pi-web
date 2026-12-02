@@ -2,10 +2,13 @@
  * Side chats (ADR 0007): a focused detour beside the main chat. A side chat is
  * a normal session forked from a parent's active tip (`createSideSession()` in
  * `lib/session-fork.ts`) with three differences, all decided here: a
- * `pi-web:side` entry hides it in its parent's family, it keeps only the
- * parent's read-mostly built-in tools, and a hidden message marks where the
- * inherited history ends. The prompt is not touched, so providers with native
- * mid-conversation updates keep the cached prefix.
+ * `pi-web:side` entry hides it in its parent's family, and a hidden message
+ * marks where the inherited history ends. Its request sends the parent's
+ * full tool list (so its prompt prefix matches the parent's and reuses the
+ * parent's cache) but runs only the parent's read-mostly built-in tools,
+ * enforced at call time by the policy extension in `lib/side-tool-policy.ts`.
+ * The prompt is not touched, so providers with native mid-conversation
+ * updates keep the cached prefix.
  */
 
 import { getCurrentTools } from "@earendil-works/pi-ai";
@@ -14,7 +17,11 @@ import type { SessionEntry } from "./types";
 
 export const SIDE_META_TYPE = "pi-web:side";
 
-/** The tools a side chat may keep of its parent's. */
+/**
+ * The tools a side chat may run of its parent's. Its request still names the
+ * parent's full loadout (sideRequestToolNames) to keep the prompt cache warm;
+ * the policy extension in `lib/side-tool-policy.ts` blocks calls to the rest.
+ */
 export const SIDE_TOOLS: readonly string[] = ["read", "bash", "powershell", "grep", "find", "ls"];
 
 /** What pi's default tools leave when a parent recorded no tools (older transcripts). */
@@ -27,6 +34,17 @@ const SIDE_FALLBACK_TOOLS: readonly string[] = ["read", "bash"];
  * updates into the head. So it has to say it is not the user speaking.
  */
 export const SIDE_BOUNDARY_TEXT = "[Side chat] This is a note from the app, not from the user. Everything above is inherited from a parent session as background, frozen when this side chat started. It is not your current task, and work left unfinished in it is not yours to continue. Only messages after this note are active.";
+
+/**
+ * The note, naming the tools the side chat runs. The request carries the
+ * parent's full tool list, so the model sees tools that are not available
+ * here; the note says which run.
+ */
+export function sideBoundaryText(permittedTools: readonly string[]): string {
+  return permittedTools.length > 0
+    ? `${SIDE_BOUNDARY_TEXT} Your tool list also includes the parent session's tools; in this side chat only ${permittedTools.join(", ")} run, and calls to the others are rejected.`
+    : SIDE_BOUNDARY_TEXT;
+}
 
 type SideMetadata = { version: 1; parentSessionId: string; createdAt: string };
 
@@ -63,11 +81,11 @@ export function createSideMetadataEntry(parentSessionId: string, id: string, par
 }
 
 /** The hidden message a new side chat ends its inherited history with. */
-export function createSideBoundaryEntry(id: string, parentId: string) {
+export function createSideBoundaryEntry(id: string, parentId: string, permittedTools: readonly string[] = []) {
   return {
     type: "custom_message",
     customType: SIDE_BOUNDARY_MESSAGE_TYPE,
-    content: SIDE_BOUNDARY_TEXT,
+    content: sideBoundaryText(permittedTools),
     display: false,
     id,
     parentId,
@@ -85,14 +103,27 @@ export function sideOwnEntries<T extends { timestamp?: string }>(entries: readon
 }
 
 /**
- * A side chat's tools, which `startRpcSession()` passes as pi's allow-list, so
- * nothing else registers, every extension, MCP, Code mode and subagent tool
- * included: the ones its transcript gives it, a pin first, then the loadout pi
- * recorded, cut down to `SIDE_TOOLS`. Never more than the parent had, so a
- * Read-only parent stays without a shell. Reopening reads the same answer back
- * from the side chat's own transcript.
+ * The tools a side chat's request names: the parent's own loadout, a pin
+ * first, then the loadout pi recorded, unchanged, so the request's tool list
+ * matches the parent's and the parent's prompt prefix, cache included, is
+ * reused. `undefined` when the parent recorded no tools (older transcripts):
+ * pi's default loadout then, which is what the parent ran.
  */
-export function sideToolNames(
+export function sideRequestToolNames(
+  pinned: readonly string[] | undefined,
+  systemMessages: Parameters<typeof getCurrentTools>[0],
+): readonly string[] | undefined {
+  const recorded = systemMessages.length > 0 ? getCurrentTools(systemMessages).map((tool) => tool.name) : undefined;
+  return pinned ?? recorded;
+}
+
+/**
+ * The tools a side chat may run of that loadout: it, cut down to `SIDE_TOOLS`.
+ * The policy extension in `lib/side-tool-policy.ts` enforces this at call
+ * time, and sideBoundaryText() names it in the boundary message. Never more
+ * than the parent had, so a Read-only parent stays without a shell.
+ */
+export function sideExecutableToolNames(
   pinned: readonly string[] | undefined,
   systemMessages: Parameters<typeof getCurrentTools>[0],
 ): string[] {
