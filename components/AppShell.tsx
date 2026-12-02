@@ -11,8 +11,8 @@ import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs } from "@/lib/panel-tab-order";
+import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
-import { fileViewCache } from "@/lib/file-view-cache";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -592,12 +592,20 @@ export function AppShell() {
   }, [activeTopPanel, isMobile]);
 
   // Keep up to MAX_KEPT_FILE_TABS file viewers mounted (hidden when inactive)
-  // for instant switching; evicted tabs restore from fileViewCache + viewerState.
+  // for instant switching; an evicted tab remounts from its viewerState.
+  // Audio and video unmount when left, as before: a hidden player would keep
+  // playing with no control in sight.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
   const [keptFileTabIds, setKeptFileTabIds] = useState<string[]>([]);
   const effectiveKeptFileTabIds = useMemo(
-    () => updateKeptFileTabIds(keptFileTabIds, fileTabs, activeFileTabId),
+    () => updateKeptFileTabIds(
+      keptFileTabIds,
+      fileTabs.filter((tab) => tab.id === activeFileTabId
+        || !tab.filePath
+        || (!isAudioPath(tab.filePath) && !isVideoPath(tab.filePath))),
+      activeFileTabId,
+    ),
     [activeFileTabId, fileTabs, keptFileTabIds],
   );
   useEffect(() => {
@@ -1387,7 +1395,6 @@ export function AppShell() {
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
-    fileViewCache.deleteByPathPrefix(from);
     setFileTabs((prev) => retargetFileTabs(prev, from, to));
     setKeptFileTabIds((ids) => ids.map((id) => retargetFileTabId(id, from, to)));
     setActiveFileTabId((id) => (id ? retargetFileTabId(id, from, to) : id));
@@ -1402,7 +1409,6 @@ export function AppShell() {
   }, []);
 
   const handleFileEntryDeleted = useCallback((deleted: string) => {
-    fileViewCache.deleteByPathPrefix(deleted);
     const remaining = dropDeletedFileTabs(fileTabs, deleted);
     if (remaining !== fileTabs) {
       setFileTabs(remaining);

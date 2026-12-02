@@ -20,7 +20,6 @@ import {
 } from "@/lib/file-types";
 import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
 import { FILE_WATCH_HEARTBEAT_MS, fileVersion, fileVersionChanged } from "@/lib/file-version";
-import { fileViewCache, fileViewCacheKey, type CachedHtmlFull } from "@/lib/file-view-cache";
 import { injectSandboxedHtmlPolyfill } from "@/lib/html-sandbox-polyfill";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
 import { pageId, trackEventSource } from "@/lib/page-debug";
@@ -450,8 +449,8 @@ function useDiffLayout(box: HTMLElement | null): DiffLayout {
   useLayoutEffect(() => {
     if (!box) return;
     const update = () => {
-      // A hidden kept-alive tab reports 0 width; keep its last measured layout
-      // until it is visible again so hiding does not trigger a wasted re-render.
+      // A hidden kept-alive tab reports 0 width; keep its last layout so
+      // hiding and showing it again re-renders nothing.
       if (box.clientWidth === 0) return;
       setLayout(box.clientWidth >= SPLIT_DIFF_MIN_WIDTH ? "split" : "stacked");
     };
@@ -1537,17 +1536,11 @@ function TextFileViewer({
 }: Props) {
   const { isDark } = useTheme();
   const { t } = useI18n();
-  const initialCacheKey = fileViewCacheKey(filePath, sourceSessionId);
-  const initialCachedRef = useRef<ReturnType<typeof fileViewCache.get> | null | undefined>(undefined);
-  if (initialCachedRef.current === undefined) {
-    initialCachedRef.current = fileViewCache.get(initialCacheKey) ?? null;
-  }
-  const initialCached = initialCachedRef.current;
-  const [data, setData] = useState<FileData | null>(() => initialCached?.data ?? null);
-  const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(() => initialCached?.gitDiff ?? null);
+  const [data, setData] = useState<FileData | null>(null);
+  const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(null);
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
-  const [gitDiffResolved, setGitDiffResolved] = useState(() => initialCached?.gitDiffResolved ?? false);
-  const [loading, setLoading] = useState(() => !initialCached);
+  const [gitDiffResolved, setGitDiffResolved] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestedInitialDisplayMode = resolveInitialFileDisplayMode(initialState, initialDisplayMode);
@@ -1560,15 +1553,10 @@ function TextFileViewer({
   const [watchAttempt, superviseWatch] = useWatchRecovery();
   const esRef = useRef<EventSource | null>(null);
   const contentRequestRef = useRef(0);
-  const contentInFlightRef = useRef(false);
-  const hydratedCacheKeyRef = useRef<string | null>(initialCached ? initialCacheKey : null);
-  const dataRef = useRef<FileData | null>(data);
-  dataRef.current = data;
   // The version of the content on screen; a reconnect that finds it unchanged
   // keeps what is loaded (Load more chunks, scroll, highlighting).
-  const shownVersionRef = useRef<string | null>(initialCached?.version ?? null);
+  const shownVersionRef = useRef<string | null>(null);
   const gitDiffRequestRef = useRef(0);
-  const gitDiffInFlightRef = useRef(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
   // The content box as state too, so its width can choose the diff's columns.
   const [contentBox, setContentBox] = useState<HTMLDivElement | null>(null);
@@ -1595,9 +1583,7 @@ function TextFileViewer({
   const onStateChangeRef = useRef(onStateChange);
   const [selectedLineRange, setSelectedLineRange] = useState<SelectedLineRange | null>(null);
   // Whole file for an HTML preview whose source view is still chunked.
-  const [htmlFull, setHtmlFull] = useState<CachedHtmlFull | null>(() => initialCached?.htmlFull ?? null);
-  const htmlFullRef = useRef<CachedHtmlFull | null>(htmlFull);
-  htmlFullRef.current = htmlFull;
+  const [htmlFull, setHtmlFull] = useState<{ text?: string; error?: string } | null>(null);
 
   onStateChangeRef.current = onStateChange;
   const onOpenFileRef = useRef(onOpenFile);
@@ -1616,92 +1602,63 @@ function TextFileViewer({
     });
   }, []);
 
-  const initialViewerStateRef = useRef<FileViewerState>({
-    displayMode: requestedInitialDisplayMode,
-    wrapLines: initialWrapLines,
-    scrollTop: initialScrollTop,
-    scrollLeft: initialScrollLeft,
-  });
-  initialViewerStateRef.current = {
-    displayMode: requestedInitialDisplayMode,
-    wrapLines: initialWrapLines,
-    scrollTop: initialScrollTop,
-    scrollLeft: initialScrollLeft,
-  };
-  const lastFileIdentityRef = useRef(`${filePath}\0${sourceSessionId ?? ""}`);
-
   useEffect(() => {
-    const identity = `${filePath}\0${sourceSessionId ?? ""}`;
-    if (lastFileIdentityRef.current !== identity) {
-      lastFileIdentityRef.current = identity;
-      const nextState: FileViewerState = { ...initialViewerStateRef.current };
-      viewerStateRef.current = nextState;
-      scrollRestorePendingRef.current = true;
-      autoDiffAppliedRef.current = false;
-      setDisplayMode(nextState.displayMode);
-      setWrapLines(resolveInitialWrapLines(nextState, filePath));
-    }
+    const nextState: FileViewerState = {
+      displayMode: requestedInitialDisplayMode,
+      wrapLines: initialWrapLines,
+      scrollTop: initialScrollTop,
+      scrollLeft: initialScrollLeft,
+    };
+
+    viewerStateRef.current = nextState;
+    scrollRestorePendingRef.current = true;
+    autoDiffAppliedRef.current = false;
+    setDisplayMode(requestedInitialDisplayMode);
+    setWrapLines(initialWrapLines);
 
     return () => {
       onStateChangeRef.current?.({ ...viewerStateRef.current });
     };
-  }, [filePath, sourceSessionId]);
+  }, [
+    filePath,
+    sourceSessionId,
+    requestedInitialDisplayMode,
+    initialWrapLines,
+    initialScrollTop,
+    initialScrollLeft,
+  ]);
 
-  const fetchContent = useCallback((targetPath: string, offset = 0) => {
+  const fetchContent = useCallback((filePath: string, offset = 0) => {
     const requestId = ++contentRequestRef.current;
-    const cacheKey = fileViewCacheKey(targetPath, sourceSessionId);
-    if (offset === 0) contentInFlightRef.current = true;
-    return fetch(getFileApiUrl(targetPath, "read", sourceSessionId, { offset: offset || undefined }))
+    return fetch(getFileApiUrl(filePath, "read", sourceSessionId, { offset: offset || undefined }))
       .then((r) => r.json())
       .then((d: FileData & { mtime?: string; error?: string }) => {
         if (requestId !== contentRequestRef.current) return null;
         if (d.error) {
-          fileViewCache.delete(cacheKey);
           setError(d.error);
           return null;
         }
-        const version = fileVersion(d);
-        shownVersionRef.current = version;
+        shownVersionRef.current = fileVersion(d);
         setError(null);
-        const current = dataRef.current;
-        const nextData = offset && current
+        setData((current) => offset && current
           ? { ...d, content: current.content + d.content }
-          : d;
-        setData(nextData);
-        const existing = fileViewCache.get(cacheKey);
-        fileViewCache.set(cacheKey, {
-          data: nextData,
-          version,
-          gitDiff: existing?.gitDiff ?? null,
-          gitDiffResolved: existing?.gitDiffResolved ?? false,
-          htmlFull: offset ? (existing?.htmlFull ?? null) : null,
-        });
+          : d);
         return d;
       })
       .catch((e) => {
         if (requestId !== contentRequestRef.current) return null;
-        fileViewCache.delete(cacheKey);
         setError(String(e));
         return null;
-      })
-      .finally(() => {
-        if (offset === 0 && requestId === contentRequestRef.current) {
-          contentInFlightRef.current = false;
-        }
       });
   }, [sourceSessionId]);
 
   const fetchGitDiff = useCallback(async (targetPath: string) => {
     const requestId = ++gitDiffRequestRef.current;
-    const cacheKey = fileViewCacheKey(targetPath, sourceSessionId);
-    gitDiffInFlightRef.current = true;
     setGitDiffLoading(true);
     if (!cwd) {
       setGitDiff(null);
       setGitDiffLoading(false);
       setGitDiffResolved(true);
-      gitDiffInFlightRef.current = false;
-      fileViewCache.patch(cacheKey, { gitDiff: null, gitDiffResolved: true });
       return;
     }
 
@@ -1710,59 +1667,26 @@ function TextFileViewer({
       const response = await fetch(`/api/git/diff?${params.toString()}`);
       const next = await response.json() as GitFileDiffResponse & { error?: string };
       if (requestId !== gitDiffRequestRef.current) return;
-      const resolvedDiff = response.ok && next.supported && typeof next.patch === "string" ? next : null;
-      setGitDiff(resolvedDiff);
-      fileViewCache.patch(cacheKey, { gitDiff: resolvedDiff, gitDiffResolved: true });
+      setGitDiff(response.ok && next.supported && typeof next.patch === "string" ? next : null);
     } catch {
-      if (requestId === gitDiffRequestRef.current) {
-        setGitDiff(null);
-        fileViewCache.patch(cacheKey, { gitDiff: null, gitDiffResolved: true });
-      }
+      if (requestId === gitDiffRequestRef.current) setGitDiff(null);
     } finally {
       if (requestId === gitDiffRequestRef.current) {
-        gitDiffInFlightRef.current = false;
         setGitDiffLoading(false);
         setGitDiffResolved(true);
       }
     }
-  }, [cwd, sourceSessionId]);
+  }, [cwd]);
 
   // Reset and load the file itself when its identity changes. Live watching is
   // managed separately so pausing it never clears the displayed content.
   useEffect(() => {
     let active = true;
-    const cacheKey = fileViewCacheKey(filePath, sourceSessionId);
-    if (hydratedCacheKeyRef.current === cacheKey) {
-      // Initial mount already populated state synchronously from fileViewCache;
-      // the active watch's `connected` event will silently check `?type=meta`.
-      hydratedCacheKeyRef.current = null;
-      return () => {
-        active = false;
-      };
-    }
-    hydratedCacheKeyRef.current = null;
-
-    const cached = fileViewCache.get(cacheKey);
-    if (cached) {
-      setLoading(false);
-      setError(null);
-      setData(cached.data);
-      setGitDiff(cached.gitDiff ?? null);
-      setGitDiffResolved(cached.gitDiffResolved ?? false);
-      setHtmlFull(cached.htmlFull ?? null);
-      setWatching(false);
-      shownVersionRef.current = cached.version;
-      return () => {
-        active = false;
-      };
-    }
-
     setLoading(true);
     setError(null);
     setData(null);
     setGitDiff(null);
     setGitDiffResolved(false);
-    setHtmlFull(null);
     setWatching(false);
     shownVersionRef.current = null;
 
@@ -1799,11 +1723,11 @@ function TextFileViewer({
       setWatching(true);
       // The server emits connected only after its watcher exists. Reading now
       // closes the gap between the last snapshot and live events, unless the
-      // file on screen is still the one on disk (a reconnect or cache hit).
-      // Skip duplicating a cold load that is already in flight.
+      // file on screen is still the one on disk (a reconnect). The diff is read
+      // again either way: a commit made meanwhile changes it, not the file.
       const shown = shownVersionRef.current;
       if (shown === null) {
-        if (!contentInFlightRef.current) synchronize();
+        synchronize();
         return;
       }
       fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
@@ -1811,7 +1735,7 @@ function TextFileViewer({
         .then((meta: { size?: number; mtime?: string }) => {
           if (!active) return;
           if (fileVersionChanged(shownVersionRef.current, fileVersion(meta))) synchronize();
-          else if (!gitDiffInFlightRef.current) void fetchGitDiff(filePath);
+          else void fetchGitDiff(filePath);
         })
         .catch(() => {
           if (active) synchronize();
@@ -1834,8 +1758,14 @@ function TextFileViewer({
     };
   }, [filePath, fetchContent, fetchGitDiff, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
 
+  // A hidden tab (or a closed panel) skips git refreshes: its watch's
+  // `connected` reads the diff again when it is shown.
+  const diffReadForRef = useRef<{ key: unknown; read: typeof fetchGitDiff; path: string } | null>(null);
   useEffect(() => {
     if (!watchEnabled) return;
+    const seen = diffReadForRef.current;
+    if (seen && seen.key === gitRefreshKey && seen.read === fetchGitDiff && seen.path === filePath) return;
+    diffReadForRef.current = { key: gitRefreshKey, read: fetchGitDiff, path: filePath };
     void fetchGitDiff(filePath);
   }, [fetchGitDiff, filePath, gitRefreshKey, watchEnabled]);
 
@@ -1876,20 +1806,14 @@ function TextFileViewer({
       setHtmlFull(null);
       return;
     }
-    const targetVersion = shownVersionRef.current;
-    if (htmlFullRef.current?.text !== undefined && htmlFullRef.current.version === targetVersion) {
-      return;
-    }
     const controller = new AbortController();
     fetch(getFileApiUrl(filePath, "download", sourceSessionId), { signal: controller.signal })
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const nextHtmlFull: CachedHtmlFull = { text: await r.text(), version: targetVersion };
-        setHtmlFull(nextHtmlFull);
-        fileViewCache.patch(fileViewCacheKey(filePath, sourceSessionId), { htmlFull: nextHtmlFull });
+        setHtmlFull({ text: await r.text() });
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setHtmlFull({ error: String(e), version: targetVersion });
+        if (!controller.signal.aborted) setHtmlFull({ error: String(e) });
       });
     return () => controller.abort();
   }, [needsHtmlFull, data, filePath, sourceSessionId]);
