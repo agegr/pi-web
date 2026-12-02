@@ -905,6 +905,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
+  // Before a session exists the composer is the only surface that can say the local setup
+  // degraded. A session's own startup notices replay the same list, so once any notice is
+  // showing, the banner steps aside: one machine state, one surface.
+  const composerIntegrationIssues = notices.length === 0 ? integrationIssues : undefined;
+
   const chatInputElement = (
     <ChatInput
       ref={chatInputRef}
@@ -923,7 +928,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       missingCwd={missingCwd}
       onForkMissingCwd={canForkMissingCwd ? openForkPicker : undefined}
       modelScopeWarnings={modelScopeWarnings}
-      integrationIssues={integrationIssues}
+      integrationIssues={composerIntegrationIssues}
       allModelList={allModelList}
       onLoadAllModels={isModelScopeActive ? loadAllModels : undefined}
       onModelChange={handleModelChange}

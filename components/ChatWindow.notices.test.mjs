@@ -46,3 +46,11 @@ test("keeps the floating notices above the composer, scrolling when they do not 
   assert.match(shelfBody, /\.\.\.\(floating \? \{\s*maxHeight: "100%",\s*overflowY: "auto",/);
   assert.match(shelfBody, /className="notice-shelf-item"[\s\S]*?flexShrink: 0,/);
 });
+
+test("drops the composer's integration banner once a notice is showing", () => {
+  // A session's startup notices replay the same list `GET /api/models` returns, so
+  // rendering both would name one broken package twice. The banner is the surface
+  // that exists before a session does; a notice on screen means it has been said.
+  assert.match(source, /const composerIntegrationIssues = notices\.length === 0 \? integrationIssues : undefined;/);
+  assert.match(source, /integrationIssues=\{composerIntegrationIssues\}/);
+});
