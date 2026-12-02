@@ -20,12 +20,12 @@ export function parseUploadConflictStrategy(value: string | null): UploadConflic
 
 /**
  * `.git` is never listed, so nothing the explorer shows is it or inside it.
- * Compared as a case-insensitive disk (macOS, Windows) and Windows' dropping
- * of trailing dots, spaces, and NTFS stream/attribute suffixes would: `.GIT`,
- * `.git.`, `.git::$INDEX_ALLOCATION`, and `.git::$DATA` name the same entry there.
+ * Matched as Git's own `is_ntfs_dotgit()` does, on every platform: a
+ * case-insensitive disk and NTFS read `.GIT`, `.git.`, `.git::$INDEX_ALLOCATION`
+ * (a stream after `:`) and the 8.3 short name `GIT~1` as the same folder.
  */
 export function isGitName(name: string): boolean {
-  return name.replace(/:.*$/, "").replace(/[. ]+$/, "").toLowerCase() === ".git";
+  return /^(?:\.git|git~1)[. ]*(?::|$)/i.test(name);
 }
 
 function invalidNameError(name: string): string | null {

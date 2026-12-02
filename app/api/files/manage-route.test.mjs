@@ -125,7 +125,7 @@ test(".git and anything in it are refused, in any case", async () => {
   fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
   fs.writeFileSync(path.join(root, ".git", "HEAD"), "ref");
   // `.GIT`, `.git.`, and NTFS stream forms are `.git` on a case-insensitive disk and on Windows.
-  for (const name of [".git", ".GIT", ".Git", ".git.", ".git::$INDEX_ALLOCATION", ".git:$I30:$INDEX_ALLOCATION", ".git::$DATA"]) {
+  for (const name of [".git", ".GIT", ".Git", ".git.", ".git::$INDEX_ALLOCATION", ".git:$I30:$INDEX_ALLOCATION", ".git::$DATA", "GIT~1", "git~1."]) {
     assert.equal((await call(path.join(root, name), "delete")).status, 403, name);
     assert.equal((await call(root, "mkdir", { name })).status, 400, name);
     assert.equal((await call(path.join(root, "b.txt"), "move", { destination: root, name })).status, 400, name);
