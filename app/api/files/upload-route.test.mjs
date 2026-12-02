@@ -184,15 +184,28 @@ test("a folder upload writes each file at its path, creating the folders", async
 
 test("a folder upload refuses unsafe paths before writing anything", async () => {
   const { directory } = fixture();
-  for (const unsafe of ["../escape.txt", "/abs.txt", "data/../../escape.txt", ".git/hooks/pre-commit"]) {
-    const response = await upload(directory, "error", ["ok.txt", "x.txt"], "x", ["ok.txt", unsafe]);
+  fs.mkdirSync(path.join(directory, ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(directory, ".git", "config"), "[core]\n");
+  for (const unsafe of [
+    "../escape.txt",
+    "/abs.txt",
+    "data/../../escape.txt",
+    ".git/hooks/pre-commit",
+    ".git::$INDEX_ALLOCATION/config",
+    ".git:$I30:$INDEX_ALLOCATION/hooks/post-commit",
+    ".git::$DATA",
+  ]) {
+    const response = await upload(directory, "overwrite", ["ok.txt", "x.txt"], "x", ["ok.txt", unsafe]);
     assert.equal(response.status, 400, unsafe);
     const checked = await check(directory, [unsafe]);
     assert.equal(checked.status, 400, unsafe);
   }
+  // Targeting `.git` via NTFS stream syntax as the upload directory itself is refused too.
+  assert.equal((await upload(path.join(directory, ".git::$INDEX_ALLOCATION"), "overwrite", ["config"], "pwned")).status, 403);
+  assert.equal(fs.readFileSync(path.join(directory, ".git", "config"), "utf8"), "[core]\n");
   const mismatched = await upload(directory, "error", ["a.txt", "b.txt"], "x", ["a.txt"]);
   assert.equal(mismatched.status, 400);
-  assert.deepEqual(fs.readdirSync(directory), ["important.txt"]);
+  assert.deepEqual(fs.readdirSync(directory).sort(), [".git", "important.txt"]);
   assert.equal(fs.existsSync(path.join(base, "escape.txt")), false);
 });
 
