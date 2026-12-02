@@ -266,14 +266,10 @@ function readProjectFile(cwd: string, allowedRoots: Set<string>): { info: McpCon
   return { info, text: readResolvedFile(location.realPath, info, PROJECT_MCP_CONFIG_MAX_BYTES) };
 }
 
-/** Strips a single leading UTF-8 BOM, matching the SDK's `stripBom()` (`utils/text.js`). */
-function stripBom(text: string): string {
-  return text.startsWith("\uFEFF") ? text.slice(1) : text;
-}
-
 /** The file's `mcpServers` entries, parsed as the SDK's `loadMcpConfig()` parses them. */
 function parseConfigText(info: McpConfigFileInfo, text: string): [name: string, value: unknown][] {
-  const source = stripBom(text);
+  // A leading byte-order mark is dropped, as the SDK's `loadMcpConfig()` drops it.
+  const source = text.replace(/^\uFEFF/, "");
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
@@ -311,7 +307,9 @@ function readAuthState(agentDir: string): McpAuthState | undefined {
   const state: McpAuthState = new Map();
   if (!existsSync(path)) return state;
   try {
-    const text = stripBom(readFileSync(path, "utf8"));
+    // No byte-order mark is stripped: the SDK's credential store strips none,
+    // so it cannot read a file with one, and the state stays unknown.
+    const text = readFileSync(path, "utf8");
     if (!text.trim()) return state;
     const parsed: unknown = JSON.parse(text);
     if (!isRecord(parsed)) return state;
