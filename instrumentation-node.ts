@@ -1,11 +1,15 @@
 import { configureHttpDispatcherFromSettings } from "@/lib/http-dispatcher";
 import { closeAllAgentEventStreams } from "@/lib/agent-event-stream";
+import { ignoreAsyncHookFatalExit } from "@/lib/async-hook-fatal-exit";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 
 export function registerNodeInstrumentation(): void {
-  // Before anything else: a dead stdout or stderr must not become an
-  // uncaughtException loop, and a server whose launcher is gone shuts down.
+  // Before anything else: an extension that fails to import must not end the
+  // server through Node's async hook error path (#1857), a dead stdout or
+  // stderr must not become an uncaughtException loop, and a server whose
+  // launcher is gone shuts down.
+  ignoreAsyncHookFatalExit();
   ignoreClosedOutput();
   exitWithLauncher();
 
