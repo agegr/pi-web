@@ -133,7 +133,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         if (!mobile) {
           await showSidebarFiles(page);
           await page.getByTitle(fixture.note.replace(/\\/g, "/"), { exact: true }).click();
-          const iframe = page.locator("#file-panel iframe");
+          const iframe = page.locator("#file-panel iframe:visible");
           await iframe.waitFor();
           fileFrame = await (await iframe.elementHandle()).contentFrame();
           await fileFrame.locator("#notes").fill("Keep this file preview");
