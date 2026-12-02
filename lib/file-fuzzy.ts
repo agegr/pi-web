@@ -92,7 +92,9 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * Queries containing "/" are ranked against the full relative path instead of
  * the basename — this is what makes drill-down work: after inserting "@src/",
  * the query "src/" prefix-matches every entry inside src/ (and excludes the
- * src directory itself, since "src" does not start with "src/").
+ * src directory itself, since "src" does not start with "src/"). They get no
+ * subsequence fallback: a path query names a location, and its letters
+ * scattered across unrelated paths (".." inside "[...path]") are not a match.
  */
 function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
   const lowerPath = entry.path.toLowerCase();
@@ -101,7 +103,6 @@ function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
     if (lowerPath === lowerQuery) score = 100;
     else if (lowerPath.startsWith(lowerQuery)) score = 80;
     else if (lowerPath.includes(lowerQuery)) score = 50;
-    else if (isSubsequence(lowerQuery, lowerPath)) score = 10;
   } else {
     const slash = lowerPath.lastIndexOf("/");
     const lowerName = slash === -1 ? lowerPath : lowerPath.slice(slash + 1);
