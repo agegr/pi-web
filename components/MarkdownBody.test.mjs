@@ -401,7 +401,7 @@ test("keeps typed line breaks in tight list items and headings", () => {
   assert.match(ordered, /<li>看门狗的原理是（ ）<br\/>A\. 监控温度<br\/>B\. 计数器<\/li>/);
   assert.match(ordered, /<li>下一题<\/li>/);
   // The newline before a nested list separates blocks, so it must not become a <br>.
-  assert.match(nested, /<li>outer<br\/>more\n<ul>\n<li>inner<\/li>/);
+  assert.match(nested, /<li>outer<br\/>more\n<ul\b[^>]*>\n<li>inner<\/li>/);
   assert.match(heading, /<h1>Heading one<br\/>heading two<\/h1>/);
   assert.doesNotMatch(renderMarkdown("- alpha\n\n- beta", { keepLineBreaks: true }), /<br/);
 });
@@ -486,18 +486,37 @@ test("shows a user message's HTML as the text typed, like pi's TUI", () => {
   // #1407: the tag was parsed by rehype-raw and stripped by the sanitizer.
   const sample = '<TableOperator v-model="columns" :tableId="TABLE_ID_CONST.BUSINESS.${basic.businessModule.toUpperCase()}.Demo" :refresh="queryData" /> 咋更离谱呢，要不就去掉 ${basic.businessModule.toUpperCase()} 不要这个变量，直接拼后面部分';
   const escaped = sample.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-  assert.equal(renderMarkdown(sample, { keepLineBreaks: true }), `<div class="markdown-body"><p>${escaped}</p></div>`);
+  assert.equal(renderMarkdown(sample, { keepLineBreaks: true }), `<div class="markdown-body markdown-bidi"><p>${escaped}</p></div>`);
 
   // Inline and block HTML, raw-text tags included, keep their characters and line breaks.
   assert.match(renderMarkdown("normal <kbd>Ctrl</kbd>\nline two", { keepLineBreaks: true }), /<p>normal &lt;kbd&gt;Ctrl&lt;\/kbd&gt;<br\/>line two<\/p>/);
   assert.match(renderMarkdown("Use a <textarea> here\nand a button", { keepLineBreaks: true }), /<p>Use a &lt;textarea&gt; here<br\/>and a button<\/p>/);
   assert.match(renderMarkdown("<div>\n<b>hi</b>\n</div>\n\nafter", { keepLineBreaks: true }), /<p>&lt;div&gt;<br\/>&lt;b&gt;hi&lt;\/b&gt;<br\/>&lt;\/div&gt;<\/p>\n<p>after<\/p>/);
   assert.match(renderMarkdown("- item <script>a()</script>\n- <!-- note -->", { keepLineBreaks: true }), /<li>item &lt;script&gt;a\(\)&lt;\/script&gt;<\/li>\n<li>&lt;!-- note --&gt;<\/li>/);
-  assert.match(renderMarkdown("> <img src=x onerror=alert(1)>", { keepLineBreaks: true }), /<blockquote>\n<p>&lt;img src=x onerror=alert\(1\)&gt;<\/p>\n<\/blockquote>/);
+  assert.match(renderMarkdown("> <img src=x onerror=alert(1)>", { keepLineBreaks: true }), /<blockquote dir="auto">\n<p>&lt;img src=x onerror=alert\(1\)&gt;<\/p>\n<\/blockquote>/);
 
   // Markdown around it still renders; code keeps its own text; assistant text keeps rendering HTML.
   const mixed = renderMarkdown("**bold** <u>x</u> [link](https://example.com) `<b>`\n\n```html\n<p>code</p>\n```", { keepLineBreaks: true });
   assert.match(mixed, /<strong>bold<\/strong> &lt;u&gt;x&lt;\/u&gt; <a href="https:\/\/example\.com"[^>]*>link<\/a> <code[^>]*>&lt;b&gt;<\/code>/);
   assert.match(mixed, /&lt;p&gt;code&lt;\/p&gt;/);
   assert.match(renderMarkdown("normal <kbd>Ctrl</kbd>"), /<kbd>Ctrl<\/kbd>/);
+});
+
+test("quotes, lists and tables take their own direction without flipping the message", () => {
+  const html = renderMarkdown("> سلام!\n\nEnglish explanation.\n\n1. اول\n\n| ستون |\n| --- |\n| مقدار |");
+  assert.match(html, /^<div class="markdown-body markdown-bidi"><blockquote dir="auto">/);
+  assert.match(html, /<p>English explanation\.<\/p>/);
+  assert.match(html, /<ol [^>]*\bdir="auto"/);
+  assert.match(html, /<div class="markdown-table-frame" dir="auto"><div class="markdown-table-wrap">/);
+});
+
+test("code and math use LTR inside mixed prose, including during streaming", () => {
+  const text = "```js\nexample();\n```\n\n`--help` را اجرا کنید.\n\n$x + 1$\n\n$$\nx + 1\n$$";
+  for (const isStreaming of [false, true]) {
+    const html = renderMarkdown(text, { isStreaming });
+    assert.match(html, /<div class="markdown-code-block" dir="ltr">/);
+    assert.match(html, /<code class="markdown-inline-code" dir="ltr"[^>]*>--help<\/code>/);
+    assert.match(html, /<span class="katex" dir="ltr">/);
+    assert.match(html, /<div class="markdown-math-display" dir="ltr">/);
+  }
 });
