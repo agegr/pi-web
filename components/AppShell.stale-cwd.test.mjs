@@ -1,42 +1,51 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
+import vm from "node:vm";
+import { createJiti } from "jiti";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
+const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const { withoutCwdParameter } = await jiti.import("@/lib/initial-navigation");
 
-/** The `POST /api/cwd/validate` effect, from its start to its dependency list. */
-function validateEffect() {
-  const start = source.indexOf('fetch("/api/cwd/validate"');
-  assert.notEqual(start, -1, "the cwd validate request is gone");
-  const end = source.indexOf("}, [initialNavigation, router]);", start);
-  assert.notEqual(end, -1, "the cwd validate effect's dependency list is gone");
-  return source.slice(start, end);
+function forgetter(location) {
+  const start = source.indexOf("function forgetRequestedCwd(");
+  const end = source.indexOf("\nexport function AppShell()", start);
+  assert.notEqual(start, -1, "forgetRequestedCwd is gone");
+  const cleared = [];
+  const replaced = [];
+  const context = vm.createContext({
+    window: { location },
+    withoutCwdParameter,
+    clearTabOpenNewSession: (cwd) => cleared.push(cwd),
+  });
+  vm.runInContext(`${stripTypeScriptTypes(source.slice(start, end))}\nglobalThis.forget = forgetRequestedCwd;`, context);
+  const router = { replace: (url, options) => replaced.push({ url, scroll: options?.scroll }) };
+  return { forget: (cwd) => context.forget(cwd, router), cleared, replaced };
 }
 
-test("a folder that failed to open stops being remembered (#1879)", () => {
-  const effect = validateEffect();
-  const catchStart = effect.indexOf(".catch((error: unknown) => {");
-  assert.notEqual(catchStart, -1, "the failure branch is gone");
-  const failure = effect.slice(catchStart);
+test("a folder that is gone stops being remembered, in the tab and in the address (#1879)", () => {
+  const linked = forgetter({ pathname: "/pi/", search: "?cwd=%2Ftmp%2Fgone&sidebar=collapsed" });
+  linked.forget("/tmp/gone");
+  assert.deepEqual(linked.cleared, ["/tmp/gone"]);
+  // The instance's path and the other parameters stay.
+  assert.deepEqual(linked.replaced, [{ url: "/pi/?sidebar=collapsed", scroll: false }]);
 
-  // Both pointers have to go, or the next reload asks the same question: the
-  // address keeps naming the folder, or this tab restores it from memory.
-  assert.match(failure, /clearTabOpenNewSession\(requestedCwd\)/);
-  assert.match(failure, /const currentSearch = window\.location\.search;/);
-  assert.match(failure, /withoutCwdParameter\(currentSearch\)/);
-  assert.match(failure, /router\.replace\(/);
-
-  // …and the screen still says why, once.
-  assert.match(failure, /setInitialCwdError\(/);
-  assert.match(failure, /setInitialCwdStatus\("error"\)/);
+  // Restored from this tab's memory: the address has nothing to drop.
+  const remembered = forgetter({ pathname: "/", search: "" });
+  remembered.forget("/tmp/gone");
+  assert.deepEqual(remembered.cleared, ["/tmp/gone"]);
+  assert.deepEqual(remembered.replaced, []);
 });
 
-test("the failure screen offers a way out without the sidebar (#1879)", () => {
-  const start = source.indexOf('initialCwdStatus === "error" ?');
-  assert.notEqual(start, -1, "the failure screen is gone");
-  const screen = source.slice(start, source.indexOf(") : showPlaceholder ?", start));
-
-  assert.match(screen, /translate\("workspace\.startNewSession"\)/);
-  assert.match(screen, /setInitialCwdStatus\("idle"\)/);
-  assert.match(screen, /type="button"/);
+test("only the typed missing-folder answer forgets the folder, not any failure (#1879)", () => {
+  const start = source.indexOf('fetch("/api/cwd/validate"');
+  const end = source.indexOf("}, [initialNavigation, router]);", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const effect = source.slice(source.lastIndexOf("useEffect(", start), end);
+  assert.match(effect, /missing = missingCwdFromBody\(data\) !== null;/);
+  assert.match(effect, /if \(missing\) forgetRequestedCwd\(requestedCwd, router\);/);
+  assert.equal(effect.match(/forgetRequestedCwd\(/g).length, 1);
 });

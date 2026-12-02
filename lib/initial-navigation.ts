@@ -51,7 +51,8 @@ export function withTabOpen(
   navigation: InitialNavigation,
   tabOpen: TabOpen | null,
 ): InitialNavigation {
-  if (navigation.requestedCwd || navigation.sessionId || !tabOpen) {    return navigation;
+  if (navigation.requestedCwd || navigation.sessionId || !tabOpen) {
+    return navigation;
   }
   if (tabOpen.kind === "session") {
     return { ...navigation, sessionId: tabOpen.sessionId, sessionFromTab: true };
