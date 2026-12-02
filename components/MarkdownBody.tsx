@@ -103,10 +103,6 @@ function proseText(children: Element["children"]): string {
     if (child.type !== "element") return "";
     if (child.tagName === "br") return "\u2029";
     if (child.tagName === "code" || child.tagName === "bdi" || child.properties.dir != null) return " ";
-    if (child.tagName === "a" && child.children.length === 1 && child.children[0].type === "text") {
-      const { value } = child.children[0];
-      if (value === child.properties.href || /^(?:https?:\/\/|www\.)\S+$/i.test(value)) return " ";
-    }
     return proseText(child.children);
   }).join("");
 }
@@ -153,23 +149,32 @@ function applyListDirection(list: Element) {
   list.properties.dir ??= "auto";
 }
 
-function rehypeMarkdownDirection() {
+function markdownDirectionPlugin() {
   return (tree: Root): void => {
     const visit = (parent: Root | Element): void => {
       for (const child of parent.children) {
         if (child.type !== "element") continue;
-        if (child.tagName === "span" && Array.isArray(child.properties.className) && child.properties.className.includes("katex")) {
-          child.properties.dir = "ltr";
+        const { tagName, properties } = child;
+        if (tagName === "span" && Array.isArray(properties.className) && properties.className.includes("katex")) {
+          properties.dir = "ltr";
           continue;
         }
+
+        // Set inline directions before checking the surrounding prose.
         visit(child);
-        if (child.tagName === "ol" || child.tagName === "ul") {
+        if (tagName === "ol" || tagName === "ul") {
           applyListDirection(child);
-        } else if (child.tagName === "blockquote" || child.tagName === "table") {
-          child.properties.dir ??= "auto";
-        } else if (parent.type === "root" && child.properties.dir == null && proseBlock.test(child.tagName)
-          && readsAsRtl(proseText(child.children), child.tagName === "p" ? 2 : 1)) {
-          child.properties.dir = "rtl";
+          continue;
+        }
+        if (properties.dir != null) continue;
+
+        if (tagName === "blockquote" || tagName === "table") {
+          properties.dir = "auto";
+        } else if (isBareUrlLink(child)) {
+          properties.dir = "ltr";
+        } else if (parent.type === "root" && proseBlock.test(tagName)
+          && readsAsRtl(proseText(child.children), tagName === "p" ? 2 : 1)) {
+          properties.dir = "rtl";
         }
       }
     };
@@ -177,8 +182,14 @@ function rehypeMarkdownDirection() {
   };
 }
 
-const markdownBidiRehypePlugins = [...(markdownRehypePlugins ?? []), rehypeMarkdownDirection];
-const markdownBidiDocumentRehypePlugins = [...(markdownDocumentRehypePlugins ?? []), rehypeMarkdownDirection];
+function isBareUrlLink({ tagName, children }: Element): boolean {
+  if (tagName !== "a" || children.length !== 1) return false;
+  const label = children[0];
+  return label.type === "text" && /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+$/i.test(label.value);
+}
+
+const markdownBidiRehypePlugins = [...(markdownRehypePlugins ?? []), markdownDirectionPlugin];
+const markdownBidiDocumentRehypePlugins = [...(markdownDocumentRehypePlugins ?? []), markdownDirectionPlugin];
 
 interface MarkdownBlockProps {
   markdown: string;

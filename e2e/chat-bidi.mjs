@@ -16,6 +16,7 @@ const examples = [
   "**1. Question — alignment آیتم‌های list و cell های table در لیست mixed-language** (`app/globals.css:1380`)",
   "The word «سلام دنیا» is an example, not a direction change.",
   "با گزینه `--help` شروع کنید.  \nEnglish on the next line.",
+  "https://example.com سپس فرمان را اجرا کنید.",
   "1. اول `npm install` رو اجرا کن\n2. Then run the tests.",
   "---",
   "1. اول نصب کنید.\n\n2. Then run the tests.",
@@ -26,6 +27,8 @@ const examples = [
   "- English list introduction.\n\n- *Italic:* این یکی *کج* است و وسطش `inline code` داره.",
   "---",
   "- [ ] English task.\n- [ ] **Test:** این یک تست فارسی است.",
+  "---",
+  "- www.example.com سپس فرمان را اجرا کنید.",
 ].join("\n\n");
 
 // Use layout and text ranges: the CSS direction alone does not show the
@@ -53,7 +56,7 @@ export async function checkChatBidi(page) {
     fixture.innerHTML = html;
     document.body.append(fixture);
     try {
-      const [review, finding, english, hardBreak] = fixture.querySelectorAll(".markdown-body > p");
+      const [review, finding, english, hardBreak, urlParagraph] = fixture.querySelectorAll(".markdown-body > p");
       const [heading, mixedHeading] = fixture.querySelectorAll("h2");
       const flag = hardBreak.querySelector("code").firstChild;
       const [tight, loose] = fixture.querySelectorAll("ol");
@@ -61,7 +64,8 @@ export async function checkChatBidi(page) {
       const tightText = tightItem.firstChild;
       const looseText = loose.lastElementChild.querySelector("p");
       const cell = fixture.querySelector("td");
-      const [rtlBullets, ltrBullets, taskList] = fixture.querySelectorAll("ul");
+      const [rtlBullets, ltrBullets, taskList, urlList] = fixture.querySelectorAll("ul");
+      const urlItem = urlList.firstElementChild;
       const boldItem = rtlBullets.firstElementChild;
       const boldLabel = boldItem.querySelector("strong");
       const codeItem = rtlBullets.children[1];
@@ -76,6 +80,8 @@ export async function checkChatBidi(page) {
         persianLineStartsOnRight: atEdge(hardBreak, hardBreak.firstChild, "right"),
         englishLineStartsOnLeft: atEdge(hardBreak, hardBreak.lastChild, "left"),
         flagKeepsLeadingDashes: textBounds(flag, 0, 2).left < textBounds(flag, 2, 6).left,
+        urlParagraphStartsOnRight: atEdge(urlParagraph, urlParagraph.querySelector("a"), "right"),
+        urlItemStartsByRightMarker: urlList.matches(":dir(rtl)") && atEdge(urlItem, urlItem.querySelector("a"), "right"),
         tightItemFollowsMarker: tight.matches(":dir(rtl)") && atEdge(tightItem, tightText, "right"),
         tightItemKeepsPeriodAtEnd: textBounds(tightText, tightText.length - 1).left > textBounds(tightText, 0, 1).left,
         looseItemFollowsMarker: loose.matches(":dir(rtl)") && atEdge(looseText, looseText.firstChild, "right"),
