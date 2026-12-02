@@ -7,6 +7,16 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("./AgentsConfig.tsx", import.meta.url), "utf8");
 
+test("a dirty draft is confirmed before another profile replaces it", () => {
+  // The list's profile is the saved baseline, so every draft discard path asks first.
+  for (const start of ["const selectProfile", "const beginCreate", "const beginDuplicate"]) {
+    const block = source.slice(source.indexOf(start), source.indexOf("\n  };", source.indexOf(start)));
+    assert.match(block, /if \([^\n]*!confirmDiscardDraft\(\)\) return;/, start);
+  }
+  assert.match(source, /window\.confirm\(t\("settings\.discardChanges"\)\)/);
+  assert.match(source, /onDirtyChange\?\.\(dirty\)/);
+});
+
 test("editor draft preserves named and empty selections independently of activation", () => {
   const declaration = source.slice(source.indexOf("function editableProfile("), source.indexOf("function profileKey("));
   const code = ts.transpileModule(declaration, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;

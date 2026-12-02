@@ -77,6 +77,7 @@ export const koLocale: LocalePlugin = {
     "settings.usePowerShell": "Bash 대신 PowerShell 사용",
     "settings.projectRequired": "이 항목을 설정하려면 먼저 프로젝트를 여세요",
     "settings.backTo": "{name}(으)로 돌아가기",
+    "settings.discardChanges": "저장하지 않은 변경 사항을 버릴까요?",
     "settings.mcp": "MCP",
     "auth.prompt": "계속하려면 로그인하세요",
     "auth.password": "비밀번호",

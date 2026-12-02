@@ -77,6 +77,7 @@ export const enLocale: LocalePlugin = {
     "settings.usePowerShell": "Use PowerShell instead of Bash",
     "settings.projectRequired": "Open a project to configure this section",
     "settings.backTo": "Back to {name}",
+    "settings.discardChanges": "Discard unsaved changes?",
     "settings.mcp": "MCP",
     "auth.prompt": "Sign in to continue",
     "auth.password": "Password",

@@ -77,6 +77,7 @@ export const zhTWLocale: LocalePlugin = {
     "settings.usePowerShell": "使用 PowerShell 取代 Bash",
     "settings.projectRequired": "開啟專案後才能設定此項",
     "settings.backTo": "返回{name}",
+    "settings.discardChanges": "捨棄未儲存的修改？",
     "settings.mcp": "MCP",
     "auth.prompt": "登入後繼續使用",
     "auth.password": "密碼",
