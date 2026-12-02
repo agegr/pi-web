@@ -448,7 +448,12 @@ function useDiffLayout(box: HTMLElement | null): DiffLayout {
   const [layout, setLayout] = useState<DiffLayout>("stacked");
   useLayoutEffect(() => {
     if (!box) return;
-    const update = () => setLayout(box.clientWidth >= SPLIT_DIFF_MIN_WIDTH ? "split" : "stacked");
+    const update = () => {
+      // A hidden kept-alive tab reports 0 width; keep its last layout so
+      // hiding and showing it again re-renders nothing.
+      if (box.clientWidth === 0) return;
+      setLayout(box.clientWidth >= SPLIT_DIFF_MIN_WIDTH ? "split" : "stacked");
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(box);
@@ -1753,9 +1758,16 @@ function TextFileViewer({
     };
   }, [filePath, fetchContent, fetchGitDiff, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
 
+  // A hidden tab (or a closed panel) skips git refreshes: its watch's
+  // `connected` reads the diff again when it is shown.
+  const diffReadForRef = useRef<{ key: unknown; read: typeof fetchGitDiff; path: string } | null>(null);
   useEffect(() => {
+    if (!watchEnabled) return;
+    const seen = diffReadForRef.current;
+    if (seen && seen.key === gitRefreshKey && seen.read === fetchGitDiff && seen.path === filePath) return;
+    diffReadForRef.current = { key: gitRefreshKey, read: fetchGitDiff, path: filePath };
     void fetchGitDiff(filePath);
-  }, [fetchGitDiff, filePath, gitRefreshKey]);
+  }, [fetchGitDiff, filePath, gitRefreshKey, watchEnabled]);
 
   const isBinary = data?.binary === true;
   const isDelimitedTable = !isBinary && isDelimitedTablePath(filePath);
