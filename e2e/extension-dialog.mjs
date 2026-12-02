@@ -178,7 +178,10 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       await page.getByRole("button", { name: /^Close E2E card / }).click();
       await page.locator("[data-long-lived-ui]").waitFor({ state: "detached" });
       await page.getByText("E2E card result: undefined", { exact: true }).waitFor({ state: "attached" });
-      if (!panelWasOpen && (await panelToggle.getAttribute("aria-label")) === "Hide file panel") await panelToggle.click();
+      // A phone's panel covers the toolbar's toggle, so hide it with the panel's own button.
+      if (!panelWasOpen && (await panelToggle.getAttribute("aria-label")) === "Hide file panel") {
+        await page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true }).click();
+      }
     }
 
     const timed = await start("timeout");
