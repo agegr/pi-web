@@ -146,29 +146,14 @@ export function saveFileViewerState(
   return next;
 }
 
-function movedPath(filePath: string, from: string, to: string): string | null {
+/** Where `filePath` is after `from` moved to `to`: the entry itself, or anything below a moved folder. */
+export function movedFilePath(filePath: string, from: string, to: string): string | null {
   if (filePath === from) return to;
   for (const separator of ["/", "\\"]) {
     const prefix = from.endsWith(separator) ? from : from + separator;
     if (filePath.startsWith(prefix)) return to + filePath.slice(from.length);
   }
   return null;
-}
-
-// A Windows path with `/`, as lib/file-paths.ts normalizeFilePathSlashes() writes it.
-function forwardSlashes(filePath: string): string {
-  return /^[a-zA-Z]:[\\/]/.test(filePath) || filePath.startsWith("\\\\") ? filePath.replace(/\\/g, "/") : filePath;
-}
-
-/** Where `filePath` is after `from` moved to `to`: the entry itself, or anything below a moved folder. */
-export function movedFilePath(filePath: string, from: string, to: string): string | null {
-  const moved = movedPath(filePath, from, to);
-  if (moved !== null) return moved;
-  // On Windows the explorer names a path with `\`, a tab opened from a chat
-  // link with `/` (lib/file-links.ts): the same file, kept in the tab's own form.
-  const file = forwardSlashes(filePath);
-  const forward = movedPath(file, forwardSlashes(from), forwardSlashes(to));
-  return forward === null || file === filePath ? forward : forward.replace(/\//g, "\\");
 }
 
 /** The explorer moved or renamed `from`: its open tabs follow, keeping their viewer state. */

@@ -204,21 +204,3 @@ test("tabs follow a moved file or folder and close when it is deleted", () => {
   assert.deepEqual(dropDeletedFileTabs(tabs, "/p/src").map((tab) => tab.id), ["file:/p/src-old/b.ts", "term:1"]);
   assert.equal(dropDeletedFileTabs(tabs, "/q"), tabs);
 });
-
-test("a Windows tab opened from the changed files follows the tree's moves and closes on its deletes", () => {
-  // The tree names a Windows path with `/` (joinFilePath); the changed files
-  // with `\` (the server's path.join in lib/git-changes.ts).
-  const win = (value) => value.replaceAll("/", "\\");
-  const tabs = [
-    { id: `file:${win("C:/p/src/a.ts")}`, label: "a.ts", filePath: win("C:/p/src/a.ts") },
-    { id: `file:${win("C:/p/src-old/b.ts")}`, label: "b.ts", filePath: win("C:/p/src-old/b.ts") },
-  ];
-  const moved = retargetFileTabs(tabs, "C:/p/src", "C:/p/lib");
-  assert.equal(moved[0].id, `file:${win("C:/p/lib/a.ts")}`, "the tab keeps its own separators");
-  assert.equal(moved[0].label, "a.ts");
-  assert.equal(moved[1], tabs[1], "a sibling sharing the name prefix stays");
-  assert.equal(retargetFileTabs(tabs, "C:/p/src/a.ts", "C:/p/src/c.ts")[0].filePath, win("C:/p/src/c.ts"));
-  assert.equal(retargetFileTabId(`file:${win("C:/p/src/a.ts")}`, "C:/p/src", "C:/p/x"), `file:${win("C:/p/x/a.ts")}`);
-  assert.deepEqual(dropDeletedFileTabs(tabs, "C:/p/src").map((tab) => tab.id), [`file:${win("C:/p/src-old/b.ts")}`]);
-  assert.deepEqual(dropDeletedFileTabs(tabs, "C:/p/src/a.ts").map((tab) => tab.id), [`file:${win("C:/p/src-old/b.ts")}`]);
-});
