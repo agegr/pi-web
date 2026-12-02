@@ -55,6 +55,8 @@ import {
   VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
 import { errorMessage } from "@/lib/errors";
+import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
+import { useWebCards } from "@/hooks/useWebCards";
 
 interface Props {
   session: SessionInfo | null;
@@ -306,6 +308,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
     notices, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    webCardWaits, webCardsRevision, answerWebCard, fallBackWebCard,
     isAutoModelSelection,
     isAutoThinkingSelection,
     defaultModel,
@@ -335,6 +338,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const hasStreamingContent = useStreamingSelector(streamingStore, selectHasStreamingContent);
   const getStreamingMessage = useCallback(() => streamingStore.getState().streamingMessage, [streamingStore]);
   const sessionBusy = agentRunning || bashRunning;
+  // An extension's dialog, panel or claimed web card waits on the person. In pi's TUI it holds the
+  // keys meanwhile, so Esc is its own (cancel, or a long-lived component's own use) and never
+  // reaches the editor's interrupt. Esc outside it here stops nothing; Stop still does.
+  const extensionUiWaiting = Boolean(extensionDialog || extensionCustomUi || webCardWaits.size > 0);
   // The new session starts with the forked message in its composer, ready to send again or change.
   const forkFromMessage = useCallback((entryId: string, message: UserMessage) => {
     void handleFork(entryId, { value: getUserMessageText(message), images: getUserMessageDraftImages(message) });
@@ -394,8 +401,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   // Register the abort handler for the global Esc shortcut
   useEffect(() => {
-    if (!panel) registerAbortHandler(sessionBusy ? handleAbort : null);
-  }, [panel, sessionBusy, handleAbort]);
+    if (!panel) registerAbortHandler(sessionBusy && !extensionUiWaiting ? handleAbort : null);
+  }, [panel, sessionBusy, extensionUiWaiting, handleAbort]);
 
   // --- Lazy-load historical messages ---
   // Only render the last N messages initially. When the user scrolls to the
@@ -783,6 +790,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
+  const webCardSessionId = session?.id;
+  const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
+  const webCardContext = useMemo<WebCardContextValue | null>(() => (
+    webCardSessionId && messageCwd && webCards.size > 0
+      ? { sessionId: webCardSessionId, cwd: messageCwd, cards: webCards, waits: webCardWaits, answer: answerWebCard, fallBack: fallBackWebCard }
+      : null
+  ), [answerWebCard, fallBackWebCard, messageCwd, webCardSessionId, webCardWaits, webCards]);
   const promptAnchorSpacerRef = useRef<HTMLDivElement | null>(null);
   const promptAnchorSpacerHeightRef = useRef(0);
   const promptAnchorMeasureFrameRef = useRef<number | null>(null);
@@ -939,6 +953,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onLoadSlashCommands={loadSlashCommands}
       onGetArgumentCompletions={requestArgumentCompletions}
       extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
+      extensionUiWaiting={extensionUiWaiting}
       onBuiltinCommand={handleBuiltinSlashCommand}
       soundEnabled={soundEnabled}
       onSoundToggle={onSoundToggle}
@@ -966,6 +981,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }
 
   return (
+    <WebCardContext.Provider value={webCardContext}>
     <div
       className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -1432,6 +1448,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         />
       )}
     </div>
+    </WebCardContext.Provider>
   );
 }
 
@@ -1793,6 +1810,7 @@ function ExtensionDialog({
       <div
         ref={dialogRef}
         role="dialog"
+        className="motion-open-dialog"
         aria-label={stripAnsi(request.title)}
         style={{
           pointerEvents: "auto",
@@ -2112,7 +2130,7 @@ function ExtensionCustomPanel({
       ) : (
       <div
         role="dialog"
-        className="extension-custom-panel"
+        className="extension-custom-panel motion-open-dialog"
         onClick={(event) => {
           if (!(event.target as HTMLElement).closest("button")) inputRef.current?.focus();
         }}

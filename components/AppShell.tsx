@@ -33,7 +33,7 @@ import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
 import { noteSessionNavigation } from "@/lib/session-view-prefetch";
 import { copyText } from "@/lib/clipboard";
-import { getFileName } from "@/lib/file-paths";
+import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
 import {
   claimExtensionAttentionNotification,
@@ -1347,10 +1347,14 @@ export function AppShell() {
   }, [invalidateWorkspaceRestore, router]);
 
   const handleOpenFile = useCallback((
-    filePath: string,
+    openedPath: string,
     fileName: string,
     options?: { sourceSessionId?: string | null; modeHint?: "diff"; target?: FileLinkTarget },
   ) => {
+    // One form per file, so every list opens the same tab and a tree move or
+    // delete finds it: a Windows path with `/`, as the tree and chat links write
+    // it. The changed files carry the server's `C:\p\a.ts` (path.join).
+    const filePath = normalizeFilePathSlashes(openedPath);
     const sourceSessionId = options?.sourceSessionId;
     const modeHint = options?.modeHint;
     const tabId = `file:${filePath}`;
@@ -1769,7 +1773,6 @@ export function AppShell() {
                 height: 32, padding: 0, background: "none", border: "none",
                 borderRadius: 9, color: "var(--text-muted)", cursor: disabled ? "default" : "pointer",
                 fontSize: 12, opacity: disabled ? 0.35 : 1,
-                transition: "background 0.12s, color 0.12s",
               }}
               onMouseEnter={(event) => { if (!disabled) { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; } }}
               onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
@@ -1791,7 +1794,7 @@ export function AppShell() {
             flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
             height: 32, padding: 0, background: "none", border: "none",
             borderRadius: 9, color: "var(--text-muted)", cursor: "pointer",
-            fontSize: 12, transition: "background 0.12s, color 0.12s",
+            fontSize: 12,
           }}
           onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
           onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
@@ -1907,7 +1910,6 @@ export function AppShell() {
         color: activeTopPanel === "agents" ? "var(--text)" : activeSessionFamily ? "var(--text-muted)" : "var(--text-dim)",
         cursor: activeSessionFamily ? "pointer" : "not-allowed", opacity: activeSessionFamily ? 1 : 0.45,
         flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-        transition: "color 0.1s, background 0.1s",
       }}
       data-mobile-toolbar-action={mobile ? "agents" : undefined}
     >
@@ -1950,7 +1952,6 @@ export function AppShell() {
             flexShrink: 0,
             fontSize: 11,
             whiteSpace: "nowrap",
-            transition: "color 0.1s, background 0.1s, opacity 0.1s",
           }}
           onMouseEnter={(event) => {
             if (!selectedSession) return;
@@ -2029,7 +2030,6 @@ export function AppShell() {
                 cursor: disabled ? "not-allowed" : "pointer",
                 opacity: disabled && autoNameStatus.kind !== "naming" ? 0.45 : 1,
                 flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-                transition: "color 0.1s, background 0.1s, opacity 0.1s",
               }}
               onMouseEnter={(event) => {
                 if (disabled) return;
@@ -2121,7 +2121,7 @@ export function AppShell() {
             cursor: mobile && !showChat ? "not-allowed" : "pointer",
             color: activeTopPanel === "system" ? "var(--text)" : "var(--text-muted)",
             opacity: mobile && !showChat ? 0.45 : 1,
-            fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+            fontSize: 11, whiteSpace: "nowrap",
           }}
           onMouseEnter={(event) => {
             if (mobile && !showChat) return;
@@ -2158,7 +2158,7 @@ export function AppShell() {
             cursor: mobile && !showChat ? "not-allowed" : "pointer",
             color: activeTopPanel === "tools" ? "var(--text)" : "var(--text-muted)",
             opacity: mobile && !showChat ? 0.45 : 1,
-            fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+            fontSize: 11, whiteSpace: "nowrap",
           }}
           onMouseEnter={(event) => {
             if (mobile && !showChat) return;
@@ -2249,7 +2249,6 @@ export function AppShell() {
           fontSize: 11, color: "var(--text-muted)",
           whiteSpace: "nowrap", cursor: showChat ? "pointer" : "default",
           fontVariantNumeric: "tabular-nums",
-          transition: "color 0.1s, background 0.1s",
         }}
         onMouseEnter={(event) => {
           if (showChat && !covered) event.currentTarget.style.color = "var(--text)";
@@ -2359,7 +2358,7 @@ export function AppShell() {
           borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
           ...(mobile ? { borderRight: "1px solid var(--border)" } : { borderLeft: "1px solid var(--border)" }),
           color: open ? "var(--text)" : "var(--text-muted)",
-          cursor: "pointer", flexShrink: 0, transition: "color 0.1s, background 0.1s",
+          cursor: "pointer", flexShrink: 0,
         }}
         onMouseEnter={(event) => {
           event.currentTarget.style.color = "var(--text)";
@@ -2402,7 +2401,7 @@ export function AppShell() {
           background: rightPanelOpen ? "var(--bg-selected)" : "none",
           border: "none", borderLeft: "1px solid var(--border)",
           color: rightPanelOpen ? "var(--text)" : "var(--text-muted)",
-          cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
+          cursor: "pointer", flexShrink: 0,
         }}
         onMouseEnter={(event) => { if (!covered) event.currentTarget.style.color = "var(--text)"; }}
         onMouseLeave={(event) => { event.currentTarget.style.color = rightPanelOpen ? "var(--text)" : "var(--text-muted)"; }}
@@ -2568,7 +2567,7 @@ export function AppShell() {
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
               background: "none", border: "none", borderRight: "1px solid var(--border)",
-              color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, transition: "color 0.12s",
+              color: "var(--text-muted)", cursor: "pointer", flexShrink: 0,
             }}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-muted)"; }}
@@ -2614,7 +2613,7 @@ export function AppShell() {
                     background: mobileToolbarMoreOpen ? "var(--bg-selected)" : "none",
                     border: "none", borderRight: "1px solid var(--border)",
                     color: mobileToolbarMoreOpen ? "var(--text)" : "var(--text-muted)",
-                    cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
+                    cursor: "pointer", flexShrink: 0,
                   }}
                 >
                   {mobileToolbarMoreOpen ? (
@@ -2689,7 +2688,7 @@ export function AppShell() {
           )}
           {/* Top panel dropdown — shared, only one active at a time */}
           {activeTopPanel && topPanelPos && (
-            <div style={{
+            <div key={activeTopPanel} className="motion-open-down" style={{
               position: "fixed",
               top: topPanelPos.top,
               left: topPanelPos.left,
@@ -2832,7 +2831,6 @@ export function AppShell() {
                             borderRadius: 4,
                             cursor: "pointer",
                             flex: "0 0 auto",
-                            transition: "color 0.12s, border-color 0.12s, background 0.12s",
                           }}
                           onMouseEnter={(e) => {
                             e.currentTarget.style.color = "var(--accent)";
@@ -3115,7 +3113,7 @@ export function AppShell() {
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
               background: "var(--bg-selected)", border: "none", borderLeft: "1px solid var(--border)",
-              color: "var(--text)", cursor: "pointer", flexShrink: 0, transition: "color 0.12s",
+              color: "var(--text)", cursor: "pointer", flexShrink: 0,
             }}
             onMouseEnter={(event) => { event.currentTarget.style.color = "var(--accent)"; }}
             onMouseLeave={(event) => { event.currentTarget.style.color = "var(--text)"; }}

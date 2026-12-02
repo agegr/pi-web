@@ -179,8 +179,8 @@ export function serializeMcpConfig(document: Record<string, unknown>, originalTe
 /**
  * The document the SDK's editors read: `{}` for a missing file, else the
  * parsed text, which must be an object whose `mcpServers` is an object when
- * present. No byte-order mark is stripped, as the SDK strips none. A syntax
- * error never quotes the file (`jsonErrorMessage()`), which may hold secrets.
+ * present. A syntax error never quotes the file (`jsonErrorMessage()`), which
+ * may hold secrets.
  */
 export function parseMcpConfigDocument(text: string | undefined, path: string): Record<string, unknown> {
   let parsed: unknown;
@@ -354,7 +354,9 @@ export function editMcpConfigFile<T>(
       let text: string | undefined;
       let existingMode: number | undefined;
       if (read.ok) {
-        text = read.text;
+        // A leading byte-order mark is dropped, as the SDK's `editMcpServers()`
+        // drops it: neither parsed nor written back.
+        text = read.text.replace(/^\uFEFF/, "");
         existingMode = read.mode;
       } else if (read.code !== "ENOENT") {
         throw new McpConfigWriteError(read.reason, resolved.path, `${resolved.path}: ${read.error}`);

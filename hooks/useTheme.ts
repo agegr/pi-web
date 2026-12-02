@@ -44,8 +44,18 @@ function resolveTheme(preference: ThemePreference): ResolvedTheme {
 
 function applyDomTheme(theme: ResolvedTheme): void {
   if (typeof document === "undefined") return;
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.classList.toggle("dark", isDarkTheme(theme));
+  const root = document.documentElement;
+  if (root.dataset.theme === theme) return;
+  // Controls fade their colors out (globals.css, Motion): without this they
+  // would trail the page into the new theme. The next frame resolves the new
+  // colors with transitions off, so none starts; the class goes in the one
+  // after (a single frame's callback runs before that frame's styles).
+  root.classList.add("theme-switching");
+  root.dataset.theme = theme;
+  root.classList.toggle("dark", isDarkTheme(theme));
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => root.classList.remove("theme-switching"));
+  });
 }
 
 function ensureState(): ThemeState {

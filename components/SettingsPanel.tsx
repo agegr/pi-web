@@ -838,9 +838,9 @@ export function SettingsPanel({
         backdropPressRef.current = false;
         if (pressedBackdrop && event.target === event.currentTarget) onClose();
       }}
-      className="settings-dialog-backdrop"
+      className="settings-dialog-backdrop motion-open-backdrop"
     >
-      <div className="settings-dialog-surface">
+      <div className="settings-dialog-surface motion-open-dialog">
         <div ref={headerRef} className="settings-dialog-header">
           {isPhone && phone.level !== "home" && (() => {
             const backName = phone.level === "detail" ? sectionLabel : t("settings.title");

@@ -21,11 +21,13 @@ export interface HashQueryMatch {
  *
  * Once the query has begun it may hold spaces, so several words narrow the list
  * (#1716 asked for the sidebar's multi-word search): `#agent harness` stays one
- * token, while a space right after the `#` is still a heading.
+ * token, while a space right after the `#` is still a heading. A later `#` after
+ * whitespace starts a token of its own: `see #1801 and #agent` searches
+ * "agent", not "1801 and #agent".
  */
 export function extractHashQuery(textBeforeCursor: string): HashQueryMatch | null {
-  // One line only: a token never spans a line break.
-  const token = /(?:^|\s)#([^\n]*)$/.exec(textBeforeCursor);
+  // One line only: a token never spans a line break, nor a later ` #`.
+  const token = /(?:^|\s)#((?:(?!\s#)[^\n])*)$/.exec(textBeforeCursor);
   if (!token) return null;
   const query = token[1];
   // `# `, `## `, `### ` … is a Markdown heading: a space right after the
