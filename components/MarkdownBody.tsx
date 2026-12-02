@@ -92,8 +92,67 @@ function MathDisplay({ source, children }: { source: string; children: ReactNode
   );
 }
 
-// CSS resolves each prose paragraph separately. These containers also need
-// a layout direction for list markers, quote borders and table columns.
+const proseBlock = /^(?:p|h[1-6])$/;
+const listItemBlock = /^(?:blockquote|details|div|dl|h[1-6]|hr|ol|p|pre|section|table|ul)$/;
+const rtlScript = /\p{Script=Arabic}|\p{Script=Hebrew}/u;
+const latinStart = /^\p{Script=Latin}/u;
+
+function proseText(children: Element["children"]): string {
+  return children.map((child) => {
+    if (child.type === "text") return child.value;
+    if (child.type !== "element") return "";
+    if (child.tagName === "br") return "\u2029";
+    if (child.tagName === "code" || child.tagName === "bdi" || child.properties.dir != null) return " ";
+    if (child.tagName === "a" && child.children.length === 1 && child.children[0].type === "text") {
+      const { value } = child.children[0];
+      if (value === child.properties.href || /^(?:https?:\/\/|www\.)\S+$/i.test(value)) return " ";
+    }
+    return proseText(child.children);
+  }).join("");
+}
+
+function readsAsRtl(text: string, minRtlWords = 2): boolean {
+  // Keep native per-line detection at hard breaks and honor explicit bidi marks.
+  if (!rtlScript.test(text) || /[\u2028\u2029\p{Bidi_Control}]/u.test(text)) return false;
+  const words = text.match(/\p{L}[\p{L}\p{M}'\u200c\u200d-]*/gu);
+  if (!words || !latinStart.test(words[0])) return false;
+  const rtlWords = words.filter((word) => rtlScript.test(word)).length;
+  // Count words, not letters: long technical names can outnumber short RTL
+  // words in otherwise RTL prose, even when the paragraph starts with a name.
+  return rtlWords >= minRtlWords && rtlWords / words.length >= 0.4;
+}
+
+function isolateRtlListProse(item: Element): boolean {
+  if (item.properties.dir != null) return false;
+  const blockIndex = item.children.findIndex((child) => child.type === "element" && listItemBlock.test(child.tagName));
+  const leadingInline = item.children.slice(0, blockIndex < 0 ? item.children.length : blockIndex);
+  const firstBlock = item.children[blockIndex];
+  // Tight items have inline children; loose ones put the same text in a paragraph.
+  const paragraph = firstBlock?.type === "element" && firstBlock.tagName === "p"
+    && leadingInline.every((child) => child.type === "text" && !child.value.trim()) ? firstBlock : undefined;
+  if (paragraph?.properties.dir != null) return false;
+  const prose = paragraph?.children ?? leadingInline;
+  if (!readsAsRtl(proseText(prose))) return false;
+
+  // Keep the task checkbox in the same directional context as the marker.
+  const first = prose[0];
+  const start = first?.type === "element" && first.tagName === "input" ? 1 : 0;
+  (paragraph ?? item).children.splice(start, prose.length - start, {
+    type: "element", tagName: "span", properties: { dataListItemRtl: true }, children: prose.slice(start),
+  });
+  return true;
+}
+
+function applyListDirection(list: Element) {
+  let firstItem = true;
+  for (const item of list.children) {
+    if (item.type !== "element" || item.tagName !== "li") continue;
+    if (isolateRtlListProse(item) && firstItem) list.properties.dir ??= "rtl";
+    firstItem = false;
+  }
+  list.properties.dir ??= "auto";
+}
+
 function rehypeMarkdownDirection() {
   return (tree: Root): void => {
     const visit = (parent: Root | Element): void => {
@@ -103,8 +162,15 @@ function rehypeMarkdownDirection() {
           child.properties.dir = "ltr";
           continue;
         }
-        if (["blockquote", "ol", "ul", "table"].includes(child.tagName)) child.properties.dir ??= "auto";
         visit(child);
+        if (child.tagName === "ol" || child.tagName === "ul") {
+          applyListDirection(child);
+        } else if (child.tagName === "blockquote" || child.tagName === "table") {
+          child.properties.dir ??= "auto";
+        } else if (parent.type === "root" && child.properties.dir == null && proseBlock.test(child.tagName)
+          && readsAsRtl(proseText(child.children), child.tagName === "p" ? 2 : 1)) {
+          child.properties.dir = "rtl";
+        }
       }
     };
     visit(tree);
@@ -229,7 +295,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
       return <MarkdownImage cwd={cwd} {...props} />;
     },
     ol({ node, start, style, ...props }) {
-      // An outside marker wider than the list's left padding is clipped by
+      // An outside marker wider than the list's start padding is clipped by
       // .markdown-body's overflow-x, so the padding follows the largest number.
       const items = node?.children.filter((child) => child.type === "element" && child.tagName === "li").length ?? 0;
       const digits = String(Math.abs((start ?? 1) + Math.max(items, 1) - 1)).length;
