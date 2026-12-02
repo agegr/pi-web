@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -30,4 +30,36 @@ test("validated cwd responses include server-resolved project identity", async (
     projectRoot: cwd,
     projectKey: projectIdentityKey(cwd),
   });
+});
+
+async function validate(cwd) {
+  const response = await POST(new Request("http://localhost/api/cwd/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cwd }),
+  }));
+  return { status: response.status, body: await response.json() };
+}
+
+test("only a folder that is not there gets the typed missing answer (#1879)", async (t) => {
+  const base = await mkdtemp(path.join(os.tmpdir(), "pi-web-cwd-validate-"));
+  t.after(async () => {
+    await chmod(path.join(base, "locked"), 0o755).catch(() => {});
+    await rm(base, { recursive: true, force: true });
+  });
+  const gone = path.join(base, "gone");
+  assert.deepEqual(await validate(gone), {
+    status: 400,
+    body: { error: `Directory does not exist: ${gone}`, reason: "cwd-missing", cwd: gone },
+  });
+
+  // A folder the server cannot look into is not "gone": the page keeps it.
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  const locked = path.join(base, "locked");
+  await mkdir(path.join(locked, "inside"), { recursive: true });
+  await chmod(locked, 0o000);
+  const { status, body } = await validate(path.join(locked, "inside"));
+  assert.equal(status, 400);
+  assert.equal(body.reason, undefined);
+  assert.match(body.error, /EACCES/);
 });

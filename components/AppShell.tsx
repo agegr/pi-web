@@ -43,8 +43,8 @@ import {
 import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
-import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
-import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
+import { getInitialNavigation, linkedSessionId, withTabOpen, withoutCwdParameter } from "@/lib/initial-navigation";
+import { clearTabOpenNewSession, clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
 import {
@@ -90,6 +90,7 @@ import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lo
 import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+import { missingCwdFromBody } from "@/lib/missing-cwd";
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -109,6 +110,18 @@ const TOOL_END_REFRESH_MS = 1000;
 function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   const last = tabs.at(-1);
   return last ? `agent:${last.sessionId}` : null;
+}
+
+/**
+ * Forget a folder this tab was asked to open, so a reload does not ask again:
+ * this tab's remembered composer for it (`withTabOpen()` restores that from an
+ * address with no `?cwd=`) and the address's own `cwd` (#1879).
+ */
+function forgetRequestedCwd(cwd: string, router: ReturnType<typeof useRouter>): void {
+  clearTabOpenNewSession(cwd);
+  const search = window.location.search.replace(/^\?/, "");
+  const next = withoutCwdParameter(search);
+  if (next !== search) router.replace(`${window.location.pathname}${next ? `?${next}` : ""}`, { scroll: false });
 }
 
 export function AppShell() {
@@ -828,6 +841,9 @@ export function AppShell() {
     setInitialCwdStatus("validating");
     setInitialCwdError(null);
 
+    // Only a definite "does not exist" forgets the folder: a server that is
+    // restarting or a folder it could not read keeps it for the next reload.
+    let missing = false;
     void fetch("/api/cwd/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -837,6 +853,7 @@ export function AppShell() {
       .then(async (response) => {
         const data = await response.json().catch(() => ({})) as { cwd?: string; error?: string };
         if (!response.ok || !data.cwd) {
+          missing = missingCwdFromBody(data) !== null;
           throw new Error(data.error ?? `HTTP ${response.status}`);
         }
 
@@ -854,6 +871,8 @@ export function AppShell() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        // The folder is gone: name it once, and forget it.
+        if (missing) forgetRequestedCwd(requestedCwd, router);
         setInitialCwdError(errorMessage(error));
         setInitialCwdStatus("error");
       });
@@ -3019,6 +3038,31 @@ export function AppShell() {
                 {initialNavigation.requestedCwd}
               </div>
               <div style={{ maxWidth: 720, fontSize: 12 }}>{initialCwdError}</div>
+              {/* A way out without the sidebar (closed at phone width): as
+                  for a linked session that is gone, the project the sidebar
+                  adopts next opens a fresh composer (#1879). */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (initialNavigation.requestedCwd) forgetRequestedCwd(initialNavigation.requestedCwd, router);
+                  skipWorkspaceRestoreRef.current = true;
+                  setInitialNavigation((navigation) => ({ ...navigation, requestedCwd: null }));
+                  setInitialCwdError(null);
+                  setInitialCwdStatus("idle");
+                }}
+                style={{
+                  marginTop: 4,
+                  padding: "6px 12px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  background: "transparent",
+                  color: "var(--text)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                {translate("workspace.startNewSession")}
+              </button>
             </div>
           ) : showPlaceholder ? (
             activeCwd ? (
