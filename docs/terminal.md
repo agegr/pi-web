@@ -16,6 +16,18 @@ mounted behind inactive tabs, hidden panels, and session or project switches.
 - A new PTY gets a 120-second connection lease. Subscribing cancels expiry;
   the last subscriber leaving starts a new 120-second grace period. This also
   collects creations that never establish their initial connection.
+- When the grace period ends, a shell that is still running a program (a
+  foreground command, or a background or stopped job: any child process of
+  the shell) is kept, so a dev server or a build outlives a page that lost its
+  connection (a locked phone, a laptop that slept) or was closed. It is looked
+  at again every 120 seconds and expires at the first check that finds no
+  child. Linux reads `/proc/<pid>/task/<pid>/children`; macOS runs
+  `pgrep -P`. Windows has no check, so a terminal there expires at the end of
+  the grace period whatever runs in it. A program that detached itself from
+  the shell (`setsid`, a daemon) is not a child and does not keep the
+  terminal. A closed tab's terminal IDs were in that tab's `sessionStorage`,
+  so no other tab reattaches to its terminal; the program runs until it ends
+  or Pi Web stops.
 - Hiding a panel, switching tabs, and unmounting a component only disconnect
   clients. Explicitly terminating a tab waits for creation and in-flight input
   before deleting the PTY. Restart waits for termination before creating a new
