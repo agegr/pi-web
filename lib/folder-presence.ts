@@ -9,9 +9,19 @@ declare global {
 	/** Each folder the last session list named, and whether it was missing then. */
 	var __piFolderPresence: Map<string, boolean> | undefined;
 	var __piFolderPresenceCheck: { at: number; busy: boolean } | undefined;
+	/** The `stat` still running for each folder: a hung one is waited on, never repeated. */
+	var __piFolderStats: Map<string, Promise<boolean>> | undefined;
 }
 
 export const FOLDER_PRESENCE_CHECK_MS = 1_000;
+
+/**
+ * How long a session list or a check waits for one folder's answer. A `stat`
+ * on a network share that stopped answering can hang for minutes, and every
+ * session list waits for these answers; past this time the folder counts as
+ * there, as for any folder that cannot be checked.
+ */
+export const FOLDER_STAT_TIMEOUT_MS = 1_000;
 
 /**
  * True when nothing is at `folder` (ENOENT), a file stands in its path
@@ -29,10 +39,53 @@ export async function isFolderMissing(folder: string): Promise<boolean> {
 	}
 }
 
-/** One `stat` per distinct folder, all at once: folder → missing. */
-export async function folderPresence(folders: Iterable<string>): Promise<Map<string, boolean>> {
+let checkFolder: (folder: string) => Promise<boolean> = isFolderMissing;
+
+/** Test seam: replace the `stat` (undefined puts it back). */
+export function setFolderCheckForTests(check: ((folder: string) => Promise<boolean>) | undefined): void {
+	checkFolder = check ?? isFolderMissing;
+	globalThis.__piFolderStats = undefined;
+}
+
+/**
+ * One folder's answer, or false once `timeoutMs` has passed. A `stat` that has
+ * not returned is joined, never started again: each one holds a thread of
+ * libuv's small pool until it returns, and a check every second on a hung
+ * share would fill the pool and stall every file read of the server.
+ */
+function folderMissingWithin(folder: string, timeoutMs: number): Promise<boolean> {
+	const running = (globalThis.__piFolderStats ??= new Map());
+	let task = running.get(folder);
+	if (!task) {
+		const started = checkFolder(folder).catch(() => false).finally(() => {
+			if (running.get(folder) === started) running.delete(folder);
+		});
+		task = started;
+		running.set(folder, started);
+	}
+	let timer: NodeJS.Timeout | undefined;
+	let immediate: NodeJS.Immediate | undefined;
+	const late = new Promise<boolean>((resolve) => {
+		// After a busy stretch (a compile, a large session parsed) the timer
+		// runs before the answers that came in meanwhile: Node's timers come
+		// before its I/O in each turn of the loop. setImmediate runs after
+		// that I/O, so a stat that has answered still wins.
+		timer = setTimeout(() => { immediate = setImmediate(() => resolve(false)); }, timeoutMs);
+		timer.unref?.();
+	});
+	return Promise.race([task, late]).finally(() => {
+		clearTimeout(timer);
+		if (immediate) clearImmediate(immediate);
+	});
+}
+
+/** One `stat` per distinct folder, all at once, each waited for at most `timeoutMs`: folder → missing. */
+export async function folderPresence(
+	folders: Iterable<string>,
+	timeoutMs = FOLDER_STAT_TIMEOUT_MS,
+): Promise<Map<string, boolean>> {
 	const unique = [...new Set(folders)].filter(Boolean);
-	const missing = await Promise.all(unique.map(isFolderMissing));
+	const missing = await Promise.all(unique.map((folder) => folderMissingWithin(folder, timeoutMs)));
 	return new Map(unique.map((folder, index) => [folder, missing[index]]));
 }
 
@@ -75,4 +128,6 @@ export function checkFolderPresence(
 export function resetFolderPresenceForTests(): void {
 	globalThis.__piFolderPresence = undefined;
 	globalThis.__piFolderPresenceCheck = undefined;
+	globalThis.__piFolderStats = undefined;
+	checkFolder = isFolderMissing;
 }
