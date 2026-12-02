@@ -43,6 +43,18 @@ export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
   return null;
 }
 
+/**
+ * True for an @ token naming a location the project index cannot hold: a
+ * path from the filesystem root, home, or a `.`/`..` segment. Those list
+ * their directory on demand instead of filtering the index.
+ */
+export function isOutsideCwdPathQuery(query: string): boolean {
+  if (query === "~" || query.startsWith("~/")) return true;
+  if (query.startsWith("/") || query.startsWith("\\\\")) return true;
+  if (/^[a-zA-Z]:[\\/]/.test(query)) return true;
+  return /(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(query);
+}
+
 function pathDepth(p: string): number {
   let depth = 0;
   for (let i = 0; i < p.length; i++) {

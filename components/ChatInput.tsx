@@ -31,6 +31,7 @@ import {
   buildAtInsertText,
   extractAtQuery,
   filterFileEntries,
+  isOutsideCwdPathQuery,
   type AtQueryMatch,
   type FileIndexEntry,
 } from "@/lib/file-fuzzy";
@@ -509,6 +510,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [fileIndex, setFileIndex] = useState<{ cwd: string; entries: FileIndexEntry[]; truncated: boolean } | null>(null);
   const [fileIndexLoading, setFileIndexLoading] = useState(false);
   const [atServerResult, setAtServerResult] = useState<{ cwd: string; query: string; matches: FileIndexEntry[] } | null>(null);
+  const [atPathListing, setAtPathListing] = useState<{ cwd: string; query: string; entries: FileIndexEntry[] } | null>(null);
   const [skillDormancyState, setSkillDormancyState] = useState<{
     cwd: string;
     values: Record<string, boolean>;
@@ -1085,18 +1087,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, []);
 
   const atQueryText = atQuery?.query ?? null;
+  // A path outside the project index: the menu lists that directory on demand
+  // (app/api/file-index/browse) instead of filtering the index.
+  const atPathQuery = atQueryText !== null && isOutsideCwdPathQuery(atQueryText) ? atQueryText : null;
   const atLocalMatches: FileIndexEntry[] = React.useMemo(() => (
-    atQueryText !== null && fileIndex && fileIndex.cwd === cwd
+    atQueryText !== null && atPathQuery === null && fileIndex && fileIndex.cwd === cwd
       ? filterFileEntries(fileIndex.entries, atQueryText)
       : []
-  ), [atQueryText, fileIndex, cwd]);
+  ), [atQueryText, atPathQuery, fileIndex, cwd]);
 
   // When the client index is truncated (repo larger than the index cap),
   // local filtering cannot see deep files, so queries are also ranked
   // server-side against the full listing. Local matches render immediately
   // and are replaced when the (debounced) server result for the current
   // query arrives; stale responses are ignored via the query/cwd tag.
-  const needsServerSearch = Boolean(atQueryText && fileIndex?.truncated && fileIndex.cwd === cwd);
+  const needsServerSearch = Boolean(atPathQuery === null && atQueryText && fileIndex?.truncated && fileIndex.cwd === cwd);
   useEffect(() => {
     if (!needsServerSearch || !cwd || !atQueryText) return;
     const fetchCwd = cwd;
@@ -1119,7 +1124,41 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     && atServerResult !== null
     && atServerResult.cwd === cwd
     && atServerResult.query === atQueryText;
-  const atMatches: FileIndexEntry[] = serverResultInUse ? atServerResult.matches : atLocalMatches;
+
+  // Debounced like the index search above: one request per paused prefix,
+  // tagged with the query and cwd it answered.
+  useEffect(() => {
+    if (atPathQuery === null || !cwd) return;
+    const fetchCwd = cwd;
+    const query = atPathQuery;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/file-index/browse?cwd=${encodeURIComponent(fetchCwd)}&path=${encodeURIComponent(query)}`, { signal: controller.signal })
+        .then((res) => {
+          if (!res.ok) throw new Error(`path listing failed: ${res.status}`);
+          return res.json() as Promise<{ entries?: FileIndexEntry[] }>;
+        })
+        .then((data) => setAtPathListing({ cwd: fetchCwd, query, entries: data.entries ?? [] }))
+        .catch(() => {
+          // Nothing to list (yet), or a request the next keystroke replaced:
+          // settle on no entries instead of staying on "loading".
+          if (!controller.signal.aborted) setAtPathListing({ cwd: fetchCwd, query, entries: [] });
+        });
+    }, 150);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [atPathQuery, cwd]);
+
+  const pathListingInUse = atPathQuery !== null
+    && atPathListing !== null
+    && atPathListing.cwd === cwd
+    && atPathListing.query === atPathQuery;
+  const atMatches: FileIndexEntry[] = React.useMemo(() => {
+    if (atPathQuery !== null) return pathListingInUse && atPathListing ? atPathListing.entries : [];
+    return serverResultInUse && atServerResult ? atServerResult.matches : atLocalMatches;
+  }, [atPathQuery, pathListingInUse, atPathListing, serverResultInUse, atServerResult, atLocalMatches]);
 
   // Open/reset the menu whenever the @token appears or changes (as the slash
   // menu does: Escape closes it, the next keystroke re-opens it).
@@ -1130,9 +1169,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   // Fetch the file index when the menu opens. The server caches per cwd for
   // ~10s, so re-opening refreshes cheaply; while typing nothing refetches.
-  const atTokenActive = atQuery !== null;
+  // A path query never reads it: the index holds only the cwd's files.
+  const atIndexTokenActive = atQuery !== null && atPathQuery === null;
   useEffect(() => {
-    if (!atTokenActive || !cwd) return;
+    if (!atIndexTokenActive || !cwd) return;
     const meta = fileIndexMetaRef.current;
     if (meta && meta.cwd === cwd && Date.now() - meta.fetchedAt < 10_000) return;
     if (fileIndexFetchingRef.current === cwd) return;
@@ -1156,7 +1196,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         fileIndexFetchingRef.current = null;
         setFileIndexLoading(false);
       });
-  }, [atTokenActive, cwd]);
+  }, [atIndexTokenActive, cwd]);
 
   // ── # session autocomplete ──────────────────────────────────────────────
   // The composer's project root (from the catalogue) ranks that project's
@@ -2231,11 +2271,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </div>
           )}
           {atMenuOpen && atQuery !== null && !extensionUiOpen && (() => {
-            const indexLoading = fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
+            const indexLoading = atPathQuery !== null
+              ? !pathListingInUse
+              : fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
              const matchCountLabel = atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
             // With a truncated index, local results are provisional — the
             // debounced server search over the full listing replaces them.
-            const truncatedHint = fileIndex?.truncated && !serverResultInUse
+            const truncatedHint = atPathQuery === null && fileIndex?.truncated && !serverResultInUse
                ? (atQuery.query ? t("chat.searchingAll") : t("chat.indexTruncated"))
               : "";
             return (
