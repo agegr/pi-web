@@ -47,7 +47,7 @@ function LoginForm() {
     }
   };
 
-  const visibilityLabel = showPassword ? t("i18n.hideDetails") : t("i18n.showDetails");
+  const visibilityLabel = showPassword ? t("auth.hidePassword") : t("auth.showPassword");
 
   return (
     <main className="web-login-page">

@@ -80,6 +80,8 @@ export const koLocale: LocalePlugin = {
     "settings.mcp": "MCP",
     "auth.prompt": "계속하려면 로그인하세요",
     "auth.password": "비밀번호",
+    "auth.showPassword": "비밀번호 표시",
+    "auth.hidePassword": "비밀번호 숨기기",
     "auth.logIn": "로그인",
     "auth.loggingIn": "로그인 중...",
     "auth.invalidPassword": "비밀번호가 올바르지 않습니다",
