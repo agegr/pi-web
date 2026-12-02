@@ -28,11 +28,16 @@ test("dropped optional keys are cleared, not inherited", () => {
     relation: { kind: "fork" },
     branch: "feature/x",
     isWorktree: true,
+    cwdMissing: true,
+    projectRootMissing: true,
   });
   const merged = mergeCatalogRow(current, row());
   assert.equal(merged.relation, undefined);
   assert.equal(merged.branch, undefined);
   assert.equal(merged.isWorktree, undefined);
+  // A folder that came back loses its mark.
+  assert.equal(merged.cwdMissing, undefined);
+  assert.equal(merged.projectRootMissing, undefined);
 });
 
 test("a locally applied title survives until the catalogue carries it", () => {

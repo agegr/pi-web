@@ -18,6 +18,7 @@ import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-res
 import { resolveProject, type ProjectInfo } from "./worktree";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readSideRelation } from "./side-session";
+import { checkFolderPresence, folderPresence, recordFolderPresence } from "./folder-presence";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
 import { isRecord } from "./is-record";
@@ -159,12 +160,28 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
   ];
 }
 
-export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
+/**
+ * Each session's project (root, key, branch) and whether its cwd and its
+ * project's root still exist. The project comes from `resolveProject()`'s
+ * cache; the folders are checked afresh on every call, one `stat` each
+ * (`folderPresence()`), since that cache keeps answers for a minute. A full
+ * listing records them (`record`) as the baseline of the running poll's
+ * check, `checkFolderPresence()`.
+ */
+export async function attachSessionProjectInfo(
+  sessions: SessionInfo[],
+  options: { record?: boolean } = {},
+): Promise<SessionInfo[]> {
   const uniqueCwds = [...new Set(sessions.map((s) => s.cwd).filter(Boolean))];
   const projectByCwd = new Map<string, ProjectInfo>();
   await Promise.all(uniqueCwds.map(async (cwd) => {
     projectByCwd.set(cwd, await resolveProject(cwd));
   }));
+  const presence = await folderPresence([
+    ...uniqueCwds,
+    ...[...projectByCwd.values()].map((project) => project.projectRoot),
+  ]);
+  if (options.record) recordFolderPresence(presence);
 
   return sessions.map((session) => {
     const project = session.cwd ? projectByCwd.get(session.cwd) : undefined;
@@ -175,6 +192,8 @@ export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise
       projectKey: projectIdentityKey(projectRoot),
       ...(project?.branch ? { branch: project.branch } : {}),
       ...(project?.isWorktree ? { isWorktree: true } : {}),
+      ...(presence.get(session.cwd) ? { cwdMissing: true } : {}),
+      ...(presence.get(projectRoot) ? { projectRootMissing: true } : {}),
     };
   });
 }
@@ -276,10 +295,10 @@ function mapScannedSession(
   };
 }
 
-async function buildSessionList(scanned: ScannedSessionInfo[]): Promise<SessionInfo[]> {
+async function buildSessionList(scanned: ScannedSessionInfo[], options: { record?: boolean } = {}): Promise<SessionInfo[]> {
   const pathToId = new Map<string, string>();
   for (const session of scanned) pathToId.set(sessionPathKey(session.path), session.id);
-  return attachSessionProjectInfo(scanned.map((session) => mapScannedSession(session, pathToId)));
+  return attachSessionProjectInfo(scanned.map((session) => mapScannedSession(session, pathToId)), options);
 }
 
 /**
@@ -294,7 +313,7 @@ export async function readSessionInfo(filePath: string): Promise<SessionInfo | n
 }
 
 async function loadAllSessions(): Promise<SessionInfo[]> {
-  return buildSessionList(await listSessionsIncremental());
+  return buildSessionList(await listSessionsIncremental(), { record: true });
 }
 
 /**
@@ -303,7 +322,7 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
  * counts, names, and first messages afterwards.
  */
 export async function listSessionSummaries(): Promise<SessionInfo[]> {
-  return buildSessionList(await listSessionsIncremental({ deferDetails: true }));
+  return buildSessionList(await listSessionsIncremental({ deferDetails: true }), { record: true });
 }
 
 export async function listAllSessions(options: { force?: boolean; allowStale?: boolean } = {}): Promise<SessionInfo[]> {
@@ -462,8 +481,10 @@ export function invalidateSessionListCache(): void {
 
 export function getSessionListVersion(): number {
   // Session files another process (the pi CLI) creates or deletes bump no
-  // version. Every poll of the version may start a filename check instead.
+  // version. Every poll of the version may start a filename check instead,
+  // and a check that the list's folders still exist.
   void checkSessionMembership(defaultSessionsDir(), invalidateSessionListCache);
+  void checkFolderPresence(invalidateSessionListCache);
   return globalThis.__piSessionListGeneration ?? 0;
 }
 

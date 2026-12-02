@@ -75,6 +75,11 @@ Coverage:
   with Fork into another folder…; the directory picker's choice forks it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px).
+- A project folder and a worktree folder removed in a shell while the page is
+  open are struck through in red within a few seconds, without a click; the
+  project loses its "+" and "Open in new tab" and leaves the folder menu above
+  a fresh composer, its chats still open, and the marks go when the folders
+  come back (`missing-folder-marks.mjs`, 1280 and 390px).
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.

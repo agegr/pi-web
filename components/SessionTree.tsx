@@ -497,7 +497,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
         <div ref={ghostRef} className="session-tree-row session-tree-group session-tree-drag-ghost" aria-hidden="true">
           <span className="session-tree-group-toggle">
             <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${ghostRow.expanded ? " is-open" : ""}`} />
-            <span className="session-tree-group-name">{ghostProject.name}</span>
+            <ProjectName project={ghostProject} />
             {ghostProject.pinned && <PinIcon size={10} className="session-tree-group-pin" />}
           </span>
         </div>
@@ -664,12 +664,17 @@ const SessionRowView = memo(function SessionRowView({
       ) : (
         <span className="session-tree-title">{title}</span>
       )}
-      {branch && (
+      {branch && (root.cwdMissing ? (
+        <span className="session-tree-branch is-missing" title={t("sidebar.worktreeFolderMissing")}>
+          <BranchIcon size={10} className="session-tree-branch-icon" />
+          {branch}
+        </span>
+      ) : (
         <span className="session-tree-branch">
           <BranchIcon size={10} className="session-tree-branch-icon" />
           {branch}
         </span>
-      )}
+      ))}
       <span className={`session-tree-meta${metaState}`} title={metaTitle}>{meta}</span>
     </>
   );
@@ -906,6 +911,14 @@ export function ActivitySummary({ running, awaiting = 0, unread, t }: { running:
   );
 }
 
+/** A project header's name: struck through in red, with a tooltip, when its folder no longer exists. */
+function ProjectName({ project }: { project: SidebarProject }) {
+  const { t } = useI18n();
+  return project.missing
+    ? <span className="session-tree-group-name is-missing" title={t("sidebar.projectFolderMissing")}>{project.name}</span>
+    : <span className="session-tree-group-name">{project.name}</span>;
+}
+
 const GroupRowView = memo(function GroupRowView({
   row,
   top,
@@ -989,23 +1002,26 @@ const GroupRowView = memo(function GroupRowView({
             column of its own, so the name starts where the session titles
             below it do and every header's chevron lines up. */}
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <ProjectName project={project} />
         {project.pinned && <PinIcon size={10} className="session-tree-group-pin" label={t("sidebar.pinnedProject")} />}
         {!expanded && <ActivitySummary running={row.running} awaiting={row.awaiting} unread={row.unread} t={t} />}
       </button>
       <span className="session-tree-group-actions">
-        <button
-          type="button"
-          className="session-tree-group-action"
-          aria-label={t("sidebar.newSessionInProject", { name: project.name })}
-          title={t("sidebar.newSessionInProject", { name: project.name })}
-          onClick={(event) => {
-            event.stopPropagation();
-            handlers.current.onGroupNew(project);
-          }}
-        >
-          <PlusIcon size={13} />
-        </button>
+        {/* No "+" where the folder is gone: every prompt there would fail. */}
+        {!project.missing && (
+          <button
+            type="button"
+            className="session-tree-group-action"
+            aria-label={t("sidebar.newSessionInProject", { name: project.name })}
+            title={t("sidebar.newSessionInProject", { name: project.name })}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlers.current.onGroupNew(project);
+            }}
+          >
+            <PlusIcon size={13} />
+          </button>
+        )}
         <button
           type="button"
           className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
@@ -1200,7 +1216,7 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
         onClick={(event) => handlers.current.onToggleArchiveGroup?.(project.key, event.altKey)}
       >
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <span className="session-tree-group-name">{project.name}</span>
+        <ProjectName project={project} />
         <span className="session-tree-archive-group-count">· {row.count}</span>
       </button>
       <span className="session-tree-group-actions">

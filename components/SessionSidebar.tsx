@@ -2801,14 +2801,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         icon: <FolderIcon />,
         onSelect: () => openProjectInFiles(project),
       },
-      {
-        type: "item",
+      // A folder that is gone would open a tab on "Unable to open workspace".
+      ...(project.missing ? [] : [{
+        type: "item" as const,
         id: "open-new-tab",
         label: t("sidebar.openInNewTab"),
         icon: <OpenInNewTabIcon />,
         shortcut: "T",
         onSelect: () => openProjectInNewTab(project),
-      },
+      }]),
       ...(fileManagerPlatformName === null ? [] : [{
         type: "item" as const,
         id: "open-in-file-manager",

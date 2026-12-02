@@ -661,6 +661,8 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.projectAndWorktree": "项目和 worktree",
     "sidebar.uiStateFailed": "保存失败：{error}",
     "sidebar.sessionNotFound": "该会话已不存在",
+    "sidebar.projectFolderMissing": "项目文件夹已不存在",
+    "sidebar.worktreeFolderMissing": "worktree 文件夹已不存在",
     "sidebar.fork": "分叉",
     "sidebar.openInNewTab": "在新标签页打开",
     "sidebar.insertIntoChat": "插入到对话",

@@ -754,6 +754,14 @@ a.session-tree-main {
   text-overflow: ellipsis;
 }
 
+/* A project or worktree whose folder no longer exists: struck through in the
+   red of the "Project folder not found" banner, in every theme. */
+.session-tree-group-name.is-missing,
+.session-tree-branch.is-missing {
+  color: #ef4444;
+  text-decoration: line-through;
+}
+
 /* 5px off the name: the toggle's 3px gap is the chevron's. */
 .session-tree-group-pin {
   flex: none;

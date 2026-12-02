@@ -24,6 +24,7 @@ import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
+import { checkMissingFolderMarks, createMissingFolderMarksFixtures } from "./missing-folder-marks.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -158,6 +159,7 @@ try {
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
+  const missingFolderMarks = createMissingFolderMarksFixtures({ agentDir, sessionDir, timestamp });
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -204,7 +206,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, ...Object.values(missingFolderMarks.ids)].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -565,6 +567,7 @@ try {
   await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+  await checkMissingFolderMarks({ browser, base, artifacts, fixture: missingFolderMarks, api });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

@@ -661,6 +661,8 @@ export const koLocale: LocalePlugin = {
     "sidebar.projectAndWorktree": "프로젝트 및 워크트리",
     "sidebar.uiStateFailed": "저장하지 못했습니다: {error}",
     "sidebar.sessionNotFound": "이 세션은 더 이상 존재하지 않습니다",
+    "sidebar.projectFolderMissing": "프로젝트 폴더가 더 이상 존재하지 않습니다",
+    "sidebar.worktreeFolderMissing": "워크트리 폴더가 더 이상 존재하지 않습니다",
     "sidebar.fork": "포크",
     "sidebar.openInNewTab": "새 탭에서 열기",
     "sidebar.insertIntoChat": "채팅 입력창에 참조 추가",

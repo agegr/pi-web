@@ -661,6 +661,8 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.projectAndWorktree": "專案和 worktree",
     "sidebar.uiStateFailed": "儲存失敗：{error}",
     "sidebar.sessionNotFound": "此工作階段已不存在",
+    "sidebar.projectFolderMissing": "專案資料夾已不存在",
+    "sidebar.worktreeFolderMissing": "worktree 資料夾已不存在",
     "sidebar.fork": "分叉",
     "sidebar.openInNewTab": "在新分頁開啟",
     "sidebar.insertIntoChat": "插入到對話",

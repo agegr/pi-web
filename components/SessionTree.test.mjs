@@ -205,6 +205,45 @@ test("an idle session row shows its short time, branch and both actions", () => 
   assert.doesNotMatch(html, /aria-current/);
 });
 
+test("a project whose folder no longer exists is struck through and has no +", () => {
+  const html = rowMarkup(render({ rows: [groupRow({}, { missing: true })] }), "group:/work/app");
+  assert.match(html, /<span class="session-tree-group-name is-missing" title="Project folder no longer exists">app<\/span>/);
+  assert.doesNotMatch(html, /New session in app/, "no + for a folder that is gone");
+  assert.match(html, /aria-label="app actions"/, "its ⋯ menu stays");
+
+  const present = rowMarkup(render({ rows: [groupRow({}, { missing: false })] }), "group:/work/app");
+  assert.match(present, /<span class="session-tree-group-name">app<\/span>/);
+  assert.match(present, /aria-label="New session in app"/);
+
+  // The archive view's header marks it the same way.
+  const archived = rowMarkup(render({
+    rows: [{ kind: "archive-group", key: "archive:/work/app", project: { ...project, missing: true }, count: 2, expanded: true }],
+  }), "archive:/work/app");
+  assert.match(archived, /<span class="session-tree-group-name is-missing" title="Project folder no longer exists">app<\/span>/);
+});
+
+test("a worktree whose folder no longer exists has its branch struck through", () => {
+  const gone = rowMarkup(render({
+    rows: [sessionRow(session("gone", { cwd: "/work/app-worktrees/feat", isWorktree: true, branch: "feat", cwdMissing: true }))],
+  }), "session:group:gone");
+  assert.match(gone, /<span class="session-tree-branch is-missing" title="Worktree folder no longer exists"><svg[^>]*class="session-tree-branch-icon"[\s\S]*?<\/svg>feat<\/span>/);
+  // The row still opens: its link is there as for any saved session.
+  assert.match(gone, /<a class="session-tree-main" href="\?session=gone"/);
+
+  const present = rowMarkup(render({
+    rows: [sessionRow(session("here", { isWorktree: true, branch: "feat" }))],
+  }), "session:group:here");
+  assert.match(present, /<span class="session-tree-branch"><svg/);
+  assert.doesNotMatch(present, /is-missing|no longer exists/);
+});
+
+test("missing folders use the banner's red, struck through, in every theme", () => {
+  const rule = cssRule(".session-tree-group-name.is-missing,\n.session-tree-branch.is-missing");
+  assert.match(rule, /color: #ef4444;/);
+  assert.match(rule, /text-decoration: line-through;/);
+  assert.doesNotMatch(css, /html\.dark [^{]*is-missing/, "one red for light and dark themes");
+});
+
 test("a branch chip needs a linked worktree", () => {
   const html = render({ rows: [sessionRow(session("main", { branch: "main" }))] });
   assert.doesNotMatch(html, /session-tree-branch/);
@@ -555,10 +594,11 @@ test("row CSS stays flat, themed and quiet", () => {
   const colors = new Set((css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).map((color) => color.toLowerCase()));
   for (const color of colors) assert.ok(["#ef4444", "#0891b2", "#d97706", "#f87171", "#fff"].includes(color), `unexpected color ${color}`);
   // Three text colors: content, labels, meta (plus the accent for states,
-  // the errors' red and the delete button's white). No mixes of their own.
+  // the errors' red, the missing folders' red of the "Project folder not
+  // found" banner and the delete button's white). No mixes of their own.
   const textColors = new Set([...css.matchAll(/(?:^|[\s;{])color: ([^;]+);/g)].map((match) => match[1]));
   for (const color of textColors) {
-    assert.ok(["var(--text)", "var(--text-muted)", "var(--text-dim)", "var(--accent)", "inherit", "#f87171", "#fff"].includes(color), `unexpected text color ${color}`);
+    assert.ok(["var(--text)", "var(--text-muted)", "var(--text-dim)", "var(--accent)", "inherit", "#f87171", "#ef4444", "#fff"].includes(color), `unexpected text color ${color}`);
   }
   assert.doesNotMatch(css, /color: color-mix\(in srgb, var\(--text\)/);
 });

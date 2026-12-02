@@ -22,6 +22,8 @@ export interface ProjectChoice {
   root: string;
   /** The display name the user gave it (a group menu's Rename…), shown in place of its path or folder name. */
   alias?: string;
+  /** Its folder no longer exists (a sidebar group's or a session's report): `mergeProjectChoices()` leaves it out. */
+  missing?: boolean;
 }
 
 /** Where a new session starts: the header "+", a group's "+", the composer's bar. */
@@ -192,7 +194,13 @@ export function withProjectAlias(choice: ProjectChoice, names: Readonly<Record<s
   return alias === undefined ? { key, root } : { key, root, alias };
 }
 
-/** `first` in order, then whatever of `more` it does not list yet (by key), each with its display name from `names`. */
+/**
+ * `first` in order, then whatever of `more` it does not list yet (by key), each
+ * with its display name from `names`. A project whose folder no longer exists
+ * is left out (the first report of its key decides): over the years the menus
+ * would collect them, and choosing one opens a folder that is not there. The
+ * project in use is still shown when it is one (`projectChoices()`).
+ */
 export function mergeProjectChoices(
   first: readonly ProjectChoice[],
   more: readonly ProjectChoice[],
@@ -203,6 +211,7 @@ export function mergeProjectChoices(
   for (const choice of [...first, ...more]) {
     if (seen.has(choice.key)) continue;
     seen.add(choice.key);
+    if (choice.missing) continue;
     merged.push(withProjectAlias(choice, names));
   }
   return merged;

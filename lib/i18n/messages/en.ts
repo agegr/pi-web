@@ -661,6 +661,8 @@ export const enLocale: LocalePlugin = {
     "sidebar.projectAndWorktree": "Project and worktree",
     "sidebar.uiStateFailed": "Couldn’t save: {error}",
     "sidebar.sessionNotFound": "This session no longer exists",
+    "sidebar.projectFolderMissing": "Project folder no longer exists",
+    "sidebar.worktreeFolderMissing": "Worktree folder no longer exists",
     "sidebar.fork": "Fork",
     "sidebar.openInNewTab": "Open in new tab",
     "sidebar.insertIntoChat": "Insert into chat",

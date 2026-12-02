@@ -394,6 +394,10 @@ export interface SessionInfo {
   branch?: string;
   /** True when cwd is a linked git worktree (not the main checkout) */
   isWorktree?: boolean;
+  /** True when the server found no folder at `cwd` (it lists sessions with this set, else omits it). */
+  cwdMissing?: boolean;
+  /** True when the server found no folder at `projectRoot`. */
+  projectRootMissing?: boolean;
   /** True while the runtime session exists only in memory and its JSONL file
    *  has not been created yet. Disk-backed actions must wait until this clears. */
   transient?: boolean;

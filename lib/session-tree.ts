@@ -72,7 +72,16 @@ export const PINNED_MORE_KEY = "pinned";
  * `name` is what the sidebar shows: the user's display name for the project
  * (`customName`, from its group menu's Rename…), else its folder's name.
  */
-export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean }
+export interface SidebarProject {
+  key: string;
+  root: string;
+  name: string;
+  customName: string | null;
+  pinned: boolean;
+  current: boolean;
+  /** The server found no folder at `root` (its newest family's `projectRootMissing`). */
+  missing: boolean;
+}
 export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
 /** Where a session row is: the pinned section, its project's group, the recent list, the archive view. */
 export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
@@ -319,20 +328,21 @@ function createProjectResolver(
   uiState: SessionUiState,
   currentProject: { key: string; root: string } | null,
 ) {
-  const roots = new Map<string, string>();
+  const roots = new Map<string, { root: string; missing: boolean }>();
   const projects = new Map<string, SidebarProject>();
 
   return {
     noteFamily(family: SessionFamily) {
       const key = familyProjectKey(family);
-      if (!roots.has(key)) roots.set(key, familyProjectRoot(family));
+      if (!roots.has(key)) roots.set(key, { root: familyProjectRoot(family), missing: family.root.projectRootMissing === true });
     },
     get(key: string): SidebarProject {
       const cached = projects.get(key);
       if (cached) return cached;
       const pinnedEntry = Object.hasOwn(uiState.projects, key) ? uiState.projects[key] : undefined;
       const current = currentProject !== null && currentProject.key === key;
-      const root = roots.get(key)
+      const noted = roots.get(key);
+      const root = noted?.root
         ?? (current ? currentProject.root : undefined)
         ?? pinnedEntry?.root
         ?? key;
@@ -344,6 +354,8 @@ function createProjectResolver(
         customName,
         pinned: pinnedEntry !== undefined,
         current,
+        // Known only from a session's row: a pinned project without one is not checked.
+        missing: noted?.missing ?? false,
       };
       projects.set(key, project);
       return project;
