@@ -110,6 +110,12 @@ export async function checkMissingFolderMarks({ browser, base, artifacts, fixtur
         return { color: computed.color, line: computed.textDecorationLine };
       });
       assert.deepEqual(style, { color: "rgb(239, 68, 68)", line: "line-through" });
+      const branchStyle = await goneBranch.evaluate((element) => {
+        const computed = getComputedStyle(element);
+        return { color: computed.color, line: computed.textDecorationLine };
+      });
+      assert.equal(branchStyle.line, "line-through");
+      assert.equal(branchStyle.color, await keptBranch.evaluate((element) => getComputedStyle(element).color), "a missing worktree keeps the branch's color");
       await page.screenshot({ path: join(artifacts, `missing-folder-marks-${width}.png`) });
 
       // Its ⋯ menu has no "Open in new tab"; the repository's still has.

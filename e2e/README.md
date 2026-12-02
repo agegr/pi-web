@@ -76,7 +76,8 @@ Coverage:
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px).
 - A project folder and a worktree folder removed in a shell while the page is
-  open are struck through in red within a few seconds, without a click; the
+  open are struck through within a few seconds, without a click (the project
+  in red, the worktree's branch in its usual color); the
   project loses its "+" and "Open in new tab" and leaves the folder menu above
   a fresh composer, its chats still open, and the marks go when the folders
   come back (`missing-folder-marks.mjs`, 1280 and 390px).

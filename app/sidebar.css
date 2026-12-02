@@ -754,11 +754,16 @@ a.session-tree-main {
   text-overflow: ellipsis;
 }
 
-/* A project or worktree whose folder no longer exists: struck through in the
-   red of the "Project folder not found" banner, in every theme. */
-.session-tree-group-name.is-missing,
-.session-tree-branch.is-missing {
+/* A project whose folder no longer exists: struck through in the red of the
+   "Project folder not found" banner, in every theme. */
+.session-tree-group-name.is-missing {
   color: #ef4444;
+  text-decoration: line-through;
+}
+
+/* A worktree whose folder no longer exists: struck through, in the branch's
+   own dim color. Its project still exists, so nothing there needs the red. */
+.session-tree-branch.is-missing {
   text-decoration: line-through;
 }
 

@@ -237,9 +237,14 @@ test("a worktree whose folder no longer exists has its branch struck through", (
   assert.doesNotMatch(present, /is-missing|no longer exists/);
 });
 
-test("missing folders use the banner's red, struck through, in every theme", () => {
-  const rule = cssRule(".session-tree-group-name.is-missing,\n.session-tree-branch.is-missing");
+test("a missing project is struck through in the banner's red in every theme, a missing worktree only struck through", () => {
+  const rule = cssRule(".session-tree-group-name.is-missing");
   assert.match(rule, /color: #ef4444;/);
+  assert.match(rule, /text-decoration: line-through;/);
+  // A missing worktree's branch is only struck through: it keeps the meta color.
+  const branch = cssRule(".session-tree-branch.is-missing");
+  assert.match(branch, /text-decoration: line-through;/);
+  assert.doesNotMatch(branch, /color:/);
   assert.match(rule, /text-decoration: line-through;/);
   assert.doesNotMatch(css, /html\.dark [^{]*is-missing/, "one red for light and dark themes");
 });
