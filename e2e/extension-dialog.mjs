@@ -32,6 +32,18 @@ export const extensionSource = `export default function (pi) {
           handleInput: (data) => { if (data === "\\x03") done("closed"); },
           invalidate() {},
         }), { overlay: true, overlayOptions: { width: 140 } });
+      } else if (mode === "card") {
+        // A command's web card placed in the panel (ADR 0008), as pi-tic-tac-toe opens its board.
+        let count = 0;
+        result = await ctx.ui.custom((tui, theme, keybindings, done) => {
+          pi.events.emit("pi-web/v1/claim-ui", {
+            entry: "./e2e-web/card.js",
+            placement: "panel",
+            props: () => ({ count }),
+            onMessage: () => { count += 1; tui.requestRender(); },
+          });
+          return { render: () => ["E2E card " + count], invalidate() {} };
+        });
       } else {
         result = await ctx.ui[mode]("E2E " + mode, "Details");
       }
@@ -39,6 +51,29 @@ export const extensionSource = `export default function (pi) {
     },
   });
 }`;
+
+/** The e2e card's module, beside the extension in a folder pi does not load as one. */
+export const cardModuleSource = `export default function (card) {
+  const button = document.createElement("button");
+  const draw = (props) => { button.textContent = "Count " + (props ? props.count : "?"); };
+  button.addEventListener("click", () => card.send({ type: "add" }));
+  card.el.appendChild(button);
+  draw(card.props);
+  return { update(next) { draw(next.props); } };
+}`;
+
+/** Resolves once the element has kept the same box for two reads in a row; throws after timeout ms. */
+async function waitUntilSteady(locator, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  let previous = null;
+  while (Date.now() < deadline) {
+    const box = await locator.boundingBox();
+    if (box && previous && ["x", "y", "width", "height"].every((key) => box[key] === previous[key])) return;
+    previous = box;
+    await locator.page().waitForTimeout(100);
+  }
+  throw new Error("The element kept moving");
+}
 
 export async function checkExtensionDialogs(page, artifacts, width) {
   const commands = [];
@@ -120,6 +155,33 @@ export async function checkExtensionDialogs(page, artifacts, width) {
       await panel.getByRole("button", { name: "Close", exact: true }).click();
       await panel.waitFor({ state: "hidden" });
       await finish("panel", "closed");
+    }
+
+    // A command's card placed in the panel opens in a right-panel tab beside an idle session:
+    // its props draw it, its messages reach the extension, and the tab's close cancels it.
+    {
+      const panelToggle = page.getByRole("button", { name: /^(Show|Hide) file panel$/ }).first();
+      const panelWasOpen = (await panelToggle.getAttribute("aria-label")) === "Hide file panel";
+      await page.mouse.move(0, 0);
+      await page.locator("[data-minimap-preview-box]").waitFor({ state: "hidden" });
+      await page.locator("textarea").last().fill("/e2e-dialog card");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      const tab = page.getByRole("tab", { name: "E2E card 0", exact: true });
+      await tab.waitFor();
+      assert.equal(await tab.getAttribute("aria-selected"), "true", "The card's tab opens selected");
+      await page.getByRole("button", { name: "Stop agent", exact: true }).waitFor({ state: "hidden" });
+      // The panel opens with motion: click once the card stops moving, not where the button was mid-way.
+      await waitUntilSteady(page.locator("[data-long-lived-ui] iframe"));
+      const frame = page.frameLocator("[data-long-lived-ui] iframe");
+      await frame.getByRole("button", { name: "Count 0", exact: true }).click();
+      await frame.getByRole("button", { name: "Count 1", exact: true }).waitFor();
+      await page.getByRole("button", { name: /^Close E2E card / }).click();
+      await page.locator("[data-long-lived-ui]").waitFor({ state: "detached" });
+      await page.getByText("E2E card result: undefined", { exact: true }).waitFor({ state: "attached" });
+      // A phone's panel covers the toolbar's toggle, so hide it with the panel's own button.
+      if (!panelWasOpen && (await panelToggle.getAttribute("aria-label")) === "Hide file panel") {
+        await page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true }).click();
+      }
     }
 
     const timed = await start("timeout");

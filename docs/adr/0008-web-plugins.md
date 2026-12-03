@@ -3,12 +3,15 @@
 ## Status
 
 Accepted and implemented. CONTRIBUTING's out-of-scope list now names "UI slots beyond
-an extension tool's web card" instead of "a plugin or UI-slot system". Maintainer notes
+an extension's web card" instead of "a plugin or UI-slot system". Maintainer notes
 are in `docs/agents/web-plugins.md`; the author's guide is in `docs/integrations.md`.
 
 Amended 2026-11-30: extensions are bound with `ctx.mode` `"tui"` (point 10,
-implemented). Cards outside a tool call are proposed, not implemented (see
-"Proposed: cards for long-lived UIs").
+implemented).
+
+Amended 2026-12-01: a command's `custom()` can claim a card too, and choose to
+float like the extension panel or stay in a right-panel tab (see "A command's
+card", implemented).
 
 ## Context
 
@@ -84,7 +87,8 @@ implemented). Cards outside a tool call are proposed, not implemented (see
    extension.**
    - `pi-web/v1/tool-card` `{ tool, entry }` registers a card for a tool.
    - `pi-web/v1/claim-ui` `{ toolCallId }` hands one `ctx.ui.custom` request to
-     that card (point 7).
+     that card (point 7). From a command, `{ entry, placement, props, onMessage }`
+     names the card itself (see "A command's card").
 
    Both use pi's public `pi.events`, which the CLI ignores. No `ctx.ui` option, no
    `extension_ui_request` field and no tool-definition field is added. The version
@@ -222,7 +226,8 @@ implemented). Cards outside a tool call are proposed, not implemented (see
     and checking them showed the reverse. What `"tui"` turns on, checked in the
     browser:
     - pi's own tic-tac-toe example, unchanged, plays several rounds through one
-      long-lived `custom()` (see "Proposed" below for its gaps).
+      long-lived `custom()` in the extension panel, with the gaps "A command's
+      card" below names.
     - `/mcp login` opens pi's TUI sign-in view in the panel: its link opens,
       pasting the redirect URL works, Esc cancels. A bare `/mcp` still opens
       Settings › MCP.
@@ -266,10 +271,12 @@ to a repository of its own once the contract settles.
   wherever pi does not register the tool (disabled, untrusted, Chat only, side
   chat).
 
-## Proposed: cards for long-lived UIs
+## A command's card
 
-Not implemented. Version 1 only replaces a tool call's card, but the panel already
-carries longer interactions, and a card should be able to take them over too.
+Version 1 only replaces a tool call's card. A `custom()` an extension command opens
+can claim a card too, with the second form of point 2's claim message. Its main use is
+a UI that stays open while the agent works, such as pi's tic-tac-toe board, which plays
+several rounds through one `custom()`.
 
 - **How pi extensions do several rounds.** pi's tic-tac-toe example opens one
   `custom()` from a command and keeps it open. The component and the extension
@@ -278,36 +285,43 @@ carries longer interactions, and a card should be able to take them over too.
   agent answers with tool calls that change that state and call
   `tui.requestRender()`. `registerMessageRenderer` draws the turns in the
   transcript, and `appendEntry` plus `session_start` rebuild the state after a
-  reload. All of this works in pi-web today, drawn as ANSI lines in the panel.
+  reload. All of this works in pi-web, drawn as ANSI lines in the extension panel.
+- **Gaps of a TUI one, left as they are.** pi-web does not guess which `custom()`
+  is long-lived: most that a command opens are settings panels and pickers, which
+  keep floating as before. So while a TUI board is open the session shows awaiting
+  input, and Stop closes it. An Esc outside it no longer stops the run (point 10's
+  amendment).
 - **The claim without a tool call.** `pi-web/v1/claim-ui` with
-  `{ entry, props, onMessage }` instead of `{ toolCallId }`, emitted from the
-  factory's synchronous part as in point 7. It maps onto the component pi already
-  asks the extension for:
+  `{ entry, placement, props, onMessage }` instead of `{ toolCallId }`, emitted
+  from the factory's synchronous part as in point 7. It maps onto the component pi
+  already asks the extension for:
   - `props()` is the card's `render`. It returns a JSON snapshot of the state,
-    read when the extension calls `tui.requestRender()` and posted to the card as
-    `card.props`.
+    read on each render (`tui.requestRender()`, a key, a message) and posted to
+    the card as `card.props`.
   - `card.send(message)` is the card's `handleInput`. It reaches the extension's
     `onMessage(message)`, which does what the component's keys do, such as
     `pi.sendMessage(…, { triggerTurn: true })`.
   - `card.done(value)` and `card.cancel()` are the factory's `done`, as in
     version 1.
-  - `entry` resolves against the claiming extension's own folder, by point 3's
-    rule.
-- **Placement from pi's own options.** A `custom()` with `overlay: true` and an
-  `overlayOptions.anchor` on the right (`right-center`, `top-right`,
-  `bottom-right`) opens as a tab in the right panel, beside files, terminal and
-  agents, so the chat stays usable while it is open. Any other request takes the
-  extension panel's place above the composer. `onHandle`'s `hide`, `focus` and
-  `unfocus` show, select and leave that tab.
-- **Gaps, seen with tic-tac-toe:**
-  - fixed: an Esc outside an open extension UI stopped the run;
-  - Stop cancels every open custom UI, so a long-lived one closes with an error
-    notice;
-  - the session shows awaiting input while the agent is playing its turn, since
-    the open `custom()` counts as a question to the person.
+  - `entry` resolves against the folder of the extension whose command is
+    running, by point 3's rule. A claim outside a command handler is ignored.
+- **The extension chooses the placement.**
+  - `"float"`, the default, takes the extension panel's place and behaves as the
+    panel: the session awaits input until it closes, and Stop closes it.
+  - `"panel"` opens in a right-panel tab beside files, terminal and agents, so the
+    transcript and composer stay as they are; the tab goes when the UI closes, and
+    its close button is the card's `cancel()`. Once the card is on screen the
+    command's prompt is handed back, so the session is idle beside it, as pi
+    reports it: not running, and not awaiting input while the agent plays its
+    turn. Stop stops a run and leaves the card open. A side chat's or subagent's
+    tab has no panel of its own and floats it.
+
+  A card that fails falls back to the TUI lines in the same place.
+- **The example: `pi-tic-tac-toe`.** `/tic-tac-toe` opens a board placed in the
+  panel; the person's move hands the turn to the agent, which plays with a tool.
 - **What it changes in this ADR.** Point 8's "panels or tabs" becomes one tab,
   opened only by an extension's own `custom()`. CONTRIBUTING's out-of-scope line
-  names UI slots beyond an extension's claimed `custom()`.
+  names UI slots beyond an extension's web card.
 
 ## Consequences
 
