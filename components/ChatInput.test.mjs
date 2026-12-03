@@ -11,7 +11,11 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, autoGrowTextarea, scrollTextareaCaretIntoView, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isExactSlashCommand, isRunEndStrayClick, modelSupportsImageInput, offersBuiltinSlashCommandWhileStreaming, replaceLinksWithMarkdown, readImageFile, replaceTextareaRange, stacksComposerLayout, submitsSlashCommandOnEnter } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, canClearBuiltinCommandInput, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
+const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
+const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
+const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
+const { cycleListIndex, getUpwardMenuMaxHeight } = await jiti.import("../lib/composer-menus.ts");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
