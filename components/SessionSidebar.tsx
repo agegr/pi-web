@@ -42,12 +42,10 @@ import {
   loadFilesCollapsed,
   loadGroupExpansion,
   loadListMode,
-  loadNonGitCwds,
   loadPinnedCollapsed,
   loadRecentCollapsed,
   loadShowIgnoredFiles,
   loadSidebarTab,
-  rememberCwdGitStatus,
   saveArchiveCollapsed,
   saveFilesCollapsed,
   saveGroupExpansion,
@@ -69,7 +67,6 @@ import {
 } from "@/lib/sidebar-actions";
 import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
-import { missingCwdFromBody } from "@/lib/missing-cwd";
 import {
   mergeProjectChoices,
   newSessionContextKey,
@@ -81,7 +78,6 @@ import {
   type NewSessionOptions,
   type NewSessionTarget,
   type ProjectChoice,
-  type WorktreeChoice,
 } from "@/lib/new-session-context";
 import {
   chunkForSessionUiRequests,
@@ -93,6 +89,7 @@ import {
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
 import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/useSessionCatalog";
+import { useWorktreeListing } from "@/hooks/useWorktreeListing";
 import {
   manualMarkTime,
   needsRead,
@@ -302,23 +299,6 @@ export interface SessionSidebarControl {
   /** Opens a listed session as picking it from the list does (a side chat as
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
-}
-
-type WorktreeEntry = WorktreeChoice;
-
-interface WorktreeState {
-  /** The cwd this data was fetched for — guards against stale responses */
-  forCwd: string;
-  projectRoot: string;
-  /** Stable server-computed identity; never derive OS path semantics here. */
-  projectKey: string;
-  isGit: boolean;
-  /** False when forCwd is a repo subdirectory — the switcher is hidden there
-   *  because subdir sessions keep their own project identity */
-  isTopLevel: boolean;
-  /** Canonical path of the checkout containing forCwd, resolved server-side. */
-  currentWorktreePath: string | null;
-  worktrees: WorktreeEntry[];
 }
 
 interface ProjectSelection {
@@ -575,17 +555,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [validatedProject, setValidatedProject] = useState<ValidatedProject | null>(null);
   // The files tab's project and worktree picker.
   const filesPickerRef = useRef<ProjectWorktreePickerHandle>(null);
-  const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
-  const [worktreeLoadingCwd, setWorktreeLoadingCwd] = useState<string | null>(null);
-  /** The cwd whose worktree listing answered that its folder is gone. */
-  const [missingCwd, setMissingCwd] = useState<string | null>(null);
-  // Folders the listing last found outside any git repository, loaded from
-  // the browser's memory of them (after a reload too: the default dated
-  // folder is one) on the first client render: while one is listed, no
-  // "checking" box shows only to go and widen the project box. The server's
-  // render reads none; the box shows only once a listing starts, client-side.
-  const nonGitCwdsRef = useRef<Set<string> | null>(null);
-  nonGitCwdsRef.current ??= new Set(loadNonGitCwds());
+  const {
+    worktreeState,
+    worktreeLoadingCwd,
+    missingCwd,
+    nonGitCwdsRef,
+    currentWorktreePath,
+    reloadWorktrees,
+    addListedWorktree,
+  } = useWorktreeListing(selectedCwd, refreshKey);
   const [explorerKey, setExplorerKey] = useState(0);
   const [explorerUploadBusy, setExplorerUploadBusy] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
@@ -1147,48 +1125,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     }
   }, [selectedCwdProp]);
 
-  // Load worktrees for the current effective cwd
-  const [wtRefreshKey, setWtRefreshKey] = useState(0);
-  useLayoutEffect(() => {
-    if (!selectedCwd) {
-      setWorktreeState(null);
-      setWorktreeLoadingCwd(null);
-      return;
-    }
-    let cancelled = false;
-    setWorktreeLoadingCwd(selectedCwd);
-    fetch(`/api/worktrees?cwd=${encodeURIComponent(selectedCwd)}`)
-      .then((r) => r.json())
-      .then((d: { projectRoot?: string; projectKey?: string; isGit?: boolean; isTopLevel?: boolean; currentWorktreePath?: string | null; worktrees?: WorktreeEntry[]; error?: string }) => {
-        if (cancelled) return;
-        setWorktreeLoadingCwd(null);
-        setMissingCwd(missingCwdFromBody(d) === selectedCwd ? selectedCwd : null);
-        if (d.error || !d.projectRoot) {
-          setWorktreeState(null);
-          return;
-        }
-        if (d.isGit) nonGitCwdsRef.current?.delete(selectedCwd);
-        else nonGitCwdsRef.current?.add(selectedCwd);
-        rememberCwdGitStatus(selectedCwd, Boolean(d.isGit));
-        setWorktreeState({
-          forCwd: selectedCwd,
-          projectRoot: d.projectRoot,
-          projectKey: d.projectKey ?? d.projectRoot,
-          isGit: d.isGit ?? false,
-          isTopLevel: d.isTopLevel ?? false,
-          currentWorktreePath: d.currentWorktreePath ?? null,
-          worktrees: d.worktrees ?? [],
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setWorktreeLoadingCwd(null);
-          setWorktreeState(null);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [selectedCwd, wtRefreshKey, refreshKey]);
-
   // Auto-select cwd and restore session from URL on first load
   useEffect(() => {
     if (allSessions.length === 0 || skipInitialProjectSelection) return;
@@ -1211,18 +1147,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       if (projects.length > 0) setSelectedCwd(projects[0].root);
     }
   }, [allSessions, selectedCwd, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
-
-  // Prefer an exact UI selection while a refetch is in flight. Once the
-  // response catches up, the server-resolved path handles Windows case and
-  // separator differences without teaching the browser OS path semantics.
-  const currentWorktree = worktreeState
-    ? worktreeState.worktrees.find((worktree) => worktree.path === selectedCwd)
-      ?? (worktreeState.forCwd === selectedCwd && worktreeState.currentWorktreePath
-        ? worktreeState.worktrees.find((worktree) => worktree.path === worktreeState.currentWorktreePath)
-        : undefined)
-      ?? worktreeState.worktrees.find((worktree) => worktree.isMain)
-    : undefined;
-  const currentWorktreePath = currentWorktree?.path ?? null;
 
   // `purpose`: who asked, the folder picker's opener by default ("Use default directory" names its own).
   const commitCustomPath = useCallback(async (candidate?: string, { remember = true, purpose = customPathOpen } = {}) => {
@@ -1315,15 +1239,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           : failure;
       }
       const path = data.path;
-      setWorktreeState((prev) => (prev && prev.projectKey === project.key && !prev.worktrees.some((worktree) => worktree.path === path)
-        ? { ...prev, worktrees: [...prev.worktrees, { path, branch, isMain: false }] }
-        : prev));
-      setWtRefreshKey((k) => k + 1);
+      addListedWorktree(project.key, { path, branch, isMain: false });
+      reloadWorktrees();
       return { path };
     } catch (e) {
       return { error: errorMessage(e) };
     }
-  }, [t]);
+  }, [t, addListedWorktree, reloadWorktrees]);
 
   // The files tab's remove button. A checkout with changes answers "dirty",
   // and the picker asks before retrying with force.
@@ -1340,14 +1262,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
         return { error: data.error ?? `HTTP ${res.status}` };
       }
       if (currentWorktreePath === path) setSelectedCwd(project.root);
-      setWtRefreshKey((k) => k + 1);
+      reloadWorktrees();
       return "removed";
     } catch (e) {
       return { error: errorMessage(e) };
     }
-  }, [currentWorktreePath]);
-
-  const refreshWorktrees = useCallback(() => setWtRefreshKey((k) => k + 1), []);
+  }, [currentWorktreePath, reloadWorktrees]);
 
   // The files tab's picks move the sidebar's cwd, with the identity the
   // picker read from the project list or the worktree listing: a pinned
@@ -1423,9 +1343,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       folderReturnFocusRef.current = null;
       void handleDefaultCwdRef.current("new-session");
     },
-    refreshWorktrees,
+    refreshWorktrees: reloadWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees]);
+  }), [createWorktree, reloadWorktrees]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd's folder is known to be gone (a removed worktree, #1875).
@@ -3349,7 +3269,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
               onPick={handleFilesPick}
               onUseDefaultDirectory={() => { void handleDefaultCwd(); }}
               onOpenFolder={handleCustomPathClick}
-              onRefreshWorktrees={refreshWorktrees}
+              onRefreshWorktrees={reloadWorktrees}
               onCreateWorktree={createWorktree}
               onRemoveWorktree={handleRemoveWorktree}
             />
