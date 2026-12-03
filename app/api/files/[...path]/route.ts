@@ -178,8 +178,8 @@ export async function POST(
   try {
     const { path: segments } = await params;
     const type = request.nextUrl.searchParams.get("type") ?? "upload";
-    if (type === "allow-link") return allowLinkedDirectory(request, segments);
-    if (MANAGE_TYPES.has(type)) return manageEntry(request, segments, type);
+    if (type === "allow-link") return await allowLinkedDirectory(request, segments);
+    if (MANAGE_TYPES.has(type)) return await manageEntry(request, segments, type);
 
     const uploadDirectory = await getUploadDirectory(segments);
     if ("response" in uploadDirectory) return uploadDirectory.response;

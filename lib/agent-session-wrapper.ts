@@ -1467,9 +1467,12 @@ export class AgentSessionWrapper {
         throw cwdMissingError(this.cwd);
       }
 
+      // Every command's promise is awaited here, never returned: the `finally` below
+      // releases what the command holds (its arrival, the session-command count),
+      // and a returned promise would run it before the command ends.
       switch (type) {
       case "prompt":
-        return this.runPrompt(command, promptCounted);
+        return await this.runPrompt(command, promptCounted);
 
       case "abort": {
         this.forceShutdownOnIdle = true;
@@ -1503,7 +1506,7 @@ export class AgentSessionWrapper {
       }
 
       case "get_state":
-        return this.runGetState();
+        return await this.runGetState();
 
       case "set_model": {
         const { provider, modelId } = command as { provider: string; modelId: string };
@@ -1535,13 +1538,13 @@ export class AgentSessionWrapper {
       }
 
       case "fork":
-        return this.runFork(command);
+        return await this.runFork(command);
 
       case "fork_branch":
-        return this.runForkBranch(command);
+        return await this.runForkBranch(command);
 
       case "clone":
-        return this.runClone(command);
+        return await this.runClone(command);
 
       case "navigate_tree": {
         if (this.shellRunning) {
@@ -1552,7 +1555,7 @@ export class AgentSessionWrapper {
         // move through (pi moves inside navigateTree() right after the hook); the page shows
         // Stop then only when a prompt was sent while the dialog waited.
         this.ui.renewExtensionUiStop();
-        return this.navigateTreeKeepingToolSelection(command.targetId as string, {});
+        return await this.navigateTreeKeepingToolSelection(command.targetId as string, {});
       }
 
       case "set_thinking_level": {
@@ -1696,7 +1699,7 @@ export class AgentSessionWrapper {
       }
 
       case "reload":
-        return this.runReload();
+        return await this.runReload();
 
       case "abort_compaction": {
         this.inner.abortCompaction();
@@ -1729,7 +1732,7 @@ export class AgentSessionWrapper {
       }
 
       case "bash":
-        return this.runBash(command);
+        return await this.runBash(command);
 
       case "abort_bash": {
         this.forceShutdownOnIdle = true;
