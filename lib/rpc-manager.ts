@@ -62,8 +62,10 @@ import {
 import {
   hasSideMetadata,
   readSideRelation,
-  sideToolNames,
+  sideExecutableToolNames,
+  sideRequestToolNames,
 } from "./side-session";
+import { createSideChatToolPolicyExtension } from "./side-tool-policy";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
 import { createSubagentController, getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
 import { isBuiltInSubagentsEnabled } from "./subagent-settings";
@@ -3933,10 +3935,13 @@ export async function startRpcSession(
   const isSideChat = hasSideMetadata(sessionEntries);
   if (isSideChat && !readSideRelation(sessionEntries)) throw new Error("Invalid side chat metadata");
   const sideChatTools = isSideChat && !chatOnly;
-  const selectedToolNames = sideChatTools
-    ? sideToolNames(pinnedToolNames, sessionManager.getBranch().flatMap((entry) => (
+  const sideSystemMessages = sideChatTools
+    ? sessionManager.getBranch().flatMap((entry) => (
         entry.type === "message" && entry.message.role === "system" ? [entry.message] : []
-      )))
+      ))
+    : [];
+  const selectedToolNames = sideChatTools
+    ? sideRequestToolNames(pinnedToolNames, sideSystemMessages)
     : pinnedToolNames;
   const finishStartingSession = trackStartingSession(sessionCwd);
   const starting = (async () => {
@@ -3976,9 +3981,14 @@ export async function startRpcSession(
     const settingsManager = SettingsManager.create(sessionCwd, agentDir, {
       projectTrusted: getProjectTrustStatus(sessionCwd, agentDir).trusted,
     });
-    // Here the allow-list is the point: extensions stay loaded, their tools and what
-    // the parent did not have stay out of the registry.
-    if (sideChatTools) toolsOption = resolveShellTools(selectedToolNames ?? [], settingsManager.getDefaultTools());
+    // A side chat's allow-list is its parent's full tool list, so its request
+    // matches the parent's and reuses the parent's prompt cache; what it may
+    // run is cut to SIDE_TOOLS by the side tool policy extension below. Left
+    // unset when the parent recorded no tools (older transcripts): pi's
+    // default loadout then, which is what the parent ran.
+    if (sideChatTools && selectedToolNames !== undefined && selectedToolNames.length > 0) {
+      toolsOption = resolveShellTools(selectedToolNames, settingsManager.getDefaultTools());
+    }
     // Chat-only sessions and subagents that replace Pi's prompt send an exact
     // system prompt. The prompt is resolved at prompt time through this inline
     // extension: it may read the session's context files, which exist only
@@ -4048,6 +4058,12 @@ export async function startRpcSession(
               llamaCppExtension,
               ...(builtins?.extensions ?? []),
               createReadOnlyMcpPolicyExtension(),
+              ...(sideChatTools
+                ? [createSideChatToolPolicyExtension(resolveShellTools(
+                    sideExecutableToolNames(pinnedToolNames, sideSystemMessages),
+                    settingsManager.getDefaultTools(),
+                  ))]
+                : []),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,

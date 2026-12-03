@@ -1,8 +1,11 @@
-# 0007 — A side chat is a normal session with fewer tools, hidden in its parent's family
+# 0007 — A side chat is a normal session that runs fewer of the parent's tools, hidden in its parent's family
 
 ## Status
 
-Accepted. Implemented, except the two follow-ups at the end.
+Accepted. Implemented, except the two follow-ups at the end. Decision 3's tool
+policy, and 4 and 5 with it, were revised in place after implementation: the
+narrowed allow-list made providers that fold tool changes into the head drop
+the parent's cache from token one (see the notes in those decisions).
 
 ## Context
 
@@ -34,16 +37,30 @@ task or losing the parent's context.
    family fold with subagents and nothing else: a subagent is a model-dispatched run
    with a run state machine, a side chat is a session the user drives.
 
-3. **Policy: the parent's session minus tools.** A side chat starts through the normal
-   path of `startRpcSession()`, or the Chat-only path for a Chat-only parent. Only
-   tools change. Its tools are the parent's cut down to `SIDE_TOOLS` (`read`, `bash`,
-   `powershell`, `grep`, `find`, `ls`), so it never has more than its parent: a
-   Read-only parent stays without a shell, a Chat-only one without any tool. A parent
-   reads its pin from the whole file, so the copy of one branch gets the pin written
-   again, or going back behind a pin would widen the tools. They are
-   passed as pi's allow-list, which also leaves out what has no name to list: every
-   extension, MCP, Code mode and subagent tool. Extensions, skills and context
-   files stay loaded, MCP and Code mode are not started. There is no snapshot:
+3. **Policy: the parent's tools in the request, the parent's read-mostly tools
+   in execution.** A side chat starts through the normal path of
+   `startRpcSession()`, or the Chat-only path for a Chat-only parent. Only tools
+   change. *Revised after implementation:* the tools its request **names** are the
+   loadout pi recorded on the branch, the pin only when none was recorded
+   (`sideRequestToolNames()`), unchanged, so the request matches what the parent
+   sent and the parent's prompt cache is reused. The tools it may **run** are the
+   parent's, a pin first, cut down to `SIDE_TOOLS` (`read`, `bash`, `powershell`,
+   `grep`, `find`, `ls`; `sideExecutableToolNames()`), enforced at call time by a
+   per-session policy extension (`lib/side-tool-policy.ts`) that blocks every
+   other call, nested ones included, with an error result naming what runs: blocking
+   at execution instead of unregistering is what keeps the prefix identical — an
+   allow-list would make pi record a tool delta, and on a provider that folds the
+   delta into the head, the side chat's first turn would re-prefill the whole
+   inherited history instead of hitting the parent's cache. So a side chat never
+   runs more than its parent: a Read-only parent stays without a shell, a
+   Chat-only one without any tool — but its request names more than it can run,
+   and the boundary message (decision 4) says which run. A parent reads its pin
+   from the whole file, so the copy of one branch gets the pin written again, or
+   going back behind a pin would widen the tools. Extensions, skills and context
+   files stay loaded, so extension and subagent tools register and are named
+   (and blocked); pi-web's built-in `codemode`, `tool-search` and `mcp` are not
+   created, so a parent whose loadout includes `codemode`, `tool_search` or MCP
+   tools still sends their removal in the side chat. There is no snapshot:
    reopening reads the same answer from the transcript, and metadata that does not
    parse is refused rather than reopened with the parent's tools.
 
@@ -52,16 +69,30 @@ task or losing the parent's context.
    be told at that place. A system prompt addendum cannot do it: on models without
    mid-conversation updates it folds into the head, with nothing marking the place. So
    the copy ends on a `custom_message` with `display: false`, which pi sends as a user
-   turn on every provider, worded as a note from the app. This is Codex's boundary. The
-   prompt stays the parent's, apart from pi updating the tool and rule sections to
-   match the tools, and a Chat-only side chat keeps its exact prompt.
+   turn on every provider, worded as a note from the app, naming the tools the
+   side chat runs (`sideBoundaryText()`), since the request's tool list also
+   includes the parent's. This is Codex's boundary. The prompt stays the
+   parent's, and a Chat-only side chat keeps its exact prompt. (The original
+   wording let pi update the tool and rule sections to the narrowed tools; the
+   revision removed that difference, which is what broke the cache on folding
+   providers.)
 
-5. **Cache.** On a model with native mid-conversation updates (Claude Opus 4.8, 5, 5.5,
-   Sonnet 5.5, Haiku 5.5, Fable; GPT-5.4 and later add their tools the same way) the
-   request's `tools`, `system` and history stay byte-identical to the parent's, and
-   the change is one appended message. Other models fold the change into the head and
-   miss. OpenAI's `prompt_cache_key` follows the session id, so it differs from the
-   parent's.
+5. **Cache.** *Revised with decision 3.* For a parent whose loadout is built-in
+   and extension tools, the request's `tools`, `system` and history stay byte-identical to
+   the parent's on every provider, and the change is one appended message: the
+   side chat's first turn reuses the parent's cached prefix instead of
+   re-prefilling. The original design (an allow-list to the cut-down tools) made
+   pi record a removal delta and a prompt section update, which models without
+   mid-conversation updates fold into the head (`tools` and `system` both
+   change) — the side chat's own turns cached afterwards, but the first one paid
+   the whole inherited history. Remaining gap: a parent with `codemode`,
+   `tool_search` or MCP tools active still loses those in the side chat (pi-web's
+   built-ins are not created there), so on folding providers the head
+   differs by exactly those removals; on models with native mid-conversation
+   updates (Claude Opus 4.8, 5, 5.5, Sonnet 5.5, Haiku 5.5, Fable; GPT-5.4 and later
+   add their tools the same way) the removal is one appended update and the head
+   stays. OpenAI's `prompt_cache_key` follows the session id, so it differs from
+   the parent's.
 
 6. **Surface: the same as a subagent's.** `/side [prompt]` is a client-side built-in
    available while streaming, so nothing reaches the running model. The selected-text
@@ -91,6 +122,8 @@ task or losing the parent's context.
   deleted on its own from the Agents switcher, or with its parent.
 - Extensions' `session_start` and other handlers run in a side chat too, as they do
   in any session. That is what keeps its prompt and models the parent's.
+- The Tools panel of a side chat shows the parent's loadout, including the tools
+  the policy extension blocks; the block result names what runs.
 - Viewing a subagent in its tab now opens its event stream, which can start a wrapper
   for a finished run, as opening it in the main chat always could.
 
