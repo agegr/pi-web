@@ -589,6 +589,142 @@ function recordResult(sessionManager: SessionManager, run: SubagentRunInfo): Sub
 export function createSubagentController(
   dependencies: SubagentRuntimeDependencies,
 ): SubagentController {
+  /**
+   * Queue a child's run and settle it: shared by `start` and `resume`, which differ only in how
+   * they set the child up. Records the run (`getSubagentRuns()`) at once, ties a foreground run
+   * to the parent's abort signal, and, when the queue starts it, prompts the child, waits out a
+   * compaction's continuation and classifies how it ended. `cleanup` runs once the run is over,
+   * started or not (an isolated child's worktree), and its error goes into the result.
+   */
+  function dispatchRun(params: {
+    initialRun: SubagentRunInfo;
+    parentSessionId: string;
+    manager: SessionManager;
+    inner: TurnLimitedSession;
+    session: HostSession | void;
+    task: string;
+    turnLimit: number | undefined;
+    runInBackground: boolean;
+    signal?: AbortSignal;
+    onUpdate?: (run: SubagentRunInfo) => void;
+    cleanup?: () => Promise<string | undefined>;
+  }): SubagentExecution {
+    const { initialRun, parentSessionId, manager, inner, session, task, turnLimit, runInBackground, signal, onUpdate, cleanup } = params;
+    const sessionId = initialRun.sessionId;
+    let resolveCompletion!: (run: SubagentRunInfo) => void;
+    const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
+    const stored: StoredSubagentExecution = { run: initialRun, completion, abortRequested: false, dispatchedAt: Date.now() };
+    getSubagentRuns().set(sessionId, stored);
+    onUpdate?.(initialRun);
+    dependencies.invalidateSessionList();
+
+    const handleParentAbort = () => {
+      stored.abortRequested = true;
+      if (stored.run.status === "queued") stored.cancelQueued?.();
+      else if (stored.mcpWait) stored.mcpWait.abort();
+      else void inner.abort();
+    };
+    if (!runInBackground) {
+      if (signal?.aborted) handleParentAbort();
+      else signal?.addEventListener("abort", handleParentAbort, { once: true });
+    }
+
+    /** Record how the run ended (after `cleanup`) and let it go. */
+    const settle = async (ended: SubagentRunInfo): Promise<SubagentRunInfo> => {
+      const cleanupError = await cleanup?.();
+      const result = recordResult(manager, cleanupError ? { ...ended, worktreeCleanupError: cleanupError } : ended);
+      stored.run = result;
+      onUpdate?.(result);
+      getSubagentRuns().delete(sessionId);
+      dependencies.invalidateSessionList();
+      return result;
+    };
+
+    const runToResult = async (): Promise<SubagentRunInfo> => {
+      // Reached only when the abort fires while the run is being queued, before `cancelQueued`
+      // is set; a run aborted later in the queue ends in `finishQueuedAbort`.
+      if (stored.abortRequested) {
+        return settle({ ...initialRun, status: "aborted", completedAt: new Date().toISOString() });
+      }
+      stored.run = { ...stored.run, status: "running" };
+      manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
+      onUpdate?.(stored.run);
+      dependencies.invalidateSessionList();
+      const limiter = installTurnLimiter(inner, stored, turnLimit);
+      let result: SubagentRunInfo;
+      // A resumed child's earlier runs are on the same branch; only this run's answers are its result.
+      const runStart = manager.getEntries().length;
+      try {
+        if (session && !session.isAlive()) throw new Error(CLOSED_BEFORE_RUN);
+        await prepareChildMcp(session, stored);
+        await inner.prompt(task, { source: "rpc" });
+        const continuation = session?.waitForCompactionContinuation?.();
+        if (continuation) await continuation;
+        const text = runResultText(manager, runStart);
+        const stop = stored.abortRequested ? undefined : lastAssistantStop(manager);
+        const aborted = stored.abortRequested || stop?.aborted === true;
+        const errorMessage = aborted ? undefined : stop?.error ?? limiter?.error();
+        result = {
+          ...initialRun,
+          status: aborted ? "aborted" : errorMessage ? "failed" : "completed",
+          completedAt: new Date().toISOString(),
+          ...(text ? { result: text } : {}),
+          ...(errorMessage ? { error: errorMessage } : {}),
+        };
+      } catch (error) {
+        const text = runResultText(manager, runStart);
+        const aborted = stored.abortRequested || signal?.aborted;
+        result = {
+          ...initialRun,
+          status: aborted ? "aborted" : "failed",
+          completedAt: new Date().toISOString(),
+          ...(text ? { result: text } : {}),
+          ...(!aborted ? { error: error instanceof Error ? error.message : String(error) } : {}),
+        };
+      } finally {
+        limiter?.restore();
+        signal?.removeEventListener("abort", handleParentAbort);
+      }
+      return settle(result);
+    };
+    const execute = async (): Promise<SubagentRunInfo> => {
+      try {
+        return await runToResult();
+      } finally {
+        if (dropSubagentRun(sessionId, stored)) dependencies.invalidateSessionList();
+      }
+    };
+    const finishQueuedAbort = async () => {
+      if (stored.run.status !== "queued") return;
+      try {
+        resolveCompletion(await settle({ ...initialRun, status: "aborted", completedAt: new Date().toISOString() }));
+      } finally {
+        if (dropSubagentRun(sessionId, stored)) dependencies.invalidateSessionList();
+      }
+    };
+
+    let queued: ReturnType<SubagentQueue<SubagentRunInfo>["enqueue"]>;
+    try {
+      queued = getSubagentQueue().enqueue(parentSessionId, readSubagentSettings().maxConcurrent, execute, (state) => {
+        if (state === "queued") manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
+        stored.run = { ...stored.run, status: state };
+        onUpdate?.(stored.run);
+        dependencies.invalidateSessionList();
+      }, finishQueuedAbort);
+    } catch (error) {
+      signal?.removeEventListener("abort", handleParentAbort);
+      if (dropSubagentRun(sessionId, stored)) dependencies.invalidateSessionList();
+      throw error;
+    }
+    stored.cancelQueued = queued.cancel;
+    if (stored.abortRequested) queued.cancel();
+    void queued.promise.then(resolveCompletion, (error) => {
+      if (dropSubagentRun(sessionId, stored)) dependencies.invalidateSessionList();
+      resolveCompletion({ ...initialRun, status: "failed", completedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+    });
+    return { run: stored.run, completion };
+  }
+
   async function start(request: StartSubagentRequest): Promise<SubagentExecution> {
     const enabled = dependencies.isBuiltInSubagentsEnabled ?? isBuiltInSubagentsEnabled;
     if (!enabled()) throw new Error("Pi Web built-in sub-agents are disabled");
@@ -795,148 +931,19 @@ export function createSubagentController(
         ...(isolatedWorktree ? { worktreePath: isolatedWorktree.path, worktreeBranch: isolatedWorktree.branch } : {}),
       };
 
-      let resolveCompletion!: (run: SubagentRunInfo) => void;
-      const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
-      const stored: StoredSubagentExecution = {
-        run: initialRun,
-        completion,
-        abortRequested: false,
-        dispatchedAt: Date.now(),
-      };
-      getSubagentRuns().set(initialRun.sessionId, stored);
-      request.onUpdate?.(initialRun);
-      dependencies.invalidateSessionList();
-
-      const handleParentAbort = () => {
-        stored.abortRequested = true;
-        if (stored.run.status === "queued") stored.cancelQueued?.();
-        else if (stored.mcpWait) stored.mcpWait.abort();
-        else void inner.abort();
-      };
-      if (!runInBackground) {
-        if (request.signal?.aborted) handleParentAbort();
-        else request.signal?.addEventListener("abort", handleParentAbort, { once: true });
-      }
-
-      const runToResult = async (): Promise<SubagentRunInfo> => {
-        // Reached only when the abort fires while the run is being queued, before `cancelQueued`
-        // is set; a run aborted later in the queue ends in `finishQueuedAbort`.
-        if (stored.abortRequested) {
-          const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree);
-          const result = recordResult(sessionManager, {
-            ...initialRun,
-            status: "aborted",
-            completedAt: new Date().toISOString(),
-            ...(cleanupError ? { worktreeCleanupError: cleanupError } : {}),
-          });
-          stored.run = result;
-          request.onUpdate?.(result);
-          getSubagentRuns().delete(initialRun.sessionId);
-          dependencies.invalidateSessionList();
-          return result;
-        }
-        stored.run = { ...stored.run, status: "running" };
-        sessionManager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
-        request.onUpdate?.(stored.run);
-        dependencies.invalidateSessionList();
-        const limiter = installTurnLimiter(inner, stored, turnLimit);
-        let result: SubagentRunInfo;
-        const runStart = sessionManager.getEntries().length;
-        try {
-          if (childSession && !childSession.isAlive()) throw new Error(CLOSED_BEFORE_RUN);
-          await prepareChildMcp(childSession, stored);
-          await inner.prompt(delegatedTask, { source: "rpc" });
-          const continuation = childSession?.waitForCompactionContinuation?.();
-          if (continuation) await continuation;
-          const text = runResultText(sessionManager, runStart);
-          const stop = stored.abortRequested ? undefined : lastAssistantStop(sessionManager);
-          const aborted = stored.abortRequested || stop?.aborted === true;
-          const errorMessage = aborted ? undefined : stop?.error ?? limiter?.error();
-          result = {
-            ...initialRun,
-            status: aborted ? "aborted" : errorMessage ? "failed" : "completed",
-            completedAt: new Date().toISOString(),
-            ...(text ? { result: text } : {}),
-            ...(errorMessage ? { error: errorMessage } : {}),
-          };
-        } catch (error) {
-          const text = runResultText(sessionManager, runStart);
-          const aborted = stored.abortRequested || request.signal?.aborted;
-          result = {
-            ...initialRun,
-            status: aborted ? "aborted" : "failed",
-            completedAt: new Date().toISOString(),
-            ...(text ? { result: text } : {}),
-            ...(!aborted
-              ? { error: error instanceof Error ? error.message : String(error) }
-              : {}),
-          };
-        } finally {
-          limiter?.restore();
-          request.signal?.removeEventListener("abort", handleParentAbort);
-        }
-
-        const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree);
-        if (cleanupError) result = { ...result, worktreeCleanupError: cleanupError };
-        result = recordResult(sessionManager, result);
-        stored.run = result;
-        request.onUpdate?.(result);
-        getSubagentRuns().delete(initialRun.sessionId);
-        dependencies.invalidateSessionList();
-        return result;
-      };
-      const execute = async (): Promise<SubagentRunInfo> => {
-        try {
-          return await runToResult();
-        } finally {
-          if (dropSubagentRun(initialRun.sessionId, stored)) dependencies.invalidateSessionList();
-        }
-      };
-
-      const finishQueuedAbort = async () => {
-        if (stored.run.status !== "queued") return;
-        try {
-          const result: SubagentRunInfo = { ...initialRun, status: "aborted", completedAt: new Date().toISOString() };
-          const cleanupError = await cleanupWorktree(parent.cwd, isolatedWorktree);
-          const finalResult = recordResult(sessionManager, cleanupError ? { ...result, worktreeCleanupError: cleanupError } : result);
-          stored.run = finalResult;
-          request.onUpdate?.(finalResult);
-          getSubagentRuns().delete(initialRun.sessionId);
-          dependencies.invalidateSessionList();
-          resolveCompletion(finalResult);
-        } finally {
-          if (dropSubagentRun(initialRun.sessionId, stored)) dependencies.invalidateSessionList();
-        }
-      };
-      let queued: ReturnType<SubagentQueue<SubagentRunInfo>["enqueue"]>;
-      try {
-        queued = getSubagentQueue().enqueue(
-          parentSessionId,
-          readSubagentSettings().maxConcurrent,
-          execute,
-          (state) => {
-            if (state === "queued") {
-              sessionManager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
-            }
-            request.onUpdate?.({ ...stored.run, status: state });
-            stored.run = { ...stored.run, status: state };
-            dependencies.invalidateSessionList();
-          },
-          finishQueuedAbort,
-        );
-      } catch (error) {
-        request.signal?.removeEventListener("abort", handleParentAbort);
-        if (dropSubagentRun(initialRun.sessionId, stored)) dependencies.invalidateSessionList();
-        throw error;
-      }
-      stored.cancelQueued = queued.cancel;
-      if (stored.abortRequested) queued.cancel();
-      void queued.promise.then(resolveCompletion, (error) => {
-        if (dropSubagentRun(initialRun.sessionId, stored)) dependencies.invalidateSessionList();
-        resolveCompletion({ ...initialRun, status: "failed", completedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+      return dispatchRun({
+        initialRun,
+        parentSessionId,
+        manager: sessionManager,
+        inner,
+        session: childSession,
+        task: delegatedTask,
+        turnLimit,
+        runInBackground,
+        signal: request.signal,
+        onUpdate: request.onUpdate,
+        cleanup: () => cleanupWorktree(parent.cwd, isolatedWorktree),
       });
-
-      return { run: stored.run, completion: stored.completion };
     } catch (error) {
       if (isolatedWorktree) {
         try { await removeWorktree(parent.cwd, isolatedWorktree.path); } catch { /* preserve setup failure and avoid force deletion */ }
@@ -990,120 +997,19 @@ export function createSubagentController(
     if (resumedDescription && resumedDescription !== manager.getSessionName()) {
       wrapper.inner.setSessionName(resumedDescription);
     }
-    let resolveCompletion!: (run: SubagentRunInfo) => void;
-    const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
-    const stored: StoredSubagentExecution = { run: initialRun, completion, abortRequested: false, dispatchedAt: Date.now() };
-    getSubagentRuns().set(request.sessionId, stored);
-    request.onUpdate?.(initialRun);
-    dependencies.invalidateSessionList();
-    const handleParentAbort = () => {
-      stored.abortRequested = true;
-      if (stored.run.status === "queued") stored.cancelQueued?.();
-      else if (stored.mcpWait) stored.mcpWait.abort();
-      else void wrapper!.inner.abort();
-    };
-    if (!runInBackground) {
-      if (request.signal?.aborted) handleParentAbort();
-      else request.signal?.addEventListener("abort", handleParentAbort, { once: true });
-    }
-
-    const runToResult = async (): Promise<SubagentRunInfo> => {
-      if (stored.abortRequested) {
-        const result = recordResult(manager, { ...initialRun, status: "aborted", completedAt: new Date().toISOString() });
-        stored.run = result;
-        getSubagentRuns().delete(request.sessionId);
-        resolveCompletion(result);
-        return result;
-      }
-      stored.run = { ...stored.run, status: "running" };
-      manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
-      request.onUpdate?.(stored.run);
-      let result: SubagentRunInfo;
-      // Earlier runs' messages are on the same branch; only this run's answers are its result.
-      const runStart = manager.getEntries().length;
+    return dispatchRun({
+      initialRun,
+      parentSessionId,
+      manager,
+      inner: wrapper.inner as unknown as TurnLimitedSession,
+      session: wrapper,
+      task: request.task,
       // The profile's turn limit holds for a resumed run as for the first, from zero again.
-      const limiter = installTurnLimiter(
-        wrapper!.inner as unknown as TurnLimitedSession,
-        stored,
-        resolveSubagentProfile(parent.cwd, existing.profile)?.maxTurns,
-      );
-      try {
-        if (!wrapper!.isAlive()) throw new Error(CLOSED_BEFORE_RUN);
-        await prepareChildMcp(wrapper, stored);
-        await wrapper!.inner.prompt(request.task, { source: "rpc" });
-        const continuation = wrapper!.waitForCompactionContinuation?.();
-        if (continuation) await continuation;
-        const text = runResultText(manager, runStart);
-        const stop = stored.abortRequested ? undefined : lastAssistantStop(manager);
-        const aborted = stored.abortRequested || stop?.aborted === true;
-        const errorMessage = aborted ? undefined : stop?.error ?? limiter?.error();
-        result = {
-          ...initialRun,
-          status: aborted ? "aborted" : errorMessage ? "failed" : "completed",
-          completedAt: new Date().toISOString(),
-          ...(text ? { result: text } : {}),
-          ...(errorMessage ? { error: errorMessage } : {}),
-        };
-      } catch (error) {
-        const text = runResultText(manager, runStart);
-        result = {
-          ...initialRun,
-          status: stored.abortRequested || request.signal?.aborted ? "aborted" : "failed",
-          completedAt: new Date().toISOString(),
-          ...(text ? { result: text } : {}),
-          ...(!stored.abortRequested && !request.signal?.aborted ? { error: error instanceof Error ? error.message : String(error) } : {}),
-        };
-      } finally {
-        limiter?.restore();
-        request.signal?.removeEventListener("abort", handleParentAbort);
-      }
-      result = recordResult(manager, result);
-      stored.run = result;
-      request.onUpdate?.(result);
-      getSubagentRuns().delete(request.sessionId);
-      dependencies.invalidateSessionList();
-      return result;
-    };
-    const execute = async (): Promise<SubagentRunInfo> => {
-      try {
-        return await runToResult();
-      } finally {
-        if (dropSubagentRun(request.sessionId, stored)) dependencies.invalidateSessionList();
-      }
-    };
-    const finishQueuedAbort = () => {
-      if (stored.run.status !== "queued") return;
-      try {
-        const result = recordResult(manager, { ...initialRun, status: "aborted", completedAt: new Date().toISOString() });
-        stored.run = result;
-        request.onUpdate?.(result);
-        getSubagentRuns().delete(request.sessionId);
-        dependencies.invalidateSessionList();
-        resolveCompletion(result);
-      } finally {
-        if (dropSubagentRun(request.sessionId, stored)) dependencies.invalidateSessionList();
-      }
-    };
-    let queued: ReturnType<SubagentQueue<SubagentRunInfo>["enqueue"]>;
-    try {
-      queued = getSubagentQueue().enqueue(parentSessionId, readSubagentSettings().maxConcurrent, execute, (state) => {
-        if (state === "queued") manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "queued" });
-        stored.run = { ...stored.run, status: state };
-        request.onUpdate?.(stored.run);
-        dependencies.invalidateSessionList();
-      }, finishQueuedAbort);
-    } catch (error) {
-      request.signal?.removeEventListener("abort", handleParentAbort);
-      if (dropSubagentRun(request.sessionId, stored)) dependencies.invalidateSessionList();
-      throw error;
-    }
-    stored.cancelQueued = queued.cancel;
-    if (stored.abortRequested) queued.cancel();
-    void queued.promise.then(resolveCompletion, (error) => {
-      if (dropSubagentRun(request.sessionId, stored)) dependencies.invalidateSessionList();
-      resolveCompletion({ ...initialRun, status: "failed", completedAt: new Date().toISOString(), error: error instanceof Error ? error.message : String(error) });
+      turnLimit: resolveSubagentProfile(parent.cwd, existing.profile)?.maxTurns,
+      runInBackground,
+      signal: request.signal,
+      onUpdate: request.onUpdate,
     });
-    return { run: stored.run, completion };
   }
 
   async function get(sessionId: string): Promise<SubagentRunInfo | null> {
