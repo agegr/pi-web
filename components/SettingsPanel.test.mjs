@@ -10,6 +10,17 @@ test("the trust dialog Settings › MCP opens stacks above Settings", () => {
   assert.ok(zIndex(".project-trust-backdrop") > zIndex(".settings-dialog-backdrop"));
 });
 
+test("closing Settings asks before discarding a model or sub-agent draft", async () => {
+  const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
+  // Every close path reaches onClose, which confirms while a mounted section is dirty.
+  assert.match(
+    panelSource,
+    /if \(dirtySectionsRef\.current\.size > 0 && !window\.confirm\(t\("settings\.discardChanges"\)\)\) return;/,
+  );
+  assert.match(panelSource, /<ModelsConfig embedded cwd=\{cwd\} onClose=\{onClose\} onDirtyChange=\{reportModelsDirty\}/);
+  assert.match(panelSource, /<AgentsConfig embedded[^>]*onDirtyChange=\{reportAgentsDirty\}/);
+});
+
 test("signing out removes the stored drafts once the server signed out", async () => {
   const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
   assert.match(
