@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback, useMemo, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, type UIEvent as ReactUIEvent } from "react";
 import type { SessionInfo } from "@/lib/types";
 import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib/session-family";
@@ -156,7 +157,7 @@ interface FileManagerAvailability {
 }
 
 // Server error codes with a translation; any other code is shown verbatim.
-const FILE_MANAGER_ERROR_KEYS: Record<string, string> = {
+const FILE_MANAGER_ERROR_KEYS: Record<string, MessageKey> = {
   remote: "sidebar.openInExplorerRemoteOnly",
   "unsupported-platform": "sidebar.openInExplorerUnsupported",
 };
@@ -383,7 +384,7 @@ const FILES_SECTION_DEFAULT_SHARE = 0.45;
 const SESSIONS_SECTION_MIN_HEIGHT = 120;
 const SIDEBAR_HEADER_HEIGHT = 36;
 
-const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, string> = {
+const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   "open-new-tab": "sidebar.openInNewTab",
   "insert-into-chat": "sidebar.insertIntoChat",
   pin: "sidebar.pin",

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Translate } from "@/lib/i18n/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { countRunningSubagents, sideChatTitle } from "@/lib/session-family";
@@ -94,7 +95,7 @@ function useAgentUsage(ids: readonly string[], runningKey: string): Record<strin
   return usage;
 }
 
-function usageTooltip(usage: SessionUsageSummary, t: (key: string) => string, locale: string): string {
+function usageTooltip(usage: SessionUsageSummary, t: Translate, locale: string): string {
   const { tokens } = usage;
   return [
     `${t("session.totalActive")}: ${formatActiveDuration(usage.totalActiveMs)}`,

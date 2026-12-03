@@ -26,6 +26,7 @@ import type {
   McpTestResult,
   ProjectTrustStatus,
 } from "@/lib/api-types";
+import type { MessageKey } from "@/lib/i18n/types";
 import type { McpImportFieldValue, McpImportNote } from "@/lib/mcp-import";
 import { itemsToSwitch } from "./settings-ui-helpers";
 import { errorMessage } from "@/lib/errors";
@@ -139,7 +140,7 @@ export function mcpServerRowState(server: McpServerInfo, context: McpRowContext)
 }
 
 /** The full state text, for the row's accessible name and the detail pane. */
-export const MCP_ROW_STATE_LABEL_KEYS: Record<McpServerRowState, string> = {
+export const MCP_ROW_STATE_LABEL_KEYS: Record<McpServerRowState, MessageKey> = {
   invalid: "mcp.state.invalid",
   "web-password": "mcp.state.web-password",
   disabled: "mcp.state.disabled",
@@ -157,13 +158,13 @@ export const MCP_ROW_STATE_LABEL_KEYS: Record<McpServerRowState, string> = {
 };
 
 /** The labels that say where a state was seen, for a state an open session reported rather than a test. */
-export const MCP_SESSION_ROW_STATE_LABEL_KEYS: Partial<Record<McpServerRowState, string>> = {
+export const MCP_SESSION_ROW_STATE_LABEL_KEYS: Partial<Record<McpServerRowState, MessageKey>> = {
   connected: "mcp.state.session.connected",
   failed: "mcp.state.session.failed",
 };
 
 /** A row's full state text: in a session's words when an open session reported it. */
-export function mcpRowStateLabelKey(state: McpServerRowState, status: McpServerStatus | undefined): string {
+export function mcpRowStateLabelKey(state: McpServerRowState, status: McpServerStatus | undefined): MessageKey {
   return (status?.origin === "session" ? MCP_SESSION_ROW_STATE_LABEL_KEYS[state] : undefined) ?? MCP_ROW_STATE_LABEL_KEYS[state];
 }
 
@@ -177,12 +178,12 @@ export function mcpRowStateLabelKey(state: McpServerRowState, status: McpServerS
  * entry does not connect in their label (`disabled`, `not-trusted`,
  * `replaced`, `overridden`, `mcp-off`; MCP off is also said above the list).
  */
-export const MCP_ROW_STATE_DETAIL_KEYS: Partial<Record<McpServerRowState, string>> = {
+export const MCP_ROW_STATE_DETAIL_KEYS: Partial<Record<McpServerRowState, MessageKey>> = {
   disconnected: "mcp.stateDetail.disconnected",
   conflict: "mcp.stateDetail.conflict",
 };
 
-export function mcpRowStateDetailKey(state: McpServerRowState): string | undefined {
+export function mcpRowStateDetailKey(state: McpServerRowState): MessageKey | undefined {
   return MCP_ROW_STATE_DETAIL_KEYS[state];
 }
 
@@ -192,7 +193,7 @@ export function mcpRowStateDetailKey(state: McpServerRowState): string | undefin
  * and none for `mcp-off`, which the banner above the list says once for every
  * row.
  */
-export const MCP_ROW_STATE_BADGE_KEYS: Partial<Record<McpServerRowState, string>> = {
+export const MCP_ROW_STATE_BADGE_KEYS: Partial<Record<McpServerRowState, MessageKey>> = {
   invalid: "mcp.stateShort.invalid",
   "web-password": "mcp.stateShort.web-password",
   disabled: "mcp.stateShort.disabled",
@@ -245,7 +246,7 @@ export function mcpStatusTimeText(time: number, locale: string, now: number = Da
 }
 
 /** The state word of a session's report in the Status row, when the entry's state came from elsewhere. */
-export const MCP_SESSION_STATE_KEYS: Record<McpSessionState, string> = {
+export const MCP_SESSION_STATE_KEYS: Record<McpSessionState, MessageKey> = {
   connecting: "mcp.session.state.connecting",
   connected: "mcp.session.state.connected",
   "needs-auth": "mcp.session.state.needs-auth",
@@ -256,7 +257,7 @@ export const MCP_SESSION_STATE_KEYS: Record<McpSessionState, string> = {
 };
 
 /** The sentence after it: which session (by its folder) saw what, and when. */
-export const MCP_SESSION_SUMMARY_KEYS: Record<McpSessionState, string> = {
+export const MCP_SESSION_SUMMARY_KEYS: Record<McpSessionState, MessageKey> = {
   connecting: "mcp.session.summary.connecting",
   connected: "mcp.session.summary.connected",
   "needs-auth": "mcp.session.summary.needs-auth",
@@ -277,18 +278,18 @@ const SESSION_STATE_TONES: Record<McpSessionState, McpStateTone> = {
 };
 
 /** The state line of a session's report: its word and tone; a connection the session closed since is neutral. */
-export function mcpSessionStateView(status: Pick<McpSessionStatus, "state" | "closedAt">): { key: string; tone: McpStateTone } {
+export function mcpSessionStateView(status: Pick<McpSessionStatus, "state" | "closedAt">): { key: MessageKey; tone: McpStateTone } {
   if (status.closedAt !== undefined) return { key: "mcp.session.state.closed", tone: "off" };
   return { key: MCP_SESSION_STATE_KEYS[status.state], tone: SESSION_STATE_TONES[status.state] };
 }
 
 /** The sentence after the state word: `{path}` and `{time}`, and `{closedTime}` for a connection closed since. */
-export function mcpSessionSummaryKey(status: Pick<McpSessionStatus, "state" | "closedAt">): string {
+export function mcpSessionSummaryKey(status: Pick<McpSessionStatus, "state" | "closedAt">): MessageKey {
   return status.closedAt !== undefined ? "mcp.session.summary.closed" : MCP_SESSION_SUMMARY_KEYS[status.state];
 }
 
 /** How a validated entry's tools reach the model (the SDK's `exposure`, `codemode` by default). */
-export const MCP_EXPOSURE_KEYS: Record<NonNullable<McpServerInfo["exposure"]>, string> = {
+export const MCP_EXPOSURE_KEYS: Record<NonNullable<McpServerInfo["exposure"]>, MessageKey> = {
   codemode: "mcp.exposure.codemode",
   deferred: "mcp.exposure.deferred",
   direct: "mcp.exposure.direct",
@@ -309,7 +310,7 @@ export const MCP_EXPOSURE_OPTIONS: readonly NonNullable<McpServerInfo["exposure"
 ];
 
 /** The same, as a tag beside one tested tool whose `toolExposure` differs from its server's. */
-export const MCP_EXPOSURE_SHORT_KEYS: Record<NonNullable<McpServerInfo["exposure"]>, string> = {
+export const MCP_EXPOSURE_SHORT_KEYS: Record<NonNullable<McpServerInfo["exposure"]>, MessageKey> = {
   codemode: "mcp.exposureShort.codemode",
   deferred: "mcp.exposureShort.deferred",
   direct: "mcp.exposureShort.direct",
@@ -351,7 +352,7 @@ export function mcpGroupCounts(servers: readonly Pick<McpServerInfo, "enabled">[
 }
 
 /** Why a group lists nothing, when it lists nothing. */
-export function mcpGroupEmptyKey(group: McpServerGroup): string | undefined {
+export function mcpGroupEmptyKey(group: McpServerGroup): MessageKey | undefined {
   if (group.servers.length > 0) return undefined;
   if (!group.file) return "mcp.group.notListed";
   if (group.file.problems.some(isBlockingFileProblem)) return "mcp.group.fileProblem";
@@ -362,7 +363,7 @@ export function mcpGroupEmptyKey(group: McpServerGroup): string | undefined {
  * What the detail pane says with no row selected: to pick one, or, with
  * nothing listed, that a file problem hides the servers or that there are none.
  */
-export function mcpEmptyDetailKey(serverCount: number, files: readonly McpConfigFileInfo[]): string {
+export function mcpEmptyDetailKey(serverCount: number, files: readonly McpConfigFileInfo[]): MessageKey {
   if (serverCount > 0) return "mcp.selectItem";
   return files.some((file) => file.problems.some(isBlockingFileProblem)) ? "mcp.emptyFileProblem" : "mcp.empty";
 }
@@ -379,7 +380,7 @@ export function pickMcpSelection(groups: readonly McpServerGroup[], current: str
 }
 
 export interface McpNoticeText {
-  key: string;
+  key: MessageKey;
   params?: Record<string, string>;
 }
 
@@ -562,7 +563,7 @@ export function mcpCodemodeBuiltinNotice(codemode: McpCodemodeInfo): McpNoticeTe
     : { key: "mcp.codemode.builtinDisabledProject", params: { path } };
 }
 
-export const MCP_CODEMODE_PROJECT_OVERRIDE_KEYS: Record<McpCodemodePreference, string> = {
+export const MCP_CODEMODE_PROJECT_OVERRIDE_KEYS: Record<McpCodemodePreference, MessageKey> = {
   always: "mcp.codemode.projectOverride.always",
   automatic: "mcp.codemode.projectOverride.automatic",
 };
@@ -587,17 +588,17 @@ export function withMcpCodemodePreference(data: McpResponse, preference: McpCode
   return { ...data, codemode };
 }
 
-export const MCP_CODEMODE_MODE_KEYS: Record<CodemodeMode, string> = {
+export const MCP_CODEMODE_MODE_KEYS: Record<CodemodeMode, MessageKey> = {
   on: "mcp.codemode.toolMode.on",
   only: "mcp.codemode.toolMode.only",
 };
 
-export const MCP_CODEMODE_MODE_DESCRIPTION_KEYS: Record<CodemodeMode, string> = {
+export const MCP_CODEMODE_MODE_DESCRIPTION_KEYS: Record<CodemodeMode, MessageKey> = {
   on: "mcp.codemode.toolMode.onDescription",
   only: "mcp.codemode.toolMode.onlyDescription",
 };
 
-const MCP_CODEMODE_MODE_PROJECT_OVERRIDE_KEYS: Record<CodemodeMode, string> = {
+const MCP_CODEMODE_MODE_PROJECT_OVERRIDE_KEYS: Record<CodemodeMode, MessageKey> = {
   on: "mcp.codemode.toolMode.projectOverride.on",
   only: "mcp.codemode.toolMode.projectOverride.only",
 };
@@ -723,7 +724,7 @@ export function mcpCodemodeRowState(codemode: McpCodemodeInfo): McpCodemodeRowSt
   return codemode.preference ?? "unknown";
 }
 
-export const MCP_CODEMODE_STATE_KEYS: Record<McpCodemodeRowState, string> = {
+export const MCP_CODEMODE_STATE_KEYS: Record<McpCodemodeRowState, MessageKey> = {
   automatic: "mcp.codemode.automatic",
   always: "mcp.codemode.always",
   unavailable: "mcp.codemode.unavailable",
@@ -1113,7 +1114,7 @@ export function mcpInProjectView(
 }
 
 /** The sentence a notice adds when what it reports also keeps the panel from changing servers. */
-export const MCP_READ_ONLY_KEYS: Record<McpWriteBlock, string> = {
+export const MCP_READ_ONLY_KEYS: Record<McpWriteBlock, MessageKey> = {
   "mcp-off": "mcp.readOnly.mcp-off",
   "project-untrusted": "mcp.readOnly.project-untrusted",
   "trust-unreadable": "mcp.readOnly.trust-unreadable",
@@ -1240,7 +1241,7 @@ export async function postMcpAction(
  */
 export type McpTestBlock = McpWriteBlock | "invalid" | "web-password";
 
-export const MCP_TEST_BLOCK_KEYS: Record<McpTestBlock, string> = {
+export const MCP_TEST_BLOCK_KEYS: Record<McpTestBlock, MessageKey> = {
   "mcp-off": "mcp.test.blocked.mcp-off",
   "project-untrusted": "mcp.test.blocked.project-untrusted",
   "trust-unreadable": "mcp.test.blocked.trust-unreadable",
@@ -1266,7 +1267,7 @@ export function mcpTestBlock(
  * `server-missing`, the `cwd-*` reasons and the request guards read the same
  * for both, and `internal` shows the route's diagnostic.
  */
-export const MCP_TEST_REFUSAL_KEYS: Partial<Record<McpRefusalReason, string>> = {
+export const MCP_TEST_REFUSAL_KEYS: Partial<Record<McpRefusalReason, MessageKey>> = {
   "mcp-off": "mcp.test.blocked.mcp-off",
   "project-untrusted": "mcp.test.blocked.project-untrusted",
   "trust-unreadable": "mcp.test.blocked.trust-unreadable",
@@ -1287,12 +1288,12 @@ export const MCP_TEST_REFUSAL_KEYS: Partial<Record<McpRefusalReason, string>> = 
 export const MCP_TEST_SERIAL_KEY = "mcp.test.serial";
 
 /** The state line of a test result: its label and tone; a deadline that passed reads as no answer. */
-export function mcpTestStateView(result: Pick<McpTestResult, "state" | "timedOut">): { key: string; tone: McpStateTone } {
+export function mcpTestStateView(result: Pick<McpTestResult, "state" | "timedOut">): { key: MessageKey; tone: McpStateTone } {
   if (result.timedOut) return { key: MCP_TEST_STATE_KEYS.timedOut, tone: "error" };
   return { key: MCP_TEST_STATE_KEYS[result.state], tone: mcpRowStateTone(result.state) };
 }
 
-export const MCP_TEST_STATE_KEYS: Record<McpTestResult["state"] | "timedOut", string> = {
+export const MCP_TEST_STATE_KEYS: Record<McpTestResult["state"] | "timedOut", MessageKey> = {
   connected: "mcp.test.state.connected",
   "needs-auth": "mcp.test.state.needs-auth",
   failed: "mcp.test.state.failed",
@@ -1300,7 +1301,7 @@ export const MCP_TEST_STATE_KEYS: Record<McpTestResult["state"] | "timedOut", st
 };
 
 /** The sentence after the state: what was listed, or why nothing was, with when and how long. */
-export const MCP_TEST_SUMMARY_KEYS: Record<McpTestResult["state"] | "timedOut", string> = {
+export const MCP_TEST_SUMMARY_KEYS: Record<McpTestResult["state"] | "timedOut", MessageKey> = {
   connected: "mcp.test.summary.connected",
   "needs-auth": "mcp.test.summary.needs-auth",
   failed: "mcp.test.summary.failed",
@@ -1308,14 +1309,14 @@ export const MCP_TEST_SUMMARY_KEYS: Record<McpTestResult["state"] | "timedOut", 
 };
 
 /** The same for the connection a sign-in made right after storing new tokens (`afterSignIn`), which no Test made. */
-export const MCP_SIGN_IN_SUMMARY_KEYS: Record<McpTestResult["state"] | "timedOut", string> = {
+export const MCP_SIGN_IN_SUMMARY_KEYS: Record<McpTestResult["state"] | "timedOut", MessageKey> = {
   connected: "mcp.signIn.summary.connected",
   "needs-auth": "mcp.signIn.summary.needs-auth",
   failed: "mcp.signIn.summary.failed",
   timedOut: "mcp.signIn.summary.timedOut",
 };
 
-export function mcpTestSummaryKey(result: Pick<McpTestResult, "state" | "timedOut" | "afterSignIn">): string {
+export function mcpTestSummaryKey(result: Pick<McpTestResult, "state" | "timedOut" | "afterSignIn">): MessageKey {
   return (result.afterSignIn ? MCP_SIGN_IN_SUMMARY_KEYS : MCP_TEST_SUMMARY_KEYS)[result.timedOut ? "timedOut" : result.state];
 }
 

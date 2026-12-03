@@ -77,7 +77,7 @@ import {
   type DebugTone,
   type DebugVerdict,
 } from "./debug-panel-state";
-import type { Translate } from "@/lib/i18n/types";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 /**
  * The top bar's Debug panel: how this page talks to the server (its event stream, its lease, the
@@ -719,7 +719,7 @@ function Meter({ pool, ctx }: { pool: DebugPool; ctx: Ctx }) {
 }
 
 /** A meter slot's word for what is not an agent stream ("SSE"). */
-const SLOT_TEXT_KEYS: Record<Exclude<DebugPoolSlot["kind"], "agent">, string> = {
+const SLOT_TEXT_KEYS: Record<Exclude<DebugPoolSlot["kind"], "agent">, MessageKey> = {
   "file-watch": "debug.box.file",
   terminal: "debug.box.terminal",
 };

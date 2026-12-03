@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { EnabledModelsView } from "@/lib/enabled-models";
@@ -35,7 +36,7 @@ interface CatalogRefreshResponse {
 
 interface Failure {
   /** Translation key for a known refusal. */
-  messageKey?: string;
+  messageKey?: MessageKey;
   /** Raw server text for everything else. */
   message?: string;
 }
@@ -71,7 +72,7 @@ type MutationBody =
       fullyEnabled: string[];
     };
 
-const FAILURE_KEYS: Record<string, string> = {
+const FAILURE_KEYS: Record<string, MessageKey> = {
   "last-model": "models.enabledLastModel",
   "project-scope": "models.enabledProjectScope",
 };
@@ -289,7 +290,7 @@ export function EnabledModelsProviderSwitch({
 }
 
 /** Why a models.json provider's switch cannot move, as a message key, or null while it can or is not shown. */
-function providerSwitchBlockKey(controller: EnabledModelsController, providerId: string): string | null {
+function providerSwitchBlockKey(controller: EnabledModelsController, providerId: string): MessageKey | null {
   const { view, loading } = controller;
   if (loading && !view) return null;
   const provider = findProviderView(view, providerId);
@@ -326,7 +327,7 @@ export function EnabledModelsProviderSwitchNote({
  */
 function useCatalogRefresh(providerId: string, onChanged: () => void) {
   const [refreshing, setRefreshing] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<MessageKey | null>(null);
 
   // A note describes the provider it was produced for, never the next one.
   useEffect(() => setNote(null), [providerId]);
