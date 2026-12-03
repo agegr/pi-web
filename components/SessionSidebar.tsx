@@ -92,9 +92,8 @@ import {
 } from "@/lib/session-ui-state-shared";
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
-import { noteRunningPoll } from "@/lib/page-debug";
+import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/useSessionCatalog";
 import {
-  createServerClock,
   manualMarkTime,
   needsRead,
   parseUnreadMarks,
@@ -221,12 +220,6 @@ function ToolbarIconButton({
       {children}
     </button>
   );
-}
-
-function sessionListUrl(summary: boolean, force: boolean): string {
-  if (summary) return "/api/sessions?summary=1";
-  if (force) return "/api/sessions?force=1";
-  return "/api/sessions";
 }
 
 /** How a pick in the sidebar opens a session. */
@@ -358,10 +351,6 @@ type SidebarMenuState =
 type ArchiveDeleteScope = "all" | "old";
 
 const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-web:last-custom-cwd";
-const RUNNING_SESSIONS_POLL_MS = 2500;
-const SESSION_DETAILS_HYDRATION_DELAY_MS = 750;
-// How long the running poll leaves an unknown list version to the first summary (a cold disk).
-const INITIAL_SUMMARY_WAIT_MS = 15_000;
 /** "Archive sessions older than 7 days" in a project's menu. */
 const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
 /** The archive bar's "Delete archived over 30 days ago", by archive time. */
@@ -452,19 +441,6 @@ function saveUnreadMarks(marks: ReadonlyMap<string, number>): void {
   }
 }
 
-/**
- * The running set for a polled id list: `previous` itself while it holds the
- * same ids. A new Set every 2.5 s poll would rebuild every tree row (memoized
- * by identity) and re-run everything that watches the set, for nothing.
- */
-export function sameIdsOr(previous: Set<string>, ids: readonly string[]): Set<string> {
-  const next = new Set(ids);
-  if (next.size !== previous.size) return next;
-  for (const id of next) {
-    if (!previous.has(id)) return next;
-  }
-  return previous;
-}
 
 /** Temporary id for a session that does not exist yet: pi is spawned lazily
  *  when the user sends the first message, so no backend call is needed. */
@@ -581,27 +557,14 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
+export { sameIdsOr };
+
 export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
   // finger, not only a phone's width: the CSS row sizes' switch.
   const touchRows = useTouchRows();
-  const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
-  // Tracked in a ref only: the version is compared against the polled value to
-  // decide whether the list needs reloading, and no render reads it.
-  const sessionListVersionRef = useRef<number | null>(null);
-  const sessionLoadIdRef = useRef(0);
-  // While the first summary list is in flight, the running poll must not take the
-  // unknown list version for an invalidation and supersede it with a full scan.
-  // Bounded: a summary request that stalls (a dropped phone connection) must not
-  // keep the poll from loading the list forever.
-  const initialSummaryStartedAtRef = useRef<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  // The first paint lists summary rows (their time is the file's mtime); the
-  // project order is first saved from the full details.
-  const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
   const [homeDir, setHomeDir] = useState<string>("");
   // Open for the files tab's project list, or for the composer's bar ("new-session").
@@ -633,32 +596,15 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [showIgnoredFiles, setShowIgnoredFiles] = useState(false);
   const [explorerRefreshDone, setExplorerRefreshDone] = useState(false);
   const [fileManager, setFileManager] = useState<FileManagerAvailability | null>(null);
-  const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
-  const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
-  // Sessions whose subagents can still report back with a run there: not done yet (#1434).
-  const [subagentsActiveSessionIds, setSubagentsActiveSessionIds] = useState<Set<string>>(() => new Set());
   // This browser's unread markers, each dated on the server's clock (lib/unread-markers.ts).
   const [unreadMarks, setUnreadMarks] = useState<Map<string, number>>(() => loadUnreadMarks());
   const previousRunningSessionIdsRef = useRef<Set<string>>(new Set());
   const previousActiveSessionIdsRef = useRef<Set<string>>(new Set());
-  // When (this page's clock) the running set was last observed (`latest`),
-  // and the observation before it (`before`). A completion shows in the
-  // latest answer, so `before` is the last time its session was seen running:
-  // its marker is dated then, no later than the run's end, so a read written
-  // at that end covers it, and a read written earlier in the run does not.
-  const runningObservedAtRef = useRef<{ latest: number | null; before: number | null }>({ latest: null, before: null });
-  const serverClockRef = useRef<ReturnType<typeof createServerClock> | null>(null);
-  serverClockRef.current ??= createServerClock();
   // Selected sessions whose run finished while nobody was looking at the
   // page: read as soon as someone is (subscribePageAttention below).
   const pendingReadIdsRef = useRef(new Set<string>());
   const readsInFlightRef = useRef(new Set<string>());
-  const currentSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
   const previousSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
-  // Once polling has delivered a snapshot it is the source of truth for
-  // running state; late /api/sessions responses must not overwrite it.
-  const runningPollAuthoritativeRef = useRef(false);
-  const detailsHydrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const explorerRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileExplorerRef = useRef<FileExplorerHandle>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
@@ -806,6 +752,31 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     noteRevision: noteUiRevision,
   } = useSessionUiState();
 
+  // The session list and who runs (hooks/useSessionCatalog.ts).
+  const {
+    allSessions, setAllSessions, loading, sessionDetailsLoaded, error,
+    runningSessionIds, awaitingInputSessionIds, subagentsActiveSessionIds,
+    loadSessions, runningObservedAtRef, serverClockRef, currentSuppressedCompletionSessionIdsRef,
+  } = useSessionCatalog({
+    refreshKey,
+    noteUiRevision,
+    // Drop markers for deleted sessions and for hidden family members
+    // (subagents, side chats), whose completion is intentionally silent
+    // even if an older client marked them unread.
+    onSessionsLoaded: (sessions) => {
+      const unreadEligibleIds = new Set(
+        sessions
+          .filter((session) => !isHiddenRelation(session.relation))
+          .map((session) => session.id),
+      );
+      setUnreadMarks((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Map([...prev].filter(([id]) => unreadEligibleIds.has(id)));
+        return next.size === prev.size ? prev : next;
+      });
+    },
+  });
+
   // Reads shared across browsers (#1559, lib/unread-markers.ts): the rows
   // show this browser's markers that no read covers, and covered ones go.
   const readAt = uiState.readAt;
@@ -946,101 +917,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     forgetRetiredSidebarKeys();
   }, []);
 
-  // `alongside` runs in the same render as the new list, when it lands: the
-  // running poll's answer, so the two never show one state each.
-  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false, alongside?: () => void): Promise<boolean> => {
-    const loadId = ++sessionLoadIdRef.current;
-    try {
-      if (showLoading) setLoading(true);
-      const res = await fetch(sessionListUrl(summary, force), {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json() as {
-        sessions: SessionInfo[];
-        sessionListVersion: number;
-        runningSessionIds?: string[];
-        awaitingInputSessionIds?: string[];
-        completionNotificationSuppressedSessionIds?: string[];
-      };
-      if (loadId !== sessionLoadIdRef.current) return false;
-      sessionListVersionRef.current = data.sessionListVersion;
-      setAllSessions(data.sessions);
-      alongside?.();
-      // A summary row whose file changed since the last scan is the only one
-      // without its details; the others were checked against their file's stat.
-      const needsDetails = data.sessions.some((session) => session.detailsPending === true);
-      if (!summary || !needsDetails) setSessionDetailsLoaded(true);
-      // Treat the fetched running set as an initial fallback only. Once the
-      // lightweight poll is live, a slow session-list fetch cannot overwrite it.
-      if (!runningPollAuthoritativeRef.current) {
-        currentSuppressedCompletionSessionIdsRef.current = new Set(
-          data.completionNotificationSuppressedSessionIds ?? [],
-        );
-        runningObservedAtRef.current = { latest: Date.now(), before: runningObservedAtRef.current.latest };
-        setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
-        setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
-      }
-      // Drop markers for deleted sessions and for hidden family members
-      // (subagents, side chats), whose completion is intentionally silent
-      // even if an older client marked them unread.
-      const unreadEligibleIds = new Set(
-        data.sessions
-          .filter((session) => !isHiddenRelation(session.relation))
-          .map((session) => session.id),
-      );
-      setUnreadMarks((prev) => {
-        if (prev.size === 0) return prev;
-        const next = new Map([...prev].filter(([id]) => unreadEligibleIds.has(id)));
-        return next.size === prev.size ? prev : next;
-      });
-      setError(null);
-      return needsDetails;
-    } catch (e) {
-      if (loadId === sessionLoadIdRef.current) setError(String(e));
-      return false;
-    } finally {
-      if (loadId === sessionLoadIdRef.current) setLoading(false);
-    }
-  }, []);
-
-  const initialLoadDone = useRef(false);
-  useEffect(() => {
-    const isFirst = !initialLoadDone.current;
-    initialLoadDone.current = true;
-    let active = true;
-
-    if (isFirst) {
-      // Header/stat metadata is enough to select the URL session and paint the
-      // sidebar. Hydrate exact counts, names, and first messages once the
-      // selected chat has had a chance to start loading, and only when the
-      // summary has rows a full scan still owes.
-      initialSummaryStartedAtRef.current = Date.now();
-      void loadSessions(true, false, true).then((needsDetails) => {
-        initialSummaryStartedAtRef.current = null;
-        if (!active || !needsDetails) return;
-        detailsHydrationTimerRef.current = setTimeout(() => {
-          detailsHydrationTimerRef.current = null;
-          if (active) void loadSessions(false, true);
-        }, SESSION_DETAILS_HYDRATION_DELAY_MS);
-      });
-    } else {
-      // Every refreshKey bump follows a change the server already invalidated
-      // the list for (a run's agent_end, a fork, a delete, a name, a new
-      // session). Forcing would rescan again and bump the version, so every
-      // other open tab would reload the list once more.
-      void loadSessions();
-    }
-
-    return () => {
-      active = false;
-      if (detailsHydrationTimerRef.current) {
-        clearTimeout(detailsHydrationTimerRef.current);
-        detailsHydrationTimerRef.current = null;
-      }
-    };
-  }, [loadSessions, refreshKey]);
-
   // Only the server can raise a file-manager window, and only when the browser
   // runs on that same machine. Ask it once so the button can pick the right
   // label (Explorer / Finder / generic) and disable itself when unavailable.
@@ -1115,114 +991,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let controller: AbortController | null = null;
-
-    const clearTimer = () => {
-      if (timer) clearTimeout(timer);
-      timer = null;
-    };
-
-    const schedule = () => {
-      clearTimer();
-      if (stopped || document.visibilityState !== "visible") return;
-      timer = setTimeout(() => void poll(), RUNNING_SESSIONS_POLL_MS);
-    };
-
-    const poll = async () => {
-      if (stopped || document.visibilityState !== "visible") return;
-      const current = new AbortController();
-      controller?.abort();
-      controller = current;
-      // The debug panel's record of this poll (noteRunningPoll() in the finally): the request
-      // alone, up to its answer, without the session-list reload that may follow.
-      const startedAt = Date.now();
-      let answeredAt: number | null = null;
-      let outcome: "ok" | "error" | "aborted" = "error";
-      let httpStatus: number | null = null;
-      try {
-        const res = await fetch("/api/agent/running", {
-          cache: "no-store",
-          signal: current.signal,
-        });
-        httpStatus = res.status;
-        if (!res.ok) return;
-        outcome = "ok";
-        const data = await res.json() as {
-          sessionListVersion: number;
-          runningSessionIds?: string[];
-          awaitingInputSessionIds?: string[];
-          completionNotificationSuppressedSessionIds?: string[];
-          subagentsActiveSessionIds?: string[];
-          sessionUiStateRevision?: number | null;
-          serverNow?: number;
-        };
-        answeredAt = Date.now();
-        if (stopped || controller !== current) return;
-        runningPollAuthoritativeRef.current = true;
-        if (typeof data.serverNow === "number") serverClockRef.current?.note(data.serverNow, startedAt, answeredAt);
-        // The request's start: the server saw this set no earlier, so a marker dated by it is never late.
-        runningObservedAtRef.current = { latest: startedAt, before: runningObservedAtRef.current.latest };
-        currentSuppressedCompletionSessionIdsRef.current = new Set(
-          data.completionNotificationSuppressedSessionIds ?? [],
-        );
-        // The answer's running sets, applied with the session list of the same
-        // moment: a run's end comes with a new list version (agent_end), and
-        // shown before that list, the session would be idle with the times
-        // of before its run.
-        let applied = false;
-        const applyRunning = () => {
-          if (applied || stopped || controller !== current) return;
-          applied = true;
-          setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
-          setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
-          setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
-        };
-        // Pins and archive changed in another window: reload them.
-        noteUiRevision(data.sessionUiStateRevision);
-        // The first summary may still be in flight (a cold disk): its version is
-        // unknown, not stale, so a full scan must not supersede it.
-        const summaryStartedAt = initialSummaryStartedAtRef.current;
-        const summaryInFlight = summaryStartedAt !== null && Date.now() - summaryStartedAt < INITIAL_SUMMARY_WAIT_MS;
-        if (!summaryInFlight && data.sessionListVersion !== sessionListVersionRef.current) {
-          // Reuse the invalidated cache; forcing a scan would change the version again.
-          await loadSessions(false, false, false, applyRunning);
-        }
-        // No list to wait for, or its load failed or was overtaken.
-        applyRunning();
-      } catch {
-        // Keep the last known state; the next visible-tab poll retries.
-        outcome = current.signal.aborted ? "aborted" : "error";
-      } finally {
-        if (controller === current) controller = null;
-        schedule();
-        // Assignments only, after the next poll is scheduled: it cannot change how polling goes on.
-        noteRunningPoll(startedAt, outcome, httpStatus, answeredAt);
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void poll();
-        return;
-      }
-      clearTimer();
-      controller?.abort();
-      controller = null;
-    };
-
-    void poll();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      stopped = true;
-      clearTimer();
-      controller?.abort();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [loadSessions, noteUiRevision]);
 
   useEffect(() => {
     onRunningSessionIdsChange?.(runningSessionIds);
@@ -1307,7 +1075,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           || (previousSuppressed.has(id) && !runningSessionIds.has(id)),
       ),
     );
-  }, [runningSessionIds, subagentsActiveSessionIds, selectedSessionId, allSessions, loadSessions, onBackgroundTaskDone, sendRead]);
+  }, [runningSessionIds, subagentsActiveSessionIds, selectedSessionId, allSessions, loadSessions, onBackgroundTaskDone, sendRead, currentSuppressedCompletionSessionIdsRef, runningObservedAtRef, serverClockRef]);
 
   // Opening a session reads it here, and everywhere once someone has looked.
   useEffect(() => {
@@ -1604,7 +1372,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     };
     if (s.id === selectedSessionIdRef.current) select();
     else selectWhenSessionViewReady(s.id, select);
-  }, [onSelectSession]);
+  }, [onSelectSession, setAllSessions]);
 
   // A row the pointer rests on, or presses, is read ahead. Never the open
   // session: its view is cached when the chat leaves it, wider than a read.
@@ -2064,7 +1832,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       }
       return next;
     });
-  }, [sendRead]);
+  }, [sendRead, serverClockRef]);
 
   // Unread markers coming back (Undo, a refused archive) with their times,
   // except on the session that is open by now: it has been read.
@@ -2389,7 +2157,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     } finally {
       forkingIdsRef.current.delete(source.id);
     }
-  }, [loadSessions, showToast, t]);
+  }, [loadSessions, showToast, t, serverClockRef, setAllSessions]);
 
   // Open in new tab (the row menu's T): the row's session in a browser tab of
   // its own, by the same link its title carries. This tab's selection, cwd and
