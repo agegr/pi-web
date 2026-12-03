@@ -92,63 +92,9 @@ function MathDisplay({ source, children }: { source: string; children: ReactNode
   );
 }
 
-const proseBlock = /^(?:p|h[1-6])$/;
-const listItemBlock = /^(?:blockquote|details|div|dl|h[1-6]|hr|ol|p|pre|section|table|ul)$/;
-const rtlScript = /\p{Script=Arabic}|\p{Script=Hebrew}/u;
-const latinStart = /^\p{Script=Latin}/u;
-
-function proseText(children: Element["children"]): string {
-  return children.map((child) => {
-    if (child.type === "text") return child.value;
-    if (child.type !== "element") return "";
-    if (child.tagName === "br") return "\u2029";
-    if (child.tagName === "code" || child.tagName === "bdi" || child.properties.dir != null) return " ";
-    return proseText(child.children);
-  }).join("");
-}
-
-function readsAsRtl(text: string, minRtlWords = 2): boolean {
-  // Keep native per-line detection at hard breaks and honor explicit bidi marks.
-  if (!rtlScript.test(text) || /[\u2028\u2029\p{Bidi_Control}]/u.test(text)) return false;
-  const words = text.match(/\p{L}[\p{L}\p{M}'\u200c\u200d-]*/gu);
-  if (!words || !latinStart.test(words[0])) return false;
-  const rtlWords = words.filter((word) => rtlScript.test(word)).length;
-  // Count words, not letters: long technical names can outnumber short RTL
-  // words in otherwise RTL prose, even when the paragraph starts with a name.
-  return rtlWords >= minRtlWords && rtlWords / words.length >= 0.4;
-}
-
-function isolateRtlListProse(item: Element): boolean {
-  if (item.properties.dir != null) return false;
-  const blockIndex = item.children.findIndex((child) => child.type === "element" && listItemBlock.test(child.tagName));
-  const leadingInline = item.children.slice(0, blockIndex < 0 ? item.children.length : blockIndex);
-  const firstBlock = item.children[blockIndex];
-  // Tight items have inline children; loose ones put the same text in a paragraph.
-  const paragraph = firstBlock?.type === "element" && firstBlock.tagName === "p"
-    && leadingInline.every((child) => child.type === "text" && !child.value.trim()) ? firstBlock : undefined;
-  if (paragraph?.properties.dir != null) return false;
-  const prose = paragraph?.children ?? leadingInline;
-  if (!readsAsRtl(proseText(prose))) return false;
-
-  // Keep the task checkbox in the same directional context as the marker.
-  const first = prose[0];
-  const start = first?.type === "element" && first.tagName === "input" ? 1 : 0;
-  (paragraph ?? item).children.splice(start, prose.length - start, {
-    type: "element", tagName: "span", properties: { dataListItemRtl: true }, children: prose.slice(start),
-  });
-  return true;
-}
-
-function applyListDirection(list: Element) {
-  let firstItem = true;
-  for (const item of list.children) {
-    if (item.type !== "element" || item.tagName !== "li") continue;
-    if (isolateRtlListProse(item) && firstItem) list.properties.dir ??= "rtl";
-    firstItem = false;
-  }
-  list.properties.dir ??= "auto";
-}
-
+// Each block keeps the browser's first-strong rule (`dir="auto"`, or the CSS
+// `unicode-bidi: plaintext` on prose): code, formulas and bare URLs stay LTR
+// and, as isolates, never decide the surrounding text's direction.
 function markdownDirectionPlugin() {
   return (tree: Root): void => {
     const visit = (parent: Root | Element): void => {
@@ -159,22 +105,12 @@ function markdownDirectionPlugin() {
           properties.dir = "ltr";
           continue;
         }
-
-        // Set inline directions before checking the surrounding prose.
         visit(child);
-        if (tagName === "ol" || tagName === "ul") {
-          applyListDirection(child);
-          continue;
-        }
         if (properties.dir != null) continue;
-
-        if (tagName === "blockquote" || tagName === "table") {
+        if (tagName === "ol" || tagName === "ul" || tagName === "blockquote" || tagName === "table") {
           properties.dir = "auto";
         } else if (isBareUrlLink(child)) {
           properties.dir = "ltr";
-        } else if (parent.type === "root" && proseBlock.test(tagName)
-          && readsAsRtl(proseText(child.children), tagName === "p" ? 2 : 1)) {
-          properties.dir = "rtl";
         }
       }
     };

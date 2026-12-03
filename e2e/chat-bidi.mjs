@@ -11,9 +11,9 @@ const { MarkdownBody } = await jiti.import("../components/MarkdownBody.tsx");
 const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
 
 const examples = [
-  "Review تمام شد. خلاصه: **defect قطعی پیدا نکردم**؛ پیاده‌سازی درسته.",
+  "پیاده‌سازی درسته. خلاصه: **defect قطعی پیدا نکردم**.",
   "## Findings",
-  "**1. Question — alignment آیتم‌های list و cell های table در لیست mixed-language** (`app/globals.css:1380`)",
+  "What does «خوش آمدید» mean?",
   "The word «سلام دنیا» is an example, not a direction change.",
   "با گزینه `--help` شروع کنید.  \nEnglish on the next line.",
   "https://example.com سپس فرمان را اجرا کنید.",
@@ -21,12 +21,9 @@ const examples = [
   "---",
   "1. اول نصب کنید.\n\n2. Then run the tests.",
   "| ستون اول | نام |\n| --- | --- |\n| value | مقدار |",
-  "## Bullet ها",
-  "- **Bold:** این آیتم با **کلمه‌ی پررنگ** شروع می‌شه و با English تمام می‌شه.\n- `code first`: وقتی آیتم با code شروع بشه، direction باید از متن بعدی تشخیص بده نه از code.\n- English item in a Persian list.",
+  "- English list item.\n- `code first`: وقتی آیتم با code شروع بشه، direction از متن بعدی است.",
   "---",
-  "- English list introduction.\n\n- *Italic:* این یکی *کج* است و وسطش `inline code` داره.",
-  "---",
-  "- [ ] English task.\n- [ ] **Test:** این یک تست فارسی است.",
+  "- [ ] English task.\n- [ ] **تست:** این یک تست فارسی است.",
   "---",
   "- www.example.com سپس فرمان را اجرا کنید.",
 ].join("\n\n");
@@ -56,26 +53,22 @@ export async function checkChatBidi(page) {
     fixture.innerHTML = html;
     document.body.append(fixture);
     try {
-      const [review, finding, english, hardBreak, urlParagraph] = fixture.querySelectorAll(".markdown-body > p");
-      const [heading, mixedHeading] = fixture.querySelectorAll("h2");
+      const [review, quoted, english, hardBreak, urlParagraph] = fixture.querySelectorAll(".markdown-body > p");
+      const heading = fixture.querySelector("h2");
       const flag = hardBreak.querySelector("code").firstChild;
       const [tight, loose] = fixture.querySelectorAll("ol");
       const tightItem = tight.lastElementChild;
       const tightText = tightItem.firstChild;
       const looseText = loose.lastElementChild.querySelector("p");
       const cell = fixture.querySelector("td");
-      const [rtlBullets, ltrBullets, taskList, urlList] = fixture.querySelectorAll("ul");
+      const [ltrBullets, taskList, urlList] = fixture.querySelectorAll("ul");
       const urlItem = urlList.firstElementChild;
-      const boldItem = rtlBullets.firstElementChild;
-      const boldLabel = boldItem.querySelector("strong");
-      const codeItem = rtlBullets.children[1];
-      const englishItem = rtlBullets.lastElementChild;
-      const italicItem = ltrBullets.lastElementChild;
+      const codeItem = ltrBullets.lastElementChild;
       const task = taskList.lastElementChild;
       return {
         reviewStartsOnRight: atEdge(review, review.firstChild, "right", 6),
         headingStartsOnLeft: atEdge(heading, heading.firstChild, "left"),
-        findingStartsOnRight: atEdge(finding, finding.querySelector("strong").firstChild, "right", 1),
+        quotedPhraseKeepsSentenceLtr: quoted.matches(":dir(ltr)") && atEdge(quoted, quoted.firstChild, "left", 4),
         englishStartsOnLeft: atEdge(english, english.firstChild, "left"),
         persianLineStartsOnRight: atEdge(hardBreak, hardBreak.firstChild, "right"),
         englishLineStartsOnLeft: atEdge(hardBreak, hardBreak.lastChild, "left"),
@@ -86,14 +79,8 @@ export async function checkChatBidi(page) {
         tightItemKeepsPeriodAtEnd: textBounds(tightText, tightText.length - 1).left > textBounds(tightText, 0, 1).left,
         looseItemFollowsMarker: loose.matches(":dir(rtl)") && atEdge(looseText, looseText.firstChild, "right"),
         cellFollowsTable: cell.closest("table").matches(":dir(rtl)") && atEdge(cell, cell.firstChild, "right"),
-        mixedHeadingStartsOnRight: atEdge(mixedHeading, mixedHeading.firstChild, "right", 6),
-        boldItemStartsOnRight: atEdge(boldItem, boldLabel.firstChild, "right", 4),
-        codeItemStartsOnRight: atEdge(codeItem, codeItem.querySelector("code"), "right"),
-        englishItemStaysByRightMarker: rtlBullets.matches(":dir(rtl)") && atEdge(englishItem, englishItem.firstChild, "right"),
-        looseRtlItemKeepsLeftMarker: ltrBullets.matches(":dir(ltr)")
-          && atEdge(italicItem, italicItem.querySelector("p").lastChild, "left"),
-        looseRtlItemStartsWithItsLabel: textBounds(italicItem.querySelector("em").firstChild).left
-          > textBounds(italicItem.querySelector("p").lastChild).left,
+        codeItemKeepsLeftMarker: ltrBullets.matches(":dir(ltr)") && atEdge(codeItem, codeItem.lastChild, "left"),
+        codeItemReadsRtl: textBounds(codeItem.lastChild).left < codeItem.querySelector("code").getBoundingClientRect().left,
         taskCheckboxKeepsLeftMarker: Math.abs(task.querySelector("input").getBoundingClientRect().left - task.getBoundingClientRect().left) < 2,
       };
     } finally {

@@ -1392,11 +1392,6 @@ pre, code {
   text-align: -webkit-match-parent;
   text-align: match-parent;
 }
-/* Isolate the text without changing the marker or the list's dir=auto scan. */
-.markdown-bidi [data-list-item-rtl] {
-  direction: rtl;
-  unicode-bidi: isolate;
-}
 .markdown-body p { margin: 0 0 8px; }
 .markdown-body p:last-child { margin-bottom: 0; }
 /* A reply ending in a list, code block or table kept that block's bottom

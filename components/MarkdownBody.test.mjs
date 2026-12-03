@@ -508,6 +508,9 @@ test("quotes, lists and tables take their own direction without flipping the mes
   assert.match(html, /<p>English explanation\.<\/p>/);
   assert.match(html, /<ol [^>]*\bdir="auto"/);
   assert.match(html, /<div class="markdown-table-frame" dir="auto"><div class="markdown-table-wrap">/);
+  // No word counting: the first strong character decides, so quoting a phrase never flips a sentence.
+  assert.match(renderMarkdown("What does «خوش آمدید» mean?"), /<p>What does/);
+  assert.match(renderMarkdown("- What does «خوش آمدید» mean?"), /<ul dir="auto">\n<li>What does/);
 });
 
 test("code and math use LTR inside mixed prose, including during streaming", () => {
