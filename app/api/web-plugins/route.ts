@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 // its tool's or command's own folder, is ever read.
 function sessionCards(sessionId: string | null, cwd: string | null): Map<string, WebCard> {
   const live = sessionId ? getLiveRpcSession(sessionId) : undefined;
-  if (live) return live.getWebCards();
+  if (live) return live.ui.getWebCards();
   return cwd ? recalledWebCards(cwd) : new Map();
 }
 
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   if (requestId !== null) {
     const sessionId = url.searchParams.get("session");
     const live = sessionId ? getLiveRpcSession(sessionId) : undefined;
-    const card = live?.getCustomUiCardModule(requestId);
+    const card = live?.ui.getCustomUiCardModule(requestId);
     if (!card) return NextResponse.json({ error: "No card for this request" }, { status: 404 });
     return moduleResponse(card);
   }
