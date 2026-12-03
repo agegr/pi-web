@@ -89,7 +89,8 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       console.log(`PASS: ${viewport.width}px a session whose folder is gone forks into another folder with its draft`);
 
       await page.goto(`${base}/?session=${fixture.worktreeId}`, { waitUntil: "domcontentloaded" });
-      await page.getByText("E2E chat in a removed worktree", { exact: true }).waitFor();
+      // The chat's one message is also its title in the sidebar: wait for the chat's.
+      await page.locator(".markdown-user-message").getByText("E2E chat in a removed worktree", { exact: true }).waitFor();
       const worktreeBanner = page.getByRole("alert").filter({ hasText: "Project folder not found" });
       await worktreeBanner.waitFor();
       assert.ok((await worktreeBanner.textContent()).includes(`${fixture.goneWorktree} no longer exists`));
