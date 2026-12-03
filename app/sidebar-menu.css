@@ -67,7 +67,7 @@
 
 .sidebar-menu-item.is-danger,
 .sidebar-menu-item.is-danger .sidebar-menu-icon {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .sidebar-menu-item.is-danger:not([aria-disabled="true"]):hover,
@@ -174,7 +174,7 @@
 .sidebar-menu-secondary.is-danger:not([aria-disabled="true"]):hover,
 .sidebar-menu-secondary.is-danger:focus-visible {
   background: rgba(239, 68, 68, 0.08);
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .sidebar-menu-secondary[aria-disabled="true"] {
@@ -764,7 +764,7 @@ html[data-keyboard-open] .sidebar-sheet {
 
 /* Force-removing a checkout discards its changes. */
 .sidebar-worktree-force {
-  border-color: #ef4444;
+  border-color: var(--danger);
   background: #ef4444;
   color: #fff;
   font-weight: 600;
@@ -793,7 +793,7 @@ html[data-keyboard-open] .sidebar-sheet {
 
 .sidebar-worktree-error {
   margin-top: 6px;
-  color: #ef4444;
+  color: var(--danger);
   font-size: 11px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -856,7 +856,7 @@ html[data-keyboard-open] .sidebar-sheet {
 
 /* Deleting cannot be undone: the red of a row's delete confirmation. */
 .sidebar-menu-question-confirm {
-  border-color: #ef4444;
+  border-color: var(--danger);
   background: #ef4444;
   color: #fff;
   font-weight: 600;

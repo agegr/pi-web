@@ -18,7 +18,6 @@ const { zhCNLocale } = await jiti.import("@/lib/i18n/messages/zh-CN.ts");
 const { interpolateMessage } = await jiti.import("@/lib/i18n/format.ts");
 const panelSource = await readFile(new URL("./DebugPanel.tsx", import.meta.url), "utf8");
 const shellSource = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
-const sidebarSource = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
 // The sidebar's running poll (hooks/useSessionCatalog.ts).
 const catalogSource = await readFile(new URL("../hooks/useSessionCatalog.ts", import.meta.url), "utf8");
 
@@ -682,8 +681,9 @@ test("without a chat or with a reader that throws, the panel says so and still s
 });
 
 test("the panel keeps to the theme and to Safari 16.2: tokens, the three state colors, no :has or nesting", () => {
-  const colors = new Set((panelSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).map((color) => color.toLowerCase()));
-  assert.deepEqual([...colors].sort(), ["#16a34a", "#d97706", "#ef4444"]);
+  // No literal colors: the three state tones are the theme's status tokens.
+  assert.deepEqual(panelSource.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], []);
+  assert.match(panelSource, /--dbg-ok: var\(--success\);\s*--dbg-warn: var\(--warning\);\s*--dbg-err: var\(--danger\);/);
   assert.doesNotMatch(panelSource, /AbortSignal\.(any|timeout)|\(\?<[=!]/, "Safari 16.2");
   const css = panelSource.slice(panelSource.indexOf("const DEBUG_PANEL_CSS"));
   assert.doesNotMatch(css, /:has\(|&|transition/);

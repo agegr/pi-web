@@ -52,6 +52,21 @@
   --user-border: var(--border);
 }
 
+/* Status colors for text and borders: errors, warnings, successes. Each reads at
+   WCAG AA (4.5:1) on every theme's background and panel. Light themes take the
+   darker set; html.dark (every dark theme) the lighter one. Filled backgrounds
+   behind white text keep their own colors. */
+:root {
+  --danger: #b71c1c;
+  --warning: #9a4a00;
+  --success: #166534;
+}
+html.dark {
+  --danger: #ff8a8a;
+  --warning: #fbbf24;
+  --success: #4ade80;
+}
+
 html.dark,
 [data-theme="dark"] {
   color-scheme: dark;
@@ -696,13 +711,13 @@ html.dark {
 .web-login-error {
   min-height: 17px;
   margin: 7px 4px 0;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 11px;
   line-height: 17px;
 }
 
 html.dark .web-login-error {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .web-login-form button {
