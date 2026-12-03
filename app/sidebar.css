@@ -28,7 +28,7 @@
 
 .session-tree-message.is-error {
   padding: 12px 14px;
-  color: #f87171;
+  color: var(--danger);
 }
 
 .session-tree-scroll {
@@ -305,7 +305,7 @@ a.session-tree-main {
   content: "";
   position: absolute;
   inset: -3px;
-  border: 1.4px solid #d97706;
+  border: 1.4px solid var(--warning);
   border-radius: 50%;
   opacity: 0.35;
   animation: session-tree-status-pulse 1.6s ease-in-out infinite;
@@ -612,7 +612,7 @@ a.session-tree-main {
 }
 
 .session-tree-confirm-delete {
-  border: 1px solid #ef4444;
+  border: 1px solid var(--danger);
   background: #ef4444;
   color: #fff;
   font-weight: 600;

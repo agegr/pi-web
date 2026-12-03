@@ -165,8 +165,11 @@ Location: `~/.pi/agent/sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`
 --bg --bg-panel --bg-hover --bg-selected --border
 --text --text-muted --text-dim
 --accent --user-bg --tool-bg
+--danger --warning --success
 --font-mono
 ```
+
+Status text and borders use `--danger` / `--warning` / `--success`, never a literal red, amber or green: each theme's value is readable on its background.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
