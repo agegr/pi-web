@@ -103,18 +103,21 @@ export function sideOwnEntries<T extends { timestamp?: string }>(entries: readon
 }
 
 /**
- * The tools a side chat's request names: the parent's own loadout, a pin
- * first, then the loadout pi recorded, unchanged, so the request's tool list
- * matches the parent's and the parent's prompt prefix, cache included, is
- * reused. `undefined` when the parent recorded no tools (older transcripts):
- * pi's default loadout then, which is what the parent ran.
+ * The tools a side chat's request names: the loadout pi recorded on the
+ * branch, unchanged, so the request's tool list matches what the parent last
+ * sent and the parent's prompt prefix, cache included, is reused. A pin is not
+ * that list: pi-web carries extension tools beside a pin's coding tools, and a
+ * pin set after the branch point never reached the branch. The pin is the
+ * answer only when nothing was recorded; `undefined` when neither is there
+ * (older transcripts): pi's default loadout then, which is what the parent ran.
+ * What runs is `sideExecutableToolNames()`, where the pin does win.
  */
 export function sideRequestToolNames(
   pinned: readonly string[] | undefined,
   systemMessages: Parameters<typeof getCurrentTools>[0],
 ): readonly string[] | undefined {
   const recorded = systemMessages.length > 0 ? getCurrentTools(systemMessages).map((tool) => tool.name) : undefined;
-  return pinned ?? recorded;
+  return recorded ?? pinned;
 }
 
 /**

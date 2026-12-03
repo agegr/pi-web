@@ -62,6 +62,7 @@ import {
 import {
   hasSideMetadata,
   readSideRelation,
+  sideExecutableToolNames,
   sideRequestToolNames,
 } from "./side-session";
 import { createSideChatToolPolicyExtension } from "./side-tool-policy";
@@ -3933,10 +3934,13 @@ export async function startRpcSession(
   const isSideChat = hasSideMetadata(sessionEntries);
   if (isSideChat && !readSideRelation(sessionEntries)) throw new Error("Invalid side chat metadata");
   const sideChatTools = isSideChat && !chatOnly;
-  const selectedToolNames = sideChatTools
-    ? sideRequestToolNames(pinnedToolNames, sessionManager.getBranch().flatMap((entry) => (
+  const sideSystemMessages = sideChatTools
+    ? sessionManager.getBranch().flatMap((entry) => (
         entry.type === "message" && entry.message.role === "system" ? [entry.message] : []
-      )))
+      ))
+    : [];
+  const selectedToolNames = sideChatTools
+    ? sideRequestToolNames(pinnedToolNames, sideSystemMessages)
     : pinnedToolNames;
   const finishStartingSession = trackStartingSession(sessionCwd);
   const starting = (async () => {
@@ -4056,7 +4060,12 @@ export async function startRpcSession(
               llamaCppExtension,
               ...(builtins?.extensions ?? []),
               createReadOnlyMcpPolicyExtension(),
-              ...(sideChatTools ? [createSideChatToolPolicyExtension()] : []),
+              ...(sideChatTools
+                ? [createSideChatToolPolicyExtension(resolveShellTools(
+                    sideExecutableToolNames(pinnedToolNames, sideSystemMessages),
+                    settingsManager.getDefaultTools(),
+                  ))]
+                : []),
               createProjectCommandBashExtension({
                 cwd: sessionCwd,
                 settings: settingsManager,

@@ -1,5 +1,4 @@
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
-import { SIDE_TOOLS } from "./side-session";
 
 // ADR 0007 (revised): a side chat's request names the parent's full tool list,
 // so its prompt prefix matches the parent's and the parent's prompt cache is
@@ -11,24 +10,27 @@ import { SIDE_TOOLS } from "./side-session";
 
 export const SIDE_TOOL_POLICY_EXTENSION_NAME = "pi-web-side-tool-policy";
 
-export function sideToolBlockReason(toolName: string): string {
-  return `"${toolName}" was blocked: this side chat only runs ${SIDE_TOOLS.join(", ")} (ADR 0007). Do the work with those tools.`;
+export function sideToolBlockReason(toolName: string, runnable: readonly string[]): string {
+  const runs = runnable.length > 0 ? `only runs ${runnable.join(", ")}` : "runs no tools";
+  return `"${toolName}" was blocked: this side chat ${runs} (ADR 0007).`;
 }
 
 /**
- * The policy of a side chat's session. It blocks every call to a tool the
- * side chat cannot run, whatever tools its request named, and lets the rest
- * through unchanged. A side chat registers no codemode and no MCP, so the
- * only calls it can be asked to block are its own.
+ * The policy of a side chat's session. It blocks every call to a tool outside
+ * `runnable` (`sideExecutableToolNames()`: the parent's tools, its pin first,
+ * cut down to `SIDE_TOOLS`), whatever tools its request named, and lets the
+ * rest through unchanged. The list is exact, not `SIDE_TOOLS`: the request
+ * names the parent's recorded loadout, which behind a Read-only pin still
+ * holds `bash`. Nested calls (a tool calling another) reach `tool_call` too.
  */
-export function createSideChatToolPolicyExtension(): InlineExtension {
+export function createSideChatToolPolicyExtension(runnable: readonly string[]): InlineExtension {
   return {
     name: SIDE_TOOL_POLICY_EXTENSION_NAME,
     hidden: true,
     factory: (pi) => {
       pi.on("tool_call", (event) => {
-        if (SIDE_TOOLS.includes(event.toolName)) return undefined;
-        return { block: true, reason: sideToolBlockReason(event.toolName) };
+        if (runnable.includes(event.toolName)) return undefined;
+        return { block: true, reason: sideToolBlockReason(event.toolName, runnable) };
       });
     },
   };
