@@ -389,6 +389,18 @@ test("the composer stays editable while compacting and says messages queue", () 
   assert.match(html, /placeholder="Compacting… messages queue until it finishes"/);
 });
 
+test("the draft takes its text's direction", () => {
+  // `dir="auto"`: a Persian or Arabic draft aligns and punctuates from the right,
+  // an English one as before.
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {},
+    })),
+  );
+
+  assert.match(html, /<textarea[^>]*\bdir="auto"/);
+});
+
 test("ignores a pointer click that reaches Stop's slot just as the run ends", () => {
   assert.equal(isRunEndStrayClick(1, 0), true);
   assert.equal(isRunEndStrayClick(2, RUN_END_CLICK_GUARD_MS - 1), true);
