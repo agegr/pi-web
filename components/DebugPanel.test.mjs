@@ -19,6 +19,8 @@ const { interpolateMessage } = await jiti.import("@/lib/i18n/format.ts");
 const panelSource = await readFile(new URL("./DebugPanel.tsx", import.meta.url), "utf8");
 const shellSource = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 const sidebarSource = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
+// The sidebar's running poll (hooks/useSessionCatalog.ts).
+const catalogSource = await readFile(new URL("../hooks/useSessionCatalog.ts", import.meta.url), "utf8");
 
 const h = React.createElement;
 const SECOND = 1000;
@@ -763,7 +765,7 @@ test("Escape with focus in the panel gives it back to the Debug button, after th
 });
 
 test("the sidebar's running poll records its request alone, not the session-list reload after it", () => {
-  const poll = between(sidebarSource, "const poll = async () => {", "const onVisibilityChange = () => {");
+  const poll = between(catalogSource, "const poll = async () => {", "const onVisibilityChange = () => {");
   const json = poll.indexOf("await res.json()");
   const answered = poll.indexOf("answeredAt = Date.now();");
   assert.ok(json !== -1 && answered > json, "after the answer is read");
