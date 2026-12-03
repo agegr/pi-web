@@ -18,11 +18,12 @@ import {
   isImagePath,
   isVideoPath,
 } from "@/lib/file-types";
-import { encodeFilePathForApi, getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
-import { FILE_WATCH_HEARTBEAT_MS, fileVersion, fileVersionChanged } from "@/lib/file-version";
+import { getFileDirectory, getFileName, getRelativeFilePath } from "@/lib/file-paths";
+import { fileVersion, fileVersionChanged } from "@/lib/file-version";
 import { injectSandboxedHtmlPolyfill } from "@/lib/html-sandbox-polyfill";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
-import { pageId, trackEventSource } from "@/lib/page-debug";
+import { trackEventSource } from "@/lib/page-debug";
+import { getFileApiUrl, useFileWatch, useWatchRecovery } from "@/hooks/useFileWatch";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLineRange, type FileLinkTarget } from "@/lib/file-links";
 import { parseFrontmatter } from "@/lib/frontmatter";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
@@ -278,23 +279,6 @@ function SourceCodeRenderer({ rows, stylesheet, useInlineStyles, wrapLines, targ
   });
 }
 
-function getFileApiUrl(
-  filePath: string,
-  type: "read" | "download" | "meta" | "preview" | "watch",
-  sourceSessionId?: string | null,
-  params: Record<string, string | number | undefined> = {},
-): string {
-  const encoded = encodeFilePathForApi(filePath);
-  const searchParams = new URLSearchParams({ type });
-  if (sourceSessionId) searchParams.set("sessionId", sourceSessionId);
-  // A watch is a stream: the page that holds it, for the Debug panel's connected pages.
-  if (type === "watch") searchParams.set("holder", pageId());
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) searchParams.set(key, String(value));
-  }
-  return `/api/files/${encoded}?${searchParams.toString()}`;
-}
-
 // Each load of a media or document preview gets a URL new to this page. The
 // browser shows an image it already holds for a URL again, whatever the
 // response's Cache-Control, so a counter local to one viewer (1 on every mount)
@@ -303,37 +287,6 @@ let previewLoads = 0;
 function usePreviewUrl(filePath: string, type: "read" | "preview", sourceSessionId: string | null | undefined, bust: number): string {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new `bust` asks for a new load
   return useMemo(() => getFileApiUrl(filePath, type, sourceSessionId, { v: ++previewLoads }), [filePath, type, sourceSessionId, bust]);
-}
-
-/**
- * Keeps a viewer's file watch alive. The browser never retries an EventSource
- * whose reconnect got an HTTP error (a proxy's 502 while pi-web restarts), and a
- * half-open connection (sleep, a dropped NAT entry) goes quiet without one.
- * Either way the viewer opens a new watch; its `connected` reads the file again
- * if it changed meanwhile.
- */
-function useWatchRecovery(): [number, (es: EventSource) => () => void] {
-  const [attempt, setAttempt] = useState(0);
-  const failures = useRef(0);
-  const supervise = useCallback((es: EventSource) => {
-    let stale: ReturnType<typeof setTimeout> | undefined;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const reopen = () => {
-      clearTimeout(stale);
-      es.close();
-      retry ??= setTimeout(() => setAttempt((n) => n + 1), Math.min(1000 * 2 ** failures.current++, FILE_WATCH_HEARTBEAT_MS));
-    };
-    const alive = () => {
-      clearTimeout(stale);
-      stale = setTimeout(reopen, FILE_WATCH_HEARTBEAT_MS * 2.5);
-    };
-    es.addEventListener("connected", () => { failures.current = 0; });
-    for (const name of ["connected", "change", "ping"]) es.addEventListener(name, alive);
-    es.addEventListener("error", () => { if (es.readyState === EventSource.CLOSED) reopen(); });
-    alive();
-    return () => { clearTimeout(stale); clearTimeout(retry); };
-  }, []);
-  return [attempt, supervise];
 }
 
 function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceSessionId?: string | null }) {
@@ -777,95 +730,14 @@ const MemoizedDiffView = memo(DiffView);
 
 function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
-  const [watching, setWatching] = useState(false);
-  const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const [bust, setBust] = useState(0);
-  const [size, setSize] = useState<number | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
-  const syncRequestRef = useRef(0);
-  // The version on screen; a reconnect that finds it unchanged loads nothing.
-  const shownVersionRef = useRef<string | null>(null);
-
   const ext = getFileName(filePath).toLowerCase().split(".").pop() ?? "";
-
-  useEffect(() => {
-    setBust(0);
-    setSize(null);
-    setNaturalSize(null);
-    setError(null);
-    setWatching(false);
-    shownVersionRef.current = null;
-  }, [filePath, sourceSessionId]);
-
-  useEffect(() => {
-    setWatching(false);
-
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-
-    if (!watchEnabled) return;
-
-    let active = true;
-    const synchronize = () => {
-      const requestId = ++syncRequestRef.current;
-      fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
-        .then((response) => response.json())
-        .then((next: { size?: number; mtime?: string; error?: string }) => {
-          if (!active || requestId !== syncRequestRef.current) return;
-          if (next.error) {
-            setError(next.error);
-            return;
-          }
-          if (typeof next.size === "number") setSize(next.size);
-          setError(null);
-          const version = fileVersion(next);
-          if (!fileVersionChanged(shownVersionRef.current, version)) return;
-          shownVersionRef.current = version;
-          setNaturalSize(null);
-          setBust((value) => value + 1);
-        })
-        .catch((nextError) => {
-          if (active && requestId === syncRequestRef.current) setError(String(nextError));
-        });
-    };
-
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
-    esRef.current = es;
-    const stopSupervising = superviseWatch(es);
-
-    es.addEventListener("connected", () => {
-      setWatching(true);
-      synchronize();
-    });
-    es.addEventListener("change", (e) => {
-      syncRequestRef.current += 1;
-      shownVersionRef.current = null;
-      try {
-        const d = JSON.parse((e as MessageEvent).data) as { size?: number; mtime?: string };
-        shownVersionRef.current = fileVersion(d);
-        if (typeof d.size === "number") setSize(d.size);
-      } catch { /* ignore */ }
-      setNaturalSize(null);
-      setError(null);
-      setBust((b) => b + 1);
-    });
-    const markDisconnected = () => {
-      setWatching(false);
-    };
-    es.addEventListener("error", markDisconnected);
-    es.onerror = markDisconnected;
-
-    return () => {
-      active = false;
-      es.close();
-      stopSupervising();
-      if (esRef.current === es) esRef.current = null;
-    };
-  }, [filePath, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
+  const { watching, bust, size, error, setError } = useFileWatch({
+    filePath,
+    sourceSessionId,
+    enabled: watchEnabled,
+    onNewContent: () => setNaturalSize(null),
+  });
 
   const src = usePreviewUrl(filePath, "read", sourceSessionId, bust);
 
@@ -960,95 +832,14 @@ function formatDuration(seconds: number): string {
 
 function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
-  const [watching, setWatching] = useState(false);
-  const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const [bust, setBust] = useState(0);
-  const [size, setSize] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
-  const syncRequestRef = useRef(0);
-  // The version on screen; a reconnect that finds it unchanged loads nothing.
-  const shownVersionRef = useRef<string | null>(null);
-
   const ext = getFileName(filePath).toLowerCase().split(".").pop() ?? "";
-
-  useEffect(() => {
-    setBust(0);
-    setSize(null);
-    setDuration(null);
-    setError(null);
-    setWatching(false);
-    shownVersionRef.current = null;
-  }, [filePath, sourceSessionId]);
-
-  useEffect(() => {
-    setWatching(false);
-
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-
-    if (!watchEnabled) return;
-
-    let active = true;
-    const synchronize = () => {
-      const requestId = ++syncRequestRef.current;
-      fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
-        .then((response) => response.json())
-        .then((next: { size?: number; mtime?: string; error?: string }) => {
-          if (!active || requestId !== syncRequestRef.current) return;
-          if (next.error) {
-            setError(next.error);
-            return;
-          }
-          if (typeof next.size === "number") setSize(next.size);
-          setError(null);
-          const version = fileVersion(next);
-          if (!fileVersionChanged(shownVersionRef.current, version)) return;
-          shownVersionRef.current = version;
-          setDuration(null);
-          setBust((value) => value + 1);
-        })
-        .catch((nextError) => {
-          if (active && requestId === syncRequestRef.current) setError(String(nextError));
-        });
-    };
-
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
-    esRef.current = es;
-    const stopSupervising = superviseWatch(es);
-
-    es.addEventListener("connected", () => {
-      setWatching(true);
-      synchronize();
-    });
-    es.addEventListener("change", (e) => {
-      syncRequestRef.current += 1;
-      shownVersionRef.current = null;
-      try {
-        const d = JSON.parse((e as MessageEvent).data) as { size?: number; mtime?: string };
-        shownVersionRef.current = fileVersion(d);
-        if (typeof d.size === "number") setSize(d.size);
-      } catch { /* ignore */ }
-      setDuration(null);
-      setError(null);
-      setBust((b) => b + 1);
-    });
-    const markDisconnected = () => {
-      setWatching(false);
-    };
-    es.addEventListener("error", markDisconnected);
-    es.onerror = markDisconnected;
-
-    return () => {
-      active = false;
-      es.close();
-      stopSupervising();
-      if (esRef.current === es) esRef.current = null;
-    };
-  }, [filePath, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
+  const { watching, bust, size, error, setError } = useFileWatch({
+    filePath,
+    sourceSessionId,
+    enabled: watchEnabled,
+    onNewContent: () => setDuration(null),
+  });
 
   const src = usePreviewUrl(filePath, "read", sourceSessionId, bust);
 
@@ -1124,95 +915,14 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
 
 function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
-  const [watching, setWatching] = useState(false);
-  const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const [bust, setBust] = useState(0);
-  const [size, setSize] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
-  const syncRequestRef = useRef(0);
-  // The version on screen; a reconnect that finds it unchanged loads nothing.
-  const shownVersionRef = useRef<string | null>(null);
-
   const ext = getFileName(filePath).toLowerCase().split(".").pop() ?? "";
-
-  useEffect(() => {
-    setBust(0);
-    setSize(null);
-    setDuration(null);
-    setError(null);
-    setWatching(false);
-    shownVersionRef.current = null;
-  }, [filePath, sourceSessionId]);
-
-  useEffect(() => {
-    setWatching(false);
-
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-
-    if (!watchEnabled) return;
-
-    let active = true;
-    const synchronize = () => {
-      const requestId = ++syncRequestRef.current;
-      fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
-        .then((response) => response.json())
-        .then((next: { size?: number; mtime?: string; error?: string }) => {
-          if (!active || requestId !== syncRequestRef.current) return;
-          if (next.error) {
-            setError(next.error);
-            return;
-          }
-          if (typeof next.size === "number") setSize(next.size);
-          setError(null);
-          const version = fileVersion(next);
-          if (!fileVersionChanged(shownVersionRef.current, version)) return;
-          shownVersionRef.current = version;
-          setDuration(null);
-          setBust((value) => value + 1);
-        })
-        .catch((nextError) => {
-          if (active && requestId === syncRequestRef.current) setError(String(nextError));
-        });
-    };
-
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
-    esRef.current = es;
-    const stopSupervising = superviseWatch(es);
-
-    es.addEventListener("connected", () => {
-      setWatching(true);
-      synchronize();
-    });
-    es.addEventListener("change", (e) => {
-      syncRequestRef.current += 1;
-      shownVersionRef.current = null;
-      try {
-        const d = JSON.parse((e as MessageEvent).data) as { size?: number; mtime?: string };
-        shownVersionRef.current = fileVersion(d);
-        if (typeof d.size === "number") setSize(d.size);
-      } catch { /* ignore */ }
-      setDuration(null);
-      setError(null);
-      setBust((b) => b + 1);
-    });
-    const markDisconnected = () => {
-      setWatching(false);
-    };
-    es.addEventListener("error", markDisconnected);
-    es.onerror = markDisconnected;
-
-    return () => {
-      active = false;
-      es.close();
-      stopSupervising();
-      if (esRef.current === es) esRef.current = null;
-    };
-  }, [filePath, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
+  const { watching, bust, size, error, setError } = useFileWatch({
+    filePath,
+    sourceSessionId,
+    enabled: watchEnabled,
+    onNewContent: () => setDuration(null),
+  });
 
   const src = usePreviewUrl(filePath, "read", sourceSessionId, bust);
 
@@ -1290,128 +1000,18 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
 
 function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnabled = true }: Props) {
   const { t } = useI18n();
-  const [watching, setWatching] = useState(false);
-  const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const [bust, setBust] = useState(0);
-  const [size, setSize] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
-  const syncRequestRef = useRef(0);
-  // The version on screen; a reconnect that finds it unchanged loads nothing.
-  const shownVersionRef = useRef<string | null>(null);
-
   const ext = getFileExt(filePath);
   const isPdf = ext === "pdf";
+  const { watching, bust, size, error } = useFileWatch({
+    filePath,
+    sourceSessionId,
+    enabled: watchEnabled,
+    tooLarge: (fileSize) => (!isPdf && fileSize > DOCX_PREVIEW_MAX_BYTES ? "DOCX too large for preview (>10MB)" : null),
+    // Its size decides whether a DOCX previews at all, watched or not.
+    readMetaAtOnce: true,
+  });
   const pageFragment = isPdf && initialPage && initialPage > 0 ? `#page=${initialPage}` : "";
   const previewUrl = `${usePreviewUrl(filePath, isPdf ? "read" : "preview", sourceSessionId, bust)}${pageFragment}`;
-
-  useEffect(() => {
-    setBust(0);
-    setSize(null);
-    setError(null);
-    setWatching(false);
-    shownVersionRef.current = null;
-
-    let active = true;
-    const requestId = ++syncRequestRef.current;
-    fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
-      .then((r) => r.json())
-      .then((d: { size?: number; error?: string }) => {
-        if (!active || requestId !== syncRequestRef.current) return;
-        if (d.error) setError(d.error);
-        if (typeof d.size === "number") {
-          setSize(d.size);
-          if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-            setError("DOCX too large for preview (>10MB)");
-          }
-        }
-      })
-      .catch((nextError) => {
-        if (active && requestId === syncRequestRef.current) setError(String(nextError));
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [filePath, isPdf, sourceSessionId]);
-
-  useEffect(() => {
-    setWatching(false);
-
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-
-    if (!watchEnabled) return;
-
-    let active = true;
-    const synchronize = () => {
-      const requestId = ++syncRequestRef.current;
-      fetch(getFileApiUrl(filePath, "meta", sourceSessionId))
-        .then((r) => r.json())
-        .then((d: { size?: number; mtime?: string; error?: string }) => {
-          if (!active || requestId !== syncRequestRef.current) return;
-          if (d.error) {
-            setError(d.error);
-            return;
-          }
-          if (typeof d.size === "number") {
-            setSize(d.size);
-            if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-              setError("DOCX too large for preview (>10MB)");
-              return;
-            }
-          }
-          setError(null);
-          const version = fileVersion(d);
-          if (!fileVersionChanged(shownVersionRef.current, version)) return;
-          shownVersionRef.current = version;
-          setBust((value) => value + 1);
-        })
-        .catch((nextError) => {
-          if (active && requestId === syncRequestRef.current) setError(String(nextError));
-        });
-    };
-
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
-    esRef.current = es;
-    const stopSupervising = superviseWatch(es);
-
-    es.addEventListener("connected", () => {
-      setWatching(true);
-      synchronize();
-    });
-    es.addEventListener("change", (e) => {
-      syncRequestRef.current += 1;
-      shownVersionRef.current = null;
-      try {
-        const d = JSON.parse((e as MessageEvent).data) as { size?: number; mtime?: string };
-        shownVersionRef.current = fileVersion(d);
-        if (typeof d.size === "number") {
-          setSize(d.size);
-          if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-            setError("DOCX too large for preview (>10MB)");
-            return;
-          }
-        }
-      } catch { /* ignore */ }
-      setError(null);
-      setBust((b) => b + 1);
-    });
-    const markDisconnected = () => {
-      setWatching(false);
-    };
-    es.addEventListener("error", markDisconnected);
-    es.onerror = markDisconnected;
-
-    return () => {
-      active = false;
-      es.close();
-      stopSupervising();
-      if (esRef.current === es) esRef.current = null;
-    };
-  }, [filePath, isPdf, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
