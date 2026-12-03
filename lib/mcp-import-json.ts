@@ -254,7 +254,11 @@ export function mapServerEntry(name: string | undefined, entry: unknown, context
       draft.note("invalid-exposure-dropped", { value: "toolExposure" });
     }
   }
-  if (!rawPi && (exposure !== undefined || toolExposure !== undefined)) draft.note("looks-like-pi-config");
+  // pi 1.8: the MCP revision to speak, `"auto"` (the default) or `"2026-07-28"`.
+  const protocol = take("protocol");
+  if (protocol === "auto" || protocol === "2026-07-28") draft.protocol = protocol;
+  else if (protocol !== undefined) draft.note("dropped-key", { key: "protocol" });
+  if (!rawPi && (exposure !== undefined || toolExposure !== undefined || draft.protocol !== undefined)) draft.note("looks-like-pi-config");
   // pi lists the server with its description in the system prompt. Only pi syntax, which the
   // user writes, carries it: another client's text would reach the prompt unseen in the preview.
   if (rawPi) {

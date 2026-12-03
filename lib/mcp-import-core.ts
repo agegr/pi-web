@@ -484,6 +484,8 @@ export class ServerDraft {
   toolExposure: Record<string, McpExposure> | undefined;
   enabled: false | undefined;
   timeout: number | undefined;
+  /** pi's `protocol` (pi 1.8): the MCP revision to speak. */
+  protocol: "auto" | "2026-07-28" | undefined;
   /** pi's `description`, as written: pi resolves nothing in it. Read only from pi syntax, which the user writes. */
   description: string | undefined;
   /** Input definitions of a VS Code config, by id. */
@@ -824,6 +826,7 @@ export function finishDraft(draft: ServerDraft): { server: McpImportServer } | {
   if (draft.toolExposure !== undefined) config.toolExposure = draft.toolExposure;
   if (draft.enabled === false) config.enabled = false;
   if (draft.timeout !== undefined) config.timeout = draft.timeout;
+  if (draft.protocol !== undefined) config.protocol = draft.protocol;
   if (draft.description !== undefined) config.description = draft.description;
   return {
     server: {

@@ -77,6 +77,8 @@ const PROMPT_WAIT_MS = 10_000;
  */
 const REPLACE_WAIT_MS = 5_000;
 const LIST_METHODS = new Set(["tools/list"]);
+/** MCP 2026-07-28, the stateless revision (pi-mcp's `STATELESS_PROTOCOL_VERSION`). */
+const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 
 /**
  * PI_WEB_MCP_IDLE_MS: how long a session's MCP servers stay connected after its
@@ -206,13 +208,14 @@ interface ObservedTransport {
 /**
  * Report when a connection is ready, meaning the extension has registered its
  * tools, or when its transport closed first. The client sends `initialize`,
- * then `notifications/initialized`, then lists tools when the server's
- * capabilities offer them, a page at a time (resources only when a resource
- * tool asks, since pi 1.2); the extension registers the tools in the same
- * microtask chain that settles the last list. So once every list request is
- * answered and a macrotask passed without another one, the tools are
- * registered. Listening adds a listener and an own `send` on the
- * instance; the transport keeps its class, which the SDK checks.
+ * then `notifications/initialized`; on MCP 2026-07-28 (pi 1.8), which has no
+ * handshake, the answer to `server/discover` takes their place. Then it lists
+ * tools when the server's capabilities offer them, a page at a time
+ * (resources only when a resource tool asks, since pi 1.2); the extension
+ * registers the tools in the same microtask chain that settles the last list.
+ * So once every list request is answered and a macrotask passed without
+ * another one, the tools are registered. Listening adds a listener and an own
+ * `send` on the instance; the transport keeps its class, which the SDK checks.
  */
 export function watchConnection(transport: ObservedTransport, done: (outcome: "ready" | "closed") => void): void {
   let finished = false;
@@ -220,6 +223,7 @@ export function watchConnection(transport: ObservedTransport, done: (outcome: "r
   let expectsLists: boolean | undefined;
   let listsSent = 0;
   const pending = new Set<unknown>();
+  const discoverIds = new Set<unknown>();
   const finish = (outcome: "ready" | "closed") => {
     if (finished) return;
     finished = true;
@@ -238,6 +242,8 @@ export function watchConnection(transport: ObservedTransport, done: (outcome: "r
       if (message.id !== undefined && LIST_METHODS.has(message.method)) {
         pending.add(message.id);
         listsSent += 1;
+      } else if (message.id !== undefined && message.method === "server/discover") {
+        discoverIds.add(message.id);
       } else if (message.id === undefined && message.method === "notifications/initialized") {
         initialized = true;
         check();
@@ -247,6 +253,7 @@ export function watchConnection(transport: ObservedTransport, done: (outcome: "r
   };
   transport.onMessage((message) => {
     if (!isRecord(message) || message.method !== undefined || message.id === undefined) return;
+    if (discoverIds.delete(message.id) && isRecord(message.result)) initialized = true;
     if (expectsLists === undefined && isRecord(message.result) && isRecord(message.result.capabilities)) {
       const { capabilities } = message.result;
       // As the SDK decides: tools when the capability is set.
@@ -262,8 +269,12 @@ export function watchConnection(transport: ObservedTransport, done: (outcome: "r
 /** What one transport of a server did, as `watchTransport()` reports it. */
 export type McpTransportEvent =
   | { type: "ready" }
-  /** It closed before the server was ready: the connection failed, or the server asked for a sign-in. */
-  | { type: "failed"; authRequired: boolean; error?: unknown; stderr?: string }
+  /**
+   * It closed before the server was ready: the connection failed, or the server
+   * asked for a sign-in. `restarts`: the server rejected `initialize`, and the
+   * SDK starts it once more with MCP 2026-07-28 (see `watchTransport()`).
+   */
+  | { type: "failed"; authRequired: boolean; error?: unknown; stderr?: string; restarts?: boolean }
   /**
    * It closed after it was ready: `dropped` when it closed by itself (a stdio
    * server that exited), not when the client closed it (a session ending, a
@@ -295,23 +306,39 @@ function asksForSignIn(error: unknown, usesOAuth: boolean): boolean {
  * it adds listeners and own `start`, `send` and `close` properties on the
  * instance, never a wrapper object. What it notes along the way:
  * - the first error `start` or a request's `send` rejected with (a spawn
- *   failure, an HTTP error), or the server's error answer to `initialize`; a
+ *   failure, an HTTP error), or the server's error answer to `initialize` or
+ *   to `server/discover` (MCP 2026-07-28, which has no `initialize`); a
  *   request on a transport already closed says nothing and is skipped;
  * - whether one of those asked for a sign-in;
  * - whether anything called `close()`: a transport closing on its own is a
  *   drop, one the client closed is not news;
  * - a stdio server's stderr, read when it closes.
+ *
+ * `mayRestart` is set for a stdio server without `protocol`. The SDK (pi 1.8)
+ * asks a server that answers `initialize` with an error for `server/discover`,
+ * and when that fails too, without timing out, starts the server once more
+ * with 2026-07-28, since some servers of that revision exit after rejecting
+ * `initialize`. Such a failure `restarts`: the next transport speaks for the
+ * server. A `server/discover` the client gave up on (it closed the transport
+ * with the request unanswered) timed out, and the SDK reports the failure.
  */
 export function watchTransport(
   transport: ObservedTransport,
   usesOAuth: boolean,
   report: (event: McpTransportEvent) => void,
+  mayRestart = false,
 ): void {
   let ready = false;
   let authRequired = false;
   let failure: unknown;
   let closeCalled = false;
   let initializeId: unknown;
+  let initializeRejected = false;
+  let discoverId: unknown;
+  /** Undefined until `server/discover` is answered, then whether the answer was a result. */
+  let discovered: boolean | undefined;
+  const restarts = () => mayRestart && initializeRejected && discovered !== true
+    && !(closeCalled && discoverId !== undefined && discovered === undefined);
   const note = (error: unknown) => {
     if (asksForSignIn(error, usesOAuth)) authRequired = true;
     else if (failure === undefined && errorName(error) !== "McpConnectionClosedError") failure = error;
@@ -325,7 +352,13 @@ export function watchTransport(
       ready = true;
       report({ type: "ready" });
     } else {
-      report({ type: "failed", authRequired, ...(failure === undefined ? {} : { error: failure }), ...stderr() });
+      report({
+        type: "failed",
+        authRequired,
+        ...(failure === undefined ? {} : { error: failure }),
+        ...stderr(),
+        ...(restarts() ? { restarts: true } : {}),
+      });
     }
   });
   if (typeof transport.start === "function") {
@@ -338,7 +371,10 @@ export function watchTransport(
   // watchConnection's own `send`, which this one calls in turn.
   const send = transport.send;
   transport.send = (message: unknown) => {
-    if (isRecord(message) && message.method === "initialize" && message.id !== undefined) initializeId = message.id;
+    if (isRecord(message) && message.id !== undefined) {
+      if (message.method === "initialize") initializeId = message.id;
+      else if (message.method === "server/discover" && discoverId === undefined) discoverId = message.id;
+    }
     return send.call(transport, message).catch((error: unknown) => {
       note(error);
       throw error;
@@ -352,8 +388,14 @@ export function watchTransport(
     };
   }
   transport.onMessage((message) => {
-    if (failure !== undefined || initializeId === undefined || !isRecord(message) || message.id !== initializeId) return;
-    if (isRecord(message.error) && typeof message.error.message === "string") failure = message.error.message;
+    if (!isRecord(message) || message.method !== undefined || message.id === undefined) return;
+    const handshake = message.id === initializeId || message.id === discoverId;
+    if (!handshake) return;
+    // A result on the stateless revision is a rejection too: that revision has no handshake.
+    if (message.id === initializeId && (message.error !== undefined
+      || (isRecord(message.result) && message.result.protocolVersion === STATELESS_PROTOCOL_VERSION))) initializeRejected = true;
+    if (message.id === discoverId) discovered = message.error === undefined;
+    if (failure === undefined && isRecord(message.error) && typeof message.error.message === "string") failure = message.error.message;
   });
   // After watchConnection's listener, which reports a close before ready itself.
   transport.onClose(() => {
@@ -448,6 +490,12 @@ class ConnectAttempt {
   current: object | undefined;
   /** What this attempt last wrote to the status store. */
   recorded: McpSessionStatus | undefined;
+  /**
+   * The failure of a transport whose server rejected `initialize`, while the
+   * SDK starts the server once more (`watchTransport()`): what the attempt
+   * reads if that fails too, as the SDK reports it.
+   */
+  rejection: { error: string; stderr?: string } | undefined;
   private readonly startedListeners = new Set<() => void>();
   private readonly settledListeners = new Set<() => void>();
 
@@ -638,19 +686,27 @@ class HostInstance {
       return redactor(text);
     };
     const stderr = (text: string | undefined) => (text === undefined ? {} : { stderr: maskStatusStderr(text, redact) });
+    const mayRestart = !("url" in entry.config) && entry.config.protocol === undefined;
     watchTransport(transport as unknown as ObservedTransport, usesOAuth, (event) => {
       // An attempt the host let go still settles, for a prompt still waiting on it; `update()` records nothing for it.
       if (attempt.current !== transport) return;
       if (event.type === "ready") {
+        attempt.rejection = undefined;
         // Before the update, which lets a waiting prompt go on.
         if (!attempt.released) this.restoreLoadedTools(entry.name, attempt);
         this.update(attempt, "ready");
       } else if (event.type === "failed") {
-        if (event.authRequired) this.update(attempt, "needs-auth");
-        else {
-          const error = event.error === undefined ? NOT_READY_MESSAGE : errorMessage(event.error);
-          this.update(attempt, "failed", { error: maskStatusError(error, redact), ...stderr(event.stderr) });
+        const error = event.error === undefined ? NOT_READY_MESSAGE : errorMessage(event.error);
+        const failure = { error: maskStatusError(error, redact), ...stderr(event.stderr) };
+        if (event.restarts && !event.authRequired && !attempt.released) {
+          // Still connecting: the SDK starts the server once more, and reports this rejection if that fails too.
+          attempt.rejection = failure;
+          return;
         }
+        const rejection = attempt.rejection;
+        attempt.rejection = undefined;
+        if (event.authRequired) this.update(attempt, "needs-auth");
+        else this.update(attempt, "failed", rejection ? { ...rejection, ...(failure.stderr ? { stderr: failure.stderr } : {}) } : failure);
       } else if (event.authRequired) {
         // A later request asked for a sign-in, and the SDK dropped the client to wait for one.
         this.update(attempt, "needs-auth");
@@ -658,7 +714,7 @@ class HostInstance {
         this.update(attempt, "disconnected", stderr(event.stderr));
       }
       // Closed by the client otherwise: a reconnect opens the next transport, and a session that ends lets go first.
-    });
+    }, mayRestart);
   }
 
   sync(): Promise<void> {

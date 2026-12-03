@@ -47,7 +47,8 @@ import { isBuiltInSubagentsEnabled, readSubagentSettings } from "./subagent-sett
 import { SubagentQueue } from "./subagent-queue";
 import { addWorktree, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { writeUnflushedSession } from "./session-file-write";
 import { isThinkingLevel } from "./thinking-levels";
 
 interface HostSession {
@@ -546,10 +547,8 @@ function parentContextText(parent: HostSession): string {
  */
 function persistChildSession(sessionManager: SessionManager): void {
   const sessionFile = sessionManager.getSessionFile();
-  const header = sessionManager.getHeader();
-  if (!sessionFile || !header || existsSync(sessionFile)) return;
-  const lines = [header, ...sessionManager.getEntries()].map((entry) => JSON.stringify(entry));
-  writeFileSync(sessionFile, `${lines.join("\n")}\n`, { flag: "wx" });
+  if (!sessionFile || existsSync(sessionFile)) return;
+  if (!writeUnflushedSession(sessionManager, sessionFile)) return;
   sessionManager.setSessionFile(sessionFile);
 }
 

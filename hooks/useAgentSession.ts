@@ -2702,6 +2702,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // appends to. Switching only the view would render the live run under
     // another branch, so the switch waits for the run like the server does.
     if (bashRunningRef.current || agentRunningRef.current || isCompacting) return;
+    // The branch shown already: nothing to switch. Since pi 1.8, navigating to the
+    // leaf itself when it is a user or custom message moves the leaf to its parent,
+    // as "Edit from here" means, which would drop that message from the context.
+    if (leafId === activeLeafId) return;
     setActiveLeafId(leafId);
     const sid = sessionIdRef.current;
     if (!sid) return;
@@ -2709,7 +2713,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (leafId) {
       sendAgentCommand(sid, { type: "navigate_tree", targetId: leafId }).catch(() => {});
     }
-  }, [isCompacting, loadContext]);
+  }, [activeLeafId, isCompacting, loadContext]);
 
   const handleModelChange = useCallback(async (provider: string, modelId: string) => {
     if (isNew) {
