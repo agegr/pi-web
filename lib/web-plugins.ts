@@ -4,8 +4,9 @@ import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
 
 // Web plugins (ADR 0008): a pi extension registers a browser card for one of its tools
 // with a message on pi's event bus, and hands a `ctx.ui.custom` request to that card with
-// another. Nothing here is a pi-web setting: a card exists only where pi registered the
-// tool, and its module is read from inside that tool's own folder.
+// another. A command's `custom()` names its card in the claim itself. Nothing here is a
+// pi-web setting: a card exists only where pi registered the tool or command, and its module
+// is read from inside that tool's or command's own folder.
 
 export const WEB_CARD_CHANNEL = "pi-web/v1/tool-card";
 export const WEB_CLAIM_CHANNEL = "pi-web/v1/claim-ui";
@@ -23,32 +24,71 @@ export type WebPluginEventBus = {
 
 export type WebCardRegistration = { tool: string; entry: string };
 
-export type WebCard = {
-  tool: string;
-  /** The tool's own folder: its package root, or its extension file's directory. */
+/** A card's module: read only inside its extension's own folder. */
+export type WebCardModuleRef = {
+  /** The extension's own folder: its package root, or its extension file's directory. */
   root: string;
   /** Absolute path of the module, inside `root`. */
   entry: string;
 };
 
+export type WebCard = WebCardModuleRef & { tool: string };
+
+/** Where a command's card shows: in the extension panel's place, or in a right-panel tab. */
+export type WebCardPlacement = "float" | "panel";
+
+/**
+ * `pi-web/v1/claim-ui`. A tool's call names the call, whose tool registered the card. A
+ * command's `custom()` names its card's module and placement, and hands over two functions
+ * on pi's in-process bus: `props()`, the JSON its card draws, and `onMessage`, what the card
+ * sends back.
+ */
+export type WebCardClaim =
+  | { toolCallId: string }
+  | {
+    entry: string;
+    placement: WebCardPlacement;
+    props?: () => unknown;
+    onMessage?: (message: unknown) => void;
+  };
+
 export function isWebCardToolName(value: unknown): value is string {
   return typeof value === "string" && TOOL_NAME_PATTERN.test(value);
+}
+
+function isEntry(entry: unknown): entry is string {
+  return typeof entry === "string" && entry.length > 0 && entry.length <= 1024 && !entry.includes("\0");
 }
 
 export function parseToolCardMessage(data: unknown): WebCardRegistration | null {
   if (!data || typeof data !== "object") return null;
   const { tool, entry } = data as { tool?: unknown; entry?: unknown };
-  if (!isWebCardToolName(tool)) return null;
-  if (typeof entry !== "string" || entry.length === 0 || entry.length > 1024 || entry.includes("\0")) return null;
+  if (!isWebCardToolName(tool) || !isEntry(entry)) return null;
   return { tool, entry };
 }
 
-export function parseClaimMessage(data: unknown): { toolCallId: string } | null {
+export function parseClaimMessage(data: unknown): WebCardClaim | null {
   if (!data || typeof data !== "object") return null;
-  const { toolCallId } = data as { toolCallId?: unknown };
-  return typeof toolCallId === "string" && toolCallId.length > 0 && toolCallId.length <= 512
-    ? { toolCallId }
-    : null;
+  const { toolCallId, entry, placement, props, onMessage } = data as {
+    toolCallId?: unknown;
+    entry?: unknown;
+    placement?: unknown;
+    props?: unknown;
+    onMessage?: unknown;
+  };
+  if (toolCallId !== undefined) {
+    return typeof toolCallId === "string" && toolCallId.length > 0 && toolCallId.length <= 512
+      ? { toolCallId }
+      : null;
+  }
+  if (!isEntry(entry)) return null;
+  if (placement !== undefined && placement !== "float" && placement !== "panel") return null;
+  return {
+    entry,
+    placement: placement ?? "float",
+    ...(typeof props === "function" ? { props: props as () => unknown } : {}),
+    ...(typeof onMessage === "function" ? { onMessage: onMessage as (message: unknown) => void } : {}),
+  };
 }
 
 /**
@@ -59,7 +99,7 @@ export function parseClaimMessage(data: unknown): { toolCallId: string } | null 
  */
 export class WebPluginHost {
   private readonly registrations = new Map<string, string>();
-  private claimHandler: ((toolCallId: string) => void) | null = null;
+  private claimHandler: ((claim: WebCardClaim) => void) | null = null;
 
   constructor(bus: WebPluginEventBus) {
     bus.on(WEB_CARD_CHANNEL, (data) => {
@@ -68,11 +108,11 @@ export class WebPluginHost {
     });
     bus.on(WEB_CLAIM_CHANNEL, (data) => {
       const claim = parseClaimMessage(data);
-      if (claim) this.claimHandler?.(claim.toolCallId);
+      if (claim) this.claimHandler?.(claim);
     });
   }
 
-  onClaim(handler: ((toolCallId: string) => void) | null): void {
+  onClaim(handler: ((claim: WebCardClaim) => void) | null): void {
     this.claimHandler = handler;
   }
 
@@ -132,13 +172,22 @@ export function resolveWebCards(
   for (const [tool, entry] of registrations) {
     const info = byName.get(tool);
     if (!info) continue;
-    const root = webCardRoot(info.sourceInfo);
-    if (!root || isAbsolute(entry)) continue;
-    const entryPath = resolve(root, entry);
-    if (!isWithin(root, entryPath) || !MODULE_EXTENSIONS.has(extname(entryPath).toLowerCase())) continue;
-    cards.set(tool, { tool, root, entry: entryPath });
+    const card = resolveWebCardModule(info.sourceInfo, entry);
+    if (card) cards.set(tool, { tool, ...card });
   }
   return cards;
+}
+
+/**
+ * A card module named relative to the folder of the extension that registered the tool or
+ * command (`sourceInfo`): inside that folder, with a module's extension, or nothing.
+ */
+export function resolveWebCardModule(sourceInfo: unknown, entry: string): WebCardModuleRef | null {
+  const root = webCardRoot(sourceInfo);
+  if (!root || isAbsolute(entry)) return null;
+  const entryPath = resolve(root, entry);
+  if (!isWithin(root, entryPath) || !MODULE_EXTENSIONS.has(extname(entryPath).toLowerCase())) return null;
+  return { root, entry: entryPath };
 }
 
 declare global {
@@ -170,11 +219,11 @@ export type WebCardModule =
 const moduleCache = new Map<string, { key: string; code: string }>();
 
 /**
- * The card's module as the browser runs it: read only inside the tool's real folder, a
+ * The card's module as the browser runs it: read only inside its extension's real folder, a
  * regular file, TypeScript with its types stripped as Node strips them (no transforms,
  * no bundling).
  */
-export function readWebCardModule(card: WebCard): WebCardModule {
+export function readWebCardModule(card: WebCardModuleRef): WebCardModule {
   let realRoot: string;
   let realEntry: string;
   try {

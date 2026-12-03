@@ -1,4 +1,4 @@
-import type { BlockingExtensionUiRequest, ExtensionUiRequest } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, WebCardOnRequest } from "./types";
 
 /**
  * Blocking extension UI waits in arrival order, one entry per request id: the
@@ -17,7 +17,8 @@ import type { BlockingExtensionUiRequest, ExtensionUiRequest } from "./types";
  * or a custom overlay that has not been closed. Everything else (notify,
  * setStatus, setWidget, setTitle, …) only tells the UI something. The TUI blocks
  * on exactly these methods, so a host can tell a session parked on a person from
- * one that is only working.
+ * one that is only working. A command's web card placed in the right panel is
+ * not one: it stays open beside the chat (a game the agent plays in turn).
  */
 export function isBlockingExtensionUiRequest(
   request: ExtensionUiRequest,
@@ -29,10 +30,16 @@ export function isBlockingExtensionUiRequest(
     case "editor":
       return true;
     case "custom":
-      return request.closed !== true;
+      return request.closed !== true && !isPanelWebCardRequest(request);
     default:
       return false;
   }
+}
+
+/** A command's web card placed in the right panel: open beside the chat, not waiting on the person. */
+export function isPanelWebCardRequest(request: { webCard?: WebCardOnRequest }): boolean {
+  const card = request.webCard;
+  return card !== undefined && "placement" in card && card.placement === "panel";
 }
 
 /** Appends a request unless its id is already waiting (SSE reconnects replay every pending request). */

@@ -927,15 +927,20 @@ html[data-keyboard-open] .terminal-extra-keys {
 }
 
 /* The same keys as an extension custom panel's last row (ExtensionCustomPanel in
-   ChatWindow.tsx). The panel follows the app theme, not the terminal's, and sits
-   above the composer, away from the screen's bottom edge. */
-.extension-custom-panel .terminal-extra-keys {
+   ChatWindow.tsx) and a long-lived UI's panel tab (LongLivedUiTab.tsx), in the app
+   theme, not the terminal's. The floating panel sits above the composer, away from
+   the screen's bottom edge; the tab reaches it, so it keeps the safe-area padding. */
+.extension-custom-panel .terminal-extra-keys,
+.long-lived-ui-tab .terminal-extra-keys {
   --terminal-border: var(--border);
   --terminal-header-bg: var(--bg);
   --terminal-hover-bg: var(--bg-hover);
   --terminal-key: var(--text);
   --terminal-accent: var(--accent);
   flex-shrink: 0;
+}
+
+.extension-custom-panel .terminal-extra-keys {
   padding-bottom: 0;
 }
 
