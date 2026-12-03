@@ -1,4 +1,5 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { PiWebAgentEvent } from "./agent-events";
 import { createAgentSessionFromServices, createAgentSessionServices, createEventBus, getAgentDir, initTheme, SessionManager, SettingsManager, Theme, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -272,7 +273,6 @@ const BASH_OUTPUT_INTERVAL_MS = 150;
 const IDLE_RESET_EVENT_TYPES = new Set([
   "agent_end",
   "agent_settled",
-  "auto_compaction_end",
   "compaction_end",
 ]);
 
@@ -428,7 +428,7 @@ export class AgentSessionWrapper {
   private completedToolEvents = new Map<string, AgentEvent>();
   private pendingParallelToolCalls = new Set<string>();
   private pendingUiResponses = new Map<string, PendingUiResponse>();
-  private pendingUiRequests = new Map<string, AgentEvent>();
+  private pendingUiRequests = new Map<string, ExtensionUiRequest>();
   private activeCustomUis = new Map<string, ActiveCustomUi>();
   private readonly webPlugins?: WebPluginHost;
   private readonly rememberWebCardsForCwd: boolean;
@@ -488,7 +488,7 @@ export class AgentSessionWrapper {
   private forceShutdownCoversShell = false;
   // What went wrong as the session started, told to each stream under the same ids (the page
   // shows each once); null on a subagent's or side chat's wrapper.
-  private readonly startupNotices: AgentEvent[] | null;
+  private readonly startupNotices: ExtensionUiRequest[] | null;
   /** A `!` command waiting on its `user_bash` handlers, before pi counts it as running. */
   private userBashPending = false;
   // The armed idle timer is the forced cleanup Stop scheduled.
@@ -636,7 +636,7 @@ export class AgentSessionWrapper {
         if (timer) return;
         timer = setTimeout(() => {
           timer = null;
-          this.emit({ type: "bash_output", command, output: tail } as unknown as AgentEvent);
+          this.emitPiWeb({ type: "bash_output", command, output: tail });
         }, BASH_OUTPUT_INTERVAL_MS);
       },
       stop: () => {
@@ -669,7 +669,7 @@ export class AgentSessionWrapper {
 
   private hasBlockingUiRequest(): boolean {
     for (const request of this.pendingUiRequests.values()) {
-      if (isBlockingExtensionUiRequest(request as unknown as ExtensionUiRequest)) return true;
+      if (isBlockingExtensionUiRequest(request)) return true;
     }
     return false;
   }
@@ -827,7 +827,7 @@ export class AgentSessionWrapper {
       for (let i = branch.length - 1; i >= 0; i--) {
         const entry = branch[i];
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
-        this.emit({
+        this.emitPiWeb({
           type: "user_message_entry",
           entryId: entry.id,
           timestamp: (message as { timestamp?: unknown }).timestamp,
@@ -971,7 +971,7 @@ export class AgentSessionWrapper {
     for (const entry of parked) entry.settle();
     this.emitQueueUpdate();
     // A plain prompt's client waits for prompt_done; nothing ran.
-    if (parked.some((entry) => entry.streamingBehavior === undefined)) this.emit({ type: "prompt_done", aborted: true });
+    if (parked.some((entry) => entry.streamingBehavior === undefined)) this.emitPiWeb({ type: "prompt_done", aborted: true });
     const images = parked.flatMap((entry) => entry.images ?? []).map(({ data, mimeType }) => ({ data, mimeType }));
     return { ...this.parkedQueueMessages(parked), ...(images.length ? { images } : {}) };
   }
@@ -1038,7 +1038,7 @@ export class AgentSessionWrapper {
     if (failure !== undefined) {
       // Refused unsent: keep it as a queue row for Recall or the next compaction end, as the TUI's restoreQueue().
       if (disposition === undefined) this.parkDuringCompaction(entry);
-      this.emit({
+      this.emitPiWeb({
         type: "prompt_error",
         errorMessage: failure instanceof Error ? failure.message : String(failure),
       });
@@ -1146,7 +1146,7 @@ export class AgentSessionWrapper {
             this.extensionShutdownRequested = true;
             this.checkExtensionShutdown();
           },
-          onError: (error) => this.emit({
+          onError: (error) => this.emitPiWeb({
             type: "extension_error",
             extensionPath: error.extensionPath,
             event: error.event,
@@ -1320,6 +1320,11 @@ export class AgentSessionWrapper {
     if (hasSideMetadata(this.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
       throw new Error("A side chat cannot be forked");
     }
+  }
+
+  /** An event pi-web adds to pi's own, in the shape the browser reads (`lib/agent-events.ts`). */
+  private emitPiWeb(event: PiWebAgentEvent): void {
+    this.emit(event);
   }
 
   private emit(event: AgentEvent): void {
@@ -1731,7 +1736,7 @@ export class AgentSessionWrapper {
             // A preflight rejection is returned by the POST itself. Only an
             // unexpected failure after acceptance needs the asynchronous event.
             if (preflightAccepted) {
-              this.emit({
+              this.emitPiWeb({
                 type: "prompt_error",
                 errorMessage: error instanceof Error ? error.message : String(error),
               });
@@ -2274,7 +2279,7 @@ export class AgentSessionWrapper {
     this.disposeMcpHost();
     // Tell attached SSE listeners to drop this instance so the browser
     // EventSource errors and reconnects instead of staying OPEN on a dead wrapper.
-    if (!this.extensionShutdownRequested) this.emit({ type: "session_shutdown" });
+    if (!this.extensionShutdownRequested) this.emitPiWeb({ type: "session_shutdown" });
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleDeadlineAt = null;
     if (this.inner.isBashRunning) this.inner.abortBash();
@@ -2299,7 +2304,7 @@ export class AgentSessionWrapper {
           if (this.sessionFile) invalidateSessionManagerCache(this.sessionFile);
           invalidateSessionListCache();
           this.extensionShutdownComplete = true;
-          this.emit({ type: "session_ended", sessionId: this.sessionId });
+          this.emitPiWeb({ type: "session_ended", sessionId: this.sessionId });
         }
         this.resolveDisposed();
       }
@@ -2447,14 +2452,14 @@ export class AgentSessionWrapper {
   }
 
   private emitExtensionWidgetClear(key: string): void {
-    this.emit({
+    this.emitPiWeb({
       type: "extension_ui_request",
       id: randomUUID(),
       method: "setWidget",
       widgetKey: key,
       widgetLines: undefined,
       widgetPlacement: undefined,
-    } as ExtensionUiRequest as AgentEvent);
+    });
   }
 
   private clearExtensionWidget(key: string, emitClear = true): number {
@@ -2491,7 +2496,7 @@ export class AgentSessionWrapper {
   }
 
   private emitExtensionWidgetError(key: string, error: unknown): void {
-    this.emit({
+    this.emitPiWeb({
       type: "extension_error",
       extensionPath: `extension-widget:${key}`,
       event: "setWidget",
@@ -2563,14 +2568,14 @@ export class AgentSessionWrapper {
       placement: active.placement,
     });
     active.rendered = true;
-    this.emit({
+    this.emitPiWeb({
       type: "extension_ui_request",
       id: randomUUID(),
       method: "setWidget",
       widgetKey: active.key,
       widgetLines,
       widgetPlacement: active.placement,
-    } as ExtensionUiRequest as AgentEvent);
+    });
   }
 
   private setExtensionWidgetFactory(
@@ -2644,15 +2649,15 @@ export class AgentSessionWrapper {
     }
     // A claimed request still renders: its lines are the page's fallback when the card fails.
     const claim = this.claimedCustomUis.get(id);
-    const event = {
+    const event: ExtensionUiRequest = {
       type: "extension_ui_request",
       id,
       method: "custom",
       lines,
       ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
-    } as ExtensionUiRequest as AgentEvent;
+    };
     this.pendingUiRequests.set(id, event);
-    this.emit(event);
+    this.emitPiWeb(event);
   }
 
   /**
@@ -2685,7 +2690,7 @@ export class AgentSessionWrapper {
         const json = JSON.stringify(claim.props());
         if (json !== undefined && json.length <= WEB_CARD_MAX_MESSAGE_CHARS) claim.propsJson = json;
       } catch (error) {
-        this.emit({
+        this.emitPiWeb({
           type: "extension_error",
           extensionPath: `custom-ui:${id}`,
           event: "web_card_props",
@@ -2753,7 +2758,7 @@ export class AgentSessionWrapper {
     try {
       claim.onMessage(JSON.parse(json) as unknown);
     } catch (error) {
-      this.emit({
+      this.emitPiWeb({
         type: "extension_error",
         extensionPath: `custom-ui:${id}`,
         event: "web_card_message",
@@ -2781,13 +2786,13 @@ export class AgentSessionWrapper {
     } catch {
       // Ignore dispose errors from extension UI components.
     }
-    this.emit({
+    this.emitPiWeb({
       type: "extension_ui_request",
       id,
       method: "custom",
       lines: [],
       closed: true,
-    } as ExtensionUiRequest as AgentEvent);
+    });
     custom.resolve(value);
   }
 
@@ -2799,7 +2804,7 @@ export class AgentSessionWrapper {
       if (this.activeCustomUis.has(id)) this.emitCustomUiRender(id, custom);
     } catch (error) {
       this.closeCustomUi(id, undefined);
-      this.emit({
+      this.emitPiWeb({
         type: "extension_error",
         extensionPath: `custom-ui:${id}`,
         event: "custom_ui_input",
@@ -2895,7 +2900,7 @@ export class AgentSessionWrapper {
         })
         .catch((error) => {
           if (completed) return;
-          this.emit({
+          this.emitPiWeb({
             type: "extension_error",
             extensionPath: `custom-ui:${id}`,
             event: "custom_ui",
@@ -2927,12 +2932,13 @@ export class AgentSessionWrapper {
 
     const id = randomUUID();
     const deadline = Date.now() + (timeout ?? 0);
+    // Each caller builds the body of its own method.
     const fullRequest = {
       type: "extension_ui_request",
       id,
       ...request,
       ...(timeout ? { timeout, expiresAt: deadline } : {}),
-    };
+    } as ExtensionUiRequest;
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -2942,7 +2948,7 @@ export class AgentSessionWrapper {
         abortSignal.removeEventListener("abort", onAbort);
         this.pendingUiRequests.delete(id);
         this.pendingUiResponses.delete(id);
-        this.emit({ type: "extension_ui_closed", id });
+        this.emitPiWeb({ type: "extension_ui_closed", id });
       };
       const settle = (value: T) => {
         if (settled) return;
@@ -2963,12 +2969,12 @@ export class AgentSessionWrapper {
       if (timeout) armTimeout();
       abortSignal.addEventListener("abort", onAbort, { once: true });
 
-      this.pendingUiRequests.set(id, fullRequest as AgentEvent);
+      this.pendingUiRequests.set(id, fullRequest);
       this.pendingUiResponses.set(id, {
         resolve: (response) => settle(parseResponse(response)),
         cancel: () => settle(defaultValue),
       });
-      this.emit(fullRequest as AgentEvent);
+      this.emitPiWeb(fullRequest);
     });
   }
 
@@ -3003,25 +3009,25 @@ export class AgentSessionWrapper {
         opts?.signal,
       ),
       notify: (message, type) => {
-        this.emit({
+        this.emitPiWeb({
           type: "extension_ui_request",
           id: randomUUID(),
           method: "notify",
           message,
           notifyType: type,
-        } as ExtensionUiRequest as AgentEvent);
+        });
       },
       onTerminalInput: () => () => {},
       setStatus: (key, text) => {
         if (text === undefined) this.extensionStatuses.delete(key);
         else this.extensionStatuses.set(key, text);
-        this.emit({
+        this.emitPiWeb({
           type: "extension_ui_request",
           id: randomUUID(),
           method: "setStatus",
           statusKey: key,
           statusText: text,
-        } as ExtensionUiRequest as AgentEvent);
+        });
       },
       setWorkingMessage: () => {},
       setWorkingVisible: () => {},
@@ -3051,38 +3057,38 @@ export class AgentSessionWrapper {
           lines: content,
           placement: options?.placement ?? "aboveEditor",
         });
-        this.emit({
+        this.emitPiWeb({
           type: "extension_ui_request",
           id: randomUUID(),
           method: "setWidget",
           widgetKey: key,
           widgetLines: content,
           widgetPlacement: options?.placement,
-        } as ExtensionUiRequest as AgentEvent);
+        });
       },
       setFooter: () => {},
       setHeader: () => {},
       setTitle: (title) => {
-        this.emit({
+        this.emitPiWeb({
           type: "extension_ui_request",
           id: randomUUID(),
           method: "setTitle",
           title,
-        } as ExtensionUiRequest as AgentEvent);
+        });
       },
       custom: <T = unknown>(factory: unknown, options?: unknown) => this.requestExtensionCustomUi<T>(factory, options),
       // pi's RPC mode has no paste and sends set_editor_text; its TUI inserts at the
       // caret. The page is the TUI's editor here, so it gets an event of its own.
       pasteToEditor: (text) => {
-        this.emit({ type: "editor_paste", text });
+        this.emitPiWeb({ type: "editor_paste", text });
       },
       setEditorText: (text) => {
-        this.emit({
+        this.emitPiWeb({
           type: "extension_ui_request",
           id: randomUUID(),
           method: "set_editor_text",
           text,
-        } as ExtensionUiRequest as AgentEvent);
+        });
       },
       getEditorText: () => "",
       addAutocompleteProvider: () => {},
@@ -3117,13 +3123,13 @@ export class AgentSessionWrapper {
             ? "Wait for compaction to finish before reloading."
             : null;
         if (busy) {
-          this.emit({
+          this.emitPiWeb({
             type: "extension_ui_request",
             id: randomUUID(),
             method: "notify",
             notifyType: "warning",
             message: busy,
-          } as ExtensionUiRequest as AgentEvent);
+          });
           return;
         }
         this.extensionStatuses.clear();
@@ -3149,15 +3155,15 @@ export class AgentSessionWrapper {
 
   /** Tells the streams open now; a session's own wrapper keeps the notice for the ones opened later. */
   private notifyIssue(issue: StartupIssue): void {
-    const notice = {
+    const notice: ExtensionUiRequest = {
       type: "extension_ui_request",
       id: randomUUID(),
       method: "notify",
       notifyType: issue.type,
       message: issue.message,
-    } as ExtensionUiRequest as AgentEvent;
+    };
     if (this.startupNotices && this.startupNotices.length < STARTUP_NOTICE_LIMIT) this.startupNotices.push(notice);
-    this.emit(notice);
+    this.emitPiWeb(notice);
   }
 
   /**

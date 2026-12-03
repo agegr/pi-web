@@ -1,5 +1,6 @@
 "use client";
 
+import type { AgentWireEvent } from "@/lib/agent-events";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useReducer } from "react";
 import { stripAnsi } from "@/lib/ansi";
 import type {
@@ -56,7 +57,7 @@ import { createShownNotices, extensionErrorMessage } from "@/lib/startup-issues"
 import { bareMcpOpensSettings } from "@/lib/mcp-command";
 import { copyText } from "@/lib/clipboard";
 import type { SettingsSection } from "@/lib/settings-navigation";
-import { withTranscriptNotices, type TranscriptNotice } from "@/lib/transcript-notices";
+import { withTranscriptNotices } from "@/lib/transcript-notices";
 import { applyToolClockEvent, endedToolClocks, NO_TOOL_CLOCKS, withoutToolClock, type ToolClocks } from "@/lib/tool-clock";
 import {
   enqueueExtensionUiRequest,
@@ -73,7 +74,6 @@ import {
 } from "@/lib/chat-lazy-load";
 import {
   createStreamingStore,
-  type ClientAssistantMessageEvent,
 } from "@/lib/streaming-message";
 
 export interface SessionData {
@@ -100,11 +100,6 @@ export interface SessionData {
   stats?: SessionFileStats;
   /** True when GET ?force=1 dropped a stale live wrapper and rebuilt from disk. */
   wrapperRebuilt?: boolean;
-}
-
-interface AgentEvent {
-  type: string;
-  [key: string]: unknown;
 }
 
 interface CompactCommandResult {
@@ -597,7 +592,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   /** The session read under way when a `!` result was held for the run's end (`PendingBash`). */
   const deferredBashReadSeqRef = useRef(0);
   const bashRecoveryIdRef = useRef(0);
-  const handleAgentEventRef = useRef<((event: AgentEvent) => void) | null>(null);
+  const handleAgentEventRef = useRef<((event: AgentWireEvent) => void) | null>(null);
   const initialScrollDoneRef = useRef(Boolean(opts.deferInitialScroll));
   const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollToUserRef = useRef(false);
@@ -691,7 +686,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}`),
         sid,
       ),
-      onEvent: (event) => handleAgentEventRef.current?.(event as AgentEvent),
+      // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
+      onEvent: (event) => handleAgentEventRef.current?.(event as AgentWireEvent),
       shouldMaintain: wantsEventStream,
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
@@ -1976,7 +1972,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onError: (error) => console.error("Failed to read a message sent while idle:", error),
   });
 
-  const handleAgentEvent = useCallback((event: AgentEvent) => {
+  const handleAgentEvent = useCallback((event: AgentWireEvent) => {
     if (endedSessionRef.current) return;
     switch (event.type) {
       case "session_ended": {
@@ -1996,7 +1992,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setWebCardsRevision((revision) => revision + 1);
         if (Array.isArray(event.pendingExtensionUiIds)) {
           // The server replays what it still holds right after this event.
-          const pending = new Set(event.pendingExtensionUiIds as string[]);
+          const pending = new Set(event.pendingExtensionUiIds);
           setExtensionDialogs((queue) => retainExtensionUiRequests(queue, pending));
           setExtensionCustomUis((queue) => retainExtensionUiRequests(queue, pending));
         }
@@ -2098,12 +2094,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         break;
       case "prompt_error":
-        addNotice({ type: "error", message: (event.errorMessage as string | undefined) ?? "Command failed" });
+        addNotice({ type: "error", message: event.errorMessage || "Command failed" });
         break;
       case "extension_error":
         addNotice({
           type: "error",
-          message: extensionErrorMessage(event.extensionPath, (event.error as string | undefined) ?? "Extension command failed"),
+          message: extensionErrorMessage(event.extensionPath, event.error || "Extension command failed"),
         });
         break;
       case "message_start":
@@ -2116,17 +2112,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // server-side; keep them out of the chat should one arrive.
         if (isSystemMessageEvent(event)) break;
         if (event.type === "message_start") {
-          const msg = event.message as AgentMessage | undefined;
-          if (msg?.role === "user") break;
-          if (msg?.role === "assistant") {
+          const msg = event.message;
+          if (msg.role === "user") break;
+          if ("content" in msg && msg.role === "assistant") {
             dispatch({ type: "snapshot", message: msg });
             if (msg.content.length > 0) setAgentPhase(null);
-          } else if (msg) {
+          } else {
             setAgentPhase(null);
           }
         } else {
-          const delta = event.assistantMessageEvent as ClientAssistantMessageEvent | undefined;
-          if (delta) {
+          const delta = event.assistantMessageEvent;
+          {
             dispatch({ type: "delta", event: delta });
             if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
               setAgentPhase(null);
@@ -2160,15 +2156,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           // An extension's sendMessage({ display: true }) while idle (a timer, a
           // watcher): pi appends it to the session before this event, so a session
           // read (the live wrapper's SessionManager) shows it, as pi's TUI prints it at once.
-          const idle = event.message as { role?: AgentMessage["role"]; display?: boolean } | undefined;
-          if (idle?.role === "custom" && !isHiddenCustomMessage(idle) && sessionIdRef.current) {
+          const idle = event.message;
+          if (idle.role === "custom" && !isHiddenCustomMessage(idle) && sessionIdRef.current) {
             idleMessageReadsRef.current?.(sessionIdRef.current);
           }
           break;
         }
         if (isSystemMessageEvent(event)) break;
-        const completed = event.message as AgentMessage | undefined;
-        if (completed && completed.role === "user") {
+        const completed = event.message;
+        if (completed.role === "user") {
           // Delivered steering/follow-up messages surface here as user
           // messages. The run's initial prompt also emits one, but handleSend
           // already appended it optimistically. Consume only the still-adjacent
@@ -2190,9 +2186,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             }
             return [...prev, delivered];
           });
-        } else if (completed) {
+        } else {
           // pi's notices.* (#1265): the wrapper sends them beside the message.
-          const notices = Array.isArray(event.transcriptNotices) ? event.transcriptNotices as TranscriptNotice[] : undefined;
+          const notices = event.transcriptNotices;
           setMessages((prev) => [...prev, withTranscriptNotices(normalizeToolCalls(completed), notices)]);
           if (completed.role === "toolResult") {
             const callId = (completed as ToolResultMessage).toolCallId;
@@ -2218,8 +2214,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // parent's card; listed here it would show as a top-level running tool,
         // and a call cut off by its script can end after the parent did.
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        const name = event.toolName as string;
+        const id = event.toolCallId;
+        const name = event.toolName;
         const startedAt = performance.now();
         setToolClocks((prev) => applyToolClockEvent(prev, event, startedAt));
         setAgentPhase((prev) => {
@@ -2231,8 +2227,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       case "tool_execution_update": {
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        const name = event.toolName as string;
+        const id = event.toolCallId;
+        const name = event.toolName;
         const partialResult = event.partialResult as Partial<ToolResultMessage> | undefined;
         const content = partialResult?.content;
         // Live output for shells; for codemode, the calls its script has made so far.
@@ -2270,8 +2266,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       case "tool_execution_end": {
         if (isNestedToolExecutionEvent(event)) break;
-        const id = event.toolCallId as string;
-        onToolEnd?.(event.toolName as string);
+        const id = event.toolCallId;
+        onToolEnd?.(event.toolName);
         const endedAt = performance.now();
         setToolClocks((prev) => applyToolClockEvent(prev, event, endedAt));
         const result = toolResultFromExecutionEnd(event);
@@ -2293,12 +2289,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "queue_update":
         markPromptLanded();
         setQueuedMessages({
-          steering: [...((event.steering as string[] | undefined) ?? [])],
-          followUp: [...((event.followUp as string[] | undefined) ?? [])],
+          steering: [...event.steering],
+          followUp: [...event.followUp],
         });
         break;
       case "auto_retry_start":
-        setRetryInfo({ attempt: event.attempt as number, maxAttempts: event.maxAttempts as number, errorMessage: event.errorMessage as string | undefined });
+        setRetryInfo({ attempt: event.attempt, maxAttempts: event.maxAttempts, errorMessage: event.errorMessage });
         break;
       case "auto_retry_end":
         setRetryInfo(null);
@@ -2307,29 +2303,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // again, on the same retry budget as a turn: pi's TUI shows the error and the
       // countdown, here the retry banner does for the wait, as for a turn's retry.
       case "summarization_retry_scheduled":
-        setRetryInfo({ attempt: event.attempt as number, maxAttempts: event.maxAttempts as number, errorMessage: event.errorMessage as string | undefined });
+        setRetryInfo({ attempt: event.attempt, maxAttempts: event.maxAttempts, errorMessage: event.errorMessage });
         break;
       case "summarization_retry_attempt_start":
       case "summarization_retry_finished":
         setRetryInfo(null);
         break;
-      case "auto_compaction_start":
       case "compaction_start":
         setIsCompacting(true);
         setCompactError(null);
         setCompactResult(null);
         break;
-      case "auto_compaction_end":
       case "compaction_end":
         setIsCompacting(false);
         // pi sends summarization_retry_finished first; a stream down for that
         // retry missed it, and its banner would stay above an idle composer.
         setRetryInfo(null);
         if (event.errorMessage) {
-          setCompactError(event.errorMessage as string);
+          setCompactError(event.errorMessage);
           setCompactResult(null);
         } else if (!event.aborted) {
-          setCompactResult(readCompactResult(event.result, (event.reason as string | undefined) ?? "auto"));
+          setCompactResult(readCompactResult(event.result, event.reason ?? "auto"));
           if (sessionIdRef.current) loadSession(sessionIdRef.current);
         }
         break;
@@ -2347,10 +2341,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (typeof event.text === "string") opts.chatInputRef?.current?.pasteText(stripAnsi(event.text));
         break;
       case "extension_ui_request":
-        handleExtensionUiRequest(event as ExtensionUiRequest);
+        handleExtensionUiRequest(event);
         break;
       case "extension_ui_closed":
-        setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
+        setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id));
         break;
     }
   }, [addNotice, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
