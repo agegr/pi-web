@@ -27,26 +27,29 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  /* Plain-paper palette: white canvas, hairlines instead of filled cards, one
-     blue kept for links, focus and status. Every pair below clears WCAG AA
-     against all seven backgrounds (e2e/themes.mjs). */
   --bg: #ffffff;
-  --bg-panel: #fafafa;
-  --bg-hover: #f2f3f5;
-  --bg-selected: #ebedf0;
-  --border: #e5e6eb;
-  --text: #1f2329;
-  --text-muted: #545c66;
-  --text-dim: #616970;
-  --accent: #2456d6;
-  --accent-hover: #1c47b3;
+  --bg-panel: #f5f5f5;
+  --bg-hover: #eeeeee;
+  --bg-selected: #e8e8e8;
+  --border: #e0e0e0;
+  --text: #1a1a1a;
+  --text-muted: #515c6b;
+  --text-dim: #5e6673;
+  --accent: #245bce;
+  --accent-hover: #1d4ed8;
   --accent-contrast: #ffffff;
   --user-bg: #f7f8fa;
   --assistant-bg: #ffffff;
-  --tool-bg: #fafbfc;
-  --bg-subtle: rgba(31,35,41,0.03);
+  --tool-bg: #f9fafb;
+  --bg-subtle: rgba(0,0,0,0.03);
   --chat-content-max-width: 820px;
   --chat-content-font-size: 14px;
+}
+
+/* Light only: the user turn is a neutral card, not a blue one. Other themes
+   keep the blue hairline (MessageView falls back to it). */
+[data-theme="light"] {
+  --user-border: var(--border);
 }
 
 html.dark,
@@ -1504,22 +1507,17 @@ pre, code {
   transform: rotate(45deg) translateY(-1px);
 }
 .markdown-body blockquote {
-  border-left: 2px solid var(--border);
-  border-radius: 0;
+  border-left: 3px solid color-mix(in srgb, var(--border) 75%, var(--text-muted));
   margin: 6px 0;
-  padding: 4px 12px;
-  background: none;
+  padding: 6px 11px;
   color: var(--text-muted);
 }
 .markdown-table-frame {
   width: 100%;
-  margin: 10px 0;
+  margin: 8px 0;
   overflow: hidden;
-  /* Plain paper: a rule above and below the table, nothing boxed around it. */
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
 }
 .markdown-table-wrap {
   width: 100%;
@@ -1537,18 +1535,16 @@ pre, code {
   max-width: 240px;
   border: 0;
   border-bottom: 1px solid var(--border);
-  padding: 8px 12px;
+  padding: 6px 10px;
   text-align: left;
   vertical-align: top;
-  line-height: 1.6;
 }
 .markdown-body tr:last-child td { border-bottom: 0; }
 .markdown-body th {
-  background: none;
-  color: var(--text);
-  font-weight: 600;
+  background: var(--bg-panel);
+  color: color-mix(in srgb, var(--text) 88%, var(--text-muted));
+  font-weight: 650;
 }
-.markdown-body tbody tr:nth-child(even) td { background: none; }
 .markdown-body hr {
   border: none;
   height: 1px;

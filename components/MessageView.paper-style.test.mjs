@@ -14,8 +14,15 @@ const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 const globals = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-function renderUserMessage() {
-  return renderToStaticMarkup(
+/** The last rule for `selector` (the light theme's own block comes after `:root, [data-theme="light"]`). */
+function rule(selector) {
+  const start = globals.lastIndexOf(`${selector} {`);
+  assert.notEqual(start, -1, selector);
+  return globals.slice(start, globals.indexOf("}", start));
+}
+
+test("a user bubble's border is the theme's --user-border, blue where a theme sets none", () => {
+  const html = renderToStaticMarkup(
     React.createElement(
       I18nProvider,
       null,
@@ -27,33 +34,13 @@ function renderUserMessage() {
       }),
     ),
   );
-}
 
-test("a user bubble is a hairline card, not a coloured box", () => {
-  const html = renderUserMessage();
-
-  assert.match(html, /background:var\(--user-bg\)/);
-  assert.match(html, /border:1px solid var\(--border\)/);
-  assert.match(html, /border-radius:10px/);
-  assert.match(html, /padding:10px 14px/);
-  assert.match(html, /line-height:1\.7/);
-  assert.doesNotMatch(html, /rgba\(59, ?130, ?246/);
+  assert.match(html, /border:1px solid var\(--user-border, rgba\(59,130,246,0\.2\)\)/);
+  // Only the light theme sets it: `:root` would hand it to every theme.
+  assert.match(rule('[data-theme="light"]'), /--user-border: var\(--border\);/);
 });
 
-test("a table in a reply is ruled, not boxed or striped", () => {
-  const frame = globals.slice(globals.indexOf(".markdown-table-frame {"));
-
-  assert.match(frame, /border: 0;/);
-  assert.match(frame, /border-top: 1px solid var\(--border\);/);
-  assert.match(frame, /border-bottom: 1px solid var\(--border\);/);
-  assert.match(frame, /border-radius: 0;/);
-  assert.doesNotMatch(globals, /\.markdown-body th \{[^}]*background: var\(--bg-panel\)/);
-  assert.doesNotMatch(globals, /tbody tr:nth-child\(even\) td \{ background: var\(--bg-subtle\)/);
-});
-
-test("a quote keeps the left rule and drops the fill", () => {
-  const quote = globals.slice(globals.indexOf(".markdown-body blockquote {"));
-
-  assert.match(quote, /border-left: 2px solid var\(--border\);/);
-  assert.match(quote, /background: none;/);
+test("a quote has its left rule and no fill, a table no stripes", () => {
+  assert.doesNotMatch(rule(".markdown-body blockquote"), /background/);
+  assert.doesNotMatch(globals, /tbody tr:nth-child\(even\)/);
 });
