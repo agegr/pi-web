@@ -7,6 +7,8 @@ import type { ProjectTrustStatus, SubagentProfilesResponse, SubagentSettingsResp
 import { sendAgentCommand } from "@/lib/agent-client";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import type { ModelsData } from "@/lib/models-cache";
+import { THINKING_LEVELS } from "@/lib/thinking-levels";
+import { editableProfile, profileKey, profileModelBase, withSortedTools, type EditableProfile } from "./agents-config-helpers";
 import { isSubagentProfileOverridden } from "@/lib/subagent-profile-precedence";
 import type { SubagentProfile, SubagentScope, SubagentWritableScope } from "@/lib/subagents";
 import {
@@ -43,9 +45,8 @@ import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 const TOOL_OPTIONS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-const THINKING_OPTIONS = ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const THINKING_OPTIONS = ["", ...THINKING_LEVELS] as const;
 
-type EditableProfile = Omit<SubagentProfile, "scope" | "filePath">;
 type EditorMode = "view" | "edit" | "create";
 
 const EMPTY_PROFILE: EditableProfile = {
@@ -83,48 +84,7 @@ const disabledInputStyle: CSSProperties = {
   cursor: "default",
 };
 
-/** The draft as compared for unsaved changes: tool order is not part of it. */
-function withSortedTools(profile: EditableProfile): EditableProfile {
-  return { ...profile, tools: [...profile.tools].sort() };
-}
 
-function editableProfile(profile: SubagentProfile): EditableProfile {
-  return {
-    name: profile.name,
-    displayName: profile.displayName,
-    description: profile.description,
-    systemPrompt: profile.systemPrompt,
-    tools: [...profile.tools],
-    loadSkills: profile.loadSkills,
-    ...(profile.skills !== undefined ? { skills: [...profile.skills] } : {}),
-    loadExtensions: profile.loadExtensions,
-    codemode: profile.codemode ?? "off",
-    mcp: profile.mcp ?? "off",
-    ...(profile.extensions !== undefined ? { extensions: [...profile.extensions] } : {}),
-    promptMode: profile.promptMode,
-    ...(profile.model ? { model: profile.model } : {}),
-    ...(profile.thinking ? { thinking: profile.thinking } : {}),
-    ...(profile.maxTurns ? { maxTurns: profile.maxTurns } : {}),
-    inheritContext: profile.inheritContext,
-    runInBackground: profile.runInBackground,
-    enabled: profile.enabled,
-  };
-}
-
-/**
- * The model a profile reference names. It may end in pi's `:<thinking level>` (`provider/model:high`),
- * which the runtime reads as the model plus its level; a listed id that contains a colon matches whole.
- */
-function profileModelBase(reference: string, isListed: (reference: string) => boolean): string {
-  if (isListed(reference)) return reference;
-  const colon = reference.lastIndexOf(":");
-  const level = reference.slice(colon + 1);
-  return colon > 0 && level && (THINKING_OPTIONS as readonly string[]).includes(level) ? reference.slice(0, colon) : reference;
-}
-
-function profileKey(profile: Pick<SubagentProfile, "scope" | "name">): string {
-  return `${profile.scope}:${profile.name}`;
-}
 
 function duplicateProfileName(name: string, profiles: readonly SubagentProfile[]): string {
   const existing = new Set(profiles.map((profile) => profile.name.toLowerCase()));
