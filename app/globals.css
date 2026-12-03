@@ -67,6 +67,13 @@ html.dark {
   --success: #4ade80;
 }
 
+/* A diff's changed lines (tool cards and the file viewer alike): a tint of the change's
+   color under the line, the line's mark and text in --success / --danger. */
+:root {
+  --diff-added-bg: rgba(34, 197, 94, 0.12);
+  --diff-removed-bg: rgba(248, 113, 113, 0.13);
+}
+
 html.dark,
 [data-theme="dark"] {
   color-scheme: dark;
