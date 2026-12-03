@@ -1,0 +1,27 @@
+{
+  "name": "pi-tic-tac-toe",
+  "version": "0.1.0",
+  "description": "Tic-tac-toe against the agent for pi: a board a command keeps open, drawn as a card in a Pi Web tab",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package"
+  ],
+  "files": [
+    "extension.ts",
+    "board.ts",
+    "game.ts",
+    "web"
+  ],
+  "pi": {
+    "extensions": [
+      "./extension.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  }
+}
