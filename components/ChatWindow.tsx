@@ -4,22 +4,55 @@ import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AgentMessage, AssistantContentBlock, AssistantMessage, BashExecutionMessage, BlockingExtensionUiRequest, ExtensionUiRequest, SessionInfo, SessionTreeNode, ToolResultMessage, UserMessage } from "@/lib/types";
+import type {
+  AgentMessage,
+  AssistantContentBlock,
+  AssistantMessage,
+  BashExecutionMessage,
+  BlockingExtensionUiRequest,
+  ExtensionUiRequest,
+  SessionInfo,
+  SessionTreeNode,
+  ToolResultMessage,
+  UserMessage,
+} from "@/lib/types";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
-import { collapsesProcessDetails, countToolCallBlocks, getDisplayableAssistantBlocks, getTurnAnchors, hasAssistantAnswer, hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks, liveOutputPreview, LIVE_OUTPUT_PREVIEW_LINES, sumCost } from "@/lib/message-display";
+import {
+  collapsesProcessDetails,
+  countToolCallBlocks,
+  getDisplayableAssistantBlocks,
+  getTurnAnchors,
+  hasAssistantAnswer,
+  hasTurnRef,
+  isHiddenCustomMessage,
+  splitFinalAssistantBlocks,
+  liveOutputPreview,
+  LIVE_OUTPUT_PREVIEW_LINES,
+  sumCost,
+} from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import { collectDroppedItems, dropMentionText, MAX_UPLOAD_TOTAL_BYTES, splitDroppedItems, summarizeNames, uploadFiles, uploadTotalBytes, type DroppedItem } from "@/lib/file-upload-client";
+import {
+  collectDroppedItems,
+  dropMentionText,
+  MAX_UPLOAD_TOTAL_BYTES,
+  splitDroppedItems,
+  summarizeNames,
+  uploadFiles,
+  uploadTotalBytes,
+  type DroppedItem,
+} from "@/lib/file-upload-client";
 import { formatImageBytes } from "@/lib/model-image-limits";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
-import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInputHandle } from "./ChatInput";
+import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";

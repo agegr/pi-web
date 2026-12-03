@@ -3,7 +3,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
-const { getArgumentCompletionTarget, argumentCompletionSnapshotKey, argumentCompletionIsSuppressed, argumentCompletionOwnsEscape, ownsArgumentCompletionRequest, replaceArgumentCompletion } = await jiti.import("./ChatInput.tsx");
+const { getArgumentCompletionTarget, argumentCompletionSnapshotKey, argumentCompletionIsSuppressed, argumentCompletionOwnsEscape, ownsArgumentCompletionRequest, replaceArgumentCompletion } = await jiti.import("../lib/composer-argument-completion.ts");
 
 test("argument completion targets all argument text before the caret and preserves its suffix", () => {
   const value = "/deploy staging --dry-run now";

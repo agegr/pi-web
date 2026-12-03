@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { buildSlashCommandLayout, filterSlashCommands } = await jiti.import("./ChatInput.tsx");
+const { buildSlashCommandLayout, filterSlashCommands } = await jiti.import("../lib/composer-slash-commands.ts");
 
 test("uses the rendered slash command order for selection indices", () => {
   const dormant = {

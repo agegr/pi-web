@@ -1,10 +1,20 @@
 "use client";
 
-import type { MessageKey, Translate } from "@/lib/i18n/types";
-import React, { memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, KeyboardEvent } from "react";
+import type { MessageKey } from "@/lib/i18n/types";
+import React, {
+  memo,
+  useRef,
+  useState,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useImperativeHandle,
+  forwardRef,
+  KeyboardEvent,
+} from "react";
 import type { BuiltinSlashCommandResult, CompactResultInfo, QueuedMessages, SlashCommandInfo } from "@/hooks/useAgentSession";
 import type { SkillsResponse } from "@/lib/api-types";
-import type { SessionInfo, TextContent, UserMessage } from "@/lib/types";
+import type { SessionInfo, UserMessage } from "@/lib/types";
 import {
   clearDraft,
   getDraft,
@@ -15,26 +25,21 @@ import {
   setDraft,
   type ChatDraftImage,
 } from "@/lib/draft-store";
+import { MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES } from "@/lib/image-attachments";
 import {
-  MAX_ATTACHED_IMAGE_BYTES,
-  MAX_ATTACHED_IMAGES,
-  isBase64ImageWithinLimits,
-} from "@/lib/image-attachments";
-import {
-  buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
-  type AtQueryMatch, type FileIndexEntry,
+  buildEntriesFromFiles,
+  buildAtInsertText,
+  extractAtQuery,
+  filterFileEntries,
+  type AtQueryMatch,
+  type FileIndexEntry,
 } from "@/lib/file-fuzzy";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
-import {
-  canAddSessionReference,
-  referenceTitle,
-  withSessionReferences,
-  type SessionReferenceTarget,
-} from "@/lib/session-reference-target";
+import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
-import { isBareMcpCommand, isBuiltinMcpCommand } from "@/lib/mcp-command";
+import { isBareMcpCommand } from "@/lib/mcp-command";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
 import { ImagePreview } from "./ImagePreview";
@@ -47,14 +52,41 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
-
+import { cycleListIndex, subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
+import {
+  argumentCompletionSnapshotKey,
+  argumentCompletionSnapshotIsCurrent,
+  argumentCompletionIsSuppressed,
+  ownsArgumentCompletionRequest,
+  argumentCompletionOwnsEscape,
+  getArgumentCompletionTarget,
+  replaceArgumentCompletion,
+} from "@/lib/composer-argument-completion";
+import { replaceTextareaRange, replaceLinksWithMarkdown, autoGrowTextarea, scrollTextareaCaretIntoView } from "@/lib/composer-textarea";
+import {
+  SlashCommandPaletteItem,
+  BUILTIN_SLASH_COMMANDS,
+  canRunBuiltinSlashCommandWhileStreaming,
+  offersBuiltinSlashCommandWhileStreaming,
+  submitsSlashCommandOnEnter,
+  SLASH_SOURCE_GROUP_LABEL_KEYS,
+  getSlashDescription,
+  filterSlashCommands,
+  isDormantSkillCommand,
+  buildSlashCommandLayout,
+} from "@/lib/composer-slash-commands";
+import {
+  readImageFile,
+  imageToDraftImage,
+  draftImagesToAttachedImages,
+  canRestoreUserMessage,
+  getUserMessageText,
+  getUserMessageDraftImages,
+  revokeImagePreview,
+} from "@/lib/composer-images";
+import type { AttachedImage } from "@/lib/composer-images";
+export type { AttachedImage };
 export { filterModelOptions } from "./ModelSelector";
-
-export interface AttachedImage {
-  data: string;   // base64, no prefix
-  mimeType: string;
-  previewUrl: string; // object URL for display
-}
 
 interface Props {
   onSend: (message: string, images?: AttachedImage[]) => void;
@@ -167,316 +199,11 @@ const TOOL_PRESET_MAP: Record<ToolPresetLabel, ToolPreset> = {
   full: "full",
 };
 const COMPOSITION_END_ENTER_GRACE_MS = 100;
-const TEXT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const ANCHORED_MENU_GAP = 8;
-
-export function getUpwardMenuMaxHeight(menuBottom: number, visibleTop: number, gap = ANCHORED_MENU_GAP): number {
-  return Math.max(0, Math.floor(menuBottom - visibleTop - gap));
-}
-
-export function cycleListIndex(index: number, length: number, delta: number): number {
-  if (length <= 0) return 0;
-  return ((index + delta) % length + length) % length;
-}
-
-export interface ArgumentCompletionTarget {
-  commandName: string;
-  prefix: string;
-  start: number;
-  end: number;
-}
-
-export function argumentCompletionSnapshotKey(value: string, start: number, end: number, draftKey: string | undefined): string {
-  return JSON.stringify([value, start, end, draftKey]);
-}
-
-export function argumentCompletionSnapshotIsCurrent(storedSnapshot: string | null, currentSnapshot: string | null): boolean {
-  return storedSnapshot !== null && storedSnapshot === currentSnapshot;
-}
-
-export function argumentCompletionIsSuppressed(snapshot: string, suppressedSnapshot: string | null): boolean {
-  return snapshot === suppressedSnapshot;
-}
-
-export function ownsArgumentCompletionRequest(
-  requestId: number,
-  currentRequestId: number,
-  controller: AbortController,
-  currentController: AbortController | null,
-): boolean {
-  return requestId === currentRequestId && controller === currentController;
-}
-
-export function argumentCompletionOwnsEscape(input: {
-  visibleResults: boolean;
-  pendingRequest: boolean;
-  snapshot: string | null;
-  suppressedSnapshot: string | null;
-}): boolean {
-  return input.visibleResults || (input.pendingRequest && input.snapshot !== null && input.suppressedSnapshot !== input.snapshot);
-}
-
-export function getArgumentCompletionTarget(value: string, caret: number): ArgumentCompletionTarget | null {
-  const beforeCaret = value.slice(0, caret);
-  const leadingTrim = beforeCaret.length - beforeCaret.trimStart().length;
-  const commandText = beforeCaret.trimStart();
-  if (!commandText.startsWith("/")) return null;
-  const separator = commandText.indexOf(" ");
-  if (separator <= 0) return null;
-  return {
-    commandName: commandText.slice(1, separator),
-    prefix: commandText.slice(separator + 1),
-    start: leadingTrim + separator + 1,
-    end: caret,
-  };
-}
-
-export function replaceArgumentCompletion(
-  textarea: HTMLTextAreaElement,
-  target: ArgumentCompletionTarget,
-  value: string,
-  draftKey: string | undefined,
-  afterNativeInput: (snapshot: string) => void,
-): string {
-  replaceTextareaRange(textarea, target.start, target.end, value);
-  const snapshot = argumentCompletionSnapshotKey(textarea.value, textarea.selectionStart, textarea.selectionEnd, draftKey);
-  afterNativeInput(snapshot);
-  return snapshot;
-}
-
-// Plain replacement for when execCommand is unavailable or refuses: no undo
-// entry, but the mention still lands and React's onChange still fires.
-function setTextareaRange(textarea: HTMLTextAreaElement, start: number, end: number, text: string): void {
-  textarea.setRangeText(text, start, end, "end");
-  textarea.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-// Replace [start, end) with `text` as native edits so the textarea's own
-// undo/redo history records them. With a collapsed caret inside the range the
-// typed prefix is deleted and the tail forward-deleted, so undo returns to
-// what the user had typed.
-export function replaceTextareaRange(
-  textarea: HTMLTextAreaElement,
-  start: number,
-  end: number,
-  text: string,
-  cursorOffset = text.length,
-): void {
-  const selectionStart = textarea.selectionStart;
-  const selectionEnd = textarea.selectionEnd;
-  textarea.focus();
-
-  if (selectionStart === selectionEnd && start <= selectionStart && end >= selectionEnd) {
-    const finalLength = textarea.value.length - (end - start) + text.length;
-    for (let edits = selectionStart - start; edits > 0 && textarea.selectionStart > start; edits--) {
-      if (!document.execCommand("delete")) break;
-    }
-    if (document.execCommand("insertText", false, text)) {
-      for (let edits = end - selectionEnd; edits > 0 && textarea.value.length > finalLength; edits--) {
-        if (!document.execCommand("forwardDelete")) break;
-      }
-    } else {
-      // Whatever prefix the deletes left is still in [start, caret); the tail is untouched.
-      setTextareaRange(textarea, start, textarea.selectionStart + (end - selectionEnd), text);
-    }
-  } else {
-    textarea.setSelectionRange(start, end);
-    if (!document.execCommand("insertText", false, text)) setTextareaRange(textarea, start, end, text);
-  }
-
-  if (cursorOffset !== text.length) {
-    textarea.setSelectionRange(start + cursorOffset, start + cursorOffset);
-  }
-}
-
-export function replaceLinksWithMarkdown(
-  text: string,
-  links: Iterable<{ label: string; href: string; occurrence: number }>,
-): string | null {
-  let result = "";
-  let searchFrom = 0;
-  let replaced = false;
-
-  for (const { label, href, occurrence } of links) {
-    if (!label || !href) continue;
-    let index = 0;
-    for (let match = 0; match <= occurrence; match++) {
-      index = text.indexOf(label, match ? index + label.length : 0);
-      if (index < 0) break;
-    }
-    if (index < searchFrom) continue;
-    const escapedLabel = label.replace(/([\\[\]])/g, "\\$1");
-    const escapedHref = href.replace(/([\\()])/g, "\\$1");
-    result += `${text.slice(searchFrom, index)}[${escapedLabel}](${escapedHref})`;
-    searchFrom = index + label.length;
-    replaced = true;
-  }
-
-  return replaced ? result + text.slice(searchFrom) : null;
-}
-
-/**
- * The composer's auto-grow step: fit the text to 200 px, then let a scrollbar
- * appear only when the text is still taller than the box.
- *
- * The height comes from the value, not from scrollHeight: a wrapped
- * placeholder counts toward scrollHeight too, so an empty box would grow to
- * its own hint's lines. Only typed text scrolls, so a placeholder that
- * overflows the box stays cut off instead of showing a scrollbar.
- *
- * The "auto" step clamps scrollTop to 0, so the scroll the browser gave the
- * caret is captured first and restored last; a caret at the end follows the
- * end of the text instead.
- */
-export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
-  // The "auto" step fits the whole text, which clamps scrollTop to 0; keep the
-  // scroll the browser gave the caret (typing at the end had already scrolled
-  // it into view), or the capped height hides the caret again.
-  const scrollTop = ta.scrollTop;
-  ta.style.height = "auto";
-  ta.style.height = `${ta.value ? Math.min(ta.scrollHeight, 200) : ta.clientHeight}px`;
-  ta.style.overflowY = ta.value && ta.scrollHeight > ta.clientHeight ? "auto" : "hidden";
-  ta.scrollTop = scrollTop;
-  // A re-wrap with no keystroke (the run's buttons narrowing the composer, a
-  // font change) brings no browser caret scroll, so the old offset can leave an
-  // end caret below the fold.
-  if (ta.value) scrollTextareaCaretIntoView(ta);
-}
-
-/**
- * A programmatic value change (history restore, draft restore, follow-up
- * prepend, pasted markdown) moves the caret without a native edit, so nothing
- * scrolls it into view. A textarea cannot report its caret's pixel position,
- * so only the common case is handled: a caret at the very end scrolls an
- * overflowing box to its bottom.
- */
-export function scrollTextareaCaretIntoView(ta: HTMLTextAreaElement): void {
-  if (ta.selectionEnd === ta.value.length) ta.scrollTop = ta.scrollHeight;
-}
-
-function getVisibleTopBoundary(element: HTMLElement): number {
-  let visibleTop = window.visualViewport?.offsetTop ?? 0;
-
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const overflowY = window.getComputedStyle(parent).overflowY;
-    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "hidden" || overflowY === "clip") {
-      visibleTop = Math.max(visibleTop, parent.getBoundingClientRect().top + parent.clientTop);
-    }
-  }
-
-  return visibleTop;
-}
-
-function subscribeUpwardMenuMaxHeight(
-  menu: HTMLElement,
-  onChange: (height: number) => void,
-): () => void {
-  let frameId: number | null = null;
-  const update = () => {
-    frameId = null;
-    onChange(getUpwardMenuMaxHeight(
-      menu.getBoundingClientRect().bottom,
-      getVisibleTopBoundary(menu),
-    ));
-  };
-  const scheduleUpdate = () => {
-    if (frameId !== null) cancelAnimationFrame(frameId);
-    frameId = requestAnimationFrame(update);
-  };
-
-  update();
-  const parent = menu.parentElement;
-  const layoutContainer = parent?.parentElement;
-  const anchorObserver = typeof ResizeObserver === "undefined" || !parent
-    ? null
-    : new ResizeObserver(scheduleUpdate);
-  if (parent) anchorObserver?.observe(parent);
-  if (layoutContainer) anchorObserver?.observe(layoutContainer);
-  const viewport = window.visualViewport;
-  viewport?.addEventListener("resize", scheduleUpdate);
-  viewport?.addEventListener("scroll", scheduleUpdate);
-  window.addEventListener("resize", scheduleUpdate);
-  window.addEventListener("scroll", scheduleUpdate, true);
-
-  return () => {
-    anchorObserver?.disconnect();
-    viewport?.removeEventListener("resize", scheduleUpdate);
-    viewport?.removeEventListener("scroll", scheduleUpdate);
-    window.removeEventListener("resize", scheduleUpdate);
-    window.removeEventListener("scroll", scheduleUpdate, true);
-    if (frameId !== null) cancelAnimationFrame(frameId);
-  };
-}
-
 const THINKING_LEVELS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const THINKING_LEVEL_DESC_KEYS: Record<typeof THINKING_LEVELS[number], MessageKey> = {
   auto: "chat.thinkingUseDefault", off: "chat.thinkingOff", minimal: "chat.thinkingMinimal", low: "chat.thinkingLow",
   medium: "chat.thinkingMedium", high: "chat.thinkingHigh", xhigh: "chat.thinkingXhigh", max: "chat.thinkingMax",
 };
-
-type BuiltinSlashCommand = {
-  name: string;
-  /** Its description's message key. */
-  description: MessageKey;
-  source: "builtin";
-  availableWhileStreaming?: boolean;
-};
-
-type SlashCommandPaletteItem = SlashCommandInfo | BuiltinSlashCommand;
-
-type SlashCommandSource = SlashCommandPaletteItem["source"];
-
-const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
-  { name: "compact", description: "chat.commandCompact", source: "builtin" },
-  { name: "auto-compact", description: "chat.commandAutoCompact", source: "builtin" },
-  { name: "reload", description: "chat.commandReload", source: "builtin" },
-  { name: "name", description: "chat.commandName", source: "builtin" },
-  { name: "session", description: "chat.commandSession", source: "builtin", availableWhileStreaming: true },
-  { name: "copy", description: "chat.commandCopy", source: "builtin", availableWhileStreaming: true },
-  { name: "clone", description: "chat.commandClone", source: "builtin" },
-  // A side chat forks the session while it runs (ADR 0007): the primary use
-  // case is a side question during a long parent run, so it must be offered
-  // mid-stream. The fork is file-level, never touching the running agent.
-  { name: "side", description: "chat.commandSide", source: "builtin", availableWhileStreaming: true },
-];
-
-function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {
-  const match = message.trim().match(/^\/([^\s]+)(?:\s|$)/);
-  if (!match) return undefined;
-  return BUILTIN_SLASH_COMMANDS.find((command) => command.name === match[1]);
-}
-
-export function canRunBuiltinSlashCommandWhileStreaming(message: string): boolean {
-  return getBuiltinSlashCommand(message)?.availableWhileStreaming === true;
-}
-
-/**
- * Whether a message sent while a run streams goes to the built-in handler
- * first: a built-in that may run then, or a bare `/mcp`, which opens
- * Settings › MCP when pi's built-in MCP extension owns it (useAgentSession)
- * and is otherwise sent as before.
- */
-export function offersBuiltinSlashCommandWhileStreaming(message: string): boolean {
-  return canRunBuiltinSlashCommandWhileStreaming(message) || isBareMcpCommand(message);
-}
-
-export function isExactSlashCommand(message: string, command: SlashCommandPaletteItem): boolean {
-  return command.source === "builtin" && message.trim() === `/${command.name}`;
-}
-
-/**
- * Whether Enter on the highlighted palette entry submits the message rather
- * than completing it to "/name ": a built-in typed in full (while a run
- * streams, only one that may run then), or a bare `/mcp` on pi's built-in
- * `/mcp`, which opens Settings › MCP at once, as it does before the command
- * list has loaded. Every other extension command still takes a second Enter.
- */
-export function submitsSlashCommandOnEnter(message: string, command: SlashCommandPaletteItem, isStreaming: boolean): boolean {
-  if (command.source === "builtin") {
-    return isExactSlashCommand(message, command) && (!isStreaming || command.availableWhileStreaming === true);
-  }
-  return isBuiltinMcpCommand(command) && isBareMcpCommand(message);
-}
 
 export const RUN_END_CLICK_GUARD_MS = 600;
 
@@ -504,169 +231,6 @@ export function canClearBuiltinCommandInput(message: string, imageCount: number,
  */
 export function stacksComposerLayout(compact: boolean, isMobile: boolean, isStreaming: boolean): boolean {
   return compact || (isMobile && isStreaming);
-}
-
-const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
-
-const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, MessageKey> = {
-  builtin: "chat.builtIn",
-  extension: "chat.extensions",
-  prompt: "chat.prompts",
-  skill: "chat.skills",
-};
-
-const SLASH_SOURCE_ORDER: Record<SlashCommandSource, number> = {
-  builtin: 0,
-  extension: 1,
-  prompt: 2,
-  skill: 3,
-};
-
-// pi's TUI matches a skill by its bare name (pi-tui's
-// CombinedAutocompleteProvider), so `/copy` finds `skill:copy-text` by prefix;
-// the full `skill:<name>` still matches a query that spells the prefix.
-function slashMatchRank(command: SlashCommandPaletteItem, query: string): number {
-  const name = command.name.toLowerCase();
-  const bareName = command.source === "skill" && name.startsWith("skill:") ? name.slice("skill:".length) : name;
-  if (bareName === query || name === query) return 0;
-  if (bareName.startsWith(query) || name.startsWith(query)) return 1;
-  if (name.includes(query)) return 2;
-  return 3;
-}
-
-function getSlashDescription(command: SlashCommandPaletteItem, t: Translate): string {
-  return command.source === "builtin" ? t(command.description) : command.description ?? "";
-}
-
-/**
- * The palette's matches for a lower-cased query. pi's TUI matches names only;
- * the palette searches descriptions too, but only when no name matches, so
- * `/copy` lists the built-in, not every skill whose description says "copy".
- */
-export function filterSlashCommands(
-  commands: SlashCommandPaletteItem[],
-  query: string,
-  t: Translate,
-): SlashCommandPaletteItem[] {
-  const ranked = commands.map((command) => ({ command, rank: slashMatchRank(command, query) }));
-  const byName = ranked.filter(({ rank }) => rank < 3);
-  const matches = byName.length > 0
-    ? byName
-    : ranked.filter(({ command }) => getSlashDescription(command, t).toLowerCase().includes(query));
-  return matches
-    .sort((a, b) => a.rank - b.rank
-      || SLASH_SOURCE_ORDER[a.command.source] - SLASH_SOURCE_ORDER[b.command.source]
-      || TEXT_COLLATOR.compare(a.command.name, b.command.name))
-    .map(({ command }) => command);
-}
-
-// Skill slash commands are named "skill:<skillName>"; look the skill up in the
-// dormancy map fetched from /api/skills. Unknown skills are treated as active.
-function isDormantSkillCommand(command: SlashCommandPaletteItem, dormancy: Record<string, boolean>): boolean {
-  if (command.source !== "skill" || !command.name.startsWith("skill:")) return false;
-  return dormancy[command.name.slice("skill:".length)] === true;
-}
-
-export function buildSlashCommandLayout(
-  commands: SlashCommandPaletteItem[],
-  dormancy: Record<string, boolean>,
-  query = "",
-) {
-  let index = 0;
-  const groups = SLASH_SOURCES
-    .map((source) => {
-      const sourceCommands = commands.filter((command) => command.source === source);
-      const orderedCommands = source === "skill" && !query
-        ? [
-            ...sourceCommands.filter((command) => !isDormantSkillCommand(command, dormancy)),
-            ...sourceCommands.filter((command) => isDormantSkillCommand(command, dormancy)),
-          ]
-        : sourceCommands;
-      return {
-        source,
-        items: orderedCommands.map((command) => ({ command, index: index++ })),
-      };
-    })
-    .filter((group) => group.items.length > 0);
-
-  return {
-    commands: groups.flatMap((group) => group.items.map(({ command }) => command)),
-    groups,
-  };
-}
-
-// Attached images go to pi as they are: pi resizes prompt images itself, following
-// images.autoResize and the model's inputLimits.images.resize.
-export function readImageFile(file: Blob, mimeType: string): Promise<{ data: string; mimeType: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = typeof reader.result === "string" ? reader.result.split(",")[1] : undefined;
-      if (!data) {
-        reject(new Error("Failed to read image"));
-        return;
-      }
-      resolve({ data, mimeType });
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-function imageToDraftImage(image: AttachedImage): ChatDraftImage {
-  return { data: image.data, mimeType: image.mimeType };
-}
-
-function draftImageToAttachedImage(image: ChatDraftImage): AttachedImage {
-  return {
-    ...image,
-    previewUrl: `data:${image.mimeType};base64,${image.data}`,
-  };
-}
-
-function draftImagesToAttachedImages(images: ChatDraftImage[] | undefined): AttachedImage[] {
-  return (images ?? [])
-    .filter(isBase64ImageWithinLimits)
-    .slice(0, MAX_ATTACHED_IMAGES)
-    .map(draftImageToAttachedImage);
-}
-
-export function canRestoreUserMessage(
-  value: string,
-  attachedImageCount: number,
-  pendingImageCount: number,
-): boolean {
-  return !value.trim() && attachedImageCount === 0 && pendingImageCount === 0;
-}
-
-export function getUserMessageText(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
-    .join("\n");
-}
-
-export function getUserMessageDraftImages(message: UserMessage): ChatDraftImage[] {
-  if (typeof message.content === "string") return [];
-  return message.content.flatMap((block) => {
-    if (block.type !== "image") return [];
-
-    // Support both the current nested image format and older flat pi-ai entries.
-    const flat = block as unknown as { data?: unknown; mimeType?: unknown };
-    const data = block.source?.type === "base64" ? block.source.data : flat.data;
-    const mimeType = block.source?.type === "base64" ? block.source.media_type : flat.mimeType;
-    if (typeof data !== "string" || typeof mimeType !== "string") return [];
-
-    const image = { data, mimeType };
-    return isBase64ImageWithinLimits(image) ? [image] : [];
-  });
-}
-
-function revokeImagePreview(image: AttachedImage): void {
-  if (image.previewUrl.startsWith("blob:")) {
-    URL.revokeObjectURL(image.previewUrl);
-  }
 }
 
 function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
