@@ -85,8 +85,12 @@ test("a removed worktree is listed from the repo it branched from", async () => 
 
   assert.equal(fromRemoved.status, 200);
   // Not merely some list: the same one the repo answers, which is what a session that ran
-  // without worktree isolation gets.
-  assert.deepEqual(fromRemoved.body, fromRepo.body);
+  // without worktree isolation gets, plus the folder that is gone: a prompt there is still
+  // refused, so the composer shows its banner before one is sent (#1891).
+  const { missingCwd, ...list } = fromRemoved.body;
+  assert.equal(missingCwd, removed);
+  assert.deepEqual(list, fromRepo.body);
+  assert.equal(fromRepo.body.missingCwd, undefined, "a folder that exists is never reported gone");
   assert.deepEqual(fromRemoved.body.modelList.map((m) => `${m.provider}:${m.id}`), ["acme:one"], "an empty list would make the comparison say nothing");
 });
 

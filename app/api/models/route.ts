@@ -119,10 +119,12 @@ export async function GET(req: Request) {
   // to the main repo it branched from, so opening a finished subagent resolves the
   // same models a non-isolated one would. The roots check below runs on the folder
   // actually answered from, so the fallback reaches no project that was not allowed
-  // by name already.
+  // by name already. The list still says the asked folder is gone (`missingCwd`):
+  // a prompt there is refused all the same, so the composer warns before it (#1891).
   const cwd = existsSync(requestedCwd)
     ? requestedCwd
     : inferRemovedWorktree(requestedCwd)?.projectRoot ?? requestedCwd;
+  const missingCwd = cwd === requestedCwd ? undefined : requestedCwd;
 
   let cwdStat;
   try {
@@ -141,8 +143,10 @@ export async function GET(req: Request) {
 
   try {
     const cacheKey = scopeAll ? `${cwd}#all` : cwd;
-    return Response.json(await loadModelsWithCache(cacheKey, () => loadModels(cwd, scopeAll)));
+    const data = await loadModelsWithCache(cacheKey, () => loadModels(cwd, scopeAll));
+    return Response.json(missingCwd ? { ...data, missingCwd } : data);
   } catch {
-    return Response.json(withSafeModelLoadFailure(EMPTY_MODELS));
+    const data = withSafeModelLoadFailure(EMPTY_MODELS);
+    return Response.json(missingCwd ? { ...data, missingCwd } : data);
   }
 }
