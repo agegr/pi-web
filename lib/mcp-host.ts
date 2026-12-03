@@ -320,7 +320,9 @@ function asksForSignIn(error: unknown, usesOAuth: boolean): boolean {
  * with 2026-07-28, since some servers of that revision exit after rejecting
  * `initialize`. Such a failure `restarts`: the next transport speaks for the
  * server. A `server/discover` the client gave up on (it closed the transport
- * with the request unanswered) timed out, and the SDK reports the failure.
+ * with the request unanswered) timed out, and the SDK reports the failure;
+ * not one whose write failed: the server had exited, and the client may close
+ * the transport before the transport's own close arrives.
  */
 export function watchTransport(
   transport: ObservedTransport,
@@ -337,8 +339,10 @@ export function watchTransport(
   let discoverId: unknown;
   /** Undefined until `server/discover` is answered, then whether the answer was a result. */
   let discovered: boolean | undefined;
+  /** Writing `server/discover` failed: the server was gone (EPIPE), so the connection was lost. */
+  let discoverLost = false;
   const restarts = () => mayRestart && initializeRejected && discovered !== true
-    && !(closeCalled && discoverId !== undefined && discovered === undefined);
+    && !(closeCalled && discoverId !== undefined && discovered === undefined && !discoverLost);
   const note = (error: unknown) => {
     if (asksForSignIn(error, usesOAuth)) authRequired = true;
     else if (failure === undefined && errorName(error) !== "McpConnectionClosedError") failure = error;
@@ -376,6 +380,7 @@ export function watchTransport(
       else if (message.method === "server/discover" && discoverId === undefined) discoverId = message.id;
     }
     return send.call(transport, message).catch((error: unknown) => {
+      if (isRecord(message) && message.id !== undefined && message.id === discoverId) discoverLost = true;
       note(error);
       throw error;
     });
