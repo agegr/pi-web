@@ -453,6 +453,8 @@ type ModelsResponse = {
   modelError?: string;
   modelScopeWarnings?: string[];
   isScoped?: boolean;
+  /** The asked folder is gone and the list came from the repo its worktree branched from (#1891). */
+  missingCwd?: string;
 };
 
 type SlashCommandsResponse = {
@@ -2844,7 +2846,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       throw e;
     }
-    setModelsMissingCwd(null);
+    setModelsMissingCwd(typeof d.missingCwd === "string" && d.missingCwd ? d.missingCwd : null);
     setModelNames(d.models);
     setModelError(d.modelError ?? null);
     setModelScopeWarnings(d.modelScopeWarnings ?? []);

@@ -2,6 +2,7 @@
 // folder not found" banner offers it, the directory picker chooses where, and
 // the copy opens there with the composer's draft. Nothing is sent to a model.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,7 +18,22 @@ export function createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp }
     { type: "message", id: "gone-answer", parentId: "gone-user", timestamp, message: { role: "assistant", content: "E2E answer before the move" } },
   ];
   writeFileSync(join(sessionDir, `2026-08-23T00-00-00-000Z_${id}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  return { id, gone, moved };
+
+  // A chat in a removed worktree (`<repo>-worktrees/<dir>`): its model list loads from the
+  // repo, yet a prompt there is refused, so the banner must show at open as well (#1891).
+  const repo = join(realpathSync(agentDir), "wt-repo");
+  execFileSync("git", ["init", "-q", repo]);
+  const goneWorktree = join(`${repo}-worktrees`, "removed");
+  const writeChat = (chatId, cwd, text, stamp) => writeFileSync(join(sessionDir, `${stamp}_${chatId}.jsonl`), [
+    { type: "session", version: 3, id: chatId, timestamp, cwd },
+    { type: "message", id: `${chatId}-user`, parentId: null, timestamp, message: { role: "user", content: text } },
+  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  // The repo is a project some chat names: what lets the models fall back to it.
+  const repoChatId = "e2e-wt-repo";
+  writeChat(repoChatId, repo, "E2E chat in the worktree's repo", "2026-08-22T00-00-00-000Z");
+  const worktreeId = "e2e-missing-worktree";
+  writeChat(worktreeId, goneWorktree, "E2E chat in a removed worktree", "2026-08-22T00-00-01-000Z");
+  return { id, gone, moved, worktreeId, goneWorktree, repoChatId };
 }
 
 export async function checkMissingCwdFork({ browser, base, artifacts, fixture, api, deleteSession }) {
@@ -71,6 +87,14 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       assert.ok(sessions.some((session) => session.id === fixture.id), "the source stays");
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a session whose folder is gone forks into another folder with its draft`);
+
+      await page.goto(`${base}/?session=${fixture.worktreeId}`, { waitUntil: "domcontentloaded" });
+      await page.getByText("E2E chat in a removed worktree", { exact: true }).waitFor();
+      const worktreeBanner = page.getByRole("alert").filter({ hasText: "Project folder not found" });
+      await worktreeBanner.waitFor();
+      assert.ok((await worktreeBanner.textContent()).includes(`${fixture.goneWorktree} no longer exists`));
+      assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
+      console.log(`PASS: ${viewport.width}px a chat whose worktree was removed shows the banner before a prompt`);
     } finally {
       if (forkedId) await deleteSession(forkedId);
       await context.close();
