@@ -40,7 +40,10 @@ export type WebCardTool = {
 };
 
 export type WebCardSnapshot = {
-  tool: WebCardTool;
+  /** A tool's card: the call it draws. */
+  tool?: WebCardTool;
+  /** A command's card: the JSON the extension's `props()` returned last. */
+  props?: unknown;
   theme: Record<string, string>;
   colorScheme: "light" | "dark";
   locale: string;
@@ -55,7 +58,20 @@ export type WebCardFrameMessage =
   | { type: "pi-web-card:ready" }
   | { type: "pi-web-card:error"; message: string }
   | { type: "pi-web-card:resize"; height: number }
-  | { type: "pi-web-card:answer"; value?: unknown; cancelled?: boolean };
+  | { type: "pi-web-card:answer"; value?: unknown; cancelled?: boolean }
+  | { type: "pi-web-card:message"; message: unknown };
+
+/** A value the frame sent, as JSON within the size cap; anything else is refused. */
+function frameJson(value: unknown): { ok: true; value: unknown } | { ok: false } {
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return { ok: false };
+  }
+  if (serialized !== undefined && serialized.length > WEB_CARD_MAX_MESSAGE_CHARS) return { ok: false };
+  return { ok: true, value: serialized === undefined ? undefined : JSON.parse(serialized) };
+}
 
 export function parseWebCardFrameMessage(data: unknown): WebCardFrameMessage | null {
   if (!data || typeof data !== "object") return null;
@@ -71,15 +87,12 @@ export function parseWebCardFrameMessage(data: unknown): WebCardFrameMessage | n
         : null;
     case "pi-web-card:answer": {
       if (message.cancelled === true) return { type: "pi-web-card:answer", cancelled: true };
-      const value = (data as { value?: unknown }).value;
-      let serialized: string | undefined;
-      try {
-        serialized = JSON.stringify(value);
-      } catch {
-        return null;
-      }
-      if (serialized !== undefined && serialized.length > WEB_CARD_MAX_MESSAGE_CHARS) return null;
-      return { type: "pi-web-card:answer", value: serialized === undefined ? undefined : JSON.parse(serialized) };
+      const value = frameJson((data as { value?: unknown }).value);
+      return value.ok ? { type: "pi-web-card:answer", value: value.value } : null;
+    }
+    case "pi-web-card:message": {
+      const value = frameJson((data as { message?: unknown }).message);
+      return value.ok && value.value !== undefined ? { type: "pi-web-card:message", message: value.value } : null;
     }
     default:
       return null;
@@ -118,6 +131,7 @@ const SHELL_SCRIPT = `
     return {
       el: root,
       tool: snapshot.tool,
+      props: snapshot.props,
       theme: snapshot.theme,
       colorScheme: snapshot.colorScheme,
       locale: snapshot.locale,
@@ -132,6 +146,11 @@ const SHELL_SCRIPT = `
         if (!state || !state.waiting) return false;
         state = Object.assign({}, state, { waiting: false });
         post({ type: "pi-web-card:answer", cancelled: true });
+        return true;
+      },
+      send: function (message) {
+        if (!state || !state.waiting) return false;
+        post({ type: "pi-web-card:message", message: message });
         return true;
       }
     };
@@ -180,10 +199,13 @@ const SHELL_STYLE = `
 html, body { margin: 0; padding: 0; background: transparent; }
 body { color: var(--text); font-family: var(--font-ui, system-ui, sans-serif); font-size: 13px; line-height: 1.5; }
 #card { padding: 8px 10px; }
+html.fill, html.fill body { height: 100%; }
+html.fill #card { box-sizing: border-box; min-height: 100%; }
 `;
 
-export function webCardShellHtml(): string {
-  return `<!doctype html><html><head><meta charset="utf-8">`
+/** `fill`: the card has the frame's whole height (a tab), instead of the frame fitting the card. */
+export function webCardShellHtml(options: { fill?: boolean } = {}): string {
+  return `<!doctype html><html${options.fill ? ` class="fill"` : ""}><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${SHELL_CSP}">`
     + `<meta name="viewport" content="width=device-width, initial-scale=1">`
     + `<style>${SHELL_STYLE}</style></head>`

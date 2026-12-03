@@ -60,6 +60,7 @@ import { withTranscriptNotices, type TranscriptNotice } from "@/lib/transcript-n
 import { applyToolClockEvent, endedToolClocks, NO_TOOL_CLOCKS, withoutToolClock, type ToolClocks } from "@/lib/tool-clock";
 import {
   enqueueExtensionUiRequest,
+  isPanelWebCardRequest,
   removeExtensionUiRequest,
   retainExtensionUiRequests,
   upsertExtensionUiRequest,
@@ -577,6 +578,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const isCompactingRef = useRef(false);
   const extensionUiCountRef = useRef(0);
   const sessionIdRef = useRef<string | null>(session?.id ?? null);
+  // The id commands go to, as state: a fresh composer's session has one before the page's
+  // `session` does (its first prompt may still be out, held by a command's custom UI).
+  const [commandSessionId, setCommandSessionId] = useState<string | null>(session?.id ?? null);
   const endedSessionRef = useRef<string | null>(null);
   const sessionPropIdRef = useRef<string | null>(session?.id ?? null);
   // False while the session carries no tool selection of its own, so its loadout
@@ -1160,6 +1164,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
+      setCommandSessionId(realId);
       applyNewSessionStartState(result, selectedModel, selectedThinkingLevel);
       return realId;
     })();
@@ -1504,6 +1509,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       await sendAgentCommand(sid, { type: "custom_ui_result", id: requestId, value });
     } catch (e) {
       console.error("Failed to send web card answer:", e);
+    }
+  }, []);
+
+  // A command card's `send(message)`: the server hands it to the extension's `onMessage`.
+  const messageWebCard = useCallback(async (requestId: string, message: unknown) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "custom_ui_message", id: requestId, message });
+    } catch (e) {
+      console.error("Failed to send web card message:", e);
     }
   }, []);
 
@@ -3725,20 +3741,26 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // The head of each queue is on screen; the rest wait behind it.
   const extensionDialog = extensionDialogs[0] ?? null;
   const waitingExtensionDialogCount = Math.max(0, extensionDialogs.length - 1);
-  // A request a web card answers stays off the panel queue unless its card gave up.
+  // A request a tool call's web card answers stays off the panel queue unless its card gave
+  // up. A command's card takes the panel's place, or a right-panel tab.
   const panelCustomUis = useMemo(
-    () => extensionCustomUis.filter((request) => !request.webCard || webCardFallbacks.has(request.id)),
+    () => extensionCustomUis.filter((request) => !request.webCard || !("toolCallId" in request.webCard) || webCardFallbacks.has(request.id)),
     [extensionCustomUis, webCardFallbacks],
   );
   const webCardWaits = useMemo(() => {
     const waits = new Map<string, string>();
     for (const request of extensionCustomUis) {
-      if (request.webCard && !webCardFallbacks.has(request.id)) waits.set(request.webCard.toolCallId, request.id);
+      if (request.webCard && "toolCallId" in request.webCard && !webCardFallbacks.has(request.id)) {
+        waits.set(request.webCard.toolCallId, request.id);
+      }
     }
     return waits;
   }, [extensionCustomUis, webCardFallbacks]);
-  const extensionCustomUi = panelCustomUis[0] ?? null;
-  const waitingExtensionCustomUiCount = Math.max(0, panelCustomUis.length - 1);
+  // A long-lived one, a command's card placed in the panel (a game the agent plays in turn),
+  // opens in a right-panel tab beside the chat; the others wait on the person in the
+  // extension panel.
+  const waitingCustomUis = useMemo(() => panelCustomUis.filter((request) => !isPanelWebCardRequest(request)), [panelCustomUis]);
+  const longLivedCustomUis = useMemo(() => panelCustomUis.filter(isPanelWebCardRequest), [panelCustomUis]);
   const messageKeys = useMemo(
     () => messageRenderKeys(entryIds, messages.length, messageKeyAliases),
     [entryIds, messages.length, messageKeyAliases],
@@ -3751,8 +3773,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, extensionCustomUi, waitingExtensionCustomUiCount, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
-    webCardWaits, webCardsRevision, answerWebCard, fallBackWebCard,
+    notices: noticeState.visible, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,
     defaultModel: newSessionDefaultModel,

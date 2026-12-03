@@ -1,6 +1,6 @@
 # Integration Hooks
 
-Three hooks for code that runs alongside Pi Web: a browser event for apps that embed it (an Electron wrapper, for example), a server-side registry for pi extensions, and web cards for an extension's tools. None is needed to use Pi Web.
+Three hooks for code that runs alongside Pi Web: a browser event for apps that embed it (an Electron wrapper, for example), a server-side registry for pi extensions, and web cards for an extension's tools and commands. None is needed to use Pi Web.
 
 ## Downstream Session Context Menu
 
@@ -54,7 +54,7 @@ file. Provider errors fail safe by preserving that session. This lease only
 affects automatic idle eviction; explicit shutdown and Stop fallback cleanup
 still take precedence.
 
-## Web Cards for Extension Tools
+## Web Cards for Extension Tools and Commands
 
 A pi extension can draw one of its tools in Pi Web's own controls instead of
 the terminal panel its `ctx.ui.custom` component shows there ([ADR
@@ -119,3 +119,39 @@ export default function askUserCard(card) {
   shows the extension's own panel, where the TUI component answers it.
 - **Answers** are JSON up to 64 KiB.
 
+### A command's card
+
+A command's `ctx.ui.custom()` can be drawn by a card too. No tool registered it,
+so the claim names the module, where it goes, and what feeds it:
+
+```js
+pi.registerCommand("tic-tac-toe", {
+  handler: async (args, ctx) => {
+    await ctx.ui.custom((tui, theme, keybindings, done) => {
+      pi.events.emit("pi-web/v1/claim-ui", {
+        entry: "./web/board.ts",           // inside this extension's folder
+        placement: "panel",                // or "float", the default
+        props: () => game,                 // JSON the card draws, read on each render
+        onMessage: (message) => move(message), // what the card's send(message) delivers
+      });
+      return new BoardComponent(game, theme, done); // the CLI's TUI
+    });
+  },
+});
+```
+
+The card gets `card.props` and `card.send(message)` instead of `card.tool`;
+`card.done(value)` and `card.cancel()` are the factory's `done`, as for a tool.
+Call `tui.requestRender()` when the state changes: that redraws the TUI and sends
+the card its new props.
+
+- **`"float"`** takes the extension panel's place, as the TUI component would:
+  the session waits on the person until it closes, and Stop closes it.
+- **`"panel"`** opens in a right-panel tab and keeps the chat free. The command's
+  prompt is handed back once the card is on screen, so the session is idle
+  beside it, and Stop leaves it open. Use it for a UI the agent works beside,
+  such as a game it plays in turn. A side chat or subagent tab floats it.
+- The claim counts only inside a command handler: `entry` is resolved inside
+  that command's extension folder, as a tool's card is.
+
+[`examples/pi-tic-tac-toe`](../examples/pi-tic-tac-toe) is a complete one.

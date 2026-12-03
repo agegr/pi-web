@@ -85,5 +85,5 @@ pi.events.emit("pi-web/v1/tool-card", { tool: "ask_user", entry: "./web/ask-user
 
 The pi CLI ignores both messages. In Pi Web, the card's `card.done(answers)` is
 the factory's `done`, so the extension gets its answer the same way in both.
-The [author's guide](../../docs/integrations.md#web-cards-for-extension-tools)
+The [author's guide](../../docs/integrations.md#web-cards-for-extension-tools-and-commands)
 has the card's whole API.
