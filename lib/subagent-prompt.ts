@@ -29,3 +29,27 @@ export function buildSubagentPromptPlan(options: {
     ...(chatOnly || replacePrompt ? { exactSystemPrompt: options.profileSystemPrompt } : {}),
   };
 }
+
+/**
+ * Prompt resource-loader options for a child, shared by spawn and reopen. Append-mode
+ * children assemble Pi's prompt and discover context files from their cwd; Chat-only and
+ * `prompt_mode: replace` children carry an `exactSystemPrompt` and load none (ADR 0002).
+ */
+export function subagentPromptLoaderOptions(options: {
+  appendSystemPrompt: readonly string[];
+  exactSystemPrompt?: string;
+}) {
+  const exact = options.exactSystemPrompt !== undefined;
+  return {
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: exact,
+    ...(exact
+      ? {
+          systemPrompt: " ",
+          systemPromptOverride: () => undefined,
+        }
+      : {}),
+    appendSystemPrompt: [...options.appendSystemPrompt],
+  };
+}

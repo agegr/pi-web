@@ -38,12 +38,18 @@
   --accent: #245bce;
   --accent-hover: #1d4ed8;
   --accent-contrast: #ffffff;
-  --user-bg: #eff6ff;
+  --user-bg: #f7f8fa;
   --assistant-bg: #ffffff;
   --tool-bg: #f9fafb;
   --bg-subtle: rgba(0,0,0,0.03);
   --chat-content-max-width: 820px;
   --chat-content-font-size: 14px;
+}
+
+/* Light only: the user turn is a neutral card, not a blue one. Other themes
+   keep the blue hairline (MessageView falls back to it). */
+[data-theme="light"] {
+  --user-border: var(--border);
 }
 
 html.dark,
@@ -1517,12 +1523,8 @@ pre, code {
 }
 .markdown-body blockquote {
   border-inline-start: 3px solid color-mix(in srgb, var(--border) 75%, var(--text-muted));
-  border-radius: 6px;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
   margin: 6px 0;
   padding: 6px 11px;
-  background: var(--bg-subtle);
   color: var(--text-muted);
 }
 .markdown-table-frame {
@@ -1558,7 +1560,6 @@ pre, code {
   color: color-mix(in srgb, var(--text) 88%, var(--text-muted));
   font-weight: 650;
 }
-.markdown-body tbody tr:nth-child(even) td { background: var(--bg-subtle); }
 .markdown-body hr {
   border: none;
   height: 1px;

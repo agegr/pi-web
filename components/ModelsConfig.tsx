@@ -1,11 +1,12 @@
 "use client";
 
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
-import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
+import { sameModelsConfigDraft } from "@/lib/settings-draft";
 import { checkProviderEntries, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import type { ModelContextSettings } from "./ModelContextWindow";
@@ -1946,8 +1947,10 @@ function AddProviderPicker({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyChange }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
+  /** Reports whether closing Settings would discard a models.json draft. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const { openDetail, closeDetail } = useConfigDetailNavigation();
@@ -1955,6 +1958,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   // apply immediately instead of waiting for this panel's Save button.
   const enabledModels = useEnabledModels(cwd);
   const [config, setConfig] = useState<ModelsJson>({ providers: {} });
+  /** models.json as last loaded or saved; the draft is dirty once it differs. */
+  const [savedConfig, setSavedConfig] = useState<ModelsJson | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -2020,6 +2025,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       .then((d) => {
         const normalized = d.providers ? d : { ...d, providers: {} };
         setConfig(normalized);
+        setSavedConfig(normalized);
         savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
         savedModelIdsRef.current = savedModelIds(normalized);
         setSavedNames(savedProviderNames(normalized));
@@ -2038,6 +2044,20 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
   }, [selection]);
+
+  // A provider name typed but not applied is part of the draft, as Save writes it.
+  const pendingProviderName = providerNameDraft?.name.trim() ?? "";
+  const dirty = useMemo(() => {
+    if (loading || loadError || !savedConfig) return false;
+    if (providerNameDraft && config.providers?.[providerNameDraft.provider]
+      && pendingProviderName && pendingProviderName !== providerNameDraft.provider) return true;
+    return !sameModelsConfigDraft(config, savedConfig);
+  }, [config, loadError, loading, pendingProviderName, providerNameDraft, savedConfig]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   // A provider switch, or any other row opening its detail, leaves selection mode.
   useEffect(() => {
@@ -2352,6 +2372,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);
       else {
         setSavedOk(true);
+        setSavedConfig(draft);
         setTimeout(() => setSavedOk(false), 2000);
         // models.json just changed under the switches: providers may have been
         // renamed, models added, deleted or renamed. Re-verify the stored
