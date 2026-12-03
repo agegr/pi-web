@@ -1,0 +1,839 @@
+// Extension UI for one session, as pi's TUI shows it and pi-web renders it in the
+// page: dialogs (select, confirm, input, editor) answered over the event stream,
+// custom UIs rendered headless and the web cards that answer them (ADR 0008),
+// widgets, statuses and notices. `AgentSessionWrapper` owns one, hands its
+// `createExtensionUiContext()` to pi's extension runner, and routes the page's
+// answers and input to it; the host reaches the session only through `options`.
+
+import type { PiWebAgentEvent } from "./agent-events";
+import { Theme } from "@earendil-works/pi-coding-agent";
+import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
+import { randomUUID } from "crypto";
+import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
+import type { ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
+import { extensionUiTheme } from "./extension-ui-theme";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
+import {
+  rememberWebCards,
+  resolveWebCardModule,
+  resolveWebCards,
+  WebPluginHost,
+  type WebCard,
+  type WebCardClaim,
+  type WebCardModuleRef,
+  type WebCardPlacement,
+} from "./web-plugins";
+import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell";
+import { type McpCommandCandidate } from "./mcp-command";
+
+type PendingUiResponse = {
+  resolve: (response: ExtensionUiResponse) => void;
+  cancel: () => void;
+};
+
+type CustomUiComponent = {
+  render: (width: number) => string[];
+  handleInput?: (data: string) => void;
+  dispose?: () => void;
+  invalidate?: () => void;
+};
+
+type ExtensionWidgetComponent = {
+  render: (width: number) => unknown;
+  dispose?: () => void;
+};
+
+type ExtensionWidgetFactory = (tui: HeadlessCustomUiTui, theme: Theme) => unknown;
+
+type ActiveExtensionWidget = {
+  key: string;
+  component: ExtensionWidgetComponent;
+  placement: "aboveEditor" | "belowEditor";
+  generation: number;
+  clearEmitted: boolean;
+  rendered: boolean;
+};
+
+type ActiveCustomUi = {
+  component: CustomUiComponent;
+  width: number;
+  resolve: (value: unknown) => void;
+  settled: boolean;
+  /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
+  inPanel: boolean;
+};
+
+/**
+ * The web card answering a custom request (ADR 0008): a tool call's card, or the card a
+ * command's `custom()` named, with what the extension handed over to feed it.
+ */
+type CustomUiClaim =
+  | { toolCallId: string }
+  | {
+    card: WebCardModuleRef;
+    placement: WebCardPlacement;
+    props?: () => unknown;
+    onMessage?: (message: unknown) => void;
+    /** The last props sent, as JSON: a render whose props failed keeps showing these. */
+    propsJson?: string;
+  };
+
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+type ExtensionUiRequestBody = Record<string, unknown> & {
+  method: ExtensionUiRequest["method"];
+  timeout?: number;
+  expiresAt?: number;
+};
+
+const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
+
+/** An extension's dialog on a wrapper already disposed, which no page can answer. */
+function closedSessionUiError(): Error {
+  return new Error("The session has closed; no dialog can be shown");
+}
+
+/** What the host needs of its session. */
+export interface ExtensionUiHostOptions {
+  sessionId(): string;
+  cwd(): string;
+  /** Sends an event to the session's streams. */
+  emit(event: PiWebAgentEvent): void;
+  /** False once the session is closed: a request then fails at once. */
+  isAlive(): boolean;
+  getAllTools(): ToolInfo[];
+  /** The tool a running call belongs to, for a tool card's claim. */
+  toolNameOfCall(toolCallId: string): string | undefined;
+  /** The extension command running in this session right now (`commandPromptScope`), if any. */
+  commandScope(): { command: McpCommandCandidate; release: () => void } | undefined;
+  webPlugins?: WebPluginHost;
+  /** Remember this session's cards for its folder (a normal session's, not a subagent's). */
+  rememberWebCards: boolean;
+}
+
+export class ExtensionUiHost {
+  readonly pendingUiResponses = new Map<string, PendingUiResponse>();
+  readonly pendingUiRequests = new Map<string, ExtensionUiRequest>();
+  readonly activeCustomUis = new Map<string, ActiveCustomUi>();
+  /** The custom request whose factory runs right now: a claim emitted from it is for that request. */
+  private claimingCustomUiId: string | null = null;
+  /** Custom requests a web card answers (ADR 0008), by request id. */
+  private claimedCustomUis = new Map<string, CustomUiClaim>();
+  private extensionUiAbortController = new AbortController();
+  readonly extensionStatuses = new Map<string, string>();
+  private extensionWidgets = new Map<string, ExtensionWidgetItem>();
+  private activeExtensionWidgets = new Map<string, ActiveExtensionWidget>();
+  private extensionWidgetGenerations = new Map<string, number>();
+  private extensionWidgetsResetting = false;
+
+  constructor(private readonly options: ExtensionUiHostOptions) {
+    options.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
+  }
+
+  /** Every open extension dialog and custom overlay gets the answer a closed one gets. */
+  cancelExtensionUi(): void {
+    for (const pending of Array.from(this.pendingUiResponses.values())) pending.cancel();
+    for (const id of Array.from(this.activeCustomUis.keys())) this.closeCustomUi(id, undefined);
+  }
+
+  resolveExtensionUiResponse(response: ExtensionUiResponse): void {
+    const pending = this.pendingUiResponses.get(response.id);
+    if (!pending) return;
+    pending.resolve(response);
+  }
+
+  getExtensionStatuses(): Array<{ key: string; text: string }> {
+    return Array.from(this.extensionStatuses, ([key, text]) => ({ key, text }));
+  }
+
+  getExtensionWidgets(): ExtensionWidgetItem[] {
+    return Array.from(this.extensionWidgets.values());
+  }
+
+  private nextExtensionWidgetGeneration(key: string): number {
+    const generation = (this.extensionWidgetGenerations.get(key) ?? 0) + 1;
+    this.extensionWidgetGenerations.set(key, generation);
+    return generation;
+  }
+
+  private disposeExtensionWidgetComponent(component: unknown): void {
+    if (!component || (typeof component !== "object" && typeof component !== "function")) return;
+    const dispose = (component as { dispose?: unknown }).dispose;
+    if (typeof dispose !== "function") return;
+    try {
+      dispose.call(component);
+    } catch {
+      // Ignore dispose errors from extension widgets.
+    }
+  }
+
+  private emitExtensionWidgetClear(key: string): void {
+    this.options.emit({
+      type: "extension_ui_request",
+      id: randomUUID(),
+      method: "setWidget",
+      widgetKey: key,
+      widgetLines: undefined,
+      widgetPlacement: undefined,
+    });
+  }
+
+  private clearExtensionWidget(key: string, emitClear = true): number {
+    const generation = this.nextExtensionWidgetGeneration(key);
+
+    const active = this.activeExtensionWidgets.get(key);
+    this.activeExtensionWidgets.delete(key);
+    this.extensionWidgets.delete(key);
+    if (active) this.disposeExtensionWidgetComponent(active.component);
+    if (this.extensionWidgetGenerations.get(key) !== generation) return generation;
+    if (emitClear) this.emitExtensionWidgetClear(key);
+    return generation;
+  }
+
+  clearExtensionWidgets(emitClear: boolean): void {
+    const keys = new Set([
+      ...this.extensionWidgets.keys(),
+      ...this.activeExtensionWidgets.keys(),
+    ]);
+    for (const key of keys) this.clearExtensionWidget(key, emitClear);
+  }
+
+  resetExtensionWidgetsForReload(): void {
+    this.extensionWidgetsResetting = true;
+    try {
+      const factoryKeys = [...this.activeExtensionWidgets.keys()];
+      for (const key of factoryKeys) this.clearExtensionWidget(key);
+      // Keep the existing array-widget reload behavior: snapshots are reset and
+      // the next extension session_start repopulates them.
+      this.extensionWidgets.clear();
+    } finally {
+      this.extensionWidgetsResetting = false;
+    }
+  }
+
+  private emitExtensionWidgetError(key: string, error: unknown): void {
+    this.options.emit({
+      type: "extension_error",
+      extensionPath: `extension-widget:${key}`,
+      event: "setWidget",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  private failExtensionWidget(
+    key: string,
+    generation: number,
+    error: unknown,
+    clearEmitted: boolean,
+    component?: unknown,
+  ): void {
+    if (this.extensionWidgetGenerations.get(key) !== generation) {
+      this.disposeExtensionWidgetComponent(component);
+      return;
+    }
+
+    const active = this.activeExtensionWidgets.get(key);
+    let shouldEmitClear = !clearEmitted;
+    if (active?.generation === generation) {
+      shouldEmitClear = active.rendered || !active.clearEmitted;
+      this.activeExtensionWidgets.delete(key);
+      this.disposeExtensionWidgetComponent(active.component);
+    } else {
+      this.disposeExtensionWidgetComponent(component);
+    }
+    if (this.extensionWidgetGenerations.get(key) !== generation) {
+      this.emitExtensionWidgetError(key, error);
+      return;
+    }
+    this.extensionWidgets.delete(key);
+    if (shouldEmitClear) this.emitExtensionWidgetClear(key);
+    this.emitExtensionWidgetError(key, error);
+  }
+
+  private renderExtensionWidget(active: ActiveExtensionWidget): void {
+    if (
+      this.activeExtensionWidgets.get(active.key) !== active
+      || this.extensionWidgetGenerations.get(active.key) !== active.generation
+    ) return;
+
+    let lines: unknown;
+    try {
+      lines = active.component.render(DEFAULT_CUSTOM_UI_COLUMNS);
+    } catch (error) {
+      this.failExtensionWidget(active.key, active.generation, error, active.clearEmitted);
+      return;
+    }
+    if (!Array.isArray(lines) || !lines.every((line) => typeof line === "string")) {
+      this.failExtensionWidget(
+        active.key,
+        active.generation,
+        new Error("Extension widget render must return string[]"),
+        active.clearEmitted,
+      );
+      return;
+    }
+    if (
+      this.activeExtensionWidgets.get(active.key) !== active
+      || this.extensionWidgetGenerations.get(active.key) !== active.generation
+    ) return;
+
+    const widgetLines = lines as string[];
+    this.extensionWidgets.set(active.key, {
+      key: active.key,
+      lines: widgetLines,
+      placement: active.placement,
+    });
+    active.rendered = true;
+    this.options.emit({
+      type: "extension_ui_request",
+      id: randomUUID(),
+      method: "setWidget",
+      widgetKey: active.key,
+      widgetLines,
+      widgetPlacement: active.placement,
+    });
+  }
+
+  private setExtensionWidgetFactory(
+    key: string,
+    factory: ExtensionWidgetFactory,
+    options?: { placement?: "aboveEditor" | "belowEditor" },
+  ): void {
+    const hadPrevious = this.extensionWidgets.has(key) || this.activeExtensionWidgets.has(key);
+    const generation = this.clearExtensionWidget(key, hadPrevious);
+    if (this.extensionWidgetGenerations.get(key) !== generation) return;
+    const tui = createHeadlessCustomUiTui(() => {
+      const active = this.activeExtensionWidgets.get(key);
+      if (active?.generation === generation) this.renderExtensionWidget(active);
+    }, DEFAULT_CUSTOM_UI_COLUMNS);
+
+    let component: unknown;
+    try {
+      component = factory(tui, extensionUiTheme());
+    } catch (error) {
+      this.failExtensionWidget(key, generation, error, hadPrevious);
+      return;
+    }
+    if (this.extensionWidgetGenerations.get(key) !== generation) {
+      this.disposeExtensionWidgetComponent(component);
+      return;
+    }
+    if (
+      !component
+      || (typeof component !== "object" && typeof component !== "function")
+      || typeof (component as { render?: unknown }).render !== "function"
+    ) {
+      this.failExtensionWidget(
+        key,
+        generation,
+        new Error("Extension widget factory must return a component with render(width)"),
+        hadPrevious,
+        component,
+      );
+      return;
+    }
+
+    const active: ActiveExtensionWidget = {
+      key,
+      component: component as ExtensionWidgetComponent,
+      placement: options?.placement ?? "aboveEditor",
+      generation,
+      clearEmitted: hadPrevious,
+      rendered: false,
+    };
+    this.activeExtensionWidgets.set(key, active);
+    this.renderExtensionWidget(active);
+  }
+
+  private getCustomUiWidth(options: unknown): number {
+    if (!options || typeof options !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
+    const overlayOptions = (options as { overlayOptions?: unknown }).overlayOptions;
+    const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
+    if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
+    const width = (resolved as { width?: unknown }).width;
+    return typeof width === "number" && Number.isFinite(width)
+      ? Math.max(40, Math.min(140, Math.round(width)))
+      : 92;
+  }
+
+  private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
+    let lines: string[];
+    try {
+      lines = custom.component.render(custom.width);
+    } catch (error) {
+      lines = [`Extension custom UI render failed: ${error instanceof Error ? error.message : String(error)}`];
+    }
+    // A claimed request still renders: its lines are the page's fallback when the card fails.
+    const claim = this.claimedCustomUis.get(id);
+    const event: ExtensionUiRequest = {
+      type: "extension_ui_request",
+      id,
+      method: "custom",
+      lines,
+      ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
+    };
+    this.pendingUiRequests.set(id, event);
+    this.options.emit(event);
+  }
+
+  /**
+   * The cards this session has (ADR 0008): its extensions' registrations for the tools pi
+   * registered, each read from that tool's own folder.
+   */
+  getWebCards(): Map<string, WebCard> {
+    if (!this.options.webPlugins) return new Map();
+    return resolveWebCards(this.options.webPlugins.getRegistrations(), this.options.getAllTools());
+  }
+
+  rememberCwdWebCards(): void {
+    if (!this.options.rememberWebCards || !this.options.isAlive()) return;
+    try {
+      rememberWebCards(this.options.cwd(), this.getWebCards());
+    } catch (error) {
+      console.warn(`[pi-web] session ${this.options.sessionId()}: could not list web cards:`, error instanceof Error ? error.message : error);
+    }
+  }
+
+  /**
+   * What the page learns of a request's card: the tool call it belongs to, or a command
+   * card's placement and the JSON its `props()` returns now. Props that fail to read, or
+   * that are not JSON within 64 KiB, leave the card with the last ones it had.
+   */
+  private webCardForRequest(id: string, claim: CustomUiClaim): WebCardOnRequest {
+    if ("toolCallId" in claim) return { toolCallId: claim.toolCallId };
+    if (claim.props) {
+      try {
+        const json = JSON.stringify(claim.props());
+        if (json !== undefined && json.length <= WEB_CARD_MAX_MESSAGE_CHARS) claim.propsJson = json;
+      } catch (error) {
+        this.options.emit({
+          type: "extension_error",
+          extensionPath: `custom-ui:${id}`,
+          event: "web_card_props",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return {
+      placement: claim.placement,
+      ...(claim.propsJson !== undefined ? { props: JSON.parse(claim.propsJson) as unknown } : {}),
+    };
+  }
+
+  /**
+   * `pi-web/v1/claim-ui` from inside a custom factory: the request being opened is answered
+   * by a card. pi's bus delivers synchronously, so the factory pi-web is calling right now is
+   * the one that sent it. A tool call's claim is honoured if that call's tool has a card here;
+   * a command's names its module, read from that command's extension folder, so it is honoured
+   * only inside a command handler of this session.
+   */
+  private claimCustomUiForWebCard(claim: WebCardClaim): void {
+    const id = this.claimingCustomUiId;
+    if (!id) return;
+    if ("toolCallId" in claim) {
+      const toolName = this.options.toolNameOfCall(claim.toolCallId);
+      if (toolName === undefined || !this.getWebCards().has(toolName)) return;
+      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId });
+      return;
+    }
+    const scope = this.options.commandScope();
+    if (!scope) return;
+    const card = resolveWebCardModule(scope.command.sourceInfo, claim.entry);
+    if (!card) return;
+    this.claimedCustomUis.set(id, {
+      card,
+      placement: claim.placement,
+      ...(claim.props ? { props: claim.props } : {}),
+      ...(claim.onMessage ? { onMessage: claim.onMessage } : {}),
+    });
+  }
+
+  /** The module of the card a command's open custom request named, for the page to load. */
+  getCustomUiCardModule(id: string): WebCardModuleRef | null {
+    const claim = this.claimedCustomUis.get(id);
+    return claim && "card" in claim && this.activeCustomUis.has(id) ? claim.card : null;
+  }
+
+  /**
+   * A command card's `send(message)`: the extension's `onMessage` gets it, as its component's
+   * `handleInput` gets a key, and the card is drawn again from its props.
+   */
+  sendWebCardMessage(id: unknown, message: unknown): void {
+    if (typeof id !== "string") return;
+    const claim = this.claimedCustomUis.get(id);
+    const custom = this.activeCustomUis.get(id);
+    if (!claim || !("card" in claim) || !claim.onMessage || !custom) return;
+    let json: string | undefined;
+    try {
+      json = JSON.stringify(message);
+    } catch {
+      return;
+    }
+    if (json === undefined || json.length > WEB_CARD_MAX_MESSAGE_CHARS) return;
+    try {
+      claim.onMessage(JSON.parse(json) as unknown);
+    } catch (error) {
+      this.options.emit({
+        type: "extension_error",
+        extensionPath: `custom-ui:${id}`,
+        event: "web_card_message",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (this.activeCustomUis.get(id) === custom) this.emitCustomUiRender(id, custom);
+  }
+
+  /** A card's `done(value)`: only a claimed request that is still open takes it. */
+  settleClaimedCustomUi(id: unknown, value: unknown): void {
+    if (typeof id !== "string" || !this.claimedCustomUis.has(id) || !this.activeCustomUis.has(id)) return;
+    this.closeCustomUi(id, value);
+  }
+
+  closeCustomUi(id: string, value: unknown): void {
+    const custom = this.activeCustomUis.get(id);
+    if (!custom || custom.settled) return;
+    custom.settled = true;
+    this.activeCustomUis.delete(id);
+    this.pendingUiRequests.delete(id);
+    this.claimedCustomUis.delete(id);
+    try {
+      custom.component.dispose?.();
+    } catch {
+      // Ignore dispose errors from extension UI components.
+    }
+    this.options.emit({
+      type: "extension_ui_request",
+      id,
+      method: "custom",
+      lines: [],
+      closed: true,
+    });
+    custom.resolve(value);
+  }
+
+  handleExtensionUiInput(id: string, data: string): void {
+    const custom = this.activeCustomUis.get(id);
+    if (!custom || typeof data !== "string") return;
+    try {
+      custom.component.handleInput?.(data);
+      if (this.activeCustomUis.has(id)) this.emitCustomUiRender(id, custom);
+    } catch (error) {
+      this.closeCustomUi(id, undefined);
+      this.options.emit({
+        type: "extension_error",
+        extensionPath: `custom-ui:${id}`,
+        event: "custom_ui_input",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private requestExtensionCustomUi<T>(
+    factory: unknown,
+    options?: unknown,
+  ): Promise<T> {
+    if (typeof factory !== "function") return Promise.resolve(undefined as T);
+    if (!this.options.isAlive()) return Promise.reject(closedSessionUiError());
+
+    const stopSignal = this.extensionUiAbortController.signal;
+    if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
+
+    const id = randomUUID();
+    const width = this.getCustomUiWidth(options);
+    const scope = this.options.commandScope();
+
+    return new Promise<T>((resolve, reject) => {
+      let completed = false;
+      let outlivesStop = false;
+      const tui = createHeadlessCustomUiTui(
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          if (custom) this.emitCustomUiRender(id, custom);
+        },
+        width,
+      );
+      const finish = (value: T) => {
+        if (completed) return;
+        completed = true;
+        this.claimedCustomUis.delete(id);
+        stopSignal.removeEventListener("abort", onStop);
+        if (stopSignal.aborted && !outlivesStop) reject(stopSignal.reason);
+        else resolve(value);
+      };
+      const done = (value: T) => {
+        if (this.activeCustomUis.has(id)) {
+          this.closeCustomUi(id, value);
+        } else {
+          finish(value);
+        }
+      };
+      const onStop = () => done(undefined as T);
+      stopSignal.addEventListener("abort", onStop, { once: true });
+
+      Promise.resolve()
+        .then(() => {
+          if (completed) return undefined;
+          // A web card's claim is emitted from the factory's synchronous part (ADR 0008).
+          this.claimingCustomUiId = id;
+          try {
+            return factory(tui, extensionUiTheme(), CUSTOM_UI_KEYBINDINGS, done);
+          } finally {
+            this.claimingCustomUiId = null;
+          }
+        })
+        .then((component) => {
+          if (completed) {
+            try {
+              (component as CustomUiComponent | undefined)?.dispose?.();
+            } catch {
+              // Ignore dispose errors from a component completed before mounting.
+            }
+            return;
+          }
+          if (!component || typeof component !== "object" || typeof (component as CustomUiComponent).render !== "function") {
+            finish(undefined as T);
+            return;
+          }
+          // A command's card placed in the panel stays open beside the chat: the command's
+          // prompt is handed back (CommandPromptScope), and Stop, which stops a run, leaves it.
+          const claim = this.claimedCustomUis.get(id);
+          const inPanel = claim !== undefined && "card" in claim && claim.placement === "panel";
+          const custom: ActiveCustomUi = {
+            component: component as CustomUiComponent,
+            width,
+            resolve: (value) => finish(value as T),
+            settled: false,
+            inPanel,
+          };
+          this.activeCustomUis.set(id, custom);
+          if (inPanel) {
+            outlivesStop = true;
+            stopSignal.removeEventListener("abort", onStop);
+          }
+          this.emitCustomUiRender(id, custom);
+          if (inPanel && scope) scope.release();
+        })
+        .catch((error) => {
+          if (completed) return;
+          this.options.emit({
+            type: "extension_error",
+            extensionPath: `custom-ui:${id}`,
+            event: "custom_ui",
+            error: error instanceof Error ? error.message : String(error),
+          });
+          finish(undefined as T);
+        });
+    });
+  }
+
+  private requestExtensionUi<T>(
+    request: ExtensionUiRequestBody,
+    defaultValue: T,
+    parseResponse: (response: ExtensionUiResponse) => T,
+    rawTimeout?: number,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (signal?.aborted) return Promise.resolve(defaultValue);
+    // As pi's TUI (`opts.timeout > 0`, counted down in seconds): only a positive number is a
+    // deadline, and a huge one (Infinity, Number.MAX_SAFE_INTEGER) waits for the person.
+    const timeout = typeof rawTimeout === "number" && rawTimeout > 0 && Number.isFinite(rawTimeout) ? rawTimeout : undefined;
+    // Past destroy() nobody can answer: a session_start the shutdown deadline cut short goes on,
+    // and is refused at once, as after Stop. A cancelled answer would let a handler that asks
+    // until it is answered spin the server forever.
+    if (!this.options.isAlive()) return Promise.reject(closedSessionUiError());
+    const stopSignal = this.extensionUiAbortController.signal;
+    if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
+    const abortSignal = signal ? AbortSignal.any([signal, stopSignal]) : stopSignal;
+
+    const id = randomUUID();
+    const deadline = Date.now() + (timeout ?? 0);
+    // Each caller builds the body of its own method.
+    const fullRequest = {
+      type: "extension_ui_request",
+      id,
+      ...request,
+      ...(timeout ? { timeout, expiresAt: deadline } : {}),
+    } as ExtensionUiRequest;
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = () => {
+        if (timeoutId) clearTimeout(timeoutId);
+        abortSignal.removeEventListener("abort", onAbort);
+        this.pendingUiRequests.delete(id);
+        this.pendingUiResponses.delete(id);
+        this.options.emit({ type: "extension_ui_closed", id });
+      };
+      const settle = (value: T) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (stopSignal.aborted) reject(stopSignal.reason);
+        else resolve(value);
+      };
+      const onAbort = () => settle(defaultValue);
+
+      // setTimeout fires after 1 ms past 2^31 - 1 ms, so a long deadline is waited in steps.
+      const armTimeout = () => {
+        const left = deadline - Date.now();
+        timeoutId = left <= MAX_TIMER_MS
+          ? setTimeout(() => settle(defaultValue), Math.max(0, left))
+          : setTimeout(armTimeout, MAX_TIMER_MS);
+      };
+      if (timeout) armTimeout();
+      abortSignal.addEventListener("abort", onAbort, { once: true });
+
+      this.pendingUiRequests.set(id, fullRequest);
+      this.pendingUiResponses.set(id, {
+        resolve: (response) => settle(parseResponse(response)),
+        cancel: () => settle(defaultValue),
+      });
+      this.options.emit(fullRequest);
+    });
+  }
+
+  createExtensionUiContext(): ExtensionUiContextLike {
+    return {
+      select: (title, options, opts) => this.requestExtensionUi(
+        { method: "select", title, options },
+        undefined,
+        (response) => "value" in response ? response.value : undefined,
+        opts?.timeout,
+        opts?.signal,
+      ),
+      confirm: (title, message, opts) => this.requestExtensionUi(
+        { method: "confirm", title, message },
+        false,
+        (response) => "confirmed" in response ? response.confirmed : false,
+        opts?.timeout,
+        opts?.signal,
+      ),
+      input: (title, placeholder, opts) => this.requestExtensionUi(
+        { method: "input", title, ...(placeholder !== undefined ? { placeholder } : {}) },
+        undefined,
+        (response) => "value" in response ? response.value : undefined,
+        opts?.timeout,
+        opts?.signal,
+      ),
+      editor: (title, prefill, opts) => this.requestExtensionUi(
+        { method: "editor", title, ...(prefill !== undefined ? { prefill } : {}) },
+        undefined,
+        (response) => "value" in response ? response.value : undefined,
+        opts?.timeout,
+        opts?.signal,
+      ),
+      notify: (message, type) => {
+        this.options.emit({
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "notify",
+          message,
+          notifyType: type,
+        });
+      },
+      onTerminalInput: () => () => {},
+      setStatus: (key, text) => {
+        if (text === undefined) this.extensionStatuses.delete(key);
+        else this.extensionStatuses.set(key, text);
+        this.options.emit({
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "setStatus",
+          statusKey: key,
+          statusText: text,
+        });
+      },
+      setWorkingMessage: () => {},
+      setWorkingVisible: () => {},
+      setWorkingIndicator: () => {},
+      setHiddenThinkingLabel: () => {},
+      setWidget: (key, content, options) => {
+        if (!this.options.isAlive() || this.extensionWidgetsResetting) return;
+        if (typeof content === "function") {
+          this.setExtensionWidgetFactory(
+            key,
+            content as unknown as ExtensionWidgetFactory,
+            options,
+          );
+          return;
+        }
+        if (content !== undefined && !Array.isArray(content)) return;
+        if (content === undefined) {
+          this.clearExtensionWidget(key);
+          return;
+        }
+        const generation = this.activeExtensionWidgets.has(key)
+          ? this.clearExtensionWidget(key)
+          : this.nextExtensionWidgetGeneration(key);
+        if (this.extensionWidgetGenerations.get(key) !== generation) return;
+        this.extensionWidgets.set(key, {
+          key,
+          lines: content,
+          placement: options?.placement ?? "aboveEditor",
+        });
+        this.options.emit({
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "setWidget",
+          widgetKey: key,
+          widgetLines: content,
+          widgetPlacement: options?.placement,
+        });
+      },
+      setFooter: () => {},
+      setHeader: () => {},
+      setTitle: (title) => {
+        this.options.emit({
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "setTitle",
+          title,
+        });
+      },
+      custom: <T = unknown>(factory: unknown, options?: unknown) => this.requestExtensionCustomUi<T>(factory, options),
+      // pi's RPC mode has no paste and sends set_editor_text; its TUI inserts at the
+      // caret. The page is the TUI's editor here, so it gets an event of its own.
+      pasteToEditor: (text) => {
+        this.options.emit({ type: "editor_paste", text });
+      },
+      setEditorText: (text) => {
+        this.options.emit({
+          type: "extension_ui_request",
+          id: randomUUID(),
+          method: "set_editor_text",
+          text,
+        });
+      },
+      getEditorText: () => "",
+      addAutocompleteProvider: () => {},
+      setEditorComponent: () => {},
+      getEditorComponent: () => undefined,
+      get theme() { return extensionUiTheme(); },
+      getAllThemes: () => [],
+      getTheme: () => undefined,
+      setTheme: () => ({ success: false, error: "Theme switching is not supported in Pi Web extension UI yet" }),
+      getToolsExpanded: () => false,
+      setToolsExpanded: () => {},
+    };
+  }
+
+  /**
+   * The Stop signal extension dialogs answer to, renewed when an earlier Stop left it aborted
+   * (Stop rejects every dialog shown under it). A `session_before_*` hook needs it renewed too:
+   * pi's runner logs a handler that throws and goes on as if it had not answered, so a guard's
+   * "Fork anyway?" would never show and the fork would go through.
+   */
+  /** Stop: every dialog shown under the current signal is rejected with `reason`. */
+  stopExtensionUi(reason: unknown): void {
+    this.extensionUiAbortController.abort(reason);
+  }
+
+  renewExtensionUiStop(): AbortSignal {
+    if (this.extensionUiAbortController.signal.aborted) {
+      this.extensionUiAbortController = new AbortController();
+    }
+    return this.extensionUiAbortController.signal;
+  }
+
+}
