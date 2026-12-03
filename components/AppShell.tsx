@@ -46,7 +46,8 @@ import {
 import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
-import { getInitialNavigation, linkedSessionId, withTabOpen, withoutCwdParameter } from "@/lib/initial-navigation";
+import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
+import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenNewSession, clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
@@ -117,18 +118,6 @@ const subscribeNowhere = () => () => {};
 function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   const last = tabs.at(-1);
   return last ? `agent:${last.sessionId}` : null;
-}
-
-/**
- * Forget a folder this tab was asked to open, so a reload does not ask again:
- * this tab's remembered composer for it (`withTabOpen()` restores that from an
- * address with no `?cwd=`) and the address's own `cwd` (#1879).
- */
-function forgetRequestedCwd(cwd: string, router: ReturnType<typeof useRouter>): void {
-  clearTabOpenNewSession(cwd);
-  const search = window.location.search.replace(/^\?/, "");
-  const next = withoutCwdParameter(search);
-  if (next !== search) router.replace(`${window.location.pathname}${next ? `?${next}` : ""}`, { scroll: false });
 }
 
 export function AppShell() {
