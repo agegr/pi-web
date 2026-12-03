@@ -7,6 +7,7 @@ import type {
   McpSignInFlowInfo,
   McpSignInPhase,
 } from "@/lib/api-types";
+import type { MessageKey } from "@/lib/i18n/types";
 import {
   mcpTestBlock,
   mcpWriteBlock,
@@ -104,7 +105,7 @@ export function mcpSignOutBlock(
   return server.invalidError !== undefined || !server.validated ? "invalid" : undefined;
 }
 
-export const MCP_SIGN_IN_BLOCK_KEYS: Record<McpTestBlock, string> = {
+export const MCP_SIGN_IN_BLOCK_KEYS: Record<McpTestBlock, MessageKey> = {
   "mcp-off": "mcp.signIn.blocked.mcp-off",
   "project-untrusted": "mcp.signIn.blocked.project-untrusted",
   "trust-unreadable": "mcp.signIn.blocked.trust-unreadable",
@@ -118,7 +119,7 @@ export const MCP_SIGN_IN_BLOCK_KEYS: Record<McpTestBlock, string> = {
  * of changing a file or of testing. The paste refusals have their own
  * `mcp.reason.*` words, and `internal` shows the route's diagnostic.
  */
-export const MCP_SIGN_IN_REFUSAL_KEYS: Partial<Record<McpRefusalReason, string>> = {
+export const MCP_SIGN_IN_REFUSAL_KEYS: Partial<Record<McpRefusalReason, MessageKey>> = {
   "mcp-off": "mcp.signIn.blocked.mcp-off",
   "project-untrusted": "mcp.signIn.blocked.project-untrusted",
   "trust-unreadable": "mcp.signIn.blocked.trust-unreadable",
@@ -137,13 +138,13 @@ export const MCP_SIGN_IN_REFUSAL_KEYS: Partial<Record<McpRefusalReason, string>>
 };
 
 /** What a flow under way is doing, for the phases that show no page. */
-export const MCP_SIGN_IN_PHASE_KEYS: Partial<Record<McpSignInPhase, string>> = {
+export const MCP_SIGN_IN_PHASE_KEYS: Partial<Record<McpSignInPhase, MessageKey>> = {
   connecting: "mcp.signIn.phase.connecting",
   starting: "mcp.signIn.phase.starting",
   finishing: "mcp.signIn.phase.finishing",
 };
 
-export const MCP_SIGN_IN_FAILURE_KEYS: Record<McpSignInFailure, string> = {
+export const MCP_SIGN_IN_FAILURE_KEYS: Record<McpSignInFailure, MessageKey> = {
   "connect-failed": "mcp.signIn.failed.connect-failed",
   "queue-timed-out": "mcp.signIn.failed.queue-timed-out",
   "sign-in-failed": "mcp.signIn.failed.sign-in-failed",
@@ -170,7 +171,7 @@ export function mcpSignInShared(
 export function mcpSignInOutcomeKey(
   flow: Pick<McpSignInFlowInfo, "phase" | "alreadySignedIn" | "refreshed" | "result" | "failure">,
   shared = false,
-): string | undefined {
+): MessageKey | undefined {
   switch (flow.phase) {
     case "done": {
       if (shared) return flow.alreadySignedIn ? "mcp.signIn.shared.already" : "mcp.signIn.shared.done";

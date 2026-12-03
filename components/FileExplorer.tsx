@@ -36,7 +36,7 @@ import { createExpandedPathsMemory } from "@/lib/file-tree-expansion";
 import { loadChangesViewMode, saveChangesViewMode, type ChangesViewMode } from "@/lib/sidebar-prefs";
 import { droppedItems } from "@/hooks/useDragDrop";
 import { useI18n } from "@/hooks/useI18n";
-import type { Translate } from "@/lib/i18n/types";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 import { errorMessage } from "@/lib/errors";
 import { buildAtMentionText } from "@/lib/file-fuzzy";
 import { createFolder, deleteFileEntry, FILE_ENTRY_DRAG_MIME, fileEntryDragData, moveFileEntry } from "@/lib/file-manage-client";
@@ -272,7 +272,7 @@ async function fetchGitStatus(cwd: string, signal: AbortSignal): Promise<GitStat
   return res.json() as Promise<GitStatusResponse>;
 }
 
-const GIT_STATUS_KEYS: Record<GitFileStatusKind, string> = {
+const GIT_STATUS_KEYS: Record<GitFileStatusKind, MessageKey> = {
   modified: "files.modified",
   added: "files.added",
   deleted: "files.deleted",

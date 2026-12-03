@@ -1,5 +1,10 @@
+import type { enMessages } from "./messages/en";
+
 /** 内置的可用界面语言。 */
 export type Locale = "en" | "zh-CN" | "zh-TW" | "ko";
+
+/** A message key: one of the English pack's, which every locale pack has too. */
+export type MessageKey = keyof typeof enMessages;
 
 /** 翻译字符串使用的简单插值参数。 */
 export type TranslationParams = Record<string, string | number>;
@@ -11,8 +16,8 @@ export interface LocalePlugin {
   /** 用于语言选择菜单的显示名称。 */
   label: string;
   /** 以稳定 key 索引的翻译消息。 */
-  messages: Record<string, string>;
+  messages: Record<MessageKey, string>;
 }
 
 /** A `t()` function: a message key and its interpolation params to the text in the current locale. */
-export type Translate = (key: string, params?: TranslationParams) => string;
+export type Translate = (key: MessageKey, params?: TranslationParams) => string;

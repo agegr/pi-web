@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 import React, { memo, useRef, useState, useCallback, useEffect, useLayoutEffect, useImperativeHandle, forwardRef, KeyboardEvent } from "react";
 import type { BuiltinSlashCommandResult, CompactResultInfo, QueuedMessages, SlashCommandInfo } from "@/hooks/useAgentSession";
 import type { SkillsResponse } from "@/lib/api-types";
@@ -408,14 +409,15 @@ function subscribeUpwardMenuMaxHeight(
 }
 
 const THINKING_LEVELS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-const THINKING_LEVEL_DESC_KEYS: Record<typeof THINKING_LEVELS[number], string> = {
+const THINKING_LEVEL_DESC_KEYS: Record<typeof THINKING_LEVELS[number], MessageKey> = {
   auto: "chat.thinkingUseDefault", off: "chat.thinkingOff", minimal: "chat.thinkingMinimal", low: "chat.thinkingLow",
   medium: "chat.thinkingMedium", high: "chat.thinkingHigh", xhigh: "chat.thinkingXhigh", max: "chat.thinkingMax",
 };
 
 type BuiltinSlashCommand = {
   name: string;
-  description: string;
+  /** Its description's message key. */
+  description: MessageKey;
   source: "builtin";
   availableWhileStreaming?: boolean;
 };
@@ -506,7 +508,7 @@ export function stacksComposerLayout(compact: boolean, isMobile: boolean, isStre
 
 const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
 
-const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, string> = {
+const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, MessageKey> = {
   builtin: "chat.builtIn",
   extension: "chat.extensions",
   prompt: "chat.prompts",
@@ -532,7 +534,7 @@ function slashMatchRank(command: SlashCommandPaletteItem, query: string): number
   return 3;
 }
 
-function getSlashDescription(command: SlashCommandPaletteItem, t: (key: string) => string): string {
+function getSlashDescription(command: SlashCommandPaletteItem, t: Translate): string {
   return command.source === "builtin" ? t(command.description) : command.description ?? "";
 }
 
@@ -544,7 +546,7 @@ function getSlashDescription(command: SlashCommandPaletteItem, t: (key: string) 
 export function filterSlashCommands(
   commands: SlashCommandPaletteItem[],
   query: string,
-  t: (key: string) => string,
+  t: Translate,
 ): SlashCommandPaletteItem[] {
   const ranked = commands.map((command) => ({ command, rank: slashMatchRank(command, query) }));
   const byName = ranked.filter(({ rank }) => rank < 3);

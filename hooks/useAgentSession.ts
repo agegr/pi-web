@@ -47,7 +47,7 @@ import {
 import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
 import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
 import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
-import type { TranslationParams } from "@/lib/i18n/types";
+import type { Translate } from "@/lib/i18n/types";
 import { AGENT_EVENT_HEARTBEAT_MS, isNestedToolExecutionEvent, isSystemMessageEvent, toolResultFromExecutionEnd } from "@/lib/agent-event-wire";
 import { runStatePhase } from "@/lib/chat-phase-label";
 import { getToolExecutionProgress } from "@/lib/tool-execution-progress";
@@ -262,7 +262,7 @@ export interface UseAgentSessionOptions {
   /** A fresh composer reports its own model and reasoning picks, on mount and as they change. */
   onNewSessionChoicesChange?: (choices: NewSessionChoices) => void;
   /** The page's translator, for the notices the hook writes itself. */
-  t: (key: string, params?: TranslationParams) => string;
+  t: Translate;
 }
 
 export type ThinkingLevelOption = "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -1539,7 +1539,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, []);
   const translateRef = useRef(opts.t);
   translateRef.current = opts.t;
-  const translate = useCallback((key: string, params?: TranslationParams) => translateRef.current(key, params), []);
+  const translate = useCallback<Translate>((key, params) => translateRef.current(key, params), []);
   // A steer or follow-up whose request failed without the server's refusal (the
   // network dropped, a proxy answered) may still have been accepted. Its text
   // goes back to the composer all the same (restoreSubmission merges it in front

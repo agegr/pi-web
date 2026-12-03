@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -2912,7 +2913,7 @@ export function AppShell() {
                           </div>
                         </div>
                       );
-                    const copyTitleKey: Record<SessionCopyField, string> = {
+                    const copyTitleKey: Record<SessionCopyField, MessageKey> = {
                       file: "session.copyFile",
                       id: "session.copyId",
                       projectDir: "session.copyProjectDir",

@@ -40,7 +40,7 @@ import {
 } from "./mcp-add-helpers";
 import type { McpActionFailure, McpActionRequest } from "./mcp-config-helpers";
 import { scopeLabel } from "./settings-ui-helpers";
-import type { Translate } from "@/lib/i18n/types";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 export type McpAddActionRequest = Extract<McpActionRequest, { action: "add" }>;
 
@@ -101,7 +101,7 @@ function submitBlockText(block: McpAddSubmitBlock, t: Translate, fields: readonl
  * Refusals the add pane words as an Add's, before the generic `mcp.reason.*`
  * words, which were written for switching, testing and connecting.
  */
-export const MCP_ADD_REFUSAL_KEYS: Partial<Record<NonNullable<McpActionFailure["reason"]>, string>> = {
+export const MCP_ADD_REFUSAL_KEYS: Partial<Record<NonNullable<McpActionFailure["reason"]>, MessageKey>> = {
   "server-invalid": "mcp.add.refused.server-invalid",
   "web-password": "mcp.add.blocked.web-password",
 };

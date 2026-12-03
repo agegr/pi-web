@@ -171,7 +171,7 @@ import {
   type McpSignInRun,
 } from "./mcp-sign-in-helpers";
 import { projectTrustReloadKey, scopeLabel } from "./settings-ui-helpers";
-import type { Translate } from "@/lib/i18n/types";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 /** What the panel has loaded; a project the route refused leaves the global listing and `projectError`. */
 export type McpConfigLoad =
@@ -1772,7 +1772,7 @@ function McpStatusLines({ status, showState, entryCwd }: { status: McpServerStat
 }
 
 /** A status's state word, before its summary. */
-function McpStatusStateWord({ view }: { view: { key: string; tone: McpStateTone } }) {
+function McpStatusStateWord({ view }: { view: { key: MessageKey; tone: McpStateTone } }) {
   const { t } = useI18n();
   return <><span className={`mcp-config-state is-${view.tone}`}>{t(view.key)}</span>{" "}</>;
 }

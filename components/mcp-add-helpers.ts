@@ -32,7 +32,7 @@ import { findWebPasswordField, resolvedConfigValues, WEB_PASSWORD_VARIABLE, type
 import { SECRET_MASK } from "@/lib/mcp-secrets";
 import { formatMcpCommandLine, revealHiddenCharacters } from "@/lib/mcp-server-display";
 import { isBlockingFileProblem, mcpProjectTrustable, mcpWritesOff } from "./mcp-config-helpers";
-import type { Translate } from "@/lib/i18n/types";
+import type { MessageKey, Translate } from "@/lib/i18n/types";
 
 // The add pane of Settings › MCP (`components/McpAddServer.tsx`): what a paste
 // becomes, previewed in the browser with the same pure importer the route
@@ -110,7 +110,7 @@ export function mcpAddOffersRawPi(text: string): boolean {
 // Notes, as text
 
 /** The i18n key of each importer note; some codes pick a variant by a parameter. */
-export function mcpImportNoteKey(note: McpImportNote): string {
+export function mcpImportNoteKey(note: McpImportNote): MessageKey {
   const params = note.params ?? {};
   switch (note.code) {
     case "field-reference-invalid":
@@ -126,12 +126,16 @@ export function mcpImportNoteKey(note: McpImportNote): string {
   }
 }
 
-/** The i18n key of an `invalid-config` note's `problem`, with a variant where a parameter is optional. */
-export function mcpImportProblemKey(params: Readonly<Record<string, string | number>>): string {
+/**
+ * The i18n key of an `invalid-config` note's `problem`, with a variant where a parameter is
+ * optional; undefined for a problem `MCP_IMPORT_PROBLEM_KEYS` does not list.
+ */
+export function mcpImportProblemKey(params: Readonly<Record<string, string | number>>): MessageKey | undefined {
   const problem = String(params.problem ?? "no-command-or-url");
   if (problem === "tool-exposure" && params.tool !== undefined) return "mcp.importProblem.tool-exposure.tool";
   if (problem === "args" && params.index !== undefined) return "mcp.importProblem.args.index";
-  return `mcp.importProblem.${problem}`;
+  const key = `mcp.importProblem.${problem}`;
+  return MCP_IMPORT_PROBLEM_KEYS.find((listed) => listed === key);
 }
 
 /** Every `invalid-config` problem the importer's port of the SDK validator names. */
@@ -166,7 +170,7 @@ export const MCP_IMPORT_PROBLEM_KEYS = [
   "mcp.importProblem.env",
   "mcp.importProblem.cwd",
   "mcp.importProblem.no-command-or-url",
-] as const;
+] as const satisfies readonly MessageKey[];
 
 export function mcpImportNoteSeverity(note: McpImportNote): McpImportNoteSeverity {
   return MCP_IMPORT_NOTE_SEVERITY[note.code] ?? "warning";
@@ -186,7 +190,11 @@ export function mcpImportNoteText(note: McpImportNote, t: Translate, fields: rea
     const field = fields.find((item) => item.id === raw.field);
     if (field) params.field = revealHiddenCharacters(field.label);
   }
-  if (note.code === "invalid-config") params.problem = t(mcpImportProblemKey(raw), params);
+  if (note.code === "invalid-config") {
+    const problemKey = mcpImportProblemKey(raw);
+    // A problem without a message of its own (none: a test checks the list) shows its code.
+    params.problem = problemKey ? t(problemKey, params) : String(params.problem ?? "");
+  }
   if (note.code === "cli-option-wrong-transport" && (raw.transport === "stdio" || raw.transport === "http")) {
     params.transport = t(`mcp.transport.${raw.transport}`);
   }
@@ -199,7 +207,7 @@ export function mcpImportNoteText(note: McpImportNote, t: Translate, fields: rea
  * shows the paste's text as its placeholder, and `mcpFieldStoredAs()` the text
  * around it.
  */
-export const MCP_IMPORT_FIELD_REASON_KEYS: Partial<Record<McpImportField["reason"], string>> = {
+export const MCP_IMPORT_FIELD_REASON_KEYS: Partial<Record<McpImportField["reason"], MessageKey>> = {
   empty: "mcp.importField.reason.empty",
   input: "mcp.importField.reason.input",
   variable: "mcp.importField.reason.variable",
@@ -211,7 +219,7 @@ export const MCP_IMPORT_FIELD_REASON_KEYS: Partial<Record<McpImportField["reason
   "registry-variable": "mcp.importField.reason.registry-variable",
 };
 
-export const MCP_IMPORT_SOURCE_KEYS: Record<McpImportFormat, string> = {
+export const MCP_IMPORT_SOURCE_KEYS: Record<McpImportFormat, MessageKey> = {
   url: "mcp.add.source.url",
   "command-line": "mcp.add.source.command-line",
   "pi-mcp-add": "mcp.add.source.pi-mcp-add",
@@ -740,7 +748,7 @@ export function mcpAddProjectBlockText(block: McpAddProjectBlock, t: Translate, 
   }
 }
 
-export const MCP_ADD_PROJECT_BLOCK_KEYS: Record<Exclude<McpAddProjectBlock["kind"], "trust-too-broad" | "secret" | "file-problem">, string> = {
+export const MCP_ADD_PROJECT_BLOCK_KEYS: Record<Exclude<McpAddProjectBlock["kind"], "trust-too-broad" | "secret" | "file-problem">, MessageKey> = {
   "no-project": "mcp.add.projectBlocked.no-project",
   "project-not-listed": "mcp.add.projectBlocked.project-not-listed",
   "trust-unreadable": "mcp.add.projectBlocked.trust-unreadable",
@@ -749,7 +757,7 @@ export const MCP_ADD_PROJECT_BLOCK_KEYS: Record<Exclude<McpAddProjectBlock["kind
   "folder-not-fresh": "mcp.add.projectBlocked.folder-not-fresh",
 };
 
-export const MCP_ADD_BREADTH_KEYS: Record<FreshFolderTrustBreadth["kind"], string> = {
+export const MCP_ADD_BREADTH_KEYS: Record<FreshFolderTrustBreadth["kind"], MessageKey> = {
   home: "mcp.add.projectBlocked.trust-too-broad.home",
   root: "mcp.add.projectBlocked.trust-too-broad.root",
   "contains-home": "mcp.add.projectBlocked.trust-too-broad.contains-home",
