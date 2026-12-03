@@ -9,8 +9,8 @@ const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: fa
 const { missingCwdFromBody } = await jiti.import("../lib/missing-cwd.ts");
 
 const source = ts.createSourceFile(
-  "useAgentSession.ts",
-  await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8"),
+  "useSessionModels.ts",
+  await readFile(new URL("./useSessionModels.ts", import.meta.url), "utf8"),
   ts.ScriptTarget.Latest,
   true,
 );
