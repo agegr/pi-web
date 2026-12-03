@@ -15,6 +15,8 @@ test("a dirty draft is confirmed before another profile replaces it", () => {
   }
   assert.match(source, /window\.confirm\(t\("settings\.discardChanges"\)\)/);
   assert.match(source, /onDirtyChange\?\.\(dirty\)/);
+  // A tool switched off and on again goes last; the allow-list is the same.
+  assert.match(source, /!sameSettingsDraft\(withSortedTools\(draft\), withSortedTools\(savedDraft\)\)/);
 });
 
 test("editor draft preserves named and empty selections independently of activation", () => {

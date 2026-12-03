@@ -83,6 +83,11 @@ const disabledInputStyle: CSSProperties = {
   cursor: "default",
 };
 
+/** The draft as compared for unsaved changes: tool order is not part of it. */
+function withSortedTools(profile: EditableProfile): EditableProfile {
+  return { ...profile, tools: [...profile.tools].sort() };
+}
+
 function editableProfile(profile: SubagentProfile): EditableProfile {
   return {
     name: profile.name,
@@ -217,10 +222,12 @@ export function AgentsConfig({
   /**
    * The draft as the file holds it: the list's profile, or the create form's
    * first value. A read-only built-in is never a change. Changing every field
-   * back to its loaded value makes the panel clean again.
+   * back to its loaded value makes the panel clean again; the tools are an
+   * allow-list, so a tool switched off and on again (now last) is no change.
    */
   const savedDraft = mode === "create" ? createdDraft : selected ? editableProfile(selected) : null;
-  const dirty = !loading && mode !== "view" && savedDraft !== null && !sameSettingsDraft(draft, savedDraft);
+  const dirty = !loading && mode !== "view" && savedDraft !== null
+    && !sameSettingsDraft(withSortedTools(draft), withSortedTools(savedDraft));
   const confirmDiscardDraft = () => !dirty || window.confirm(t("settings.discardChanges"));
 
   const loadProfiles = useCallback(async (preferredKey?: string) => {
