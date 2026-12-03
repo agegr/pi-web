@@ -1,0 +1,222 @@
+import { useCallback, useMemo, useState, type RefObject } from "react";
+import { sendAgentCommand } from "@/lib/agent-client";
+import { stripAnsi } from "@/lib/ansi";
+import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
+import {
+  enqueueExtensionUiRequest,
+  isPanelWebCardRequest,
+  removeExtensionUiRequest,
+  retainExtensionUiRequests,
+  upsertExtensionUiRequest,
+} from "@/lib/extension-ui-queue";
+import { updateExtensionWidgets } from "@/lib/extension-widgets";
+import type { NoticeType } from "@/lib/notice-queue";
+import { createShownNotices } from "@/lib/startup-issues";
+import type {
+  BlockingExtensionUiRequest,
+  ExtensionStatusItem,
+  ExtensionUiRequest,
+  ExtensionWidgetItem,
+} from "@/lib/types";
+
+// What a session's extensions show in the page through `ctx.ui`: dialogs and
+// custom UIs waiting on the person (a custom UI's web card answering in place,
+// ADR 0008), statuses and widgets around the composer, notices, the title and
+// the composer's text. The session hook feeds it the stream's requests and the
+// states it reads, and answers a dialog itself (respondToExtensionUi).
+
+export type ExtensionUiDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
+export type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
+
+/** The statuses and widgets a session state carries; an absent field leaves what is shown. */
+export interface ExtensionDisplayState {
+  extensionStatuses?: ExtensionStatusItem[] | null;
+  extensionWidgets?: ExtensionWidgetItem[] | null;
+}
+
+const isFirstNoticeShowing = createShownNotices();
+
+export interface UseExtensionUiOptions {
+  /** The session the page's answers go to. */
+  sessionIdRef: RefObject<string | null>;
+  addNotice: (notice: { id?: string; message: string; type?: NoticeType }) => void;
+  onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
+  chatInputRef?: RefObject<{ setText(text: string): void } | null>;
+}
+
+export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, chatInputRef }: UseExtensionUiOptions) {
+  const [extensionDialogs, setExtensionDialogs] = useState<ExtensionUiDialogRequest[]>([]);
+  const [extensionCustomUis, setExtensionCustomUis] = useState<ExtensionUiCustomRequest[]>([]);
+  // Claimed custom requests whose web card gave up (ADR 0008): the extension's panel shows them.
+  const [webCardFallbacks, setWebCardFallbacks] = useState<ReadonlySet<string>>(() => new Set());
+  // Bumped when the event stream (re)connects: the session's runtime, and so its cards, may be new.
+  const [webCardsRevision, setWebCardsRevision] = useState(0);
+  const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
+  const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
+
+  const handleExtensionUiRequest = useCallback((request: ExtensionUiRequest) => {
+    if (isBlockingExtensionUiRequest(request)) onAttentionNeeded?.(request);
+
+    switch (request.method) {
+      case "select":
+      case "confirm":
+      case "input":
+      case "editor":
+        setExtensionDialogs((queue) => enqueueExtensionUiRequest(queue, request));
+        break;
+      case "notify": {
+        if (request.id && !isFirstNoticeShowing(request.id)) break;
+        addNotice({
+          id: request.id,
+          message: stripAnsi(request.message),
+          type: request.notifyType ?? "info",
+        });
+        break;
+      }
+      case "setStatus":
+        setExtensionStatuses((prev) => {
+          const rest = prev.filter((item) => item.key !== request.statusKey);
+          return request.statusText !== undefined
+            ? [...rest, { key: request.statusKey, text: request.statusText }]
+            : rest;
+        });
+        break;
+      case "setWidget":
+        setExtensionWidgets((prev) => updateExtensionWidgets(
+          prev,
+          request.widgetKey,
+          request.widgetLines,
+          request.widgetPlacement,
+        ));
+        break;
+      case "setTitle":
+        if (request.title) document.title = stripAnsi(request.title);
+        break;
+      case "set_editor_text":
+        // pi's editor setText(): the draft is replaced (an empty text clears it).
+        chatInputRef?.current?.setText(stripAnsi(request.text));
+        break;
+      case "custom":
+        setExtensionCustomUis((queue) => request.closed
+          ? removeExtensionUiRequest(queue, request.id)
+          : upsertExtensionUiRequest(queue, request));
+        break;
+    }
+  }, [addNotice, onAttentionNeeded, chatInputRef]);
+
+  /** A dialog answered here, or closed by its extension (`extension_ui_closed`). */
+  const removeExtensionDialog = useCallback((id: string) => {
+    setExtensionDialogs((queue) => removeExtensionUiRequest(queue, id));
+  }, []);
+
+  /** The event stream (re)connected; `pendingIds` are the requests the server still holds. */
+  const extensionUiConnected = useCallback((pendingIds: readonly string[] | undefined) => {
+    setWebCardsRevision((revision) => revision + 1);
+    if (pendingIds) {
+      // The server replays what it still holds right after this event.
+      const pending = new Set(pendingIds);
+      setExtensionDialogs((queue) => retainExtensionUiRequests(queue, pending));
+      setExtensionCustomUis((queue) => retainExtensionUiRequests(queue, pending));
+    }
+  }, []);
+
+  /** The session's runtime was replaced: its requests will never close here. */
+  const dropExtensionUiRequests = useCallback(() => {
+    setExtensionDialogs([]);
+    setExtensionCustomUis([]);
+    setWebCardFallbacks(new Set());
+  }, []);
+
+  /** Shows the statuses and widgets a session state carries (`[]` clears them). */
+  const applyExtensionDisplays = useCallback((state: ExtensionDisplayState | null | undefined) => {
+    if (state?.extensionStatuses !== undefined) setExtensionStatuses(state.extensionStatuses ?? []);
+    if (state?.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
+  }, []);
+
+  const sendExtensionCustomInput = useCallback(async (request: ExtensionUiCustomRequest, data: string) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, {
+        type: "extension_ui_input",
+        id: request.id,
+        data,
+      });
+    } catch (e) {
+      console.error("Failed to send extension custom UI input:", e);
+    }
+  }, [sessionIdRef]);
+
+  // A web card's `done(value)` or `cancel()` (ADR 0008): the server settles the claimed request.
+  const answerWebCard = useCallback(async (requestId: string, value: unknown) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "custom_ui_result", id: requestId, value });
+    } catch (e) {
+      console.error("Failed to send web card answer:", e);
+    }
+  }, [sessionIdRef]);
+
+  // A command card's `send(message)`: the server hands it to the extension's `onMessage`.
+  const messageWebCard = useCallback(async (requestId: string, message: unknown) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "custom_ui_message", id: requestId, message });
+    } catch (e) {
+      console.error("Failed to send web card message:", e);
+    }
+  }, [sessionIdRef]);
+
+  const fallBackWebCard = useCallback((requestId: string) => {
+    setWebCardFallbacks((previous) => previous.has(requestId) ? previous : new Set(previous).add(requestId));
+  }, []);
+
+  // The head of each queue is on screen; the rest wait behind it.
+  const extensionDialog = extensionDialogs[0] ?? null;
+  const waitingExtensionDialogCount = Math.max(0, extensionDialogs.length - 1);
+  // A request a tool call's web card answers stays off the panel queue unless its card gave
+  // up. A command's card takes the panel's place, or a right-panel tab.
+  const panelCustomUis = useMemo(
+    () => extensionCustomUis.filter((request) => !request.webCard || !("toolCallId" in request.webCard) || webCardFallbacks.has(request.id)),
+    [extensionCustomUis, webCardFallbacks],
+  );
+  const webCardWaits = useMemo(() => {
+    const waits = new Map<string, string>();
+    for (const request of extensionCustomUis) {
+      if (request.webCard && "toolCallId" in request.webCard && !webCardFallbacks.has(request.id)) {
+        waits.set(request.webCard.toolCallId, request.id);
+      }
+    }
+    return waits;
+  }, [extensionCustomUis, webCardFallbacks]);
+  // A long-lived one, a command's card placed in the panel (a game the agent plays in turn),
+  // opens in a right-panel tab beside the chat; the others wait on the person in the
+  // extension panel.
+  const waitingCustomUis = useMemo(() => panelCustomUis.filter((request) => !isPanelWebCardRequest(request)), [panelCustomUis]);
+  const longLivedCustomUis = useMemo(() => panelCustomUis.filter(isPanelWebCardRequest), [panelCustomUis]);
+
+  return {
+    /** Dialogs and custom UIs open in the page: while any is, the session's stream stays. */
+    openExtensionUiCount: extensionDialogs.length + extensionCustomUis.length,
+    extensionDialog,
+    waitingExtensionDialogCount,
+    waitingCustomUis,
+    longLivedCustomUis,
+    extensionStatuses,
+    extensionWidgets,
+    webCardWaits,
+    webCardFallbacks,
+    webCardsRevision,
+    handleExtensionUiRequest,
+    removeExtensionDialog,
+    extensionUiConnected,
+    dropExtensionUiRequests,
+    applyExtensionDisplays,
+    sendExtensionCustomInput,
+    answerWebCard,
+    messageWebCard,
+    fallBackWebCard,
+  };
+}
