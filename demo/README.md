@@ -47,8 +47,12 @@ differ from their originals:
 | `components/FileViewer.tsx`, `FileExplorer.tsx`, `MarkdownBody.tsx` | Load images, media and downloads from the static snapshot |
 | `lib/subagent-extension.ts`, `lib/terminal-manager.ts` | Types only; the originals are server code |
 
-To pick up UI changes from the main project, copy the updated files over and
-re-apply the changes above (search for `demo` / `@/mock` in those files).
+**The demo is frozen.** Its copies were last synced in November 2026 and no
+longer follow the main project, which has moved on since; the demo shows that
+version of the UI. Changes to the app do not need to be copied here.
+
+Should it ever be synced again: copy the updated files over and re-apply the
+changes above (search for `demo` / `@/mock` in those files).
 
 ## Isolation from Pi Web
 
