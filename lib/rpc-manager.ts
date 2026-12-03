@@ -1421,9 +1421,11 @@ export class AgentSessionWrapper {
     if (!writeUnflushedSession(manager, sessionFile)) return;
 
     // Pi delays the first flush until a user or assistant message exists.
-    // A leading shell command is neither, so mark this SDK manager as
-    // flushed after writing its own generated entries.
-    (manager as unknown as { flushed: boolean }).flushed = true;
+    // A leading shell command is neither. setSessionFile() reloads the file
+    // just written, after which pi appends to it instead of creating it; the
+    // leaf it sets, the last entry, is where it was: with no message yet the
+    // session has no branches.
+    manager.setSessionFile(sessionFile);
     cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
