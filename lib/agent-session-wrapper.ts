@@ -222,23 +222,47 @@ export const SESSION_SHUTDOWN_DEADLINE_MS = resolveSessionShutdownDeadlineMs();
 /** Bounds `set_model`'s offline provider refresh, as pi's model selector bounds its own. */
 const MODEL_REFRESH_TIMEOUT_MS = 15_000;
 
-const SESSION_REPLACEMENT_COMMAND_TYPES = new Set(["fork", "clone"]);
 // pi writes a session file at the first user message, so a session with no
 // conversation on disk has nothing to copy from yet.
 const UNSAVED_SESSION_FORK_ERROR =
   "This session has not been saved yet. Send a message before forking it.";
-const COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT = new Set([
-  "get_state",
-  "get_session_stats",
-  "get_last_assistant_text",
-  "get_tools",
-  "get_commands",
-  "get_argument_completions",
-  "extension_ui_response",
-  "extension_ui_input",
-  "custom_ui_result",
-  "custom_ui_message",
-]);
+
+/** What `send()` checks of a command before it runs it. A command not listed has none of these. */
+type CommandRule = {
+  /**
+   * Reads, or answers the page: allowed while a fork or clone copies the session, and not
+   * counted among the session commands that a copy waits out.
+   */
+  readOnly?: true;
+  /** Waits until the extensions are bound: their commands, completions and input hooks. */
+  waitsForExtensions?: true;
+  /** Carries images for the model, checked before anything else. */
+  carriesImages?: true;
+  /** Copies the session: refused while another session command runs. */
+  copiesSession?: true;
+};
+
+const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
+  prompt: { waitsForExtensions: true, carriesImages: true },
+  steer: { waitsForExtensions: true, carriesImages: true },
+  follow_up: { waitsForExtensions: true, carriesImages: true },
+  get_commands: { readOnly: true, waitsForExtensions: true },
+  get_argument_completions: { readOnly: true, waitsForExtensions: true },
+  get_state: { readOnly: true },
+  get_session_stats: { readOnly: true },
+  get_last_assistant_text: { readOnly: true },
+  get_tools: { readOnly: true },
+  extension_ui_response: { readOnly: true },
+  extension_ui_input: { readOnly: true },
+  custom_ui_result: { readOnly: true },
+  custom_ui_message: { readOnly: true },
+  fork: { copiesSession: true },
+  clone: { copiesSession: true },
+};
+
+function commandRule(type: string): CommandRule {
+  return Object.hasOwn(COMMAND_RULES, type) ? COMMAND_RULES[type] : {};
+}
 
 export interface RpcSessionStartOptions {
   toolNames?: string[];
@@ -1133,13 +1157,6 @@ export class AgentSessionWrapper {
     }
   }
 
-  private shouldWaitForExtensions(type: string): boolean {
-    return type === "prompt"
-      || type === "steer"
-      || type === "follow_up"
-      || type === "get_commands"
-      || type === "get_argument_completions";
-  }
 
   private async withFinalIdleReset<T>(operation: () => Promise<T>): Promise<T> {
     try {
@@ -1406,11 +1423,12 @@ export class AgentSessionWrapper {
       this.lastCommandType = typeof type === "string" ? type : null;
       this.lastCommandAt = Date.now();
     }
-    const allowedDuringReplacement = COMMANDS_ALLOWED_DURING_SESSION_REPLACEMENT.has(type);
+    const rule = commandRule(type);
+    const allowedDuringReplacement = rule.readOnly === true;
     if (this.sessionReplacement && !allowedDuringReplacement) {
       throw new Error("Session is being copied to a new session");
     }
-    if (SESSION_REPLACEMENT_COMMAND_TYPES.has(type) && this.activeMutatingCommands > 0) {
+    if (rule.copiesSession && this.activeMutatingCommands > 0) {
       throw new Error(`Cannot ${type} while another session command is running`);
     }
 
@@ -1429,13 +1447,13 @@ export class AgentSessionWrapper {
     try {
       // Status reconciliation must not postpone forced cleanup after Stop.
       if (type !== "get_state") this.resetIdleTimer();
-      if (this.shouldWaitForExtensions(type)) await this.waitForExtensionsBound();
+      if (rule.waitsForExtensions) await this.waitForExtensionsBound();
       else if (type === "get_state") await this.waitForStateRead();
       if (this.sessionReplacement && !allowedDuringReplacement) {
         throw new Error("Session is being copied to a new session");
       }
 
-      if (type === "prompt" || type === "steer" || type === "follow_up") {
+      if (rule.carriesImages) {
         const imageError = validateAgentImages(command.images);
         if (imageError) throw new Error(imageError);
       }
@@ -1450,206 +1468,8 @@ export class AgentSessionWrapper {
       }
 
       switch (type) {
-      case "prompt": {
-        // Serialize only admission. Once the preceding prompt has either
-        // passed or failed preflight, the SDK can atomically decide whether
-        // this submission starts a run or joins its streaming queue.
-        const releaseAdmission = await this.acquirePromptAdmission();
-        try {
-          // The composer's # session references (`[title](#session:uuid)`) expand
-          // here, once: the model, a parked prompt and the transcript all see the
-          // same expanded content (lib/session-reference.ts). Protected tokens
-          // (inside code or escaped) stay as text. After admission, so a prompt
-          // whose referenced file is still being read is never overtaken by one
-          // sent after it; inside the try, so a failed read releases admission.
-          const promptMessage = await expandSessionReferences(
-            command.message as string,
-            (id, maxChars) => resolveSessionReferenceForSend(
-              id,
-              {
-                openSessionManager,
-                // A cached path can outlive its file: opening it would quote an
-                // empty new session instead of saying the file is gone.
-                resolveSessionPath: async (id) => {
-                  const filePath = await resolveSessionPath(id);
-                  return filePath && existsSync(filePath) ? filePath : null;
-                },
-                // The block's tooltip reads this, so it matches the sidebar's own
-                // "last changed" for the same session.
-                modifiedAt: async (filePath) => statSync(filePath).mtime.toISOString(),
-              },
-              maxChars,
-            ),
-          );
-          // A steer or follow-up joins the run beside a `!` command, as pi's TUI
-          // queues it; only a prompt that would start a run waits for the command.
-          if (this.shellRunning && !(command.streamingBehavior && this.inner.isStreaming)) {
-            throw new Error("Cannot send a prompt while a shell command is running");
-          }
-          if (this.sideChat) this.nameSideChat(command.message);
-          const model = this.inner.model;
-          if (this.chatOnlyExtensionModel && !(model && this.inner.modelRuntime.getModel(model.provider, model.id))) {
-            throw chatOnlyExtensionModelError(this.chatOnlyExtensionModel.provider, this.chatOnlyExtensionModel.id);
-          }
-          this.ui.renewExtensionUiStop();
-          const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-          const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
-          let preflightAccepted = false;
-          let preflightSettled = false;
-          let promptSettled = false;
-          // A prompt parked behind compaction is answered with `{ queued: true }`:
-          // the message is not a sent one yet.
-          let parked = false;
-          let acceptPreflight!: () => void;
-          let rejectPreflight!: (error: unknown) => void;
-          const preflight = new Promise<void>((resolve, reject) => {
-            // Acceptance owes no completion: only a run does, and its agent_start says so.
-            // An extension command pi handles, or input an extension swallows, starts
-            // none, and a run the command starts itself may begin after this (#1345).
-            acceptPreflight = () => {
-              preflightAccepted = true;
-              if (preflightSettled) return;
-              preflightSettled = true;
-              resolve();
-            };
-            rejectPreflight = (error) => {
-              if (preflightSettled) return;
-              preflightSettled = true;
-              reject(error);
-            };
-          });
-          const finishPrompt = () => {
-            if (promptSettled) return;
-            promptSettled = true;
-            this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
-            this.resetIdleTimer();
-            this.notifyAgentRunCompleteIfIdle();
-            this.checkExtensionShutdown();
-          };
-
-          this.pendingPromptCount += 1;
-          promptCounted();
-          // A prompt that may start a run first connects the session's MCP servers and
-          // waits for the ones still connecting. The SDK runs before_agent_start before a
-          // run has an abort signal, so Stop is honoured here: it ends the wait, and the
-          // message is rejected unsent, which returns it to the composer. pi runs an
-          // extension command before anything else and starts no run for it: another
-          // extension's command skips this, and the built-in `/mcp`, which acts on the
-          // registered servers, registers them without waiting (`mcpPromptPreparation()`).
-          const mcpPreparation = this.mcpHost && !this.inner.isStreaming
-            ? mcpPromptPreparation(typeof command.message === "string" ? command.message : "", this.extensionCommandCandidates())
-            : "none";
-          if (this.mcpHost && mcpPreparation !== "none") {
-            const controller = new AbortController();
-            const waited = this.mcpHost.prepareForPrompt(controller.signal, { wait: mcpPreparation === "wait" })
-              .catch((error: unknown) => {
-                console.error("[pi-web] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
-              })
-              .then(() => {
-                if (!controller.signal.aborted) return;
-                finishPrompt();
-                throw new Error(MCP_WAIT_STOPPED_MESSAGE);
-              });
-            const wait = { controller, done: waited.then(() => undefined, () => undefined) };
-            this.mcpPromptWait = wait;
-            try {
-              await waited;
-            } finally {
-              if (this.mcpPromptWait === wait) this.mcpPromptWait = null;
-            }
-          }
-          // A new prompt, not one queued into a run: what an earlier run's Stop said is over.
-          // Not at acceptance: pi accepts a command that awaits a run of its own after that
-          // run settled, and the run's Stop must still keep its push and chime away.
-          if (!streamingBehavior) this.lastRunAborted = false;
-          // A long-lived custom() the command opens hands the prompt back: the POST is
-          // answered, the count released and prompt_done sent once, while pi's prompt()
-          // goes on waiting for the handler, which returns when that UI closes.
-          let released = false;
-          const releasePrompt = () => {
-            if (released || promptSettled) return;
-            released = true;
-            acceptPreflight();
-            finishPrompt();
-            if (!streamingBehavior) this.emit(this.promptDoneEvent());
-          };
-          const runPrompt = () => this.inner.prompt(promptMessage, {
-            ...(promptImages?.length ? { images: promptImages } : {}),
-            ...(streamingBehavior ? { streamingBehavior } : {}),
-            source: "rpc",
-            // Match pi's RPC contract: acknowledge only after synchronous prompt
-            // validation and extension preflight have accepted the submission.
-            // Every disposition (handled, queued, started) is an acceptance; a
-            // rejected prompt never calls this and rejects `prompt` instead.
-            preflightResult: (disposition) => {
-              if (disposition === "started") this.recordModelOnBranch();
-              acceptPreflight();
-            },
-          });
-          let prompt: Promise<void>;
-          try {
-            const command = this.extensionCommandForPrompt(promptMessage);
-            prompt = command
-              ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
-              : runPrompt();
-          } catch (error) {
-            finishPrompt();
-            throw error;
-          }
-
-          void prompt.then(async () => {
-            // Compatibility fallback if a future SDK resolves without invoking
-            // the internal callback. This waits for the run, but never acks early.
-            acceptPreflight();
-            const continuation = this.waitForCompactionContinuation();
-            if (continuation) await continuation;
-            finishPrompt();
-            if (!streamingBehavior && !released) this.emit(this.promptDoneEvent());
-          }, (error) => {
-            // pi's SDK refuses prompts while a manual compaction runs. Park the
-            // submission and flush it at compaction end (the TUI's
-            // compactionQueuedMessages). An extension command typed meanwhile
-            // still runs: the SDK executes commands before it refuses. The parked
-            // prompt keeps this admission's count outstanding until it settles,
-            // so the wrapper cannot idle out from under it.
-            if (!preflightAccepted && isCompactionInProgressError(error)) {
-              this.parkDuringCompaction({
-                message: promptMessage,
-                images: promptImages,
-                streamingBehavior,
-                settle: finishPrompt,
-              });
-              parked = true;
-              acceptPreflight();
-              // The refusal can land after that compaction's end already flushed.
-              if (!this.inner.isCompacting) this.flushParkedPrompts();
-              return;
-            }
-            rejectPreflight(error);
-            finishPrompt();
-            invalidateSessionListCache();
-            // A preflight rejection is returned by the POST itself. Only an
-            // unexpected failure after acceptance needs the asynchronous event.
-            if (preflightAccepted) {
-              this.emitPiWeb({
-                type: "prompt_error",
-                errorMessage: error instanceof Error ? error.message : String(error),
-              });
-              if (!streamingBehavior && !released) this.emit(this.promptDoneEvent());
-            }
-          }).catch((error) => {
-            console.error(
-              "[pi-web] prompt completion handler failed:",
-              error instanceof Error ? error.message : error,
-            );
-          });
-
-          await preflight;
-          return parked ? { queued: true } : null;
-        } finally {
-          releaseAdmission();
-        }
-      }
+      case "prompt":
+        return this.runPrompt(command, promptCounted);
 
       case "abort": {
         this.forceShutdownOnIdle = true;
@@ -1682,43 +1502,8 @@ export class AgentSessionWrapper {
         }
       }
 
-      case "get_state": {
-        const model = this.inner.model;
-        const contextUsage = this.inner.getContextUsage();
-        return {
-          sessionId: this.inner.sessionId,
-          sessionFile: this.inner.sessionFile ?? "",
-          isStreaming: this.inner.isStreaming,
-          isPromptRunning: this.pendingPromptCount > 0,
-          isBashRunning: this.shellRunning,
-          isCompacting: this.inner.isCompacting,
-          autoCompactionEnabled: this.inner.autoCompactionEnabled,
-          autoRetryEnabled: this.inner.autoRetryEnabled,
-          model: model ? { id: model.id, provider: model.provider } : undefined,
-          messageCount: 0,
-          pendingMessageCount: this.inner.pendingMessageCount,
-          queuedMessages: this.mergedQueuedMessages(),
-          contextUsage: contextUsage
-            ? { percent: contextUsage.percent, contextWindow: contextUsage.contextWindow, tokens: contextUsage.tokens }
-            : null,
-          // Computed from the live entries on every read, like `GET /api/sessions/[id]`
-          // does for a snapshot: the SDK's stats carry no active time, and a panel that
-          // kept a snapshot while messages streamed in showed the pre-gap value for the
-          // rest of the run, however long it lasted (#1334).
-          totalActiveMs: computeLiveSessionTotalActiveMs(this.inner.sessionManager),
-          // An exact prompt is projected onto each run by the inline extension. Every other
-          // session reports `agent.state.systemPrompt`, which replays the transcript: that is
-          // what the model actually saw, including sections a `before_agent_start` handler
-          // changed for the run. It stays empty until the first run persists a system message,
-          // so a session that has not sent anything yet falls back to the session getter, which
-          // renders the prompt from the current options. The getter alone would drop those
-          // per-run changes again once the run ends.
-          systemPrompt: this.exactSystemPrompt?.() ?? (this.inner.agent.state?.systemPrompt || this.inner.systemPrompt || ""),
-          thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
-          extensionStatuses: this.ui.getExtensionStatuses(),
-          extensionWidgets: this.ui.getExtensionWidgets(),
-        };
-      }
+      case "get_state":
+        return this.runGetState();
 
       case "set_model": {
         const { provider, modelId } = command as { provider: string; modelId: string };
@@ -1749,128 +1534,14 @@ export class AgentSessionWrapper {
         return { id: model.id, provider: model.provider };
       }
 
-      case "fork": {
-        if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
-        }
-        this.refuseForkOfSideChat();
-        const entryId = command.entryId as string;
-        // pi's fork asks `session_before_fork` handlers first: one may cancel it, or
-        // ask (a dialog in the page) whether to restore the code to that point. Not
-        // under the copy's lock below: a dialog waits on the user, and Stop or a steer
-        // for a running source must still go through meanwhile.
-        if (this.inner.sessionManager.getEntry(entryId) && await this.forkCancelledByExtension(entryId, "before")) {
-          return { cancelled: true };
-        }
-        if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
-        }
-        // Forking copies finished entries from disk into a new file and never
-        // touches this AgentSession, so a running source keeps its run. Only an
-        // idle source is shut down, because the browser moves to the child.
-        const keepSource = this.isSessionRunningForReplacement();
-        return this.withSessionReplacement("fork", async () => {
-          const sessionManager = this.inner.sessionManager;
-          const currentSessionFile = this.inner.sessionFile;
+      case "fork":
+        return this.runFork(command);
 
-          if (!sessionManager.isPersisted()) return { cancelled: true };
-          if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
+      case "fork_branch":
+        return this.runForkBranch(command);
 
-          const entry = sessionManager.getEntry(entryId);
-          if (!entry) throw new Error("Invalid entry ID for forking");
-
-          // Beside the source, as the sidebar's Fork (`lib/session-fork.ts`).
-          const sessionDir = dirname(currentSessionFile);
-          let newSessionFile: string;
-          let forkedManager: SessionManager;
-
-          if (!entry.parentId) {
-            // Fork before the first message: create an empty session linked to this one
-            forkedManager = SessionManager.create(sessionManager.getCwd(), sessionDir, {
-              parentSession: currentSessionFile,
-            });
-            newSessionFile = forkedManager.getSessionFile() as string;
-          } else {
-            // Fork after some history: copy path up to (but not including) the fork point
-            if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
-            forkedManager = SessionManager.open(currentSessionFile, sessionDir);
-            const forkedPath = forkedManager.createBranchedSession(entry.parentId);
-            if (!forkedPath) throw new Error("Failed to create forked session");
-            newSessionFile = forkedPath;
-          }
-
-          if (!existsSync(newSessionFile) && !writeUnflushedSession(forkedManager, newSessionFile)) {
-            throw new Error("Forked session is missing a session header");
-          }
-
-          const newSessionId = forkedManager.getSessionId();
-          cacheSessionPath(newSessionId, newSessionFile);
-          invalidateSessionListCache();
-          if (!keepSource) await this.shutdownAfterSessionReplacement("fork");
-          return { cancelled: false, newSessionId };
-        });
-      }
-
-      case "fork_branch": {
-        if (this.shellRunning) {
-          throw new Error("Cannot fork while a shell command is running");
-        }
-        this.refuseForkOfSideChat();
-        const entryId = command.entryId as string;
-        const sessionManager = this.inner.sessionManager;
-        const currentSessionFile = this.inner.sessionFile;
-        if (!sessionManager.isPersisted()) return { cancelled: true };
-        if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-        if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
-        if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
-
-        const sessionDir = dirname(currentSessionFile);
-        const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-        const forkedPath = sourceManager.createBranchedSession(entryId);
-        if (!forkedPath) throw new Error("Failed to create forked session");
-
-        const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
-        cacheSessionPath(newSessionId, forkedPath);
-        invalidateSessionListCache();
-        return { cancelled: false, newSessionId };
-      }
-
-      case "clone": {
-        if (this.isSessionRunningForReplacement()) {
-          throw new Error("Cannot clone while the session is running");
-        }
-        this.refuseForkOfSideChat();
-        const sessionManager = this.inner.sessionManager;
-        const currentSessionFile = this.inner.sessionFile;
-        const leafId = typeof command.leafId === "string" ? command.leafId : sessionManager.getLeafId();
-        const branchHasAssistant = leafId && sessionManager.getBranch(leafId).some(
-          (entry) => entry.type === "message" && entry.message.role === "assistant",
-        );
-
-        if (!sessionManager.isPersisted() || !leafId || !branchHasAssistant) return { cancelled: true };
-        if (!currentSessionFile || !existsSync(currentSessionFile)) return { cancelled: true };
-
-        // pi's /clone asks the fork's handlers too, at the leaf (`position: "at"`), and
-        // likewise outside the copy's lock. `byExtension` tells the composer this refusal
-        // from the one above, which it reports as an empty or unsaved session.
-        if (await this.forkCancelledByExtension(leafId, "at")) return { cancelled: true, byExtension: true };
-        if (this.isSessionRunningForReplacement()) {
-          throw new Error("Cannot clone while the session is running");
-        }
-
-        return this.withSessionReplacement("clone", async () => {
-          const sessionDir = dirname(currentSessionFile);
-          const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
-          const clonedPath = sourceManager.createBranchedSession(leafId);
-          if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
-
-          const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
-          cacheSessionPath(newSessionId, clonedPath);
-          invalidateSessionListCache();
-          await this.shutdownAfterSessionReplacement("clone");
-          return { cancelled: false, newSessionId };
-        });
-      }
+      case "clone":
+        return this.runClone(command);
 
       case "navigate_tree": {
         if (this.shellRunning) {
@@ -2024,32 +1695,8 @@ export class AgentSessionWrapper {
         return null;
       }
 
-      case "reload": {
-        // A reload invalidates the extension ctx the running turn still holds,
-        // and the turn dies at its next extension hook (#1172). pi refuses too.
-        if (this.isSessionRunningForReplacement()) {
-          throw new Error("Wait for the current response to finish before reloading.");
-        }
-        this.ui.renewExtensionUiStop();
-        const activeToolNames = this.inner.getActiveToolNames();
-        await this.waitForExtensionsBound();
-        this.ui.extensionStatuses.clear();
-        this.ui.resetExtensionWidgetsForReload();
-        this.syncProjectTrust();
-        await this.inner.reload();
-        this.reportReloadIssues();
-        // pi rebuilds from the tools active before, then extensions adjust them as they start
-        // again; carry that result so a tool one switched off during reload stays off.
-        this.setActiveToolSelection(activeToolNames);
-        this.ui.rememberCwdWebCards();
-        if (typeof this.inner.bindExtensions !== "function") {
-          this.inner.extensionRunner.setUIContext?.(this.ui.createExtensionUiContext(), EXTENSION_MODE);
-        }
-        invalidateModelsCache();
-        // /reload is how an edited extension is picked up; the provider lists' runtime follows.
-        invalidateModelRuntimeWithExtensions();
-        return { success: true };
-      }
+      case "reload":
+        return this.runReload();
 
       case "abort_compaction": {
         this.inner.abortCompaction();
@@ -2081,58 +1728,8 @@ export class AgentSessionWrapper {
         return null;
       }
 
-      case "bash": {
-        // Beside a run it may go, as in pi's TUI: pi holds its result until the run
-        // ends (recordBashResult), so a tool call never loses its result's place.
-        // A prompt on its way to a run (arrived, admitted, not streaming yet), or a
-        // compaction, still refuses it.
-        if ((this.pendingPromptCount + this.arrivingPromptCount > 0 && !this.inner.isStreaming) || this.inner.isCompacting || this.shellRunning) {
-          throw new Error("Cannot run a shell command while the session is busy");
-        }
-        const bashCommand = command.command as string;
-        const excludeFromContext = command.excludeFromContext === true;
-        // pi counts a command as running only once executeBash starts; the hook comes first.
-        this.userBashPending = true;
-        const liveOutput = this.createBashOutputSnapshots(bashCommand);
-        try {
-          // pi's TUI and RPC mode ask `user_bash` handlers first: one may run the
-          // command itself (a sandbox, a remote host) or hand over how to. A handler
-          // that throws has been reported by the runner and runs nothing, as there.
-          const hooked = await this.inner.extensionRunner.emitUserBash?.({
-            type: "user_bash",
-            command: bashCommand,
-            excludeFromContext,
-            cwd: this.inner.sessionManager.getCwd(),
-          }).catch((error: unknown) => {
-            // The runner's extension_error is the notice, as pi's TUI shows it once.
-            throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: EXTENSION_REPORTED_CODE });
-          });
-          let result;
-          if (hooked?.result) {
-            this.inner.recordBashResult?.(bashCommand, hooked.result, { excludeFromContext });
-            result = hooked.result;
-          } else {
-            result = await this.inner.executeBash(bashCommand, liveOutput.onChunk, {
-              excludeFromContext,
-              // An extension's operations get what pi gives them: no `env` (its
-              // executor's own, a sandbox's). Wrapping them would hand the host's
-              // environment and agent bin directory into that sandbox.
-              operations: hooked?.operations ?? createProjectCommandBashOperations({
-                shellPath: this.inner.settingsManager.getShellPath(),
-              }),
-            });
-          }
-          this.persistBashOnlySession();
-          return result;
-        } finally {
-          this.userBashPending = false;
-          liveOutput.stop();
-          // A run that ended while the command went on reports its end now (isRunning() held it).
-          this.notifyAgentRunCompleteIfIdle();
-          this.resetIdleTimer();
-          invalidateSessionListCache();
-        }
-      }
+      case "bash":
+        return this.runBash(command);
 
       case "abort_bash": {
         this.forceShutdownOnIdle = true;
@@ -2149,6 +1746,455 @@ export class AgentSessionWrapper {
       promptCounted();
       if (tracksMutation) this.activeMutatingCommands = Math.max(0, this.activeMutatingCommands - 1);
       this.checkExtensionShutdown();
+    }
+  }
+
+  /** `prompt`: admits the submission, expands its session references, parks it behind a manual compaction, and either starts a run or joins the one streaming. */
+  private async runPrompt(command: Record<string, unknown>, promptCounted: () => void): Promise<unknown> {
+    // Serialize only admission. Once the preceding prompt has either
+    // passed or failed preflight, the SDK can atomically decide whether
+    // this submission starts a run or joins its streaming queue.
+    const releaseAdmission = await this.acquirePromptAdmission();
+    try {
+      // The composer's # session references (`[title](#session:uuid)`) expand
+      // here, once: the model, a parked prompt and the transcript all see the
+      // same expanded content (lib/session-reference.ts). Protected tokens
+      // (inside code or escaped) stay as text. After admission, so a prompt
+      // whose referenced file is still being read is never overtaken by one
+      // sent after it; inside the try, so a failed read releases admission.
+      const promptMessage = await expandSessionReferences(
+        command.message as string,
+        (id, maxChars) => resolveSessionReferenceForSend(
+          id,
+          {
+            openSessionManager,
+            // A cached path can outlive its file: opening it would quote an
+            // empty new session instead of saying the file is gone.
+            resolveSessionPath: async (id) => {
+              const filePath = await resolveSessionPath(id);
+              return filePath && existsSync(filePath) ? filePath : null;
+            },
+            // The block's tooltip reads this, so it matches the sidebar's own
+            // "last changed" for the same session.
+            modifiedAt: async (filePath) => statSync(filePath).mtime.toISOString(),
+          },
+          maxChars,
+        ),
+      );
+      // A steer or follow-up joins the run beside a `!` command, as pi's TUI
+      // queues it; only a prompt that would start a run waits for the command.
+      if (this.shellRunning && !(command.streamingBehavior && this.inner.isStreaming)) {
+        throw new Error("Cannot send a prompt while a shell command is running");
+      }
+      if (this.sideChat) this.nameSideChat(command.message);
+      const model = this.inner.model;
+      if (this.chatOnlyExtensionModel && !(model && this.inner.modelRuntime.getModel(model.provider, model.id))) {
+        throw chatOnlyExtensionModelError(this.chatOnlyExtensionModel.provider, this.chatOnlyExtensionModel.id);
+      }
+      this.ui.renewExtensionUiStop();
+      const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
+      const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
+      let preflightAccepted = false;
+      let preflightSettled = false;
+      let promptSettled = false;
+      // A prompt parked behind compaction is answered with `{ queued: true }`:
+      // the message is not a sent one yet.
+      let parked = false;
+      let acceptPreflight!: () => void;
+      let rejectPreflight!: (error: unknown) => void;
+      const preflight = new Promise<void>((resolve, reject) => {
+        // Acceptance owes no completion: only a run does, and its agent_start says so.
+        // An extension command pi handles, or input an extension swallows, starts
+        // none, and a run the command starts itself may begin after this (#1345).
+        acceptPreflight = () => {
+          preflightAccepted = true;
+          if (preflightSettled) return;
+          preflightSettled = true;
+          resolve();
+        };
+        rejectPreflight = (error) => {
+          if (preflightSettled) return;
+          preflightSettled = true;
+          reject(error);
+        };
+      });
+      const finishPrompt = () => {
+        if (promptSettled) return;
+        promptSettled = true;
+        this.pendingPromptCount = Math.max(0, this.pendingPromptCount - 1);
+        this.resetIdleTimer();
+        this.notifyAgentRunCompleteIfIdle();
+        this.checkExtensionShutdown();
+      };
+
+      this.pendingPromptCount += 1;
+      promptCounted();
+      // A prompt that may start a run first connects the session's MCP servers and
+      // waits for the ones still connecting. The SDK runs before_agent_start before a
+      // run has an abort signal, so Stop is honoured here: it ends the wait, and the
+      // message is rejected unsent, which returns it to the composer. pi runs an
+      // extension command before anything else and starts no run for it: another
+      // extension's command skips this, and the built-in `/mcp`, which acts on the
+      // registered servers, registers them without waiting (`mcpPromptPreparation()`).
+      const mcpPreparation = this.mcpHost && !this.inner.isStreaming
+        ? mcpPromptPreparation(typeof command.message === "string" ? command.message : "", this.extensionCommandCandidates())
+        : "none";
+      if (this.mcpHost && mcpPreparation !== "none") {
+        const controller = new AbortController();
+        const waited = this.mcpHost.prepareForPrompt(controller.signal, { wait: mcpPreparation === "wait" })
+          .catch((error: unknown) => {
+            console.error("[pi-web] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
+          })
+          .then(() => {
+            if (!controller.signal.aborted) return;
+            finishPrompt();
+            throw new Error(MCP_WAIT_STOPPED_MESSAGE);
+          });
+        const wait = { controller, done: waited.then(() => undefined, () => undefined) };
+        this.mcpPromptWait = wait;
+        try {
+          await waited;
+        } finally {
+          if (this.mcpPromptWait === wait) this.mcpPromptWait = null;
+        }
+      }
+      // A new prompt, not one queued into a run: what an earlier run's Stop said is over.
+      // Not at acceptance: pi accepts a command that awaits a run of its own after that
+      // run settled, and the run's Stop must still keep its push and chime away.
+      if (!streamingBehavior) this.lastRunAborted = false;
+      // A long-lived custom() the command opens hands the prompt back: the POST is
+      // answered, the count released and prompt_done sent once, while pi's prompt()
+      // goes on waiting for the handler, which returns when that UI closes.
+      let released = false;
+      const releasePrompt = () => {
+        if (released || promptSettled) return;
+        released = true;
+        acceptPreflight();
+        finishPrompt();
+        if (!streamingBehavior) this.emit(this.promptDoneEvent());
+      };
+      const runPrompt = () => this.inner.prompt(promptMessage, {
+        ...(promptImages?.length ? { images: promptImages } : {}),
+        ...(streamingBehavior ? { streamingBehavior } : {}),
+        source: "rpc",
+        // Match pi's RPC contract: acknowledge only after synchronous prompt
+        // validation and extension preflight have accepted the submission.
+        // Every disposition (handled, queued, started) is an acceptance; a
+        // rejected prompt never calls this and rejects `prompt` instead.
+        preflightResult: (disposition) => {
+          if (disposition === "started") this.recordModelOnBranch();
+          acceptPreflight();
+        },
+      });
+      let prompt: Promise<void>;
+      try {
+        const command = this.extensionCommandForPrompt(promptMessage);
+        prompt = command
+          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
+          : runPrompt();
+      } catch (error) {
+        finishPrompt();
+        throw error;
+      }
+
+      void prompt.then(async () => {
+        // Compatibility fallback if a future SDK resolves without invoking
+        // the internal callback. This waits for the run, but never acks early.
+        acceptPreflight();
+        const continuation = this.waitForCompactionContinuation();
+        if (continuation) await continuation;
+        finishPrompt();
+        if (!streamingBehavior && !released) this.emit(this.promptDoneEvent());
+      }, (error) => {
+        // pi's SDK refuses prompts while a manual compaction runs. Park the
+        // submission and flush it at compaction end (the TUI's
+        // compactionQueuedMessages). An extension command typed meanwhile
+        // still runs: the SDK executes commands before it refuses. The parked
+        // prompt keeps this admission's count outstanding until it settles,
+        // so the wrapper cannot idle out from under it.
+        if (!preflightAccepted && isCompactionInProgressError(error)) {
+          this.parkDuringCompaction({
+            message: promptMessage,
+            images: promptImages,
+            streamingBehavior,
+            settle: finishPrompt,
+          });
+          parked = true;
+          acceptPreflight();
+          // The refusal can land after that compaction's end already flushed.
+          if (!this.inner.isCompacting) this.flushParkedPrompts();
+          return;
+        }
+        rejectPreflight(error);
+        finishPrompt();
+        invalidateSessionListCache();
+        // A preflight rejection is returned by the POST itself. Only an
+        // unexpected failure after acceptance needs the asynchronous event.
+        if (preflightAccepted) {
+          this.emitPiWeb({
+            type: "prompt_error",
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+          if (!streamingBehavior && !released) this.emit(this.promptDoneEvent());
+        }
+      }).catch((error) => {
+        console.error(
+          "[pi-web] prompt completion handler failed:",
+          error instanceof Error ? error.message : error,
+        );
+      });
+
+      await preflight;
+      return parked ? { queued: true } : null;
+    } finally {
+      releaseAdmission();
+    }
+  }
+
+  /** `get_state`: the session's state for the page. */
+  private async runGetState(): Promise<unknown> {
+    const model = this.inner.model;
+    const contextUsage = this.inner.getContextUsage();
+    return {
+      sessionId: this.inner.sessionId,
+      sessionFile: this.inner.sessionFile ?? "",
+      isStreaming: this.inner.isStreaming,
+      isPromptRunning: this.pendingPromptCount > 0,
+      isBashRunning: this.shellRunning,
+      isCompacting: this.inner.isCompacting,
+      autoCompactionEnabled: this.inner.autoCompactionEnabled,
+      autoRetryEnabled: this.inner.autoRetryEnabled,
+      model: model ? { id: model.id, provider: model.provider } : undefined,
+      messageCount: 0,
+      pendingMessageCount: this.inner.pendingMessageCount,
+      queuedMessages: this.mergedQueuedMessages(),
+      contextUsage: contextUsage
+        ? { percent: contextUsage.percent, contextWindow: contextUsage.contextWindow, tokens: contextUsage.tokens }
+        : null,
+      // Computed from the live entries on every read, like `GET /api/sessions/[id]`
+      // does for a snapshot: the SDK's stats carry no active time, and a panel that
+      // kept a snapshot while messages streamed in showed the pre-gap value for the
+      // rest of the run, however long it lasted (#1334).
+      totalActiveMs: computeLiveSessionTotalActiveMs(this.inner.sessionManager),
+      // An exact prompt is projected onto each run by the inline extension. Every other
+      // session reports `agent.state.systemPrompt`, which replays the transcript: that is
+      // what the model actually saw, including sections a `before_agent_start` handler
+      // changed for the run. It stays empty until the first run persists a system message,
+      // so a session that has not sent anything yet falls back to the session getter, which
+      // renders the prompt from the current options. The getter alone would drop those
+      // per-run changes again once the run ends.
+      systemPrompt: this.exactSystemPrompt?.() ?? (this.inner.agent.state?.systemPrompt || this.inner.systemPrompt || ""),
+      thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
+      extensionStatuses: this.ui.getExtensionStatuses(),
+      extensionWidgets: this.ui.getExtensionWidgets(),
+    };
+  }
+
+  /** `fork` (a user message's New session): copies the branch up to that message into a new session. */
+  private async runFork(command: Record<string, unknown>): Promise<unknown> {
+    if (this.shellRunning) {
+      throw new Error("Cannot fork while a shell command is running");
+    }
+    this.refuseForkOfSideChat();
+    const entryId = command.entryId as string;
+    // pi's fork asks `session_before_fork` handlers first: one may cancel it, or
+    // ask (a dialog in the page) whether to restore the code to that point. Not
+    // under the copy's lock below: a dialog waits on the user, and Stop or a steer
+    // for a running source must still go through meanwhile.
+    if (this.inner.sessionManager.getEntry(entryId) && await this.forkCancelledByExtension(entryId, "before")) {
+      return { cancelled: true };
+    }
+    if (this.shellRunning) {
+      throw new Error("Cannot fork while a shell command is running");
+    }
+    // Forking copies finished entries from disk into a new file and never
+    // touches this AgentSession, so a running source keeps its run. Only an
+    // idle source is shut down, because the browser moves to the child.
+    const keepSource = this.isSessionRunningForReplacement();
+    return this.withSessionReplacement("fork", async () => {
+      const sessionManager = this.inner.sessionManager;
+      const currentSessionFile = this.inner.sessionFile;
+
+      if (!sessionManager.isPersisted()) return { cancelled: true };
+      if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
+
+      const entry = sessionManager.getEntry(entryId);
+      if (!entry) throw new Error("Invalid entry ID for forking");
+
+      // Beside the source, as the sidebar's Fork (`lib/session-fork.ts`).
+      const sessionDir = dirname(currentSessionFile);
+      let newSessionFile: string;
+      let forkedManager: SessionManager;
+
+      if (!entry.parentId) {
+        // Fork before the first message: create an empty session linked to this one
+        forkedManager = SessionManager.create(sessionManager.getCwd(), sessionDir, {
+          parentSession: currentSessionFile,
+        });
+        newSessionFile = forkedManager.getSessionFile() as string;
+      } else {
+        // Fork after some history: copy path up to (but not including) the fork point
+        if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+        forkedManager = SessionManager.open(currentSessionFile, sessionDir);
+        const forkedPath = forkedManager.createBranchedSession(entry.parentId);
+        if (!forkedPath) throw new Error("Failed to create forked session");
+        newSessionFile = forkedPath;
+      }
+
+      if (!existsSync(newSessionFile) && !writeUnflushedSession(forkedManager, newSessionFile)) {
+        throw new Error("Forked session is missing a session header");
+      }
+
+      const newSessionId = forkedManager.getSessionId();
+      cacheSessionPath(newSessionId, newSessionFile);
+      invalidateSessionListCache();
+      if (!keepSource) await this.shutdownAfterSessionReplacement("fork");
+      return { cancelled: false, newSessionId };
+    });
+  }
+
+  /** `fork_branch`: copies the branch up to an entry into a new session, leaving this one as it is. */
+  private async runForkBranch(command: Record<string, unknown>): Promise<unknown> {
+    if (this.shellRunning) {
+      throw new Error("Cannot fork while a shell command is running");
+    }
+    this.refuseForkOfSideChat();
+    const entryId = command.entryId as string;
+    const sessionManager = this.inner.sessionManager;
+    const currentSessionFile = this.inner.sessionFile;
+    if (!sessionManager.isPersisted()) return { cancelled: true };
+    if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
+    if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
+    if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+
+    const sessionDir = dirname(currentSessionFile);
+    const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
+    const forkedPath = sourceManager.createBranchedSession(entryId);
+    if (!forkedPath) throw new Error("Failed to create forked session");
+
+    const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
+    cacheSessionPath(newSessionId, forkedPath);
+    invalidateSessionListCache();
+    return { cancelled: false, newSessionId };
+  }
+
+  /** `clone` (`/clone`): copies the current branch into a new session and leaves this one. */
+  private async runClone(command: Record<string, unknown>): Promise<unknown> {
+    if (this.isSessionRunningForReplacement()) {
+      throw new Error("Cannot clone while the session is running");
+    }
+    this.refuseForkOfSideChat();
+    const sessionManager = this.inner.sessionManager;
+    const currentSessionFile = this.inner.sessionFile;
+    const leafId = typeof command.leafId === "string" ? command.leafId : sessionManager.getLeafId();
+    const branchHasAssistant = leafId && sessionManager.getBranch(leafId).some(
+      (entry) => entry.type === "message" && entry.message.role === "assistant",
+    );
+
+    if (!sessionManager.isPersisted() || !leafId || !branchHasAssistant) return { cancelled: true };
+    if (!currentSessionFile || !existsSync(currentSessionFile)) return { cancelled: true };
+
+    // pi's /clone asks the fork's handlers too, at the leaf (`position: "at"`), and
+    // likewise outside the copy's lock. `byExtension` tells the composer this refusal
+    // from the one above, which it reports as an empty or unsaved session.
+    if (await this.forkCancelledByExtension(leafId, "at")) return { cancelled: true, byExtension: true };
+    if (this.isSessionRunningForReplacement()) {
+      throw new Error("Cannot clone while the session is running");
+    }
+
+    return this.withSessionReplacement("clone", async () => {
+      const sessionDir = dirname(currentSessionFile);
+      const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
+      const clonedPath = sourceManager.createBranchedSession(leafId);
+      if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
+
+      const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
+      cacheSessionPath(newSessionId, clonedPath);
+      invalidateSessionListCache();
+      await this.shutdownAfterSessionReplacement("clone");
+      return { cancelled: false, newSessionId };
+    });
+  }
+
+  /** `reload` (`/reload`): reloads the session's resources and extensions. */
+  private async runReload(): Promise<unknown> {
+    // A reload invalidates the extension ctx the running turn still holds,
+    // and the turn dies at its next extension hook (#1172). pi refuses too.
+    if (this.isSessionRunningForReplacement()) {
+      throw new Error("Wait for the current response to finish before reloading.");
+    }
+    this.ui.renewExtensionUiStop();
+    const activeToolNames = this.inner.getActiveToolNames();
+    await this.waitForExtensionsBound();
+    this.ui.extensionStatuses.clear();
+    this.ui.resetExtensionWidgetsForReload();
+    this.syncProjectTrust();
+    await this.inner.reload();
+    this.reportReloadIssues();
+    // pi rebuilds from the tools active before, then extensions adjust them as they start
+    // again; carry that result so a tool one switched off during reload stays off.
+    this.setActiveToolSelection(activeToolNames);
+    this.ui.rememberCwdWebCards();
+    if (typeof this.inner.bindExtensions !== "function") {
+      this.inner.extensionRunner.setUIContext?.(this.ui.createExtensionUiContext(), EXTENSION_MODE);
+    }
+    invalidateModelsCache();
+    // /reload is how an edited extension is picked up; the provider lists' runtime follows.
+    invalidateModelRuntimeWithExtensions();
+    return { success: true };
+  }
+
+  /** `bash` (a `!` command): runs it beside a run as pi's TUI does, holding its result until the run ends. */
+  private async runBash(command: Record<string, unknown>): Promise<unknown> {
+    // Beside a run it may go, as in pi's TUI: pi holds its result until the run
+    // ends (recordBashResult), so a tool call never loses its result's place.
+    // A prompt on its way to a run (arrived, admitted, not streaming yet), or a
+    // compaction, still refuses it.
+    if ((this.pendingPromptCount + this.arrivingPromptCount > 0 && !this.inner.isStreaming) || this.inner.isCompacting || this.shellRunning) {
+      throw new Error("Cannot run a shell command while the session is busy");
+    }
+    const bashCommand = command.command as string;
+    const excludeFromContext = command.excludeFromContext === true;
+    // pi counts a command as running only once executeBash starts; the hook comes first.
+    this.userBashPending = true;
+    const liveOutput = this.createBashOutputSnapshots(bashCommand);
+    try {
+      // pi's TUI and RPC mode ask `user_bash` handlers first: one may run the
+      // command itself (a sandbox, a remote host) or hand over how to. A handler
+      // that throws has been reported by the runner and runs nothing, as there.
+      const hooked = await this.inner.extensionRunner.emitUserBash?.({
+        type: "user_bash",
+        command: bashCommand,
+        excludeFromContext,
+        cwd: this.inner.sessionManager.getCwd(),
+      }).catch((error: unknown) => {
+        // The runner's extension_error is the notice, as pi's TUI shows it once.
+        throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: EXTENSION_REPORTED_CODE });
+      });
+      let result;
+      if (hooked?.result) {
+        this.inner.recordBashResult?.(bashCommand, hooked.result, { excludeFromContext });
+        result = hooked.result;
+      } else {
+        result = await this.inner.executeBash(bashCommand, liveOutput.onChunk, {
+          excludeFromContext,
+          // An extension's operations get what pi gives them: no `env` (its
+          // executor's own, a sandbox's). Wrapping them would hand the host's
+          // environment and agent bin directory into that sandbox.
+          operations: hooked?.operations ?? createProjectCommandBashOperations({
+            shellPath: this.inner.settingsManager.getShellPath(),
+          }),
+        });
+      }
+      this.persistBashOnlySession();
+      return result;
+    } finally {
+      this.userBashPending = false;
+      liveOutput.stop();
+      // A run that ended while the command went on reports its end now (isRunning() held it).
+      this.notifyAgentRunCompleteIfIdle();
+      this.resetIdleTimer();
+      invalidateSessionListCache();
     }
   }
 
