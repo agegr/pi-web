@@ -26,22 +26,11 @@
   color: var(--text);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10);
   font-size: 12px;
-  animation: sidebar-menu-in 0.12s ease-out;
+  animation: motion-open-down var(--motion-open) var(--motion-ease);
 }
 
 .sidebar-menu:focus {
   outline: none;
-}
-
-@keyframes sidebar-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .sidebar-menu-item {
@@ -627,6 +616,11 @@ html[data-keyboard-open] .sidebar-sheet {
 .sidebar-toast-message-tail {
   flex: none;
   white-space: pre;
+}
+
+/* No box of its own unless a toast wraps (the files' toast, sidebar.css). */
+.sidebar-toast-buttons {
+  display: contents;
 }
 
 .sidebar-toast-action {

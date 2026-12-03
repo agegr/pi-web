@@ -10,6 +10,8 @@
  * quietly drops a subtree is an argument the user never sees.
  */
 
+import { shortenPath } from "./display-path";
+
 export interface ToolField {
   key: string;
   value: string;
@@ -84,6 +86,9 @@ function nestedText(value: unknown): string | null {
  * its first object argument (an `ask_user_question` call's `questions[]`)
  * instead of `[object Object]`.
  */
+/** pi's built-in tools whose cards show their path through `shortenPath()`. */
+const HOME_SHORTENED_TOOLS = new Set(["read", "edit", "write", "ls"]);
+
 export function toolInputPreview(input: unknown, resultPatchPath: string | null = null, toolName?: string): string {
   if (!input || typeof input !== "object" || Array.isArray(input)) return "";
   const record = input as Record<string, unknown>;
@@ -100,7 +105,8 @@ export function toolInputPreview(input: unknown, resultPatchPath: string | null 
   for (const key of ["command", "path", "file_path"]) {
     // An argv-style command reads as the command line it is.
     const text = firstRankText(record[key], key === "command" ? " " : ", ");
-    if (text !== null) return clip(text);
+    // pi's own read, edit, write and ls cards show the home folder as `~`.
+    if (text !== null) return clip(key !== "command" && toolName && HOME_SHORTENED_TOOLS.has(toolName) ? shortenPath(text) : text);
   }
   if (resultPatchPath) return clip(resultPatchPath);
   for (const key of ["pattern", "query"]) {

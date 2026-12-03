@@ -50,7 +50,7 @@ export async function checkFilePanel(page, filePath) {
   // (lib/file-paths.ts normalizeFilePathSlashes), so match in that form.
   await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
   const panel = page.locator("#file-panel");
-  const iframe = panel.locator("iframe");
+  const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
   let frame = await (await iframe.elementHandle()).contentFrame();
   await frame.locator("#notes").waitFor();
@@ -61,7 +61,7 @@ export async function checkFilePanel(page, filePath) {
   }, "the preview's first script can use both isolated storage objects without accessing its parent");
   await frame.evaluate(() => localStorage.setItem("ephemeral", "preview only"));
   await panel.getByRole("button", { name: "Source", exact: true }).click();
-  const source = await panel.locator(".file-viewer-content").innerText();
+  const source = await panel.locator(".file-viewer-content:visible").innerText();
   assert.ok(source.includes('localStorage.setItem("number", 42)'));
   assert.ok(!source.includes("data-pi-web-polyfill"), "the source view must remain unchanged");
   await panel.getByRole("button", { name: "Preview", exact: true }).click();
@@ -131,7 +131,7 @@ export async function checkLargeHtmlStorage(page, filePath) {
   await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
   assert.equal((await download).status(), 200);
   const panel = page.locator("#file-panel");
-  const iframe = panel.locator('iframe[sandbox="allow-scripts"]');
+  const iframe = panel.locator('iframe[sandbox="allow-scripts"]:visible');
   await iframe.waitFor();
   const frame = await (await iframe.elementHandle()).contentFrame();
   await frame.getByText("Large HTML preview ready", { exact: true }).waitFor();

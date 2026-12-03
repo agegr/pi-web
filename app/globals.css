@@ -337,6 +337,102 @@ html.dark .catppuccin-file-icon {
   box-sizing: border-box;
 }
 
+/*
+ * Motion, one vocabulary for the app. What the hand turns on shows at once:
+ * a hover, a press, keyboard focus, a list's active option. What it leaves
+ * fades out (--motion-hover-out), so a pointer sweeping a list leaves a
+ * short trail instead of a strobe and never waits on a fade to see what is
+ * under it. In the base layer at zero specificity: a component's own
+ * transition, Tailwind's utilities and inline styles all win. `.hover-fade`
+ * opts in an element no role names (a row drawn by a div).
+ */
+:root {
+  --motion-hover-out: 150ms;
+  --motion-open: 140ms;
+  --motion-dialog: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, text-decoration-color;
+    transition-duration: var(--motion-hover-out);
+    transition-timing-function: ease-out;
+  }
+
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:hover, :active, :focus-visible, [aria-selected="true"]) {
+    transition-duration: 0s;
+  }
+}
+
+/* A theme switch repaints every color in the same frame (hooks/useTheme.ts). */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/*
+ * Opening. A surface the user opens (a menu, a dropdown, a top panel, a
+ * dialog) comes in from its trigger's side, 4px and faded, or a dialog from
+ * 97% of its size. A list that follows typing (the composer's completions)
+ * shows at once, and closing is instant: the next thing never waits on the
+ * last. The individual transform properties (translate, scale) leave a
+ * surface's own `transform` alone (a dropdown placed above its trigger).
+ */
+.motion-open-down {
+  animation: motion-open-down var(--motion-open) var(--motion-ease);
+}
+
+.motion-open-up {
+  animation: motion-open-up var(--motion-open) var(--motion-ease);
+}
+
+.motion-open-dialog {
+  animation: motion-open-dialog var(--motion-dialog) var(--motion-ease);
+}
+
+/* A dialog's backdrop: only its shade fades in, not the dialog it holds. */
+.motion-open-backdrop {
+  animation: motion-open-backdrop var(--motion-dialog) ease-out;
+}
+
+@keyframes motion-open-down {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+@keyframes motion-open-up {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+@keyframes motion-open-dialog {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes motion-open-backdrop {
+  from {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-open-down,
+  .motion-open-up,
+  .motion-open-dialog,
+  .motion-open-backdrop {
+    animation: none;
+  }
+}
+
 html, body {
   width: 100%;
   height: 100vh;
@@ -632,6 +728,22 @@ html.dark .web-login-error {
   cursor: not-allowed;
 }
 
+/* The reveal toggle sits beside the password field: a quiet icon button, not
+   the accent-filled submit. */
+.web-login-form .web-login-reveal {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.web-login-form .web-login-reveal:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 /* The terminal has its own light/dark choice (lib/terminal-theme.ts), apart
    from the app theme. Its backgrounds match the xterm palettes there. */
 .terminal-panel {
@@ -812,6 +924,24 @@ html[data-keyboard-open] .terminal-extra-keys {
 
 .terminal-extra-keys button.is-active {
   color: var(--terminal-accent);
+}
+
+/* The same keys as an extension custom panel's last row (ExtensionCustomPanel in
+   ChatWindow.tsx) and a long-lived UI's panel tab (LongLivedUiTab.tsx), in the app
+   theme, not the terminal's. The floating panel sits above the composer, away from
+   the screen's bottom edge; the tab reaches it, so it keeps the safe-area padding. */
+.extension-custom-panel .terminal-extra-keys,
+.long-lived-ui-tab .terminal-extra-keys {
+  --terminal-border: var(--border);
+  --terminal-header-bg: var(--bg);
+  --terminal-hover-bg: var(--bg-hover);
+  --terminal-key: var(--text);
+  --terminal-accent: var(--accent);
+  flex-shrink: 0;
+}
+
+.extension-custom-panel .terminal-extra-keys {
+  padding-bottom: 0;
 }
 
 .terminal-xterm-host {
@@ -1026,7 +1156,6 @@ html[data-keyboard-open] .terminal-extra-keys {
 
 button.extension-widget-trigger {
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 button.extension-widget-trigger:hover,
@@ -1145,7 +1274,6 @@ button.extension-widget-trigger:focus-visible {
   line-height: 1.45;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 .extension-status-command:hover:not(:disabled) {
@@ -1177,16 +1305,30 @@ button.extension-widget-trigger:focus-visible {
 
 /* The chat's top bar, the sidebar's toolbar row and the file panel's tab bar
    share one height, so they read as one bar. A phone or touch screen gets a
-   finger's 44px; its icon buttons stay square. The file tree's rows
-   (FileExplorer) grow to 36px there, their row buttons with them. */
+   finger's 44px; its icon buttons stay square.
+
+   The sidebar's lists have two row sizes, each a row height and the button
+   drawn in it. Regular: session rows, every header of the session list, the
+   files section's header row. Compact: the file tree, the changes list,
+   "show more". A row button's hit box is its drawn size plus 2px on every
+   side (the whole row on a desktop); on touch the buttons are a finger's
+   32px in either size, only the rows differ. The session list's heights
+   are these numbers in JS too (ROW_SIZES, lib/session-tree.ts), switched
+   by the same query (useTouchRows, hooks/useIsMobile.ts). */
 :root {
   --top-bar-height: 36px;
-  --file-row-height: 24px;
+  --row-height: 28px;
+  --row-button: 24px;
+  --row-height-compact: 24px;
+  --row-button-compact: 20px;
 }
 @media (max-width: 640px), (pointer: coarse) {
   :root {
     --top-bar-height: 44px;
-    --file-row-height: 36px;
+    --row-height: 44px;
+    --row-button: 32px;
+    --row-height-compact: 36px;
+    --row-button-compact: 32px;
   }
 }
 
@@ -1744,6 +1886,21 @@ pre, code {
   background: rgba(0, 0, 0, 0.72);
 }
 
+/* A modal <dialog>'s shade fades in as the other backdrops do (Motion,
+   above). Literal timing: before Chrome 122 ::backdrop inherits no custom
+   properties. */
+.image-preview-dialog::backdrop,
+.mermaid-zoom-dialog::backdrop {
+  animation: motion-open-backdrop 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-preview-dialog::backdrop,
+  .mermaid-zoom-dialog::backdrop {
+    animation: none;
+  }
+}
+
 .image-preview-image {
   display: block;
   max-width: 100%;
@@ -1771,7 +1928,6 @@ pre, code {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 0.12s, color 0.12s;
 }
 
 .image-preview-close:hover {
@@ -2181,7 +2337,6 @@ pre, code {
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
-  transition: background 0.12s;
 }
 
 .new-session-update:hover,
@@ -2268,7 +2423,6 @@ pre, code {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 /* Above a fresh composer (inline): no box until hovered or open, 12px, the

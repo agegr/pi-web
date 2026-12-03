@@ -9,6 +9,9 @@ export const AUDIO_IDLE_SUSPEND_MS = 1000;
 // the context back (a page with no gesture yet, a locked phone), and a chime
 // that plays once the user is back announces nothing.
 export const AUDIO_STALE_CHIME_MS = 3000;
+// The context is made ahead once the page has been quiet this long: since
+// mount and since the last pointer, key or wheel input.
+export const AUDIO_PREWARM_QUIET_MS = 2000;
 
 function playTone(ctx: AudioContext) {
   const now = ctx.currentTime;
@@ -85,6 +88,50 @@ export function useAudio() {
     };
     ctx.resume().then(onRunning).catch(() => {}).then(settled);
   }, [scheduleIdleSuspend]);
+
+  // A browser session's first AudioContext blocks the main thread while Chrome
+  // starts its audio service: 160 ms on an M2 Max, any options; later ones,
+  // in any page, 1 ms. Made in the send's keydown (the unlock below) it froze
+  // that send, so the context is made ahead and left suspended: a context made
+  // outside a gesture starts from a later one's resume() in every engine,
+  // WebKit too. Ahead means once the page has settled, in an idle callback:
+  // made at the first idle moment, the block landed in the first load while
+  // the session's read was in flight (the transcript showed 140 ms later), and
+  // it must not land in a keystroke either. Input keeps pushing it back; a page
+  // in constant use makes the context in the send's gesture, as before. One that
+  // starts running at once (Chrome after earlier engagement) is suspended at
+  // once, so it holds no output stream open (#1157).
+  useEffect(() => {
+    if (!enabled) return;
+    let lastActivity = Date.now();
+    const onActivity = () => { lastActivity = Date.now(); };
+    const inputs = ["pointerdown", "keydown", "wheel"] as const;
+    for (const type of inputs) window.addEventListener?.(type, onActivity, { capture: true, passive: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let idle: number | undefined;
+    const prewarm = () => {
+      idle = undefined;
+      if (!enabledRef.current || ctxRef.current) return;
+      const ctx = getCtx();
+      if (ctx?.state === "running" && resumingRef.current === 0 && holdsRef.current === 0) ctx.suspend().catch(() => {});
+    };
+    const attempt = () => {
+      const quietFor = Date.now() - lastActivity;
+      const loaded = typeof document === "undefined" || document.readyState === "complete";
+      if (quietFor < AUDIO_PREWARM_QUIET_MS || !loaded) {
+        timer = setTimeout(attempt, Math.max(100, AUDIO_PREWARM_QUIET_MS - quietFor));
+        return;
+      }
+      if (typeof requestIdleCallback === "function") idle = requestIdleCallback(prewarm, { timeout: 1000 });
+      else prewarm();
+    };
+    timer = setTimeout(attempt, AUDIO_PREWARM_QUIET_MS);
+    return () => {
+      clearTimeout(timer);
+      if (idle !== undefined) cancelIdleCallback(idle);
+      for (const type of inputs) window.removeEventListener?.(type, onActivity, { capture: true });
+    };
+  }, [enabled, getCtx]);
 
   const unlockAudio = useCallback((force = false) => {
     if (!force && !enabledRef.current) return;

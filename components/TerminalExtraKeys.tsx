@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import {
+  NO_TERMINAL_MODIFIERS,
   TERMINAL_EXTRA_KEY_ROWS,
   TERMINAL_REPEATING_KEYS,
   type TerminalExtraKey,
@@ -48,6 +49,30 @@ const getTouchPortrait = () => window.matchMedia("(pointer: coarse)").matches &&
 
 export function useTerminalExtraKeysVisible(): boolean {
   return useSyncExternalStore(subscribeTouchPortrait, getTouchPortrait, () => false);
+}
+
+/**
+ * CTRL and ALT are one-shot: the next extra key or typed character takes them
+ * (`consumeModifiers()`) and clears them. The ref lets input handlers registered
+ * once read the current state.
+ */
+export function useTerminalModifiers() {
+  const [modifiers, setModifiers] = useState<TerminalModifiers>(NO_TERMINAL_MODIFIERS);
+  const modifiersRef = useRef(modifiers);
+  const consumeModifiers = useCallback(() => {
+    const current = modifiersRef.current;
+    if (current.ctrl || current.alt) {
+      modifiersRef.current = NO_TERMINAL_MODIFIERS;
+      setModifiers(NO_TERMINAL_MODIFIERS);
+    }
+    return current;
+  }, []);
+  const toggleModifier = useCallback((modifier: TerminalModifier) => {
+    const next = { ...modifiersRef.current, [modifier]: !modifiersRef.current[modifier] };
+    modifiersRef.current = next;
+    setModifiers(next);
+  }, []);
+  return { modifiers, consumeModifiers, toggleModifier };
 }
 
 interface Props {

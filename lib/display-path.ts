@@ -1,6 +1,6 @@
 /**
- * Display-only path shortening for the settings panels. Nothing reads these
- * strings back: authorization and API calls always use the full path.
+ * Display-only path shortening for the settings panels and tool card headers.
+ * Nothing reads these strings back: authorization and API calls always use the full path.
  */
 
 /** A path with a macOS or Linux home folder shown as `~`. */

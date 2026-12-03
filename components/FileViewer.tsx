@@ -8,7 +8,7 @@ import { vs } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useTheme } from "@/hooks/useTheme";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import {
   DOCX_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
@@ -448,7 +448,12 @@ function useDiffLayout(box: HTMLElement | null): DiffLayout {
   const [layout, setLayout] = useState<DiffLayout>("stacked");
   useLayoutEffect(() => {
     if (!box) return;
-    const update = () => setLayout(box.clientWidth >= SPLIT_DIFF_MIN_WIDTH ? "split" : "stacked");
+    const update = () => {
+      // A hidden kept-alive tab reports 0 width; keep its last layout so
+      // hiding and showing it again re-renders nothing.
+      if (box.clientWidth === 0) return;
+      setLayout(box.clientWidth >= SPLIT_DIFF_MIN_WIDTH ? "split" : "stacked");
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(box);
@@ -1753,9 +1758,16 @@ function TextFileViewer({
     };
   }, [filePath, fetchContent, fetchGitDiff, sourceSessionId, watchEnabled, watchAttempt, superviseWatch]);
 
+  // A hidden tab (or a closed panel) skips git refreshes: its watch's
+  // `connected` reads the diff again when it is shown.
+  const diffReadForRef = useRef<{ key: unknown; read: typeof fetchGitDiff; path: string } | null>(null);
   useEffect(() => {
+    if (!watchEnabled) return;
+    const seen = diffReadForRef.current;
+    if (seen && seen.key === gitRefreshKey && seen.read === fetchGitDiff && seen.path === filePath) return;
+    diffReadForRef.current = { key: gitRefreshKey, read: fetchGitDiff, path: filePath };
     void fetchGitDiff(filePath);
-  }, [fetchGitDiff, filePath, gitRefreshKey]);
+  }, [fetchGitDiff, filePath, gitRefreshKey, watchEnabled]);
 
   const isBinary = data?.binary === true;
   const isDelimitedTable = !isBinary && isDelimitedTablePath(filePath);
@@ -1835,8 +1847,8 @@ function TextFileViewer({
   const viewerContent = data?.content ?? "";
   const sourceLines = useMemo(() => viewerContent.split("\n"), [viewerContent]);
   const language = data?.language ?? "text";
-  // Plain text needs no Prism languages; any other file loads them once.
-  const prismReady = usePrismLanguages(Boolean(data) && language !== "text");
+  // Plain text needs no Prism language; any other file loads its own once.
+  const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text");
   const isHtml = !isBinary && language === "html";
   const isMarkdown = !isBinary && language === "markdown";
   // A table shows a loaded prefix too, without its cut last record; an HTML

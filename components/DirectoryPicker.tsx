@@ -225,7 +225,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
   return createPortal(
     <div
-      className="directory-picker-backdrop"
+      className="directory-picker-backdrop motion-open-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={t("directoryPicker.selectDirectory")}
@@ -250,7 +250,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       }}
       style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
     >
-      <div className="directory-picker-panel" style={{ ...panelSurfaceStyle, position: "relative", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100dvh - 16px))", maxHeight: "calc(100dvh - 16px)", display: "flex", flexDirection: "column" }}>
+      <div className="directory-picker-panel motion-open-dialog" style={{ ...panelSurfaceStyle, position: "relative", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100dvh - 16px))", maxHeight: "calc(100dvh - 16px)", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 15 }}>{t("directoryPicker.selectDirectory")}</div>
@@ -374,6 +374,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
         {createOpen && (
           <div
+            className="motion-open-backdrop"
             style={{ position: "absolute", inset: 0, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 12, background: "rgba(0,0,0,0.35)" }}
             onPointerDown={(event) => {
               createBackdropPressRef.current = event.target === event.currentTarget;
@@ -393,6 +394,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             }}
           >
             <form
+              className="motion-open-dialog"
               role="dialog"
               aria-modal="true"
               aria-label={t("directoryPicker.createDirectory")}

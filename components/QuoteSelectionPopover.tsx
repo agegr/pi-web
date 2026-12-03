@@ -149,6 +149,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
     <div
       ref={quotePopoverRef}
       role={quoteInputOpen ? "dialog" : "toolbar"}
+      className="motion-open-down"
       aria-label={t(quoteInputOpen ? "chat.newQuoteChat" : "chat.selectionActions")}
       style={{
         position: "fixed",

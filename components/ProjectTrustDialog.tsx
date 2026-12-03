@@ -207,7 +207,7 @@ export function ProjectTrustDialogView({
   return (
     <div
       role="presentation"
-      className="project-trust-backdrop"
+      className="project-trust-backdrop motion-open-backdrop"
       onClick={(event) => {
         if (!busy && event.target === event.currentTarget) onCancel();
       }}
@@ -219,7 +219,7 @@ export function ProjectTrustDialogView({
         aria-labelledby="project-trust-title"
         aria-describedby="project-trust-description"
         tabIndex={-1}
-        className="project-trust-dialog"
+        className="project-trust-dialog motion-open-dialog"
       >
         <div className="project-trust-body">
           <svg

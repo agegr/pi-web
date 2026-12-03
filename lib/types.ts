@@ -215,7 +215,17 @@ export type ExtensionUiRequest =
       method: "custom";
       lines: string[];
       closed?: boolean;
+      /**
+       * pi-web's own: a web card answers this request (ADR 0008), and `lines` are its fallback.
+       * A tool call's card, or the card a command's `custom()` named: its placement and the
+       * JSON its `props()` returned at this render.
+       */
+      webCard?: WebCardOnRequest;
     };
+
+export type WebCardOnRequest =
+  | { toolCallId: string }
+  | { placement: "float" | "panel"; props?: unknown };
 
 export type BlockingExtensionUiRequest = Extract<
   ExtensionUiRequest,
