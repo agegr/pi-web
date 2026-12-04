@@ -1,27 +1,45 @@
-// Types mirrored from pi-mono coding-agent session-manager
+// Session file entries are pi's own (the SDK's session-manager types): what `SessionManager`
+// reads and writes, raw. The message and content types below are pi-web's display shape, the
+// one the page renders after normalizeToolCalls() converts a raw message: tool calls by
+// `toolCallId` / `toolName` / `input`; an image in pi's inline shape or a `source` pi-web built.
+export type {
+  BranchSummaryEntry,
+  CompactionEntry,
+  ContextEditEntry,
+  CustomEntry,
+  CustomMessageEntry,
+  FileEntry,
+  ModelChangeEntry,
+  SessionEntry,
+  SessionEntryBase,
+  SessionHeader,
+  SessionInfoEntry,
+  SessionMessageEntry,
+  ThinkingLevelChangeEntry,
+} from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
-export interface SessionHeader {
-  type: "session";
-  version?: number;
-  id: string;
-  timestamp: string;
-  cwd: string;
-  parentSession?: string;
-}
-
-export interface SessionEntryBase {
-  type: string;
-  id: string;
-  parentId: string | null;
-  timestamp: string;
-}
+/** pi's package root does not export these two entry types; the union holds them. */
+export type LabelEntry = Extract<SessionEntry, { type: "label" }>;
+export type UsageEntry = Extract<SessionEntry, { type: "usage" }>;
 
 export interface TextContent {
   type: "text";
   text: string;
 }
 
-export interface ImageContent {
+/** An image as pi stores it (pi-ai's `ImageContent`): inline base64 data and its MIME type. */
+export interface InlineImageContent {
+  type: "image";
+  data: string;
+  mimeType: string;
+}
+
+/**
+ * An image in the shape pi-web builds itself: a tool result's image the history defers to a
+ * URL (`deferToolResultBase64Images()`), or the page's own copy of a prompt it just sent.
+ */
+export interface SourceImageContent {
   type: "image";
   source: {
     type: "base64" | "url";
@@ -30,6 +48,8 @@ export interface ImageContent {
     url?: string;
   };
 }
+
+export type ImageContent = InlineImageContent | SourceImageContent;
 
 export interface ThinkingContent {
   type: "thinking";
@@ -120,23 +140,6 @@ export interface BashExecutionMessage {
 }
 
 export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
-
-/**
- * Prompt and tool loadout carried by the session transcript (Pi >= 0.86). The
- * leading one holds the base prompt; later ones patch `sections` by name and
- * list tool changes. Never a chat message: the UI hides it everywhere.
- */
-export interface SystemMessage {
-  role: "system";
-  content: string | TextContent[];
-  sections?: Record<string, string | null>;
-  toolsAdded?: unknown[];
-  toolsRemoved?: Array<{ name: string }>;
-  timestamp?: number;
-}
-
-/** Any message a `message` entry can store, including transcript system messages. */
-export type SessionMessage = AgentMessage | SystemMessage;
 
 export type ExtensionUiRequest =
   | {
@@ -247,102 +250,6 @@ export interface ExtensionWidgetItem {
   lines: string[];
   placement: "aboveEditor" | "belowEditor";
 }
-
-export interface SessionMessageEntry extends SessionEntryBase {
-  type: "message";
-  message: SessionMessage;
-}
-
-export interface ThinkingLevelChangeEntry extends SessionEntryBase {
-  type: "thinking_level_change";
-  thinkingLevel: string;
-}
-
-export interface ModelChangeEntry extends SessionEntryBase {
-  type: "model_change";
-  provider: string;
-  modelId: string;
-}
-
-/** Model usage outside the conversation, such as prompt-cache warming (`kind: "cache_warm"`). */
-export interface UsageEntry extends SessionEntryBase {
-  type: "usage";
-  kind: string;
-  provider: string;
-  model: string;
-  usage: AgentUsage;
-  note?: string;
-}
-
-export interface CompactionEntry extends SessionEntryBase {
-  type: "compaction";
-  summary: string;
-  firstKeptEntryId: string;
-  tokensBefore: number;
-  details?: unknown;
-  fromHook?: boolean;
-  usage?: AgentUsage;
-}
-
-export interface BranchSummaryEntry extends SessionEntryBase {
-  type: "branch_summary";
-  fromId: string;
-  summary: string;
-  details?: unknown;
-  fromHook?: boolean;
-  usage?: AgentUsage;
-}
-
-export interface CustomEntry extends SessionEntryBase {
-  type: "custom";
-  customType: string;
-  data?: unknown;
-}
-
-export interface CustomMessageEntry extends SessionEntryBase {
-  type: "custom_message";
-  customType: string;
-  content: string | (TextContent | ImageContent)[];
-  details?: unknown;
-  display: boolean;
-}
-
-export interface LabelEntry extends SessionEntryBase {
-  type: "label";
-  targetId: string;
-  label: string | undefined;
-}
-
-export interface SessionInfoEntry extends SessionEntryBase {
-  type: "session_info";
-  name?: string;
-}
-
-/**
- * Append-only edit of an earlier entry's model context. Raw history, usage
- * and the UI are unaffected: `replacement: null` omits the target from future
- * provider requests, a value replaces only its content.
- */
-export interface ContextEditEntry extends SessionEntryBase {
-  type: "context_edit";
-  targetId: string;
-  replacement: { content: unknown } | null;
-}
-
-export type SessionEntry =
-  | SessionMessageEntry
-  | ThinkingLevelChangeEntry
-  | ModelChangeEntry
-  | UsageEntry
-  | CompactionEntry
-  | BranchSummaryEntry
-  | CustomEntry
-  | CustomMessageEntry
-  | ContextEditEntry
-  | LabelEntry
-  | SessionInfoEntry;
-
-export type FileEntry = SessionHeader | SessionEntry;
 
 export interface BranchPreview {
   role?: "user" | "assistant";
