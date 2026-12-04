@@ -5,6 +5,11 @@ const KEY = "disable-model-invocation";
 const KEY_LINE = `(?:${KEY}|"${KEY}"|'${KEY}')[ \\t]*:`;
 const NEWLINE = "\\r\\n|\\n|\\r";
 
+/** The lines a root key's value goes on over: indented deeper than the key, blank lines between. */
+function continuation(indent: string): string {
+  return `(?:(?:${NEWLINE})[ \\t]*)*?(?:${NEWLINE})${indent}[ \\t]+[^\\r\\n]*`;
+}
+
 interface FrontmatterBlock {
   openingEnd: number;
   closingStart: number;
@@ -64,7 +69,8 @@ export function setDisableModelInvocation(content: string, disable: boolean): st
     if (hasKey) {
       if (!block) throw new Error(`Cannot edit ${KEY}: unsupported frontmatter formatting`);
       const head = content.slice(block.openingEnd, block.closingStart);
-      const keyLine = new RegExp(`(^|${NEWLINE})(${rootIndent(head)}${KEY_LINE})[^\\r\\n]*`);
+      const indent = rootIndent(head);
+      const keyLine = new RegExp(`(^|${NEWLINE})(${indent}${KEY_LINE})[^\\r\\n]*(?:${continuation(indent)})*`);
       if (!keyLine.test(head)) throw new Error(`Cannot edit ${KEY}: unsupported frontmatter formatting`);
       const updated = head.replace(keyLine, "$1$2 true");
       return content.slice(0, block.openingEnd) + updated + content.slice(block.closingStart);
@@ -89,7 +95,8 @@ export function setDisableModelInvocation(content: string, disable: boolean): st
   const head = content.slice(block.openingEnd, block.closingStart);
   // Keep the preceding newline, when present, and consume the key line's own
   // newline so the surrounding frontmatter retains exactly one line break.
-  const keyLine = new RegExp(`(^|${NEWLINE})${rootIndent(head)}${KEY_LINE}[^\\r\\n]*(?:${NEWLINE}|$)`);
+  const indent = rootIndent(head);
+  const keyLine = new RegExp(`(^|${NEWLINE})${indent}${KEY_LINE}[^\\r\\n]*(?:${continuation(indent)})*(?:${NEWLINE}|$)`);
   if (!keyLine.test(head)) throw new Error(`Cannot edit ${KEY}: unsupported frontmatter formatting`);
   const updated = head.replace(keyLine, "$1");
   return content.slice(0, block.openingEnd) + updated + content.slice(block.closingStart);
