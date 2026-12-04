@@ -1,7 +1,7 @@
 import fs from "fs";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { FileManageError, resolveManagedEntry } from "./file-manage";
-import { replaceFileContents } from "./file-upload";
+import { replaceFileContentsSync } from "./file-upload";
 import { encodeEditedText, MAX_TEXT_EDIT_REQUEST_BYTES, sha256Hex, TextEditError } from "./text-edit";
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -46,10 +46,11 @@ function readSameEditableFile(target: string, allowedRoots: Set<string>, filePat
  * is the hash of the bytes the editor started from; a file that no longer has
  * them is left alone. The check and the write run in pi's per-file mutation
  * queue, so an agent's `edit` or `write` in this process cannot land between
- * them; the path is authorized again once the queue is reached and, with the
- * hash, once more just before the rename, for anything else that changed the
- * folders or the file meanwhile. Only replaces: a missing path, a folder or a
- * link is refused.
+ * them. Once the queue is reached the path is authorized again and the file
+ * read, staged and renamed in one synchronous step, so the write goes to the
+ * folder that check saw; the path and the hash are checked once more just
+ * before the rename, for another process. Only replaces: a missing path, a
+ * folder or a link is refused.
  */
 export async function writeEditedTextFile(
   target: string,
@@ -61,10 +62,13 @@ export async function writeEditedTextFile(
   if (typeof base !== "string" || !SHA256_HEX.test(base)) throw new TextEditError(400, "base must be a SHA-256 hash");
   const filePath = resolveEditableFile(target, allowedRoots);
   return withFileMutationQueue(filePath, async () => {
+    // From here to the rename nothing is awaited: the staging folder, the
+    // staging file and the rename all go where this authorization looked.
     const current = readSameEditableFile(target, allowedRoots, filePath);
     if (sha256Hex(current) !== base) throw new TextEditConflictError();
     const bytes = encodeEditedText(text, current);
-    await replaceFileContents(filePath, bytes, () => {
+    replaceFileContentsSync(filePath, bytes, () => {
+      // Only another process can have changed anything since; check once more.
       if (sha256Hex(readSameEditableFile(target, allowedRoots, filePath)) !== base) throw new TextEditConflictError();
     });
     return { sha256: sha256Hex(bytes) };

@@ -87,7 +87,10 @@ closed list. This ADR draws the same kind of list for contents.
    `.git` and NTFS stream forms refused), and it only replaces: a missing
    path, a folder or a symbolic link is refused, so it cannot create a file or
    write through a link. The bytes are staged beside the file and renamed into
-   place keeping its mode by `replaceFileContents()`, the helper uploads use.
+   place keeping its mode by `replaceFileContentsSync()`, the synchronous
+   twin of the helper uploads use: from the re-authorization below to the
+   rename nothing is awaited, so the staging folder, the staging file and the
+   rename all land in the folder that check saw.
    The body is limited to `MAX_TEXT_EDIT_REQUEST_BYTES` (4 MiB of JSON), room
    for a 256 KiB file grown by editing and escaped, never a bulk upload. A
    whole-file read runs the same entry check, so a file shown only because a
