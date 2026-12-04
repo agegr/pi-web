@@ -82,6 +82,16 @@ export function newSessionCwdOf(cwd: string | null, removedCwd: string | null, p
   return cwd !== null && cwd === removedCwd && projectRoot ? projectRoot : cwd;
 }
 
+/**
+ * Whether the folder `newSessionCwdOf()` gives is itself no place to start: a
+ * removed folder whose repository could not be traced (a worktree outside
+ * `<repo>-worktrees/`, a removed plain project folder) is its own project's
+ * root. The sidebar asks for a folder instead of starting there.
+ */
+export function newSessionCwdIsGone(cwd: string | null, removedCwd: string | null, projectRoot: string | null | undefined): boolean {
+  return cwd !== null && newSessionCwdOf(cwd, removedCwd, projectRoot) === removedCwd;
+}
+
 /** The group's + and Open in new tab use the same directory and project identity. */
 export function newSessionTargetForProject(
   project: Pick<SidebarProject, "key" | "root" | "current">,

@@ -77,6 +77,14 @@ Coverage:
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
+- A new session never starts in a folder the sidebar knows is gone
+  (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
+  `<repo>-worktrees/` worktree's session, New starts in the repository at
+  once; from a removed plain project folder's session, New (its tooltip says
+  the folder is gone), the project's "+" and Ctrl+Alt+N open "Select
+  directory". Cancel keeps the session selected and gives focus back; the
+  chosen folder gets the fresh composer. Another project's "+" and New in a
+  folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.
