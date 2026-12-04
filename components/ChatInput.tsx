@@ -52,7 +52,9 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
-import { cycleListIndex, subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
+import { subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
+import { composerKeyAction } from "@/lib/composer-keys";
+import { useTokenMenu } from "@/hooks/useTokenMenu";
 import {
   argumentCompletionSnapshotKey,
   argumentCompletionSnapshotIsCurrent,
@@ -68,7 +70,6 @@ import {
   BUILTIN_SLASH_COMMANDS,
   canRunBuiltinSlashCommandWhileStreaming,
   offersBuiltinSlashCommandWhileStreaming,
-  submitsSlashCommandOnEnter,
   SLASH_SOURCE_GROUP_LABEL_KEYS,
   getSlashDescription,
   filterSlashCommands,
@@ -198,7 +199,6 @@ const TOOL_PRESET_MAP: Record<ToolPresetLabel, ToolPreset> = {
   default: "default",
   full: "full",
 };
-const COMPOSITION_END_ENTER_GRACE_MS = 100;
 const THINKING_LEVELS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const THINKING_LEVEL_DESC_KEYS: Record<typeof THINKING_LEVELS[number], MessageKey> = {
   auto: "chat.thinkingUseDefault", off: "chat.thinkingOff", minimal: "chat.thinkingMinimal", low: "chat.thinkingLow",
@@ -489,24 +489,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const trimmedValue = value.trimStart();
   const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
-  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
-  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
   const [argumentCompletionIndex, setArgumentCompletionIndex] = useState(0);
   const [argumentCompletionMaxHeight, setArgumentCompletionMaxHeight] = useState<number | null>(null);
   const [argumentCaretRevision, setArgumentCaretRevision] = useState(0);
   const [slashMenuMaxHeight, setSlashMenuMaxHeight] = useState<number | null>(null);
   const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
-  const [atMenuOpen, setAtMenuOpen] = useState(false);
   const [atMenuMaxHeight, setAtMenuMaxHeight] = useState<number | null>(null);
-  const [atActiveIndex, setAtActiveIndex] = useState(0);
   // # session autocomplete: like @ for files, but the completion inserts a
   // reference token whose transcript the server quotes at send time
   // (lib/session-reference.ts).
   const [hashQuery, setHashQuery] = useState<HashQueryMatch | null>(null);
-  const [hashMenuOpen, setHashMenuOpen] = useState(false);
   const [hashMenuMaxHeight, setHashMenuMaxHeight] = useState<number | null>(null);
-  const [hashActiveIndex, setHashActiveIndex] = useState(0);
   const [hashSessions, setHashSessions] = useState<SessionInfo[] | null>(null);
   const [hashLoading, setHashLoading] = useState(false);
   const [imageWarningDismissed, setImageWarningDismissed] = useState(false);
@@ -1077,6 +1071,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     commands: displayedSlashCommands,
     groups: groupedSlashCommands,
   } = buildSlashCommandLayout(filteredSlashCommands, skillDormancy, slashQuery ?? "");
+  const {
+    open: slashMenuOpen, index: slashActiveIndex, select: setSlashActiveIndex, close: closeSlashMenu,
+  } = useTokenMenu(slashQuery, displayedSlashCommands.length);
 
   const slashCommandCountLabel = filteredSlashCommands.length === 1
     ? t(slashQuery ? "chat.match" : "chat.command")
@@ -1149,18 +1146,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     && atServerResult.query === atQueryText;
   const atMatches: FileIndexEntry[] = serverResultInUse ? atServerResult.matches : atLocalMatches;
 
-  // Open/reset the menu whenever the @token appears or changes (mirrors the
-  // slash menu: Escape closes it, the next keystroke re-opens it).
+  // Open/reset the menu whenever the @token appears or changes (as the slash
+  // menu does: Escape closes it, the next keystroke re-opens it).
   const atTokenKey = atQuery === null ? null : `${atQuery.start}:${atQuery.quoted ? 1 : 0}:${atQuery.query}`;
-  useEffect(() => {
-    if (atTokenKey === null) {
-      setAtMenuOpen(false);
-      setAtActiveIndex(0);
-      return;
-    }
-    setAtMenuOpen(true);
-    setAtActiveIndex(0);
-  }, [atTokenKey]);
+  const {
+    open: atMenuOpen, index: atActiveIndex, select: setAtActiveIndex, close: closeAtMenu,
+  } = useTokenMenu(atTokenKey, atMatches.length);
 
   // Fetch the file index when the menu opens. The server caches per cwd for
   // ~10s, so re-opening refreshes cheaply; while typing nothing refetches.
@@ -1211,15 +1202,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // the rest of the line.
   const hashGaveUp = hashQuery !== null && hashSessions !== null && hashMatches.length === 0 && /\s/.test(hashQuery.query);
   const hashTokenKey = hashQuery === null || hashGaveUp ? null : `${hashQuery.start}:${hashQuery.query}`;
-  useEffect(() => {
-    if (hashTokenKey === null) {
-      setHashMenuOpen(false);
-      setHashActiveIndex(0);
-      return;
-    }
-    setHashMenuOpen(true);
-    setHashActiveIndex(0);
-  }, [hashTokenKey]);
+  const {
+    open: hashMenuOpen, index: hashActiveIndex, select: setHashActiveIndex, close: closeHashMenu,
+  } = useTokenMenu(hashTokenKey, hashMatches.length);
 
   // Fetch the session catalogue when the menu opens, once per component
   // instance; the server caches its own scan.
@@ -1256,21 +1241,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       ta.value = next;
       ta.setSelectionRange(hashQuery.start, hashQuery.start);
     }
-    setHashMenuOpen(false);
-    setHashActiveIndex(0);
+    closeHashMenu();
     addSessionReference({
       id: session.id,
       title: session.name || session.firstMessage || session.id,
       cwd: session.cwd,
       modified: session.modified,
     });
-  }, [hashQuery, addSessionReference, value]);
-
-  useEffect(() => {
-    if (hashActiveIndex >= hashMatches.length) {
-      setHashActiveIndex(Math.max(0, hashMatches.length - 1));
-    }
-  }, [hashMatches.length, hashActiveIndex]);
+  }, [hashQuery, addSessionReference, value, closeHashMenu]);
 
   useEffect(() => {
     hashItemRefs.current.length = hashMatches.length;
@@ -1308,12 +1286,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     // adjusted caret because quoted directories place it before the last quote.
     setAtQuery(extractAtQuery(ta.value.slice(0, newPos)));
   }, [atQuery]);
-
-  useEffect(() => {
-    if (atActiveIndex >= atMatches.length) {
-      setAtActiveIndex(Math.max(0, atMatches.length - 1));
-    }
-  }, [atMatches.length, atActiveIndex]);
 
   useEffect(() => {
     atItemRefs.current.length = atMatches.length;
@@ -1459,8 +1431,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const applySlashCommand = useCallback((command: SlashCommandPaletteItem) => {
     const nextValue = `/${command.name} `;
     setValue(nextValue);
-    setSlashMenuOpen(false);
-    setSlashActiveIndex(0);
+    closeSlashMenu();
     requestAnimationFrame(() => {
       const ta = textareaRef.current;
       if (!ta) return;
@@ -1468,7 +1439,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       ta.setSelectionRange(nextValue.length, nextValue.length);
       autoGrowTextarea(ta);
     });
-  }, []);
+  }, [closeSlashMenu]);
 
   const sendToSideChat = useCallback(() => {
     const text = value.trim();
@@ -1564,209 +1535,127 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       const nativeEvent = e.nativeEvent;
-      const enterKey = e.key === "Enter" && !e.shiftKey;
-      const sendShortcut = isMobile || enterSendMode === "ctrlEnter"
-        ? enterKey && (e.ctrlKey || e.metaKey)
-        : enterKey;
-      // Popup menus and the IME guard take plain Enter in either send mode on a
-      // desktop keyboard. Mobile keyboards insert a line break on Enter, so they
-      // keep using the send shortcut there.
-      const acceptShortcut = isMobile ? sendShortcut : enterKey;
-      const recentlyComposed = Date.now() - lastCompositionEndAtRef.current < COMPOSITION_END_ENTER_GRACE_MS;
-      const isComposing =
-        isComposingRef.current ||
-        nativeEvent.isComposing ||
-        nativeEvent.keyCode === 229;
-
-      if (acceptShortcut && (isComposing || recentlyComposed)) {
-        if (recentlyComposed) e.preventDefault();
-        return;
-      }
-
-      if (e.key === "Escape" && !isComposing && !extensionUiOpen) {
-        const textarea = textareaRef.current;
-        const target = textarea && getArgumentCompletionTarget(textarea.value, textarea.selectionStart);
-        const snapshot = textarea && argumentCompletionSnapshotKey(textarea.value, textarea.selectionStart, textarea.selectionEnd, draftKeyRef.current);
-        const commandHasCompleter = target && onGetArgumentCompletions
-          && slashCommands?.some((command) => command.name === target.commandName && command.source === "extension");
-        const visibleResults = Boolean(snapshot && argumentCompletionSnapshotRef.current === snapshot && argumentCompletions.length > 0);
-        const ownsArgumentCompletion = argumentCompletionOwnsEscape({
-          visibleResults,
-          pendingRequest: Boolean(commandHasCompleter && argumentCompletionRequestSnapshotRef.current === snapshot && argumentCompletionAbortRef.current),
-          snapshot,
-          suppressedSnapshot: argumentCompletionSuppressedRef.current,
-        });
-        if (ownsArgumentCompletion) {
-          e.preventDefault();
-          if (snapshot) argumentCompletionSuppressedRef.current = snapshot;
+      const textarea = textareaRef.current;
+      // The argument completion's snapshot of the draft and caret: whether the results shown
+      // are for where the caret is now, and what Esc suppresses.
+      const argumentSnapshot = () => textarea
+        && argumentCompletionSnapshotKey(textarea.value, textarea.selectionStart, textarea.selectionEnd, draftKeyRef.current);
+      const currentArgumentSnapshot = argumentSnapshot();
+      const action = composerKeyAction({
+        key: e.key,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        isComposing: isComposingRef.current || nativeEvent.isComposing || nativeEvent.keyCode === 229,
+      }, {
+        now: Date.now(),
+        lastCompositionEndAt: lastCompositionEndAtRef.current,
+        isMobile,
+        enterSendMode,
+        isStreaming,
+        extensionUiOpen,
+        extensionUiWaiting,
+        canSteer: Boolean(onSteer),
+        canFollowUp: Boolean(onFollowUp),
+        canAbort: Boolean(onAbort),
+        argumentCompletionOwnsEscape: () => {
+          const target = textarea && getArgumentCompletionTarget(textarea.value, textarea.selectionStart);
+          const commandHasCompleter = target && onGetArgumentCompletions
+            && slashCommands?.some((command) => command.name === target.commandName && command.source === "extension");
+          const snapshot = currentArgumentSnapshot;
+          return argumentCompletionOwnsEscape({
+            visibleResults: Boolean(snapshot && argumentCompletionSnapshotRef.current === snapshot && argumentCompletions.length > 0),
+            pendingRequest: Boolean(commandHasCompleter && argumentCompletionRequestSnapshotRef.current === snapshot && argumentCompletionAbortRef.current),
+            snapshot,
+            suppressedSnapshot: argumentCompletionSuppressedRef.current,
+          });
+        },
+        argumentCompletions: {
+          open: true,
+          index: argumentCompletionIndex,
+          items: currentArgumentSnapshot && argumentCompletionSnapshotRef.current === currentArgumentSnapshot ? argumentCompletions : [],
+        },
+        history: { open: historyMenuOpen, index: historyActiveIndex, items: inputHistory },
+        slash: { open: slashMenuOpen && slashQuery !== null, selected: displayedSlashCommands[slashActiveIndex] },
+        at: { open: atMenuOpen && atQuery !== null, index: atActiveIndex, items: atMatches },
+        hash: { open: hashMenuOpen && hashQuery !== null, index: hashActiveIndex, items: hashMatches },
+        value,
+      });
+      if (action.type === "native") return;
+      e.preventDefault();
+      switch (action.type) {
+        case "prevent":
+          return;
+        case "dismissArgumentCompletion":
+          if (currentArgumentSnapshot) argumentCompletionSuppressedRef.current = currentArgumentSnapshot;
           invalidateArgumentCompletion();
           return;
-        }
-      }
-
-      const textarea = textareaRef.current;
-      const currentArgumentSnapshot = textarea && argumentCompletionSnapshotKey(textarea.value, textarea.selectionStart, textarea.selectionEnd, draftKeyRef.current);
-      const hasCurrentArgumentResults = Boolean(currentArgumentSnapshot
-        && argumentCompletionSnapshotRef.current === currentArgumentSnapshot
-        && argumentCompletions.length > 0);
-      if (hasCurrentArgumentResults && !extensionUiOpen && !isComposing) {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          const delta = e.key === "ArrowDown" ? 1 : -1;
-          setArgumentCompletionIndex((index) => (index + delta + argumentCompletions.length) % argumentCompletions.length);
+        case "selectArgumentCompletion":
+          setArgumentCompletionIndex(action.index);
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && argumentCompletions[argumentCompletionIndex]) {
-          e.preventDefault();
-          applyArgumentCompletion(argumentCompletions[argumentCompletionIndex]);
+        case "applyArgumentCompletion":
+          applyArgumentCompletion(argumentCompletions[action.index]);
           return;
-        }
-      }
-
-      if (historyMenuOpen && !extensionUiOpen && !isComposing) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setHistoryActiveIndex((i) => Math.min(Math.max(0, inputHistory.length - 1), i + 1));
+        case "selectHistory":
+          setHistoryActiveIndex(action.index);
           return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setHistoryActiveIndex((i) => Math.max(0, i - 1));
-          return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
+        case "closeHistory":
           setHistoryMenuOpen(false);
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && inputHistory[historyActiveIndex]) {
-          e.preventDefault();
-          applyHistoryInput(inputHistory[historyActiveIndex]);
+        case "applyHistory":
+          applyHistoryInput(inputHistory[action.index]);
           return;
-        }
-      }
-
-      if (slashMenuOpen && slashQuery !== null && !extensionUiOpen) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setSlashActiveIndex(getNextSlashIndex("down"));
+        case "openHistory":
+          closeSlashMenu();
+          closeAtMenu();
+          closeHashMenu();
+          setHistoryActiveIndex(inputHistory.length - 1);
+          setHistoryMenuOpen(true);
           return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setSlashActiveIndex(getNextSlashIndex("up"));
+        case "moveSlash":
+          setSlashActiveIndex(getNextSlashIndex(action.direction));
           return;
-        }
-        if (e.key === "ArrowRight") {
-          e.preventDefault();
-          setSlashActiveIndex(getNextSlashIndex("right"));
+        case "closeSlash":
+          closeSlashMenu();
           return;
-        }
-        if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          setSlashActiveIndex(getNextSlashIndex("left"));
+        case "applySlash":
+          applySlashCommand(displayedSlashCommands[slashActiveIndex]);
           return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setSlashMenuOpen(false);
+        case "sendSlash":
+          closeSlashMenu();
+          void handleSend();
           return;
-        }
-        const selectedCommand = displayedSlashCommands[slashActiveIndex];
-        if (e.key === "Tab" && selectedCommand) {
-          e.preventDefault();
-          applySlashCommand(selectedCommand);
+        case "selectAt":
+          setAtActiveIndex(action.index);
           return;
-        }
-        if (acceptShortcut && selectedCommand) {
-          e.preventDefault();
-          if (sendShortcut && submitsSlashCommandOnEnter(value, selectedCommand, isStreaming)) {
-            setSlashMenuOpen(false);
-            void handleSend();
-          } else {
-            applySlashCommand(selectedCommand);
-          }
+        case "closeAt":
+          closeAtMenu();
           return;
-        }
-      }
-
-      // @ file menu — skip while composing so IME candidate navigation
-      // (arrows/Enter/Tab) is never intercepted.
-      if (atMenuOpen && atQuery !== null && !extensionUiOpen && !isComposing) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setAtActiveIndex((i) => cycleListIndex(i, atMatches.length, 1));
+        case "applyAt":
+          applyAtCompletion(atMatches[action.index]);
           return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setAtActiveIndex((i) => cycleListIndex(i, atMatches.length, -1));
+        case "selectHash":
+          setHashActiveIndex(action.index);
           return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setAtMenuOpen(false);
+        case "closeHash":
+          closeHashMenu();
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && atMatches[atActiveIndex]) {
-          e.preventDefault();
-          applyAtCompletion(atMatches[atActiveIndex]);
+        case "applyHash":
+          void applyHashCompletion(hashMatches[action.index]);
           return;
-        }
-      }
-
-      // # session menu — mirrors the @ file menu; skip while composing.
-      if (hashMenuOpen && hashQuery !== null && !extensionUiOpen && !isComposing) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, 1));
+        case "abort":
+          onAbort?.();
           return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, -1));
+        case "queue":
+          sendQueued(action.mode);
           return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setHashMenuOpen(false);
+        case "send":
+          void handleSend();
           return;
-        }
-        if ((e.key === "Tab" || acceptShortcut) && hashMatches[hashActiveIndex]) {
-          e.preventDefault();
-          void applyHashCompletion(hashMatches[hashActiveIndex]);
-          return;
-        }
-      }
-
-      if (e.key === "ArrowUp" && !isComposing && !isStreaming && inputHistory.length > 0 && value.trim().length === 0) {
-        e.preventDefault();
-        setSlashMenuOpen(false);
-        setAtMenuOpen(false);
-        setHashMenuOpen(false);
-        setHistoryActiveIndex(inputHistory.length - 1);
-        setHistoryMenuOpen(true);
-        return;
-      }
-
-      // Esc stops the agent when no slash/@/history menu or IME composition is active and no
-      // extension UI waits on the person.
-      if (e.key === "Escape" && !isComposing && isStreaming && onAbort && !extensionUiWaiting) {
-        e.preventDefault();
-        onAbort();
-        return;
-      }
-
-      if (sendShortcut) {
-        e.preventDefault();
-        if (isStreaming && (onSteer || onFollowUp)) {
-          sendQueued((e.altKey && onFollowUp) || !onSteer ? "followup" : "steer");
-        } else {
-          handleSend();
-        }
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {
@@ -1838,13 +1727,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (slashQuery === null) {
-      setSlashMenuOpen(false);
-      setSlashActiveIndex(0);
       slashCommandsRequestedRef.current = false;
       return;
     }
-    setSlashMenuOpen(true);
-    setSlashActiveIndex(0);
     if (!slashCommandsRequestedRef.current && onLoadSlashCommands) {
       slashCommandsRequestedRef.current = true;
       Promise.resolve(onLoadSlashCommands()).catch(() => {
@@ -1879,12 +1764,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       cancelled = true;
     };
   }, [slashMenuOpen, cwd]);
-
-  useEffect(() => {
-    if (slashActiveIndex >= displayedSlashCommands.length) {
-      setSlashActiveIndex(Math.max(0, displayedSlashCommands.length - 1));
-    }
-  }, [displayedSlashCommands.length, slashActiveIndex]);
 
   useEffect(() => {
     slashItemRefs.current.length = displayedSlashCommands.length;
