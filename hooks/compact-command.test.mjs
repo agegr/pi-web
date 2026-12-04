@@ -87,13 +87,11 @@ test("/compact gives its instructions back when the compaction fails", async (t)
   assert.deepEqual(restored, ["/compact keep the tests"]);
 });
 
-// The read after a compaction resolves null once it succeeds (loadSession answers
-// with the live state only when asked for it), so `if (await loadSession(sid))
-// promoteNewSession()` in handleCompact never runs for a fresh composer: the
-// sliced-source version of this test stubbed the read to answer `true`.
-test("a fresh composer's /compact gives its new session a sidebar row", {
-  todo: "handleCompact promotes only when its session read answers truthy, which a successful read never does",
-}, async (t) => {
+// A fresh composer's session gets its sidebar row once the read after a command
+// finds it (promoteNewSession), as after its first prompt. Before loadSession said
+// what its read came to, a successful read without the state answered null, and
+// neither /compact nor /name promoted the session.
+test("a fresh composer's /compact gives its new session a sidebar row", async (t) => {
   const created = [];
   const { hook, step, compaction, reads } = await setup(t, { session: null, props: { onSessionCreated: (row) => created.push(row.id) } });
   await hook.result.handleBuiltinSlashCommand("/compact");
@@ -103,4 +101,31 @@ test("a fresh composer's /compact gives its new session a sidebar row", {
   for (const read of reads) read.resolve();
   await step();
   assert.deepEqual(created, ["s1"]);
+});
+
+test("a fresh composer's /name gives its new session a sidebar row", async (t) => {
+  const created = [];
+  const { hook, step } = await renderSession(t, {
+    session: null,
+    props: { chatInputRef: { current: { rekeyDraft() {} } }, onSessionCreated: (row) => created.push(row.id) },
+    server: { commands: { set_session_name: () => null } },
+  });
+  // A command needs the session: a fresh composer starts it first (ensure_session).
+  const result = await hook.result.handleBuiltinSlashCommand("/name Plans");
+  await step();
+  assert.deepEqual(result, { handled: true, message: "Session renamed to Plans" });
+  assert.deepEqual(created, ["s1"]);
+});
+
+test("a read that does not find the session promotes nothing", async (t) => {
+  const created = [];
+  const { hook, step, server } = await renderSession(t, {
+    session: null,
+    props: { chatInputRef: { current: { rekeyDraft() {} } }, onSessionCreated: (row) => created.push(row.id) },
+    server: { commands: { set_session_name: () => null } },
+  });
+  server.read = () => new Response("", { status: 404 });
+  await hook.result.handleBuiltinSlashCommand("/name Plans");
+  await step();
+  assert.deepEqual(created, []);
 });
