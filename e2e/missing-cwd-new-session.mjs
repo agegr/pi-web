@@ -68,8 +68,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     page.on("response", (response) => {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });
-    // Dev's StrictMode browses twice on open, and the later answer rewrites
-    // the picker's field: type only once no browse is still running.
+    // Dev's StrictMode browses twice on open: type once both have answered,
+    // so the list shows the folder the steps expect.
     const isBrowse = (request) => new URL(request.url()).pathname === "/api/cwd/browse";
     let browsing = 0;
     page.on("request", (request) => {

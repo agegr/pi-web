@@ -132,25 +132,36 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const createBackdropPressRef = useRef(false);
   const pathInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(false);
+  // Each listing is numbered, and only the newest one's answer applies: an
+  // earlier one answering late (dev's StrictMode opens with two) neither lists
+  // over it nor ends its loading.
+  const browseRef = useRef(0);
+  // Counts edits of the path field. A listing that answers after the person
+  // typed shows its folder but keeps their text, which Select then browses.
+  const editRef = useRef(0);
 
-  // Resolves to the listed folder's path, or null when it could not be listed.
+  // Resolves to the listed folder's path, or null when it could not be listed
+  // or a newer listing took its place.
   const navigateTo = useCallback(async (directory?: string): Promise<string | null> => {
+    const browse = ++browseRef.current;
+    const edit = editRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const data = await loadDirectories(directory);
+      if (browse !== browseRef.current) return null;
       const nextPath = data.path ?? directory ?? "/";
       setCurrentPath(nextPath);
       setParentDirectory(data.parentPath ?? null);
-      setPathInput(nextPath);
+      if (edit === editRef.current) setPathInput(nextPath);
       setDirectories(data.directories ?? []);
       setDrives(data.drives ?? null);
       return nextPath;
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      if (browse === browseRef.current) setLoadError(errorMessage(cause));
       return null;
     } finally {
-      setLoading(false);
+      if (browse === browseRef.current) setLoading(false);
     }
   }, []);
 
@@ -287,6 +298,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => {
+              editRef.current += 1;
               setPathInput(event.target.value);
               setLoadError(null);
             }}
