@@ -323,12 +323,56 @@ function maskConnectionString(value: string, isReference: ReferenceTest, hidden?
   return { value: result.join(";"), masked };
 }
 
+/** A JSON string member, `"name": "value"`, at any depth. */
+const JSON_STRING_MEMBER = /"((?:[^"\\]|\\.)*)"(\s*:\s*)"((?:[^"\\]|\\.)*)"/g;
+
 /**
- * One value on its own: a `Name: value` header, a connection string, a
- * `NAME=value` pair, a phrase of several words (`Bearer …`, a whole command
- * line), a URL, or a bare token.
+ * A JSON object or array (Smithery's `--config '{"braveApiKey":"…"}'`, a
+ * `--headers` object): each string member is masked like an env or header
+ * value, and the rest of the text is kept as written.
+ */
+function maskJson(value: string, isReference: ReferenceTest, hidden?: HiddenParts): MaskedValue | undefined {
+  if (!/^\s*[[{]/.test(value)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+  } catch {
+    return undefined;
+  }
+  let masked = false;
+  const result = value.replace(JSON_STRING_MEMBER, (match, rawName: string, colon: string, rawValue: string) => {
+    let name: string;
+    let memberValue: string;
+    try {
+      name = JSON.parse(`"${rawName}"`) as string;
+      memberValue = JSON.parse(`"${rawValue}"`) as string;
+    } catch {
+      return match;
+    }
+    if (memberValue === "" || isReference(memberValue)) return match;
+    let replacement: string;
+    if (isSecretName(name)) {
+      hide(hidden, memberValue);
+      replacement = SECRET_MASK;
+    } else {
+      const inner = maskValue(memberValue, isReference, hidden);
+      if (!inner.masked) return match;
+      replacement = inner.value;
+    }
+    masked = true;
+    return `"${rawName}"${colon}${JSON.stringify(replacement)}`;
+  });
+  return { value: result, masked };
+}
+
+/**
+ * One value on its own: a JSON object, a `Name: value` header, a connection
+ * string, a `NAME=value` pair, a phrase of several words (`Bearer …`, a whole
+ * command line), a URL, or a bare token.
  */
 function maskValue(value: string, isReference: ReferenceTest, hidden?: HiddenParts): MaskedValue {
+  const json = maskJson(value, isReference, hidden);
+  if (json) return json;
   const header = /^([A-Za-z0-9_-]+):(\s*)([\s\S]*)$/.exec(value);
   if (header && header[3] !== "" && !header[3].startsWith("//") && isSecretName(header[1])) {
     const [, name, space, headerValue] = header;
