@@ -309,6 +309,11 @@ html[data-theme="zenburn"],
   --assistant-bg: #3f3f3f;
   --tool-bg: #3a3a3a;
   --bg-subtle: rgba(220,220,204,0.04);
+  /* Its red+2, green+3 and orange: the dark themes' red falls under AA on a removed
+     diff line here, on a background lighter than theirs. */
+  --danger: #ecb3b3;
+  --success: #afd8af;
+  --warning: #dfaf8f;
 }
 
 /* WebKit reports dvh/innerHeight without the status-bar strip for installed

@@ -169,7 +169,7 @@ Location: `~/.pi/agent/sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`
 --font-mono
 ```
 
-Status text and borders use `--danger` / `--warning` / `--success`, never a literal red, amber or green: each theme's value is readable on its background.
+Status text and borders use `--danger` / `--warning` / `--success`, never a literal red, amber or green: each theme's value is readable on its background, and on a diff line's tint over it (`app/status-color-contrast.test.mjs`).
 
 <!-- BEGIN:nextjs-agent-rules -->
 
