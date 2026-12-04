@@ -97,9 +97,10 @@ closed list. This ADR draws the same kind of list for contents.
 4. **Conflicts are refused, never merged.** A whole-file `type=read` also
    returns `edit: { editable: true, sha256 }`, the hash of the bytes it read.
    Saving sends it as `base`. Inside `withFileMutationQueue(<absolute path>)`
-   the server hashes the file as it is now, and once more synchronously just
-   before the rename; if either differs, the reply is a 409 and nothing is
-   written. The viewer keeps the draft and offers Reload (the file as it is
+   the server authorizes the path again and hashes the file as it is now, and
+   does both once more synchronously just before the rename; if the path no
+   longer leads to the same real file or the hash differs, the reply is a 409
+   and nothing is written. The viewer keeps the draft and offers Reload (the file as it is
    now, dropping the draft after asking) or Copy text (the draft to the
    clipboard); there is no merge view, which would be the second diff view
    CONTRIBUTING.md excludes. While the file is known to have changed, Save

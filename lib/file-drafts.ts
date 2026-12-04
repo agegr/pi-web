@@ -78,19 +78,31 @@ export function setFileDraftText(filePath: string, text: string): void {
 }
 
 /**
+ * The draft of `filePath` while it is still the one with this `revision`. A
+ * save or a reload answers the draft it was started from: by then that draft
+ * may have ended and another begun for the same path, which the answer must
+ * not touch. Typing and a rebase keep the revision; only a new draft bumps it.
+ */
+export function getFileDraftRevision(filePath: string, revision: number): FileDraft | undefined {
+  const draft = drafts.get(filePath);
+  return draft?.revision === revision ? draft : undefined;
+}
+
+/**
  * A save wrote `original` and the file now hashes to `base`, while the draft
  * had moved on (typing during the save): editing goes on from the saved text,
- * the textarea untouched.
+ * the textarea untouched. Only for the draft the save was started from.
  */
-export function rebaseFileDraft(filePath: string, original: string, base: string): void {
-  const draft = drafts.get(filePath);
+export function rebaseFileDraft(filePath: string, revision: number, original: string, base: string): void {
+  const draft = getFileDraftRevision(filePath, revision);
   if (!draft) return;
   drafts.set(filePath, { ...draft, original, base, conflict: false });
   notify();
 }
 
-export function markFileDraftConflict(filePath: string): void {
-  const draft = drafts.get(filePath);
+/** The save started from this draft found the file changed on disk. */
+export function markFileDraftConflict(filePath: string, revision: number): void {
+  const draft = getFileDraftRevision(filePath, revision);
   if (!draft || draft.conflict) return;
   drafts.set(filePath, { ...draft, conflict: true });
   notify();

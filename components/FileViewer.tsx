@@ -38,6 +38,7 @@ import { copyText } from "@/lib/clipboard";
 import {
   endFileDraft,
   getFileDraft,
+  getFileDraftRevision,
   isFileDraftDirty,
   markFileDraftConflict,
   rebaseFileDraft,
@@ -1355,25 +1356,28 @@ function TextFileViewer({
       finishEditing();
       return;
     }
-    const text = current.text;
+    const { text, base, revision } = current;
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
     try {
-      const result = await saveTextFile(filePath, text, current.base);
+      const result = await saveTextFile(filePath, text, base);
+      // The answer belongs to the draft it was sent from. Cancelled and
+      // started again meanwhile, the path has a new draft it must not touch.
+      const sent = getFileDraftRevision(filePath, revision);
       if (!result.ok) {
-        if (result.conflict) markFileDraftConflict(filePath);
-        else setSaveError(result.error);
+        if (result.conflict) markFileDraftConflict(filePath, revision);
+        else if (sent) setSaveError(result.error);
         return;
       }
       // Typing during the save goes on from the saved text.
-      const typedSince = getFileDraft(filePath)?.text !== text;
-      if (!typedSince) finishEditing();
+      const typedSince = sent !== undefined && sent.text !== text;
+      if (sent && !typedSince) finishEditing();
       // The view shows the saved file even without a watch; the watch's own
       // change event reads the git diff again, as after an agent's write.
       await fetchContent(filePath);
       // Rebased after the read, so the new read and the new base land together.
-      if (typedSince) rebaseFileDraft(filePath, text, result.sha256);
+      if (typedSince) rebaseFileDraft(filePath, revision, text, result.sha256);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1383,11 +1387,17 @@ function TextFileViewer({
   // Back to the file as it is on disk, dropping the draft (after asking).
   const reloadDraft = useCallback(async () => {
     if (!confirmDiscard()) return;
+    const confirmed = getFileDraft(filePath);
+    if (!confirmed) return;
+    const { revision, text } = confirmed;
     const fresh = await fetchContent(filePath);
-    const current = getFileDraft(filePath);
-    if (!current) return;
+    // Only the draft the user agreed to drop, as it was then: text typed while
+    // the read ran, a failed read, or one a newer watch read superseded (null)
+    // leaves the draft as it is, and Reload can be pressed again.
+    const current = getFileDraftRevision(filePath, revision);
+    if (!fresh || !current || current.text !== text) return;
     setSaveError(null);
-    if (fresh?.edit?.editable) {
+    if (fresh.edit?.editable) {
       startFileDraft(filePath, {
         text: editableText(fresh.content),
         base: fresh.edit.sha256,

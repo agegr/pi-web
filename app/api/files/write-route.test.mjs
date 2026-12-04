@@ -118,3 +118,37 @@ test("a save refuses a malformed body", async () => {
   assert.equal((await write(file, { text: 1, base: sha256("") })).status, 400);
   assert.equal((await write(file, { text: "x", base: "nope" })).status, 400);
 });
+
+test("a folder replaced by a link while the save waits sends nothing outside the roots", { skip: process.platform === "win32" }, async () => {
+  const { withFileMutationQueue } = await jiti.import("@earendil-works/pi-coding-agent");
+  const root = fixture();
+  fs.mkdirSync(path.join(root, "sub"));
+  const file = path.join(root, "sub", "a.txt");
+  fs.writeFileSync(file, "same\n");
+  // Outside the roots, a file with the very same bytes: the hash alone would pass.
+  const outside = fs.mkdtempSync(path.join(base, "outside-"));
+  fs.writeFileSync(path.join(outside, "a.txt"), "same\n");
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let entered;
+  const holding = new Promise((resolve) => { entered = resolve; });
+  const holder = withFileMutationQueue(file, async () => {
+    entered();
+    await held;
+  });
+  await holding;
+
+  const saving = write(file, { text: "mine\n", base: sha256("same\n") });
+  // Give the save time to reach the queue behind the holder.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  fs.renameSync(path.join(root, "sub"), path.join(root, "sub-old"));
+  fs.symlinkSync(outside, path.join(root, "sub"));
+  release();
+  await holder;
+
+  const saved = await saving;
+  assert.notEqual(saved.status, 200);
+  assert.equal(fs.readFileSync(path.join(outside, "a.txt"), "utf8"), "same\n");
+  assert.equal(fs.readFileSync(path.join(root, "sub-old", "a.txt"), "utf8"), "same\n");
+});
