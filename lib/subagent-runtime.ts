@@ -982,6 +982,10 @@ export function createSubagentController(
     }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
+    // Checked again after the awaits above: two parallel `resume` calls of one child both read it
+    // settled, and the second would replace the first's stored run and prompt the session twice.
+    // Nothing below awaits before dispatchRun() stores this run.
+    if (getSubagentRuns().has(request.sessionId)) throw new Error("Subagent is already running");
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
     // `send()` does: an isolated child's worktree is removed when its run ends, and a run in the
     // missing folder would only let the model's tools fail (and `write` recreate it outside git).
