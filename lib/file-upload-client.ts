@@ -16,6 +16,12 @@ export interface UploadResponse {
   conflicts?: string[];
   nonReplaceable?: string[];
   error?: string;
+  /**
+   * Set when the session works on another machine and the files went there
+   * instead: the endpoint, and the folder they landed in. Those paths are
+   * remote, so this page's file list does not hold them.
+   */
+  remote?: { endpoint: string; directory: string };
 }
 
 /**
@@ -65,6 +71,8 @@ export function pickedFolderItems(files: readonly File[]): UploadItem[] {
  * @param items The files, each at its path inside that directory
  * @param strategy What the server does with a path that already exists
  * @param onProgress Upload progress in percent, when the browser reports it
+ * @param sessionId The session this folder belongs to: when that session works
+ *   on another machine, the server writes the files there and says so
  * @returns The HTTP status and the parsed response body
  */
 export function uploadFiles(
@@ -72,6 +80,7 @@ export function uploadFiles(
   items: readonly UploadItem[],
   strategy: UploadConflictStrategy,
   onProgress?: (progress: number) => void,
+  sessionId?: string | null,
 ): Promise<{ status: number; data: UploadResponse }> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
@@ -81,7 +90,8 @@ export function uploadFiles(
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
-      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}`,
+      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}`
+        + (sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""),
     );
     xhr.upload.onprogress = (event) => {
       if (onProgress && event.lengthComputable && event.total > 0) {

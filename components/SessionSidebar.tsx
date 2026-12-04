@@ -269,6 +269,11 @@ interface Props {
   onFileEntryMoved?: (from: string, to: string) => void;
   onFileEntryDeleted?: (path: string) => void;
   onOpenTerminal?: (cwd: string) => void;
+  /**
+   * The open session works on another machine (an extension routes its tools
+   * over SSH): the file panel says which, and its uploads go there.
+   */
+  sshWorkspace?: { endpoint: string; cwd: string } | null;
   explorerRefreshKey?: number;
   onExplorerRefresh?: () => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
@@ -525,7 +530,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, sshWorkspace, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -3014,11 +3019,21 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           {/* Mounted whenever there is a cwd, also while the tab or the folded
               section hides it, so the expanded tree, a search and an upload in
               progress survive a switch. */}
+          {explorerCwd && sshWorkspace && (
+            <div
+              className="sidebar-ssh-workspace"
+              title={t("sidebar.sshWorkspaceHint", { endpoint: sshWorkspace.endpoint, cwd: sshWorkspace.cwd })}
+            >
+              <span className="sidebar-ssh-workspace-label">{t("sidebar.sshWorkspace")}</span>
+              <span className="sidebar-ssh-workspace-path">{`${sshWorkspace.endpoint}:${sshWorkspace.cwd}`}</span>
+            </div>
+          )}
           <div ref={explorerScrollRef} className="sidebar-files-scroll scrollbar-subtle">
             {explorerCwd && (
               <FileExplorer
                 ref={fileExplorerRef}
                 cwd={explorerCwd}
+                sessionId={selectedSessionId ?? null}
                 onOpenFile={onOpenFile ?? (() => {})}
                 onToast={showFileToast}
                 fileManager={fileManagerReveal}

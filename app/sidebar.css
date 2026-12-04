@@ -1717,6 +1717,34 @@ a.session-tree-main {
   opacity: 0.6;
 }
 
+/* The one line over the folder when the session works on another machine: its
+   uploads go there, so where they land is said before the drop, not only in
+   the toast. The endpoint and path are a command line's worth of text: the dim
+   mono of a path elsewhere, and it gives way rather than widening the panel. */
+.sidebar-ssh-workspace {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.sidebar-ssh-workspace-label {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.sidebar-ssh-workspace-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+
 /* Under the head's line, on the boxes' edges. */
 /* The tree's first row 4px under the head's line (with the tree's own 2px),
    as close as it sits under the boxes below the sessions. */

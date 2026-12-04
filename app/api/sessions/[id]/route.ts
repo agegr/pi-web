@@ -18,6 +18,7 @@ import { computeSessionRevision } from "@/lib/session-revision";
 import { readSubagentRun, readSubagentSessionResources } from "@/lib/subagents";
 import { readSideRelation, sideOwnEntries } from "@/lib/side-session";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
+import { readSessionSshWorkspace } from "@/lib/ssh-remote-workspace";
 import { deleteSessions } from "@/lib/session-delete";
 import { attachTranscriptNotices, readSessionTranscriptNotices } from "@/lib/transcript-notices-server";
 
@@ -112,6 +113,12 @@ export async function GET(
     const side = !subagent && header ? readSideRelation(entries) : null;
     const toolNames = readSubagentSessionResources(entries)?.tools
       ?? readSessionToolSelection(entries);
+    // Where this session's workspace is, when it is another machine at all: an
+    // extension records it in the session's own log. The page says so where it
+    // shows the session's folder, and an upload follows it.
+    const sshRecord = readSessionSshWorkspace(entries);
+    // What the page shows, and nothing else: the ssh command line itself stays
+    // on the server, where an upload reads it again from the session's log.
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,
@@ -150,6 +157,7 @@ export async function GET(
         stats,
         totalActiveMs,
         ...(toolNames !== undefined ? { toolNames } : {}),
+        ...(sshRecord ? { sshRemote: { endpoint: sshRecord.endpoint, cwd: sshRecord.cwd } } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },
     )) ?? NextResponse.json(
@@ -165,6 +173,7 @@ export async function GET(
         stats,
         totalActiveMs,
         ...(toolNames !== undefined ? { toolNames } : {}),
+        ...(sshRecord ? { sshRemote: { endpoint: sshRecord.endpoint, cwd: sshRecord.cwd } } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },
     );

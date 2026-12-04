@@ -94,6 +94,11 @@ interface Props {
   /** An entry moved or was renamed here, so open tabs of it can follow. */
   onEntryMoved?: (from: string, to: string) => void;
   onEntryDeleted?: (path: string) => void;
+  /**
+   * The session whose folder this is: when that session works on another
+   * machine, an upload belongs there and the response says so.
+   */
+  sessionId?: string | null;
 }
 
 /** A notice for the sidebar's toast. */
@@ -1034,6 +1039,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   onEntryDeleted,
   onToast,
   fileManager,
+  sessionId,
   mobile = false,
 }, ref) {
   const { t } = useI18n();
@@ -1186,8 +1192,15 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     const uploaded = data.uploaded ?? [];
     const skipped = data.skipped ?? [];
     const errors = data.errors ?? [];
+    // The session may work on another machine: then the files went there, and
+    // this folder's listing does not hold them.
+    const remote = data.remote;
     const parts: string[] = [];
-    if (uploaded.length > 0) parts.push(t("files.uploadedCount", { count: uploaded.length }));
+    if (uploaded.length > 0) {
+      parts.push(remote
+        ? t("files.uploadedRemote", { count: uploaded.length, endpoint: remote.endpoint, directory: remote.directory })
+        : t("files.uploadedCount", { count: uploaded.length }));
+    }
     if (skipped.length > 0) parts.push(t("files.skippedCount", { count: skipped.length }));
     if (errors.length > 0) {
       const failures = summarizeNames(
@@ -1197,7 +1210,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       parts.push(`${t("files.failedCount", { count: errors.length })}: ${failures}`);
     }
     parts.push(...notes);
-    const added = uploadTopEntries(uploaded);
+    const added = remote ? [] : uploadTopEntries(uploaded);
     const mentionAction = added.length > 0 && onAtMentions ? [{
       id: "mention",
       label: t("files.mention"),
@@ -1205,7 +1218,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     }] : [];
     if (parts.length > 0) notify({ message: parts.join(" · "), actions: mentionAction, sticky: errors.length > 0 || notes.length > 0 });
 
-    if (uploaded.length > 0) {
+    if (uploaded.length > 0 && !remote) {
       setHighlightedPaths(new Set(added.map((entry) => joinFilePath(directory, entry.path))));
       setTreeRefreshKey((key) => key + 1);
     }
@@ -1224,7 +1237,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setUploadPhase("uploading");
 
     try {
-      const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress);
+      const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress, sessionId);
       if (status === 409 && data.conflicts?.length) {
         askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
         return;
@@ -1239,7 +1252,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     } finally {
       setUploadPhase("idle");
     }
-  }, [applyUploadResult, notify]);
+  }, [applyUploadResult, notify, sessionId]);
 
   askConflictRef.current = ({ directory, items, conflicts, nonReplaceable, notes }) => {
     const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));

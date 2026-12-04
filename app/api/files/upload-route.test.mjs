@@ -29,12 +29,13 @@ function fixture() {
   return { directory, destination };
 }
 
-async function upload(directory, strategy = "overwrite", names = ["important.txt"], contents = "replacement", paths = []) {
+async function upload(directory, strategy = "overwrite", names = ["important.txt"], contents = "replacement", paths = [], sessionId = null) {
   const encoded = encodeFilePathForApi(directory);
+  const query = `type=upload&conflict=${strategy}${sessionId ? `&sessionId=${sessionId}` : ""}`;
   const form = new FormData();
   for (const name of names) form.append("files", new File([contents], name));
   for (const uploadPath of paths) form.append("paths", uploadPath);
-  return POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload&conflict=${strategy}`, {
+  return POST(new NextRequest(`http://localhost/api/files/${encoded}?${query}`, {
     method: "POST", headers: { host: "localhost" }, body: form,
   }), { params: Promise.resolve({ path: encoded.split("/").map(decodeURIComponent) }) });
 }
@@ -258,4 +259,75 @@ test("on a case-insensitive disk, overwriting never lets one file of the upload 
     uploaded: ["important.txt"], skipped: [], errors: [{ name: "IMPORTANT.txt", error: "Already exists" }],
   });
   assert.equal(fs.readFileSync(path.join(directory, "important.txt"), "utf8"), "first");
+});
+
+// A session whose tools are routed to another machine (the `pi-ssh-remote`
+// extension): its upload belongs in that machine's folder, and a name that is
+// already there is refused before any byte goes out.
+test("an upload of a remote-workspace session goes over ssh, and nothing is written here", async () => {
+  const { directory } = fixture();
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  const sessionId = "11111111-1111-4111-8111-111111111111";
+  const projectDir = path.join(agentDir, "sessions", directory.replace(/[/\\]/g, "-"));
+  fs.mkdirSync(projectDir, { recursive: true });
+  const record = (data) => JSON.stringify({ type: "session", version: 3, id: sessionId, timestamp: "2026-12-04T00:00:00.000Z", cwd: directory }) + "\n"
+    + JSON.stringify({ type: "custom", id: "c1", parentId: null, timestamp: "2026-12-04T00:00:00.000Z", customType: "pi-ssh-remote-state", data }) + "\n";
+  fs.writeFileSync(path.join(projectDir, `2026-12-04T00-00-00-000_${sessionId}.jsonl`), record({
+    version: 1, connected: true, command: "ssh testuser@example.invalid", cwd: "/remote/work", routeRemoteTools: true,
+  }));
+  // What the extension recorded is the only endpoint an upload may reach.
+  fs.writeFileSync(path.join(agentDir, "ssh-remote-config.json"), JSON.stringify({
+    endpoints: { "testuser@example.invalid:22": { sshCommand: "ssh testuser@example.invalid" } },
+  }));
+  // A stand-in for ssh: it records the words it was given and takes the bytes.
+  const bin = fs.mkdtempSync(path.join(base, "bin-"));
+  const log = path.join(bin, "ssh.log");
+  fs.writeFileSync(path.join(bin, "ssh"), `#!/bin/sh\nprintf '%s\\n' "$@" >> ${log}\ncat > ${path.join(bin, "received")}\n`);
+  fs.chmodSync(path.join(bin, "ssh"), 0o755);
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${bin}:${previousPath}`;
+  try {
+    const response = await upload(directory, "error", ["a file.txt"], "payload", ["a file.txt"], sessionId);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      uploaded: ["a file.txt"],
+      skipped: [],
+      errors: [],
+      remote: { endpoint: "testuser@example.invalid:22", directory: "/remote/work" },
+    });
+    assert.equal(fs.existsSync(path.join(directory, "a file.txt")), false, "nothing was written on this machine");
+    const asked = fs.readFileSync(log, "utf8");
+    assert.ok(asked.includes("BatchMode=yes"), "an endpoint needing a password fails instead of waiting");
+    assert.ok(asked.includes(`cat > '/remote/work/a file.txt'`), "the name stays one quoted word of the remote command");
+    assert.equal(fs.readFileSync(path.join(bin, "received"), "utf8"), "payload");
+
+    // A word in the session parameter that is not a session id is refused; a
+    // well-formed id of a session that recorded no workspace uploads here.
+    const malformed = await upload(directory, "overwrite", ["important.txt"], "replacement", [], "../../etc/passwd");
+    assert.equal(malformed.status, 400);
+    assert.equal(fs.readFileSync(path.join(directory, "important.txt"), "utf8"), "original contents", "a bad session word writes nothing");
+  } finally {
+    process.env.PATH = previousPath;
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(path.join(agentDir, "ssh-remote-config.json"), { force: true });
+  }
+});
+
+test("a session that recorded no remote workspace uploads here, as always", async () => {
+  const { directory } = fixture();
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  const sessionId = "33333333-3333-4333-8333-333333333333";
+  const projectDir = path.join(agentDir, "sessions", directory.replace(/[/\\]/g, "-"));
+  fs.mkdirSync(projectDir, { recursive: true });
+  fs.writeFileSync(path.join(projectDir, `2026-12-04T00-00-00-000_${sessionId}.jsonl`), JSON.stringify({
+    type: "session", version: 3, id: sessionId, timestamp: "2026-12-04T00:00:00.000Z", cwd: directory,
+  }) + "\n");
+  try {
+    const response = await upload(directory, "overwrite", ["important.txt"], "replacement", ["important.txt"], sessionId);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { uploaded: ["important.txt"], skipped: [], errors: [] });
+    assert.equal(fs.readFileSync(path.join(directory, "important.txt"), "utf8"), "replacement");
+  } finally {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+  }
 });

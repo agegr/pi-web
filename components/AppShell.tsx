@@ -1284,6 +1284,19 @@ export function AppShell() {
     setExplorerRefreshKey((k) => k + 1);
   }, []);
 
+  // Where the open session works, when that is another machine (an extension
+  // routes its tools over SSH). The file panel says so, and its uploads follow.
+  const [sshWorkspace, setSshWorkspace] = useState<{ sessionId: string; endpoint: string; cwd: string } | null>(null);
+  const handleSshWorkspaceChange = useCallback((
+    sessionId: string | null,
+    workspace: { endpoint: string; cwd: string } | null,
+  ) => {
+    setSshWorkspace(sessionId && workspace ? { sessionId, ...workspace } : null);
+  }, []);
+  const filesSshWorkspace = sshWorkspace && selectedSession?.id === sshWorkspace.sessionId
+    ? { endpoint: sshWorkspace.endpoint, cwd: sshWorkspace.cwd }
+    : null;
+
   // A run's writes show in the file tree as they happen, not only when it ends
   // (#1144): at most one refresh a second, after any tool but the read-only ones.
   const toolEndRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1787,6 +1800,7 @@ export function AppShell() {
         onFileEntryMoved={handleFileEntryMoved}
         onFileEntryDeleted={handleFileEntryDeleted}
         onOpenTerminal={handleOpenTerminal}
+        sshWorkspace={filesSshWorkspace}
         explorerRefreshKey={explorerRefreshKey}
         onExplorerRefresh={handleExplorerRefresh}
         onAtMention={handleAtMention}
@@ -2941,6 +2955,7 @@ export function AppShell() {
               onOpenSettings={openSettingsSection}
               onOpenFile={handleOpenLinkedFile}
               onFilesUploaded={handleExplorerRefresh}
+              onSshWorkspaceChange={handleSshWorkspaceChange}
               onOpenSubagent={handleOpenSubagentTab}
               quoteSelectionEnabled={quoteSelectionEnabled}
               soundEnabled={soundEnabled}

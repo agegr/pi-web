@@ -35,13 +35,18 @@ export interface ChatDropTarget {
   addNotice: (notice: { type: NoticeType; message: string }) => void;
   t: Translate;
   onFilesUploaded?: () => void;
+  /**
+   * The session these files belong to. When it works on another machine, the
+   * server writes them there, and the paths named back are remote ones.
+   */
+  sessionId?: string | null;
   /** The file API's upload; passed in by tests. */
   upload?: typeof uploadFiles;
 }
 
 /** Uploads dropped files and folders into the chat's folder and mentions what is there. */
 export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDropTarget): Promise<void> {
-  const { cwd, composerRef, addNotice, t, onFilesUploaded, upload = uploadFiles } = target;
+  const { cwd, composerRef, addNotice, t, onFilesUploaded, sessionId, upload = uploadFiles } = target;
   if (!cwd) {
     addNotice({ type: "warning", message: t("chat.dropNeedsCwd") });
     return;
@@ -59,14 +64,29 @@ export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDro
       addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
       return;
     }
-    const { status, data } = await upload(cwd, items, "skip");
+    const { status, data } = await upload(cwd, items, "skip", undefined, sessionId);
     if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
     const uploaded = data.uploaded ?? [];
     const skipped = data.skipped ?? [];
-    const mentions = dropMentionText(items, [...uploaded, ...skipped]);
-    if (mentions) composerRef?.current?.insertText(mentions);
+    // Files that went to the machine this session works on have no @ mention
+    // here: an @ name is a file of this folder. They are written out where the
+    // session's own tools look, so the agent can read them without asking.
+    const remote = data.remote;
+    const mentions = remote
+      ? [...uploaded, ...skipped].map((path) => `${remote.directory}/${path}`).join(" ")
+      : dropMentionText(items, [...uploaded, ...skipped]);
+    if (mentions) {
+      composerRef?.current?.insertText(remote
+        ? t("chat.dropRemotePaths", { endpoint: remote.endpoint, paths: mentions })
+        : mentions);
+    }
     if (uploaded.length > 0) {
-      addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
+      addNotice({
+        type: "success",
+        message: remote
+          ? t("chat.dropUploadedRemote", { count: uploaded.length, endpoint: remote.endpoint })
+          : t("chat.dropUploaded", { count: uploaded.length }),
+      });
       onFilesUploaded?.();
     }
     if (skipped.length > 0) {

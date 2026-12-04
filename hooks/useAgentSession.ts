@@ -64,6 +64,11 @@ export interface SessionData {
   tree: SessionTreeNode[];
   leafId: string | null;
   toolNames?: string[];
+  /**
+   * The session's workspace when it is another machine (`pi-ssh-remote`): what
+   * to show, and where an upload belongs. Absent for a local session.
+   */
+  sshRemote?: { endpoint: string; cwd: string };
   /** Opaque freshness token for the session view cache (summary tree reads). */
   snapshotRevision?: string | null;
   /** "summary" when `tree` carries the body-free navigation format. */
@@ -213,6 +218,8 @@ export interface UseAgentSessionOptions {
   /** Registers the debug panel's reader of this page's stream and lease: it reads refs only, never a request. */
   onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
   onSessionStatsPanelOpen?: () => void;
+  /** Where the open session works, when that is another machine: the file panel says so. */
+  onSshWorkspaceChange?: (sessionId: string | null, workspace: { endpoint: string; cwd: string } | null) => void;
   /** Opens Settings on a section; a bare `/mcp` the built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
   setToolPreset?: (preset: ToolPreset) => void;
@@ -324,10 +331,18 @@ type SessionLoad =
   | { status: "loaded"; agentState: LoadedAgentState | null }
   | { status: "missing" | "stale" | "error" };
 
+/** Two reports of the same remote workspace, so a reload does not re-report it. */
+function sameSshWorkspace(
+  a: { endpoint: string; cwd: string } | null,
+  b: { endpoint: string; cwd: string } | null,
+): boolean {
+  return (a === null && b === null) || (a !== null && b !== null && a.endpoint === b.endpoint && a.cwd === b.cwd);
+}
+
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
-    modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
+    modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen, onSshWorkspaceChange,
     onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput,
   } = opts;
 
@@ -369,6 +384,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // is newer, so a failed newer read never discards an older good one.
   const contextUsageAppliedIdRef = useRef(0);
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
+  // Where the open session's workspace is, when it is another machine at all
+  // (an extension records that in the session's log).
+  const [sshWorkspace, setSshWorkspace] = useState<{ endpoint: string; cwd: string } | null>(null);
   const [forkingEntryId, setForkingEntryId] = useState<string | null>(null);
   const [isCompacting, setIsCompacting] = useState(false);
   const [autoCompactionEnabled, setAutoCompactionEnabled] = useState(true);
@@ -756,6 +774,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // on every read, cached window or not (#700).
       sessionToolsPinnedRef.current = d.toolNames !== undefined;
       setToolPresetState(d.toolNames !== undefined ? getPresetFromToolNames(d.toolNames) : CONFIGURED_TOOL_PRESET);
+      // The read says where this session works; an identical record keeps the
+      // object, so the report below does not fire again on every reload.
+      setSshWorkspace((current) => (sameSshWorkspace(current, d.sshRemote ?? null) ? current : d.sshRemote ?? null));
       // Without the live state, the read's own reasoning level shows.
       applySessionRead(includeState ? null : d.context.thinkingLevel);
       setError(null);
@@ -2601,6 +2622,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onSystemPromptChange?.(systemPrompt);
   }, [systemPrompt, onSystemPromptChange]);
 
+  // A new session starts without a workspace until its read says otherwise.
+  useEffect(() => {
+    setSshWorkspace(null);
+  }, [session?.id]);
+
+  useEffect(() => {
+    onSshWorkspaceChange?.(session?.id ?? null, sshWorkspace);
+  }, [session?.id, sshWorkspace, onSshWorkspaceChange]);
+
   useEffect(() => {
     onSystemInfoLoaderChange?.(loadSystemInfo);
     return () => onSystemInfoLoaderChange?.(null);
@@ -2632,7 +2662,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
-    retryInfo, contextUsage, systemPrompt, forkingEntryId,
+    retryInfo, contextUsage, systemPrompt, forkingEntryId, sshWorkspace,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
     notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,

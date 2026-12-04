@@ -34,6 +34,8 @@ import { filePathFromApiSegments, samePath } from "@/lib/paths";
 import { hasParentDirectorySegment } from "@/lib/path-security";
 import { readTextPreviewChunk } from "@/lib/text-preview";
 import { registerFileWatch } from "@/lib/file-watch-registry";
+import { isSessionId } from "@/lib/ssh-remote-workspace";
+import { resolveRemoteUploadWorkspace, uploadToRemoteWorkspace } from "@/lib/ssh-remote-upload";
 import { FILE_WATCH_HEARTBEAT_MS } from "@/lib/file-version";
 import { pageStreamLabel, registerPageStream } from "@/lib/page-stream-registry";
 import { contentDisposition } from "@/lib/content-disposition";
@@ -241,6 +243,44 @@ export async function POST(
     const validationError = validateUploadPaths(uploadPaths);
     if (validationError) {
       return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+
+    // A session whose file and shell tools are routed to another machine (the
+    // `pi-ssh-remote` extension) works in a folder that is not on this server.
+    // Its upload belongs there, which is what makes a dropped file something
+    // the agent can read. The request never names a host: the session's own
+    // record says where it works, and only an endpoint that extension
+    // recorded can be written to.
+    const sessionId = request.nextUrl.searchParams.get("sessionId");
+    if (sessionId !== null) {
+      if (!isSessionId(sessionId)) {
+        return NextResponse.json({ error: "Unknown session" }, { status: 400 });
+      }
+      const workspace = await resolveRemoteUploadWorkspace(sessionId);
+      if (workspace) {
+        const remoteFiles: Array<{ path: string; bytes: Uint8Array }> = [];
+        const remoteErrors: Array<{ name: string; error: string }> = [];
+        for (const [index, file] of files.entries()) {
+          try {
+            remoteFiles.push({ path: uploadPaths[index], bytes: Buffer.from(await file.arrayBuffer()) });
+          } catch (error) {
+            remoteErrors.push({ name: uploadPaths[index], error: errorMessage(error) });
+          }
+        }
+        const pushed = await uploadToRemoteWorkspace(workspace, directory, remoteFiles, strategy);
+        if ("refusal" in pushed) {
+          return NextResponse.json({ error: pushed.refusal }, { status: 422 });
+        }
+        return NextResponse.json(
+          {
+            uploaded: pushed.uploaded,
+            skipped: pushed.skipped,
+            errors: [...remoteErrors, ...pushed.errors],
+            remote: { endpoint: pushed.endpoint, directory: pushed.directory },
+          },
+          { status: remoteErrors.length + pushed.errors.length > 0 ? 207 : 200 },
+        );
+      }
     }
 
     const inspection = inspectUploadTargets(directory, uploadPaths);
