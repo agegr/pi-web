@@ -72,7 +72,8 @@ export interface SubagentRuntimeDependencies {
     inner: AgentSessionLike,
     options?: { exactSystemPrompt?: () => string; chatOnly?: boolean; mcpHost?: McpHost },
   ): HostSession | void;
-  reopenSession(sessionId: string, sessionFile: string): Promise<HostSession>;
+  /** `parentModelRuntime`: a child's, so it reopens on the runtime it was spawned on. */
+  reopenSession(sessionId: string, sessionFile: string, options?: { parentModelRuntime?: ModelRuntime }): Promise<HostSession>;
   resolveSessionPath(sessionId: string): Promise<string | null>;
   invalidateSessionList(): void;
   isBuiltInSubagentsEnabled?(): boolean;
@@ -586,6 +587,16 @@ function recordResult(sessionManager: SessionManager, run: SubagentRunInfo): Sub
   return recorded;
 }
 
+/**
+ * The model runtime a child of `parent` runs on: its parent's, so the parent's model is there
+ * even when a provider only the parent's extensions registered serves it, which a child that
+ * loads no extensions could not register itself. Spawn uses it, and a resume that reopens the
+ * child passes it on (startRpcSession() takes it from an open parent otherwise).
+ */
+function childModelRuntime(parent: HostSession): ModelRuntime {
+  return (parent.inner as unknown as { modelRuntime: ModelRuntime }).modelRuntime;
+}
+
 export function createSubagentController(
   dependencies: SubagentRuntimeDependencies,
 ): SubagentController {
@@ -740,7 +751,7 @@ export function createSubagentController(
 
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
-      const parentModelRuntime = (parent.inner as unknown as { modelRuntime: ModelRuntime }).modelRuntime;
+      const parentModelRuntime = childModelRuntime(parent);
       // Sized by the window of the model expected to read the copy, and refused before a worktree
       // or child session exists.
       const inputFiles = loadSubagentInputFiles(parent.cwd, request.inputFiles ?? [], subagentInputLimits(
@@ -965,7 +976,9 @@ export function createSubagentController(
     const sessionPath = existing.sessionPath || await dependencies.resolveSessionPath(request.sessionId);
     if (!sessionPath) throw new Error(`Subagent session file not found: ${request.sessionId}`);
     let wrapper = dependencies.getSession(request.sessionId);
-    if (!wrapper?.isAlive()) wrapper = await dependencies.reopenSession(request.sessionId, sessionPath);
+    if (!wrapper?.isAlive()) {
+      wrapper = await dependencies.reopenSession(request.sessionId, sessionPath, { parentModelRuntime: childModelRuntime(parent) });
+    }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as

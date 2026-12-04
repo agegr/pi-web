@@ -269,6 +269,11 @@ export interface RpcSessionStartOptions {
   initialModel?: { provider: string; modelId: string };
   allowInitialModelFallback?: boolean;
   thinkingLevel?: ThinkingLevel;
+  /**
+   * A subagent child's parent's model runtime, which the child runs on as at spawn. Without it,
+   * a child whose parent is open takes the parent's from the registry.
+   */
+  parentModelRuntime?: ModelRuntime;
 }
 
 export const CODING_TOOL_NAMES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
