@@ -55,6 +55,19 @@ export function sameMarksOr(previous: Map<string, number>, next: Map<string, num
   return previous;
 }
 
+/**
+ * Another tab's write of the markers (the storage event, which fires only in
+ * the tabs that did not write) replaces this tab's set; another key's write,
+ * or the same markers, changes nothing.
+ */
+export function applyUnreadMarksStorageEvent(
+  event: Pick<StorageEvent, "key" | "newValue">,
+  setUnreadMarks: (update: (prev: Map<string, number>) => Map<string, number>) => void,
+): void {
+  if (event.key !== null && event.key !== UNREAD_SESSIONS_STORAGE_KEY) return;
+  setUnreadMarks((prev) => sameMarksOr(prev, parseUnreadMarks(event.newValue)));
+}
+
 /** Whether a read covers the marker: someone saw the session at or after the marker was set. */
 export function isMarkRead(markedAt: number, readAt: number | undefined): boolean {
   return readAt !== undefined && readAt >= markedAt;

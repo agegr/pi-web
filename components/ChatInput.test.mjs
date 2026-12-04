@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { Script } from "node:vm";
 import { createJiti } from "jiti";
-import ts from "typescript";
 
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
@@ -11,19 +9,31 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, canClearBuiltinCommandInput, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
 const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
-const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
+const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
 const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
 const { cycleListIndex, getUpwardMenuMaxHeight } = await jiti.import("../lib/composer-menus.ts");
 const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
-const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
-const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
-const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
+const { pasteIntoComposer } = await jiti.import("../lib/composer-paste.ts");
+const { canClearBuiltinCommandInput, queueDraft, runLockedBuiltinCommand, sendDraft } = await jiti.import("../lib/composer-send.ts");
+const { ModelSelector, chooseModelOption } = await jiti.import("./ModelSelector.tsx");
 // As ChatInput.tsx imports it: on Windows jiti loads "@/lib/draft-store.ts"
 // as a second copy, and ChatInput would never see the drafts set here (#1211).
 const { clearDraft, getDraft, mergeRestoredSubmissionDraft, mergeRestoredSubmissionText, rekeyDraft, setDraft } = await jiti.import("@/lib/draft-store");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+
+/** Sets globals for one test; the returned function puts back what was there, or removes them. */
+function replaceGlobals(values) {
+  const saved = Object.keys(values).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  Object.assign(globalThis, values);
+  return () => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  };
+}
 
 test("preserves pasted HTML links as Markdown without changing plain text layout", () => {
   const link = (label, href, occurrence = 0) => ({ label, href, occurrence });
@@ -246,51 +256,43 @@ test("file mention insertion falls back to a plain edit when execCommand refuses
   }
 });
 
-test("a plain-text paste the browser dropped is inserted from the event's own text (#1513)", () => {
-  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findHandler(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handlePaste") {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findHandler);
-  }
-  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
+test("a plain-text paste the browser dropped is inserted from the event's own text (#1513)", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(replaceGlobals({ document: undefined, DOMParser: undefined, requestAnimationFrame: undefined }));
 
   // inputFollows: the browser's own insertion fired input (handleInput clears the ref).
   function paste({ text, html = "", links = [], inputFollows = false, connected = true }) {
-    const timers = [];
     const inserted = [];
     const pendingPasteRef = { current: null };
-    const handler = script.runInNewContext({
-      compact: false, processImageFiles() {}, pendingPasteRef,
-      setTimeout(callback, delay) { timers.push([callback, delay]); },
-      replaceTextareaRange(ta, start, end, value) { inserted.push([start, end, value]); },
-      replaceLinksWithMarkdown,
-      DOMParser: class {
-        parseFromString() {
-          return {
-            body: {},
-            querySelectorAll: () => links.map(([label, href]) => ({ textContent: label, getAttribute: () => href })),
-            createRange: () => ({ setStart() {}, setEndBefore() {}, toString: () => "" }),
-          };
-        }
-      },
-      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {}, requestAnimationFrame() {},
-    });
+    // execCommand refuses, so replaceTextareaRange edits through setRangeText: one call per insertion.
+    globalThis.document = { execCommand: () => false };
+    globalThis.DOMParser = class {
+      parseFromString() {
+        return {
+          body: {},
+          querySelectorAll: () => links.map(([label, href]) => ({ textContent: label, getAttribute: () => href })),
+          createRange: () => ({ setStart() {}, setEndBefore() {}, toString: () => "" }),
+        };
+      }
+    };
+    globalThis.requestAnimationFrame = () => {};
     const nativeEvent = { defaultPrevented: false };
-    handler({
+    pasteIntoComposer({
       clipboardData: { items: [], getData: (type) => (type === "text/plain" ? text : type === "text/html" ? html : "") },
-      currentTarget: { value: "a draft", selectionStart: 2, selectionEnd: 5, isConnected: connected },
+      currentTarget: {
+        value: "a draft", selectionStart: 2, selectionEnd: 5, isConnected: connected,
+        focus() {}, setSelectionRange() {}, dispatchEvent: () => true,
+        setRangeText(value, start, end) { inserted.push([start, end, value]); },
+      },
       nativeEvent,
       preventDefault() { nativeEvent.defaultPrevented = true; },
+    }, {
+      compact: false, processImageFiles() {}, pendingPasteRef,
+      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {},
     });
     if (inputFollows) pendingPasteRef.current = null;
-    for (const [callback, delay] of timers) {
-      assert.equal(delay, 0);
-      callback();
-    }
+    // Runs only timers of 0 ms.
+    t.mock.timers.tick(0);
     return { inserted, prevented: nativeEvent.defaultPrevented, pending: pendingPasteRef.current };
   }
 
@@ -538,10 +540,8 @@ test("picked files go to the chat's attach handler, or attach as images without 
   const pick = (context) => {
     const calls = { attached: [], images: [] };
     const target = { files: [photo, report], value: "C:\\fakepath\\photo.png" };
-    chatInputCallback("handleFilePick", {
-      processImageFiles: (files) => calls.images.push([...files]),
-      ...context(calls),
-    })({ target });
+    const { onAttachFiles } = context(calls);
+    attachPickedFiles(target, onAttachFiles, (files) => calls.images.push([...files]));
     return { ...calls, value: target.value };
   };
 
@@ -577,14 +577,6 @@ test("shows and locks the optimistic model while a switch is pending", () => {
 });
 
 test("the live model selector can reapply its current model without changing draft-field selection behavior", () => {
-  const source = ts.createSourceFile("ModelSelector.tsx", readFileSync(new URL("./ModelSelector.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findChoose(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "choose") return node.initializer;
-    return ts.forEachChild(node, findChoose);
-  }
-  const script = new Script(ts.transpileModule(findChoose(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
   const option = { provider: "fixture", modelId: "same-id", name: "Fixture" };
   for (const [active, automatic, live, expected] of [
     [true, false, true, "reselect"],
@@ -593,14 +585,13 @@ test("the live model selector can reapply its current model without changing dra
     [false, false, true, "change"],
   ]) {
     const calls = [];
-    const choose = script.runInNewContext({
+    chooseModelOption(option, {
       value: active ? option : null, isAutoSelection: automatic,
       setOpen: (value) => calls.push(["open", value]),
       setFilter: (value) => calls.push(["filter", value]),
       onChange: (provider, id) => calls.push(["change", provider, id]),
       onReselect: live ? (provider, id) => calls.push(["reselect", provider, id]) : undefined,
     });
-    choose(option);
     assert.deepEqual(calls, [["open", false], ["filter", ""], ...(expected ? [[expected, option.provider, option.modelId]] : [])]);
   }
   assert.match(readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), /onReselect=\{onModelChange\}/);
@@ -701,25 +692,15 @@ test("clears a completed built-in only while its submitted input is unchanged", 
   assert.equal(canClearBuiltinCommandInput("/copy", 1, "/copy"), false);
 });
 
-test("locks built-in command submission until it settles", async () => {
-  const sourceText = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
-  const source = ts.createSourceFile("ChatInput.tsx", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findCallback(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "runBuiltinCommand") {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findCallback);
-  }
-  const callback = new Script(ts.transpileModule(findCallback(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText).runInNewContext({
-    attachedImages: [],
+test("locks built-in command submission until it settles", async (t) => {
+  t.after(replaceGlobals({ document: { activeElement: {} } }));
+  const builtinCommandPendingRef = { current: false };
+  const callback = (msg) => runLockedBuiltinCommand(msg, {
+    attachedImageCount: 0,
     attachedImagesRef: { current: [] },
-    builtinCommandPendingRef: { current: false },
+    builtinCommandPendingRef,
     builtinCommandFocusRef: { current: null },
     textareaRef: { current: null },
-    document: { activeElement: {} },
-    canClearBuiltinCommandInput,
     clearInput() {},
     onBuiltinCommand: async () => new Promise((resolve) => { callback.resolve = resolve; }),
     setBuiltinCommandPending(value) { callback.pendingStates.push(value); },
@@ -785,39 +766,22 @@ test("Enter on pi's built-in /mcp submits it at once; other extension commands s
   assert.equal(submitsSlashCommandOnEnter("/co", copy, false), false);
 });
 
-function chatInputCallback(name, context) {
-  const sourceText = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
-  const source = ts.createSourceFile("ChatInput.tsx", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findCallback(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findCallback);
-  }
-  return new Script(ts.transpileModule(findCallback(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText).runInNewContext(context);
-}
-
 test("while a run streams, a bare /mcp opens Settings or is queued as before", async () => {
   const run = async (value, handled, { mode = "steer", images = [], references = [] } = {}) => {
     const calls = { builtin: [], prompts: [], steered: [], steered: [], cleared: 0 };
-    const sendQueued = chatInputCallback("sendQueued", {
+    queueDraft(mode, {
       value,
       attachedImages: images,
       attachedReferencesRef: { current: references },
-      withSessionReferences,
       onAudioUnlock() {},
       clearInput() { calls.cleared += 1; },
       onBuiltinCommand: async () => ({ handled }),
-      canRunBuiltinSlashCommandWhileStreaming,
-      isBareMcpCommand,
       runBuiltinCommand: async (message) => { calls.builtin.push(message); return handled; },
+      handleSend: async () => assert.fail("only a ! command is sent"),
       onPromptWithStreamingBehavior: (message, behavior, attached) => calls.prompts.push([message, behavior, attached?.length ?? 0]),
       onSteer: (message) => calls.steered.push(message),
       onFollowUp: (message) => calls.steered.push(message),
     });
-    sendQueued(mode);
     await new Promise((resolve) => setImmediate(resolve));
     return calls;
   };
@@ -842,19 +806,16 @@ test("while a run streams, a bare /mcp opens Settings or is queued as before", a
 test("handleSend lets a handled /mcp through while streaming and sends an unowned one when idle", async () => {
   const run = async (value, { isStreaming, handled }) => {
     const calls = { builtin: [], sent: [] };
-    const handleSend = chatInputCallback("handleSend", {
+    await sendDraft({
       value,
       attachedImages: [],
       attachedReferencesRef: { current: [] },
-      withSessionReferences: (text) => text,
       onAudioUnlock() {},
       isStreaming,
-      offersBuiltinSlashCommandWhileStreaming,
       runBuiltinCommand: async (message) => { calls.builtin.push(message); return handled; },
       clearInput() {},
       onSend: (message) => calls.sent.push(message),
     });
-    await handleSend();
     return calls;
   };
   assert.deepEqual(await run("/mcp", { isStreaming: true, handled: true }), { builtin: ["/mcp"], sent: [] });
