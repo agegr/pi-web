@@ -89,13 +89,22 @@ test("a removed worktree's folder still on disk is answered as removed, not as a
   assert.equal(kept.body.currentWorktreePath, good);
   assert.equal("removedWorktree" in kept.body, false);
   // A live worktree git refuses (here: another owner) is not taken for removed.
-  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+  // No global or system config, whose `safe.directory` (CI's checkout sets
+  // `*`) would let git read it anyway.
+  const emptyConfig = path.join(base, "empty-gitconfig");
+  fs.writeFileSync(emptyConfig, "");
+  const refusing = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: "1" };
+  const saved = Object.fromEntries(Object.keys(refusing).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, refusing);
   try {
     const refused = await listing(good);
     assert.equal(refused.body.isGit, false);
     assert.equal("removedWorktree" in refused.body, false);
   } finally {
-    delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
   const plain = path.join(base, "plain");
   fs.mkdirSync(plain);
