@@ -169,7 +169,7 @@ Location: `~/.pi/agent/sessions/<encoded-cwd>/<timestamp>_<uuid>.jsonl`
 --font-mono
 ```
 
-Status text and borders use `--danger` / `--warning` / `--success`, never a literal red, amber or green: each theme's value is readable on its background, and on a diff line's tint over it (`app/status-color-contrast.test.mjs`).
+Status text, icon strokes and borders use `--danger` / `--warning` / `--success` (Tailwind: `text-danger`, …), never a literal red, amber or green: each theme's value is readable on its background, and on a diff line's tint over it. A background under white text keeps its own color, since a light token there would not read. `app/status-color-contrast.test.mjs` checks both: the contrast per theme, and that no component sets a status color literally.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
