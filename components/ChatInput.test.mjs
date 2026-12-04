@@ -16,6 +16,7 @@ const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown,
 const { canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
 const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
 const { cycleListIndex, getUpwardMenuMaxHeight } = await jiti.import("../lib/composer-menus.ts");
+const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
@@ -58,18 +59,52 @@ test("a phone stacks the streaming buttons under the draft instead of beside it"
   assert.equal(stacksComposerLayout(true, true, false), true);
 });
 
-test("follow-up shortcuts preserve newline, IME, mobile and completion behavior", () => {
-  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findHandler(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handleKeyDown") {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findHandler);
+// composerKeyAction's state from the composer's own names (the cases below were written
+// against them), with a streaming, idle-menu composer as the default.
+function keyState(overrides) {
+  const old = {
+    now: 1000, lastCompositionEndAtRef: { current: 0 },
+    isMobile: false, isStreaming: true, enterSendMode: "enter", extensionUiOpen: false, extensionUiWaiting: false,
+    onSteer() {}, onFollowUp() {}, onAbort: undefined,
+    historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
+    slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
+    argumentCompletions: [], argumentCompletionIndex: 0,
+    atMenuOpen: false, atQuery: null, atMatches: [{}], atActiveIndex: 0,
+    hashMenuOpen: false, hashQuery: null, hashMatches: [], hashActiveIndex: 0,
+    value: "",
+    ...overrides,
+  };
+  return {
+    now: old.now,
+    lastCompositionEndAt: old.lastCompositionEndAtRef.current,
+    isMobile: old.isMobile, enterSendMode: old.enterSendMode, isStreaming: old.isStreaming,
+    extensionUiOpen: old.extensionUiOpen, extensionUiWaiting: old.extensionUiWaiting,
+    canSteer: Boolean(old.onSteer), canFollowUp: Boolean(old.onFollowUp), canAbort: Boolean(old.onAbort),
+    argumentCompletionOwnsEscape: () => false,
+    argumentCompletions: { open: true, index: old.argumentCompletionIndex, items: old.argumentCompletions },
+    history: { open: old.historyMenuOpen, index: old.historyActiveIndex, items: old.inputHistory },
+    slash: { open: old.slashMenuOpen && old.slashQuery !== null, selected: old.displayedSlashCommands[old.slashActiveIndex] },
+    at: { open: old.atMenuOpen && old.atQuery !== null, index: old.atActiveIndex, items: old.atMatches },
+    hash: { open: old.hashMenuOpen && old.hashQuery !== null, index: old.hashActiveIndex, items: old.hashMatches },
+    value: old.value,
+  };
+}
+
+/** The name each case expects for what the key did. */
+function keyActionLabel(action) {
+  switch (action.type) {
+    case "queue": return action.mode;
+    case "send": case "sendSlash": return "send";
+    case "prevent": return "prevented";
+    case "applySlash": return "slash";
+    case "applyAt": return "file";
+    case "applyHistory": return "history";
+    case "applyHash": return "hash";
+    default: return action.type;
   }
-  // Execute the component's actual callback without mounting the rest of the UI.
-  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
+}
+
+test("follow-up shortcuts preserve newline, IME, mobile and completion behavior", () => {
   const cases = [
     ["Enter steers", {}, {}, "steer"],
     ["Alt+Enter follows up", { altKey: true }, {}, "followup"],
@@ -110,34 +145,12 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     ["an open extension dialog hides session completion", { key: "Tab" }, { extensionUiOpen: true, hashMenuOpen: true, hashQuery: {}, hashMatches: [{}] }, "native"],
   ];
   for (const [name, keys, state, expected] of cases) {
-    let action = "native";
-    const handler = script.runInNewContext({
-      Date: { now: () => 1000 },
-      COMPOSITION_END_ENTER_GRACE_MS: 100,
-      isMobile: false, isStreaming: true, enterSendMode: "enter",
-      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 },
-      extensionUiOpen: false,
-      historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
-      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
-      argumentCompletions: [], argumentCompletionIndex: 0, applyArgumentCompletion() {},
-      textareaRef: { current: null },
-      atMenuOpen: false, atQuery: null, atMatches: [{}], atActiveIndex: 0,
-      hashMenuOpen: false, hashQuery: null, hashMatches: [], hashActiveIndex: 0, applyHashCompletion() { action = "hash"; },
-      onSteer() {}, onFollowUp() {},
-      sendQueued(mode) { action = mode; }, handleSend() { action = "send"; },
-      applySlashCommand() { action = "slash"; },
-      submitsSlashCommandOnEnter, value: "", setSlashMenuOpen() {},
-      applyAtCompletion() { action = "file"; },
-      applyHistoryInput() { action = "history"; },
-      ...state,
-    });
-    handler({
-      key: "Enter", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
-      nativeEvent: { isComposing: false, keyCode: 13 },
-      preventDefault() { action = "prevented"; },
-      ...keys,
-    });
-    assert.equal(action, expected, name);
+    const { key = "Enter", nativeEvent, ...modifiers } = keys;
+    const action = composerKeyAction({
+      key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...modifiers,
+      isComposing: Boolean(state.isComposingRef?.current || nativeEvent?.isComposing || nativeEvent?.keyCode === 229),
+    }, keyState(state));
+    assert.equal(keyActionLabel(action), expected, name);
   }
 });
 
@@ -294,50 +307,13 @@ test("a plain-text paste the browser dropped is inserted from the event's own te
 });
 
 test("file mention arrows wrap around the match list", () => {
-  const source = ts.createSourceFile("ChatInput.tsx", readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  function findHandler(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "handleKeyDown") {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findHandler);
-  }
-  const script = new Script(ts.transpileModule(findHandler(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText);
-
-  function move(key, atActiveIndex, length) {
-    let next = null;
-    const handler = script.runInNewContext({
-      Date: { now: () => 1000 },
-      COMPOSITION_END_ENTER_GRACE_MS: 100,
-      isMobile: false, isStreaming: false, enterSendMode: "enter",
-      isComposingRef: { current: false }, lastCompositionEndAtRef: { current: 0 },
-      extensionUiOpen: false,
-      historyMenuOpen: false, inputHistory: [], historyActiveIndex: 0,
-      slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [], slashActiveIndex: 0,
-      argumentCompletions: [], argumentCompletionIndex: 0, applyArgumentCompletion() {},
-      textareaRef: { current: null },
-      atMenuOpen: true, atQuery: {}, atMatches: Array.from({ length }, () => ({})), atActiveIndex,
-      hashMenuOpen: false, hashQuery: null, hashMatches: [], hashActiveIndex: 0, applyHashCompletion() {}, setHashMenuOpen() {}, setHashActiveIndex() {},
-      onSteer() {}, onFollowUp() {},
-      sendQueued() {}, handleSend() {},
-      applySlashCommand() {},
-      isExactSlashCommand() { return false; }, value: "@file",
-      setSlashMenuOpen() {}, setAtMenuOpen() {},
-      applyAtCompletion() {},
-      applyHistoryInput() {},
-      cycleListIndex,
-      setAtActiveIndex(update) {
-        next = typeof update === "function" ? update(atActiveIndex) : update;
-      },
-    });
-    handler({
-      key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
-      nativeEvent: { isComposing: false, keyCode: 0 },
-      preventDefault() {},
-    });
-    return next;
-  }
+  const move = (key, atActiveIndex, length) => {
+    const action = composerKeyAction(
+      { key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false },
+      keyState({ isStreaming: false, inputHistory: [], value: "@file", atMenuOpen: true, atQuery: {}, atMatches: Array.from({ length }, () => ({})), atActiveIndex }),
+    );
+    return action.type === "selectAt" ? action.index : null;
+  };
 
   assert.equal(move("ArrowDown", 0, 3), 1);
   assert.equal(move("ArrowDown", 2, 3), 0);
