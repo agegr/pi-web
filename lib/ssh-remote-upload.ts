@@ -11,69 +11,37 @@
 import { getLiveRpcSession } from "./rpc-manager";
 import { getSessionEntries, readSessionHeader, resolveSessionPath } from "./session-reader";
 import {
+  decideRemoteUpload,
   parseRemoteInspection,
   pushFileOverSsh,
-  readSessionSshWorkspace,
   remoteDirectoryFor,
   remoteInspectCommand,
   remoteUploadCommand,
-  resolveSshTarget,
   runOverSsh,
-  sshTargetRefusalText,
-  type SshTarget,
+  type RemoteUploadDecision,
+  type RemoteWorkspaceTarget,
   type SshUploadStrategy,
 } from "./ssh-remote-workspace";
 
 /** A session to write into: its recorded endpoint, and the folder it started in. */
-export interface RemoteUploadWorkspace {
-  target: SshTarget;
-  /** The session's own folder on this machine, the one the panel shows. */
-  sessionCwd: string;
-}
-
-/**
- * What the session says about where its files belong.
- *
- * `local` — nothing recorded: upload here, as always.
- * `remote` — write there.
- * `refusal` — it recorded a workspace that this server cannot write to (the
- * endpoint is not in the extension's saved list, its command is not a plain
- * `ssh …`, or the session's folder cannot be read). Writing here instead would
- * put the file where the session cannot see it, so nothing is written.
- */
-export type RemoteUploadDecision =
-  | { kind: "local" }
-  | { kind: "refusal"; reason: string }
-  | { kind: "remote"; workspace: RemoteUploadWorkspace };
+export type RemoteUploadWorkspace = RemoteWorkspaceTarget;
 
 /**
  * The session's workspace, read the way the session page reads it: the live
  * wrapper first (a session that connected a moment ago has its record in memory
  * before the log has it), then the file. A session that is not known at all is
- * `local`: the file API has already decided which folder this is.
+ * `local`: the file API has already decided which folder this is. The decision
+ * itself is `decideRemoteUpload()`, pure over the entries it is given.
  */
 export async function resolveRemoteUploadWorkspace(sessionId: string): Promise<RemoteUploadDecision> {
   const live = getLiveRpcSession(sessionId);
-  let entries;
-  let sessionCwd: string | undefined;
   if (live) {
-    entries = live.inner.sessionManager.getEntries();
-    sessionCwd = live.inner.sessionManager.getHeader()?.cwd;
-  } else {
-    const filePath = await resolveSessionPath(sessionId);
-    if (!filePath) return { kind: "local" };
-    entries = getSessionEntries(filePath);
-    sessionCwd = readSessionHeader(filePath)?.cwd;
+    const manager = live.inner.sessionManager;
+    return decideRemoteUpload(manager.getEntries(), manager.getHeader()?.cwd);
   }
-  if (!entries) return { kind: "local" };
-  const workspace = readSessionSshWorkspace(entries);
-  if (!workspace) return { kind: "local" };
-  if (!sessionCwd) {
-    return { kind: "refusal", reason: "This session's own folder is not recorded, so its SSH workspace cannot be mapped." };
-  }
-  const target = resolveSshTarget(workspace);
-  if ("refusal" in target) return { kind: "refusal", reason: sshTargetRefusalText(target.refusal) };
-  return { kind: "remote", workspace: { target, sessionCwd } };
+  const filePath = await resolveSessionPath(sessionId);
+  if (!filePath) return { kind: "local" };
+  return decideRemoteUpload(getSessionEntries(filePath), readSessionHeader(filePath)?.cwd);
 }
 
 /** One upload's parts: where in the panel's folder, and the bytes. */

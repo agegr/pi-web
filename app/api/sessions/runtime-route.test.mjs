@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -364,4 +364,68 @@ test("session detail leaves compression to Next when the client accepts gzip", a
   assert.equal(response.headers.get("Content-Encoding"), null);
   const payload = await response.json();
   assert.equal(payload.info.firstMessage, firstMessage);
+});
+
+// A session whose file and shell tools another machine runs (the `pi-ssh-remote`
+// extension): the page is told where the workspace is, and never how to reach it.
+test("a session that works on another machine says where its workspace is (#1970)", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-web-ssh-detail-"));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  invalidateSessionListCache();
+  let sessionId;
+  t.after(async () => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (sessionId) invalidateSessionPathCache(sessionId);
+    invalidateSessionListCache();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // The endpoints the extension saved are what gives a record its label.
+  await writeFile(join(dir, "ssh-remote-config.json"), JSON.stringify({
+    endpoints: { "user@box:22": { sshCommand: "ssh -i ~/.secrets/id user@box" } },
+  }));
+
+  const manager = SessionManager.create(dir);
+  manager.appendMessage({ role: "user", content: "works on the box", timestamp: Date.now() });
+  sessionId = manager.getSessionId();
+  const record = (data) => JSON.stringify({
+    type: "custom", id: `c${Math.random().toString(16).slice(2, 6)}`, parentId: null,
+    timestamp: new Date().toISOString(), customType: "pi-ssh-remote-state", data,
+  });
+  await appendFile(manager.getSessionFile(), record({
+    version: 1, connected: true, command: "ssh -i ~/.secrets/id user@box", cwd: "/remote/work", routeRemoteTools: true,
+  }) + "\n");
+  invalidateSessionListCache();
+
+  const detail = await (await getSessionDetail(
+    new Request(`http://localhost/api/sessions/${sessionId}`),
+    { params: Promise.resolve({ id: sessionId }) },
+  )).json();
+  assert.deepEqual(detail.sshRemote, { endpoint: "user@box:22", cwd: "/remote/work" });
+  // What the field adds is a label and a folder, not a second copy of the
+  // command: a record with no saved endpoint at all gets a neutral word, since
+  // the command can hold identity and proxy options. (The session's own log,
+  // which the page shows as the extension wrote it, is another matter.)
+  assert.deepEqual(Object.keys(detail.sshRemote), ["endpoint", "cwd"]);
+
+  // A record whose endpoint the extension never saved still reads as remote,
+  // labelled by the host in it rather than by the whole command line.
+  await writeFile(join(dir, "ssh-remote-config.json"), JSON.stringify({ endpoints: {} }));
+  invalidateSessionPathCache(sessionId);
+  const unnamed = await (await getSessionDetail(
+    new Request(`http://localhost/api/sessions/${sessionId}?force=1`),
+    { params: Promise.resolve({ id: sessionId }) },
+  )).json();
+  assert.deepEqual(unnamed.sshRemote, { endpoint: "user@box", cwd: "/remote/work" });
+
+  // A later record saying disconnected: the folder is local again.
+  await appendFile(manager.getSessionFile(), record({ version: 1, connected: false }) + "\n");
+  invalidateSessionPathCache(sessionId);
+  const again = await (await getSessionDetail(
+    new Request(`http://localhost/api/sessions/${sessionId}?force=1`),
+    { params: Promise.resolve({ id: sessionId }) },
+  )).json();
+  assert.equal(again.sshRemote, undefined);
 });

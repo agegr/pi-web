@@ -527,3 +527,29 @@ test("every way of opening a session reveals its row through one effect keyed on
   // Only the open session's effect and a moved group ask the main tree for a row.
   assert.equal(source.match(/\bsetTreeReveal\(\{/g)?.length, 2);
 });
+
+test("a session that works on another machine is said so over the folder (#1970)", () => {
+  const html = render({ selectedCwd: "/work/alpha", sshWorkspace: { endpoint: "user@box:22", cwd: "/remote/work" } });
+  assert.ok(html.includes('class="sidebar-ssh-workspace"'), html.slice(0, 200));
+  assert.ok(html.includes("SSH workspace"), "the row says what it is, in the page's language");
+  assert.ok(html.includes("user@box:22:/remote/work"), "and where the files are, before the drop");
+  assert.ok(html.includes("This session works on user@box:22"), "the hint explains where an upload goes");
+
+  // A local session gets no such row, and switching to one must clear it.
+  const plain = render({ selectedCwd: "/work/alpha" });
+  assert.ok(!plain.includes("sidebar-ssh-workspace"), "no row for a session that works here");
+
+  // The row is styled with the panel's own tokens, in the mono of a path.
+  for (const rule of [".sidebar-ssh-workspace", ".sidebar-ssh-workspace-label", ".sidebar-ssh-workspace-path"]) {
+    assert.ok(sidebarStyles.includes(rule), `${rule} is styled`);
+  }
+  assert.ok(/\.sidebar-ssh-workspace-path \{[^}]*var\(--font-mono\)/.test(sidebarStyles), "the path reads as a path");
+
+  // The explorer is told which session the folder belongs to, so the server can
+  // write where that session works, and it says where the files went rather than
+  // mentioning files that are not in this folder.
+  assert.match(explorerSource, /uploadFiles\([^)]*sessionId/s, "the upload names its session");
+  assert.ok(explorerSource.includes("data.remote"), "and the remote answer is handled");
+  assert.ok(explorerSource.includes("files.uploadedRemote"), "the toast names the endpoint and folder");
+  assert.ok(/const added = remote \? \[\] : uploadTopEntries/.test(explorerSource), "remote files are not highlighted here");
+});

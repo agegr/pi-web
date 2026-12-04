@@ -199,6 +199,47 @@ export function resolveSshTarget(workspace: SshWorkspace, config: SshRemoteConfi
   return { ...workspace, endpoint, argv: words };
 }
 
+/** A session to write into: the target, and the folder it started in here. */
+export interface RemoteWorkspaceTarget {
+  target: SshTarget;
+  /** The session's own folder on this machine, the one the panel shows. */
+  sessionCwd: string;
+}
+
+/**
+ * What a session's own record says about where its files belong.
+ *
+ * `local` — nothing recorded: write here, as always.
+ * `remote` — write there.
+ * `refusal` — a workspace was recorded that this server cannot write to. It is
+ * never written here instead: that is the file the session cannot see, which is
+ * the thing this feature exists to stop.
+ */
+export type RemoteUploadDecision =
+  | { kind: "local" }
+  | { kind: "refusal"; reason: string }
+  | { kind: "remote"; workspace: RemoteWorkspaceTarget };
+
+/**
+ * The decision, from what the caller read: the session's entries (live wrapper
+ * or file) and the folder its header records. Pure, so every branch of it is
+ * testable without a session to read.
+ */
+export function decideRemoteUpload(
+  entries: readonly SessionEntry[],
+  sessionCwd: string | undefined,
+  config: SshRemoteConfig = readSshRemoteConfig(),
+): RemoteUploadDecision {
+  const workspace = readSessionSshWorkspace(entries, config);
+  if (!workspace) return { kind: "local" };
+  if (!sessionCwd) {
+    return { kind: "refusal", reason: "This session's own folder is not recorded, so its SSH workspace cannot be mapped." };
+  }
+  const target = resolveSshTarget(workspace, config);
+  if ("refusal" in target) return { kind: "refusal", reason: sshTargetRefusalText(target.refusal) };
+  return { kind: "remote", workspace: { target, sessionCwd } };
+}
+
 /** Text for the page about an endpoint that cannot be written to. */
 export function sshTargetRefusalText(refusal: SshTargetRefusal): string {
   return refusal === "not-a-recorded-endpoint"

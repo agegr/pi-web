@@ -117,8 +117,11 @@ export async function GET(
     // extension records it in the session's own log. The page says so where it
     // shows the session's folder, and an upload follows it.
     const sshRecord = readSessionSshWorkspace(entries);
-    // What the page shows, and nothing else: the ssh command line itself stays
-    // on the server, where an upload reads it again from the session's log.
+    // What the panel needs: an endpoint label and the remote folder. The field
+    // adds no copy of the ssh command line (which can hold identity and proxy
+    // options) — an upload reads that again from the session's own log here.
+    // The log itself, custom entries included, is the session's and the page
+    // shows it as the extension wrote it: this field just does not duplicate it.
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,

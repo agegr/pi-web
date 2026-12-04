@@ -10,8 +10,8 @@ const report = new File(["x"], "report.pdf", { type: "application/pdf" });
 const log = new File(["x"], "server.log", { type: "" });
 
 /** Runs ChatWindow's real drop path, as the composer's attach button or a drop does. */
-async function drop(items, { cwd = "/project", response } = {}) {
-  const calls = { images: [], uploads: [], mentions: [], notices: [], refreshed: 0 };
+async function drop(items, { cwd = "/project", response, sessionId } = {}) {
+  const calls = { images: [], uploads: [], sessionIds: [], mentions: [], notices: [], refreshed: 0 };
   const target = {
     cwd,
     composerRef: {
@@ -23,8 +23,10 @@ async function drop(items, { cwd = "/project", response } = {}) {
     addNotice: (notice) => calls.notices.push([notice.type, notice.message]),
     t: (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key),
     onFilesUploaded: () => { calls.refreshed += 1; },
-    upload: async (target, uploads, strategy) => {
+    sessionId,
+    upload: async (target, uploads, strategy, _progress, session) => {
       calls.uploads.push([target, uploads.map((item) => item.path), strategy]);
+      calls.sessionIds.push(session);
       return response;
     },
   };
@@ -89,6 +91,36 @@ test("a dropped folder uploads with its subfolders and is mentioned once (#1786)
   assert.deepEqual(calls.images, [photo]);
   assert.deepEqual(calls.uploads, [["/project", ["data/a.csv", "data/sub/b.csv", "data/photo.png"], "skip"]]);
   assert.deepEqual(calls.mentions, ["@data/ "]);
+});
+
+test("a drop for a session that works on another machine names remote paths, not @ mentions (#1970)", async () => {
+  const calls = await drop([report, log], {
+    sessionId: "s-remote",
+    response: {
+      status: 200,
+      data: {
+        uploaded: ["report.pdf"],
+        skipped: ["server.log"],
+        errors: [],
+        remote: { endpoint: "user@box:22", directory: "/remote/work" },
+      },
+    },
+  });
+  // The server is told which session the files belong to, so it can write them
+  // where that session works.
+  assert.deepEqual(calls.sessionIds, ["s-remote"]);
+  // An `@` name is a file of this folder, so nothing is mentioned: the paths
+  // that exist are on the far machine, and they are written out where the agent
+  // can read them. A skipped name still counts: it is a file already there.
+  assert.deepEqual(calls.mentions, [
+    'chat.dropRemotePaths {"endpoint":"user@box:22","paths":"/remote/work/report.pdf /remote/work/server.log"}',
+  ]);
+  assert.ok(calls.mentions[0].includes("/remote/work/"), "the paths say where the files are");
+  assert.deepEqual(calls.notices, [
+    ["success", 'chat.dropUploadedRemote {"count":1,"endpoint":"user@box:22"}'],
+    ["warning", 'chat.dropAlreadyExists {"names":"server.log"}'],
+  ]);
+  assert.equal(calls.refreshed, 1);
 });
 
 test("a drop over the upload limit is refused before anything is sent (#1786)", async () => {
