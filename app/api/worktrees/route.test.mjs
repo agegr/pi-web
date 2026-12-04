@@ -62,3 +62,45 @@ test("a removed worktree's folder is answered as missing, not as outside the roo
     body: { error: "Access denied" },
   });
 });
+
+test("a removed worktree's folder still on disk is answered as removed, not as a plain folder (#1925)", async () => {
+  const repo = path.join(base, "kept");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet", "-b", "main");
+  git(repo, "commit", "--quiet", "--allow-empty", "-m", "base");
+  const good = path.join(base, "kept-worktrees", "good");
+  const leftover = path.join(base, "kept-worktrees", "leftover");
+  git(repo, "worktree", "add", "--quiet", "-b", "good", good);
+  git(repo, "worktree", "add", "--quiet", "-b", "leftover", leftover);
+  allowFileRoot(repo);
+  allowFileRoot(good);
+  allowFileRoot(leftover);
+  git(repo, "worktree", "remove", "--force", leftover);
+  fs.mkdirSync(leftover);
+
+  const removed = await listing(leftover);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.projectRoot, repo);
+  assert.equal(removed.body.isGit, false);
+  assert.equal(removed.body.removedWorktree, true);
+  // A worktree git still knows, and a folder outside any repository, are not.
+  const kept = await listing(good);
+  assert.equal(kept.body.isGit, true);
+  assert.equal(kept.body.currentWorktreePath, good);
+  assert.equal("removedWorktree" in kept.body, false);
+  // A live worktree git refuses (here: another owner) is not taken for removed.
+  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+  try {
+    const refused = await listing(good);
+    assert.equal(refused.body.isGit, false);
+    assert.equal("removedWorktree" in refused.body, false);
+  } finally {
+    delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+  }
+  const plain = path.join(base, "plain");
+  fs.mkdirSync(plain);
+  allowFileRoot(plain);
+  const outside = await listing(plain);
+  assert.equal(outside.body.isGit, false);
+  assert.equal("removedWorktree" in outside.body, false);
+});

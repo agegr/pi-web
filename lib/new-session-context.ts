@@ -73,12 +73,13 @@ export interface NewSessionMove {
 
 /**
  * The folder the sidebar's cwd gives a new session: the cwd itself, unless its
- * worktree listing found the folder gone (a removed worktree whose chat is
- * still open, #1875), where the project's root takes its place. A session
- * started in the gone folder would show no problem until its first prompt.
+ * worktree listing found it removed (a removed worktree whose chat is still
+ * open), where the project's root takes its place. A session started in a
+ * gone folder would show no problem until its first prompt (#1875); one in a
+ * removed worktree's folder still on disk would run outside any checkout (#1925).
  */
-export function newSessionCwdOf(cwd: string | null, missingCwd: string | null, projectRoot: string | null | undefined): string | null {
-  return cwd !== null && cwd === missingCwd && projectRoot ? projectRoot : cwd;
+export function newSessionCwdOf(cwd: string | null, removedCwd: string | null, projectRoot: string | null | undefined): string | null {
+  return cwd !== null && cwd === removedCwd && projectRoot ? projectRoot : cwd;
 }
 
 /** The group's + and Open in new tab use the same directory and project identity. */

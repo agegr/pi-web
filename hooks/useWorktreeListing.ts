@@ -5,7 +5,8 @@ import { loadNonGitCwds, rememberCwdGitStatus } from "@/lib/sidebar-prefs";
 
 // The sidebar cwd's project and worktree listing from `/api/worktrees`: which
 // project holds the cwd, its worktrees, the checkout the cwd is in, whether the
-// cwd's folder is gone, and the folders known to sit outside any git repository.
+// cwd is no place for a new session (its folder gone, or a removed worktree's
+// folder left standing), and the folders known to sit outside any git repository.
 
 export interface WorktreeListing {
   /** The cwd this data was fetched for — guards against stale responses */
@@ -29,6 +30,7 @@ interface WorktreeListingBody {
   isTopLevel?: boolean;
   currentWorktreePath?: string | null;
   worktrees?: WorktreeChoice[];
+  removedWorktree?: boolean;
   error?: string;
 }
 
@@ -36,8 +38,11 @@ interface WorktreeListingBody {
 export function useWorktreeListing(selectedCwd: string | null, refreshKey: number | undefined) {
   const [worktreeState, setWorktreeState] = useState<WorktreeListing | null>(null);
   const [worktreeLoadingCwd, setWorktreeLoadingCwd] = useState<string | null>(null);
-  /** The cwd whose worktree listing answered that its folder is gone. */
-  const [missingCwd, setMissingCwd] = useState<string | null>(null);
+  /**
+   * The cwd whose worktree listing answered that its folder is gone, or that
+   * it is a removed worktree whose folder still stands: no place for a new session.
+   */
+  const [removedCwd, setRemovedCwd] = useState<string | null>(null);
   // Folders the listing last found outside any git repository, loaded from
   // the browser's memory of them (after a reload too: the default dated
   // folder is one) on the first client render: while one is listed, no
@@ -60,7 +65,7 @@ export function useWorktreeListing(selectedCwd: string | null, refreshKey: numbe
       .then((d: WorktreeListingBody) => {
         if (cancelled) return;
         setWorktreeLoadingCwd(null);
-        setMissingCwd(missingCwdFromBody(d) === selectedCwd ? selectedCwd : null);
+        setRemovedCwd(missingCwdFromBody(d) === selectedCwd || d.removedWorktree === true ? selectedCwd : null);
         if (d.error || !d.projectRoot) {
           setWorktreeState(null);
           return;
@@ -111,7 +116,7 @@ export function useWorktreeListing(selectedCwd: string | null, refreshKey: numbe
   return {
     worktreeState,
     worktreeLoadingCwd,
-    missingCwd,
+    removedCwd,
     nonGitCwdsRef,
     currentWorktreePath,
     reloadWorktrees,
