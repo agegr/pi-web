@@ -121,7 +121,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
         sid,
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
-      onEvent: (event) => callbacksRef.current.onEvent(event as AgentWireEvent),
+      onEvent: (event) => callbacksRef.current.onEvent(event),
       shouldMaintain: wantsEventStream,
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,

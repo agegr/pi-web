@@ -1,6 +1,6 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { PiWebAgentEvent } from "./agent-events";
-import { getAgentDir, SessionManager, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { PiWebAgentEvent, ServerAgentEvent } from "./agent-events";
+import { getAgentDir, SessionManager, type AgentSessionEvent, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "crypto";
 import { existsSync, statSync } from "fs";
@@ -58,12 +58,12 @@ import { recordSessionClosed } from "./rpc-session-lifecycle";
 // Types
 // ============================================================================
 
-export interface AgentEvent {
-  type: string;
-  [key: string]: unknown;
-}
+/** One event of a session, as its listeners receive it (`lib/agent-events.ts`). */
+export type AgentEvent = ServerAgentEvent;
 
 type EventListener = (event: AgentEvent) => void;
+
+type SdkEvent<T extends AgentSessionEvent["type"]> = Extract<AgentSessionEvent, { type: T }>;
 
 /**
  * A prompt parked while a manual compaction runs. pi's SDK refuses prompts then
@@ -339,9 +339,9 @@ function isCompactionInProgressError(error: unknown): boolean {
 
 /** A running top-level tool call's start, when this process saw it, and its latest update. */
 interface ActiveToolEvents {
-  start: AgentEvent;
+  start: SdkEvent<"tool_execution_start">;
   startedAt: number;
-  update?: AgentEvent;
+  update?: SdkEvent<"tool_execution_update">;
 }
 
 export class AgentSessionWrapper {
@@ -350,7 +350,7 @@ export class AgentSessionWrapper {
   // next stream miss that same event.
   private listeners = new Set<EventListener>();
   private activeToolEvents = new Map<string, ActiveToolEvents>();
-  private completedToolEvents = new Map<string, AgentEvent>();
+  private completedToolEvents = new Map<string, SdkEvent<"tool_execution_end">>();
   private pendingParallelToolCalls = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
   readonly ui: ExtensionUiHost;
@@ -698,7 +698,7 @@ export class AgentSessionWrapper {
 
   start(): void {
     this.startedAt = Date.now();
-    this.unsubscribe = this.inner.subscribe((event: AgentEvent) => {
+    this.unsubscribe = this.inner.subscribe((event) => {
       this.lastEventType = typeof event.type === "string" ? event.type : null;
       this.lastEventAt = Date.now();
       if (event.type === "agent_start") {
@@ -768,8 +768,8 @@ export class AgentSessionWrapper {
    * `notices.*` settings (#1265), as `transcriptNotices` beside the message.
    * The message itself is left alone: pi writes that object to the file.
    */
-  private withTranscriptNotices(event: AgentEvent): AgentEvent {
-    const message = event.message as { role?: unknown } | undefined;
+  private withTranscriptNotices(event: SdkEvent<"message_end">): Extract<AgentEvent, { type: "message_end" }> {
+    const message: SdkEvent<"message_end">["message"] | undefined = event.message;
     if (this.listeners.size === 0 || message?.role !== "assistant") return event;
     try {
       const manager = this.inner.sessionManager;
@@ -795,9 +795,9 @@ export class AgentSessionWrapper {
    * The full parallel batch includes calls that have not started yet: preparation
    * can finish a call before the next start. Nested calls belong to their parent.
    */
-  private trackActiveToolEvent(event: AgentEvent): void {
+  private trackActiveToolEvent(event: AgentSessionEvent): void {
     if (event.type === "message_end") {
-      const message = event.message as { role?: string; toolCallId?: string; content?: unknown; stopReason?: unknown } | undefined;
+      const message: SdkEvent<"message_end">["message"] | undefined = event.message;
       if (message?.role === "assistant") {
         this.pendingParallelToolCalls = parallelToolCallIds(message.content, this.inner.agent, message.stopReason);
       } else if (message?.role === "toolResult" && message.toolCallId) {
@@ -806,6 +806,7 @@ export class AgentSessionWrapper {
       }
       return;
     }
+    if (event.type !== "tool_execution_start" && event.type !== "tool_execution_update" && event.type !== "tool_execution_end") return;
     const toolCallId = event.toolCallId;
     if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return;
     if (event.type === "tool_execution_start") {
@@ -848,12 +849,12 @@ export class AgentSessionWrapper {
    * `prompt_done`, saying `aborted` when the prompt's run was stopped rather than finished, and
    * `subagentsActive` while a subagent under this session can still start another run here.
    */
-  private promptDoneEvent(): AgentEvent {
-    return this.withSubagentsActive({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true } : {}) });
+  private promptDoneEvent(): Extract<PiWebAgentEvent, { type: "prompt_done" }> {
+    return this.withSubagentsActive({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) });
   }
 
   /** The end of a run of this session's, marked when its subagents keep the task going: no chime yet. */
-  private withSubagentsActive(event: AgentEvent): AgentEvent {
+  private withSubagentsActive<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { subagentsActive?: true } {
     return hasUnsettledSubagentRun(this.sessionId) ? { ...event, subagentsActive: true } : event;
   }
 
@@ -1258,7 +1259,7 @@ export class AgentSessionWrapper {
     if (
       event.type === "extension_ui_request"
       && this.blockingUiWaiters.size > 0
-      && isBlockingExtensionUiRequest(event as unknown as ExtensionUiRequest)
+      && isBlockingExtensionUiRequest(event)
     ) {
       for (const release of this.blockingUiWaiters) release();
     }
