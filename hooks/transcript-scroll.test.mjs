@@ -21,6 +21,8 @@ function fakeContainer({ scrollHeight = 5000, clientHeight = 800 } = {}) {
     getBoundingClientRect: () => ({ top: 0 }),
     scrollTo({ top, behavior }) {
       container.calls.push({ top, behavior });
+      // A smooth scroll starts later, in steps (the test sends them as scroll events).
+      if (behavior === "smooth") return;
       container.scrollTop = Math.max(0, Math.min(top, container.scrollHeight - container.clientHeight));
     },
     addEventListener(type, listener) { if (type === "scroll") listeners.add(listener); },
@@ -95,4 +97,28 @@ test("streamed output is followed at the tail, and no longer once the reader scr
   hook.result.followLiveOutput();
   runFrames();
   assert.deepEqual(container.calls, []);
+});
+
+test("\"scroll to latest\" mid-run follows the reply, though it grew while the scroll ran", (t) => {
+  const { hook, container, render, runFrames, agentRunningRef } = setup(t);
+  render({ loading: false, messageCount: 20 });
+  agentRunningRef.current = true;
+  render({ agentRunning: true });
+  // The reader scrolled up: the follow lets go.
+  container.userScrollTo(1000);
+  hook.flush();
+  container.calls.length = 0;
+
+  hook.result.scrollToLatest();
+  assert.deepEqual(container.calls, [{ top: 5000, behavior: "smooth" }]);
+  // The smooth scroll's steps arrive as scroll events, while the reply grows by more than
+  // the reattach tolerance: it ends where the bottom was, short of the new one.
+  container.scrollHeight = 6200;
+  for (const top of [2500, 3700, 4200]) container.userScrollTo(top);
+  hook.flush();
+  container.calls.length = 0;
+
+  hook.result.followLiveOutput();
+  runFrames();
+  assert.deepEqual(container.calls, [{ top: 6200, behavior: "auto" }]);
 });

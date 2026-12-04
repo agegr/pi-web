@@ -37,6 +37,8 @@ export interface TranscriptScroll {
   /** The sent prompt is held at the top of the view while its reply streams below it. */
   promptAnchorActive: boolean;
   scrollToBottom: (behavior?: ScrollBehavior) => void;
+  /** The "scroll to latest" button: back to the tail, following what streams there from now on. */
+  scrollToLatest: () => void;
   scrollToMessage: (element: HTMLElement, viewportOffset?: number) => void;
   scrollUserMsgToTop: () => void;
   /** A prompt was sent: scroll its message to the top once it renders, and hold it there. */
@@ -79,6 +81,15 @@ export function useTranscriptScroll({
     container.scrollTo({ top: container.scrollHeight, behavior });
     previousScrollTopRef.current = container.scrollTop;
   }, []);
+
+  const scrollToLatest = useCallback(() => {
+    // The reader asked for the tail, so the live follow attaches now, as if they had scrolled
+    // there. Left to the scroll events, it would not: a smooth scroll ends where the bottom was
+    // when it started, and a reply that grew meanwhile leaves it short of the reattach
+    // tolerance. Attached, the scroll down keeps it so, and the next output reaches the bottom.
+    isNearBottomRef.current = true;
+    scrollToBottom("smooth");
+  }, [scrollToBottom]);
 
   const followLiveOutput = useCallback(() => {
     // Live-follow the streaming output only when the user is already near
@@ -196,6 +207,7 @@ export function useTranscriptScroll({
     showScrollToBottom,
     promptAnchorActive,
     scrollToBottom,
+    scrollToLatest,
     scrollToMessage,
     scrollUserMsgToTop,
     anchorPrompt,
