@@ -1541,11 +1541,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           }
         } else {
           const delta = event.assistantMessageEvent;
-          {
-            dispatch({ type: "delta", event: delta });
-            if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
-              setAgentPhase(null);
-            }
+          dispatch({ type: "delta", event: delta });
+          if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
+            setAgentPhase(null);
           }
         }
         onStreamOutput?.();

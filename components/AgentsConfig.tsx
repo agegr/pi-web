@@ -84,8 +84,6 @@ const disabledInputStyle: CSSProperties = {
   cursor: "default",
 };
 
-
-
 function duplicateProfileName(name: string, profiles: readonly SubagentProfile[]): string {
   const existing = new Set(profiles.map((profile) => profile.name.toLowerCase()));
   const base = `${name}-copy`;

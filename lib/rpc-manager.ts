@@ -666,6 +666,13 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
   return [...ids];
 }
 
+/** The model runtime of a subagent child's parent, while the parent's session is open here. */
+function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
+  const parentId = readSubagentParentSessionId(entries);
+  const parent = parentId ? getRegistry().get(parentId) : undefined;
+  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
+}
+
 /**
  * Get or create an AgentSession for the given session.
  * For new sessions (sessionFile === ""), pi generates its own id.
@@ -673,12 +680,6 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
  * thinking pin, and SDK scopedModels share one settings snapshot.
  * Pass options.toolNames to pre-configure active tools (empty = all disabled).
  */
-/** The model runtime of a subagent child's parent, while the parent's session is open here. */
-function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
-  const parentId = readSubagentParentSessionId(entries);
-  const parent = parentId ? getRegistry().get(parentId) : undefined;
-  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
-}
 
 export async function startRpcSession(
   sessionId: string,
