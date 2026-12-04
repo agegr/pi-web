@@ -24,14 +24,14 @@ export function getFileApiUrl(
   return `/api/files/${encoded}?${searchParams.toString()}`;
 }
 
-export /**
+/**
  * Keeps a viewer's file watch alive. The browser never retries an EventSource
  * whose reconnect got an HTTP error (a proxy's 502 while pi-web restarts), and a
  * half-open connection (sleep, a dropped NAT entry) goes quiet without one.
  * Either way the viewer opens a new watch; its `connected` reads the file again
  * if it changed meanwhile.
  */
-function useWatchRecovery(): [number, (es: EventSource) => () => void] {
+export function useWatchRecovery(): [number, (es: EventSource) => () => void] {
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
   const supervise = useCallback((es: EventSource) => {

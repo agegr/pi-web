@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { deferred, refusal, renderSession, sessionRead } from "./__fixtures__/agent-session-harness.mjs";
 
 // `/compact` must not hold the composer hostage. runBuiltinCommand keeps the
 // composer's <fieldset> disabled until the builtin command resolves, and a
@@ -11,108 +10,122 @@ import ts from "typescript";
 // handleCompact), which reports itself: Compacting status, Stop compaction,
 // result banner, error.
 
-const read = async (path) => (await readFile(new URL(path, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
-const hookSource = await read("./useAgentSession.ts");
-const hookFile = ts.createSourceFile("useAgentSession.ts", hookSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-
-/** The function a `const <name> = useCallback(fn, deps)` declaration wraps, as JavaScript. */
-function callbackSource(name) {
-  let found;
-  const visit = (node) => {
-    if (found) return;
-    if (
-      ts.isVariableDeclaration(node)
-      && node.name.getText(hookFile) === name
-      && node.initializer
-      && ts.isCallExpression(node.initializer)
-      && node.initializer.expression.getText(hookFile) === "useCallback"
-    ) {
-      found = node.initializer.arguments[0];
-      return;
-    }
-    ts.forEachChild(node, visit);
+async function setup(t, { session, props = {} } = {}) {
+  const restored = [];
+  // The compact POST blocks for the whole compaction, as the real one does.
+  const compaction = deferred();
+  // The session read after the compaction, held so the test can look in between.
+  const reads = [];
+  const chatInputRef = { current: { prependText: (text) => restored.push(text), rekeyDraft() {} } };
+  const harness = await renderSession(t, {
+    ...(session === undefined ? {} : { session }),
+    props: { chatInputRef, ...props },
+    server: { commands: { compact: () => compaction.promise } },
+  });
+  harness.server.read = (sid) => {
+    const read = deferred();
+    reads.push({ sid, resolve: () => read.resolve(sessionRead(sid)) });
+    return read.promise;
   };
-  visit(hookFile);
-  assert.ok(found, `useCallback ${name} not found`);
-  return ts.transpileModule(`(${found.getText(hookFile)})`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-  }).outputText.trim().replace(/;$/, "");
+  const compacts = () => harness.commands().filter((command) => command.type === "compact");
+  return { ...harness, restored, reads, compacts, compaction };
 }
 
-const CALLBACKS = ["handleCompact", "handleBuiltinSlashCommand"];
-const compiled = Object.fromEntries(CALLBACKS.map((name) => [
-  name,
-  // The callbacks read hook state as free variables; `with` resolves them from the scope.
-  new Function("scope", `with (scope) { return ${callbackSource(name)}; }`),
-]));
+test("/compact completes at once and runs the compaction detached", async (t) => {
+  const { hook, emit, step, notices, compacts, compaction, reads } = await setup(t);
+  // An earlier compaction's banner is still up.
+  await emit({ type: "compaction_end", reason: "threshold", result: { tokensBefore: 9, estimatedTokensAfter: 3 } });
+  for (const read of reads.splice(0)) read.resolve();
+  await step();
+  assert.deepEqual(hook.result.compactResult, { reason: "threshold", tokensBefore: 9, estimatedTokensAfter: 3 });
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
-  return { promise, resolve, reject };
-}
-
-function hook() {
-  const calls = { notices: [], compacting: [], compactErrors: [], compactResults: [], requests: [], reloads: [], promoted: 0, restored: [] };
-  const compact = deferred();
-  const scope = {
-    sessionIdRef: { current: "session-1" },
-    ensureNewSession: async () => "session-1",
-    addNotice: (notice) => calls.notices.push(notice),
-    isCompacting: false,
-    setIsCompacting: (value) => calls.compacting.push(value),
-    setCompactError: (error) => calls.compactErrors.push(error),
-    setCompactResult: (result) => calls.compactResults.push(result),
-    readCompactResult: (result) => result,
-    // The compact POST blocks for the whole compaction, as the real one does.
-    sendAgentCommand: (sid, command) => {
-      calls.requests.push(command);
-      return compact.promise;
-    },
-    loadSession: async (...args) => { calls.reloads.push(args); return true; },
-    promoteNewSession: () => { calls.promoted += 1; },
-    opts: { chatInputRef: { current: { prependText: (text) => calls.restored.push(text) } } },
-  };
-  for (const name of CALLBACKS) scope[name] = compiled[name](scope);
-  return { run: scope.handleBuiltinSlashCommand, calls, finishCompaction: compact.resolve, failCompaction: compact.reject };
-}
-
-test("/compact completes at once and runs the compaction detached", async () => {
-  const { run, calls, finishCompaction } = hook();
   // The compact POST never resolves within this await: the command must still return.
-  assert.deepEqual(await run("/compact"), { handled: true, action: "compact" });
+  assert.deepEqual(await hook.result.handleBuiltinSlashCommand("/compact"), { handled: true, action: "compact" });
+  await step();
   // No completion notice: the compaction's own UI is the answer.
-  assert.deepEqual(calls.notices, []);
+  assert.deepEqual(notices(), []);
   // The detached compaction started and holds the Compacting state meanwhile.
-  assert.deepEqual(calls.compacting, [true]);
-  assert.deepEqual(calls.requests.map((command) => command.type), ["compact"]);
+  assert.equal(hook.result.isCompacting, true);
+  assert.deepEqual(compacts().map((command) => command.type), ["compact"]);
+  // The reset at the start.
+  assert.equal(hook.result.compactResult, null);
 
-  finishCompaction({ tokensBefore: 10 });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.compacting, [true, false]);
-  // The reset at the start, then the compaction's own result banner.
-  assert.deepEqual(calls.compactResults, [null, { tokensBefore: 10 }]);
-  assert.equal(calls.promoted, 1);
-  assert.equal(calls.reloads.length, 1);
-  assert.equal(calls.reloads[0][0], "session-1");
-  assert.equal(calls.reloads[0][1] ?? false, false,
+  compaction.resolve({ tokensBefore: 10, estimatedTokensAfter: 4 });
+  await step();
+  // The compaction's own result banner.
+  assert.deepEqual(hook.result.compactResult, { reason: "manual", tokensBefore: 10, estimatedTokensAfter: 4 });
+  // The compacted history is read again, and the compaction waits for that read.
+  assert.deepEqual(reads.map((read) => read.sid), ["s1"]);
+  assert.equal(hook.result.isCompacting, true);
+  assert.equal(hook.result.loading, false,
     "refreshing the compacted history must not unmount the focused composer with a loading screen");
+  reads[0].resolve();
+  await step();
+  assert.equal(hook.result.isCompacting, false);
+  assert.equal(hook.result.loading, false);
 });
 
-test("/compact passes its instructions to the detached compaction", async () => {
-  const { run, calls, finishCompaction } = hook();
-  assert.deepEqual(await run("/compact keep the tests"), { handled: true, action: "compact" });
-  assert.equal(calls.requests[0].customInstructions, "keep the tests");
-  finishCompaction({});
-  await new Promise((resolve) => setImmediate(resolve));
+test("/compact passes its instructions to the detached compaction", async (t) => {
+  const { hook, step, compacts, compaction, reads } = await setup(t);
+  assert.deepEqual(await hook.result.handleBuiltinSlashCommand("/compact keep the tests"), { handled: true, action: "compact" });
+  await step();
+  assert.equal(compacts()[0].customInstructions, "keep the tests");
+  compaction.resolve({});
+  await step();
+  for (const read of reads) read.resolve();
+  await step();
 });
 
-test("/compact gives its instructions back when the compaction fails", async () => {
-  const { run, calls, failCompaction } = hook();
-  await run("/compact keep the tests");
-  failCompaction(new Error("Nothing to compact (session too small)"));
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.compactErrors.at(-1), "Nothing to compact (session too small)");
-  assert.deepEqual(calls.restored, ["/compact keep the tests"]);
+test("/compact gives its instructions back when the compaction fails", async (t) => {
+  const { hook, step, restored, compaction } = await setup(t);
+  await hook.result.handleBuiltinSlashCommand("/compact keep the tests");
+  await step();
+  compaction.resolve(refusal("Nothing to compact (session too small)"));
+  await step();
+  assert.equal(hook.result.compactError, "Nothing to compact (session too small)");
+  assert.equal(hook.result.isCompacting, false);
+  assert.deepEqual(restored, ["/compact keep the tests"]);
+});
+
+// A fresh composer's session gets its sidebar row once the read after a command
+// finds it (promoteNewSession), as after its first prompt. Before loadSession said
+// what its read came to, a successful read without the state answered null, and
+// neither /compact nor /name promoted the session.
+test("a fresh composer's /compact gives its new session a sidebar row", async (t) => {
+  const created = [];
+  const { hook, step, compaction, reads } = await setup(t, { session: null, props: { onSessionCreated: (row) => created.push(row.id) } });
+  await hook.result.handleBuiltinSlashCommand("/compact");
+  await step();
+  compaction.resolve({ tokensBefore: 10, estimatedTokensAfter: 4 });
+  await step();
+  for (const read of reads) read.resolve();
+  await step();
+  assert.deepEqual(created, ["s1"]);
+});
+
+test("a fresh composer's /name gives its new session a sidebar row", async (t) => {
+  const created = [];
+  const { hook, step } = await renderSession(t, {
+    session: null,
+    props: { chatInputRef: { current: { rekeyDraft() {} } }, onSessionCreated: (row) => created.push(row.id) },
+    server: { commands: { set_session_name: () => null } },
+  });
+  // A command needs the session: a fresh composer starts it first (ensure_session).
+  const result = await hook.result.handleBuiltinSlashCommand("/name Plans");
+  await step();
+  assert.deepEqual(result, { handled: true, message: "Session renamed to Plans" });
+  assert.deepEqual(created, ["s1"]);
+});
+
+test("a read that does not find the session promotes nothing", async (t) => {
+  const created = [];
+  const { hook, step, server } = await renderSession(t, {
+    session: null,
+    props: { chatInputRef: { current: { rekeyDraft() {} } }, onSessionCreated: (row) => created.push(row.id) },
+    server: { commands: { set_session_name: () => null } },
+  });
+  server.read = () => new Response("", { status: 404 });
+  await hook.result.handleBuiltinSlashCommand("/name Plans");
+  await step();
+  assert.deepEqual(created, []);
 });

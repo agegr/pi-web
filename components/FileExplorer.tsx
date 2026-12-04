@@ -282,7 +282,7 @@ const GIT_STATUS_KEYS: Record<GitFileStatusKind, MessageKey> = {
 };
 
 const GIT_STATUS_COLORS: Record<GitFileStatusKind, string> = {
-  modified: "#d6a84b",
+  modified: "var(--warning)",
   added: "var(--success)",
   deleted: "var(--danger)",
   renamed: "#60a5fa",
@@ -635,7 +635,7 @@ export function TreeNode({
               justifyContent: "center",
             }}
           >
-            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#d6a84b" }} />
+            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--warning)" }} />
           </span>
         )}
         </span>

@@ -781,11 +781,10 @@ test("the narrow phone's more overlay scrolls the buttons it cannot fit instead 
   assert.match(overlay, /overflowX: "auto",\s*overflowY: "hidden",\s*scrollbarWidth: "none",/);
 });
 
-test("AppShell keeps the chat's reader in a ref and the panel open across session switches", () => {
-  const register = between(shellSource, "const handleDebugSnapshotReaderChange = useCallback(", "}, []);");
-  assert.match(register, /debugSnapshotReaderRef\.current = reader;/);
-  assert.doesNotMatch(register, /\bset[A-Z]\w*\(/, "registering renders nothing");
-  assert.match(shellSource, /onDebugSnapshotReaderChange=\{handleDebugSnapshotReaderChange\}/);
+test("AppShell reads the chat's reader through its toolbar feed and keeps the panel open across session switches", () => {
+  // Registering the reader renders nothing: lib/chat-toolbar-feed.test.mjs.
+  assert.match(shellSource, /onToolbarFeed=\{handleToolbarFeed\}/);
+  assert.match(shellSource, /readerRef=\{debugSnapshotReaderRef\}/);
   assert.match(shellSource, /<DebugPanelBoundary fallback=\{translate\("debug\.failed"\)\}>\s*<DebugPanel\s/);
   assert.match(shellSource, /useEffect\(\(\) => \{\s*startPageVisibilityTracking\(\);\s*\}, \[\]\);/);
   for (const [name, next] of [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "hydrateSelectedSession"], ["handleSessionDeleted", "handleOpenFile"]]) {

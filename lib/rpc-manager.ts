@@ -335,10 +335,10 @@ export async function setRpcSessionTools(
       throw refusal("Session not found", 404);
     }
     const manager = SessionManager.open(sessionFile, undefined);
-    if (readSubagentSessionResources(manager.getEntries() as unknown as SessionEntry[])) {
+    if (readSubagentSessionResources(manager.getEntries())) {
       throw refusal("Subagent tool selection is fixed by its profile", 409);
     }
-    if (hasSideMetadata(manager.getEntries() as unknown as SessionEntry[])) {
+    if (hasSideMetadata(manager.getEntries())) {
       throw refusal("Side chat tools are fixed when it is forked", 409);
     }
     if (toolNames === undefined) appendClearedSessionToolSelection(manager);
@@ -349,10 +349,10 @@ export async function setRpcSessionTools(
   }
 
   if (existing.isRunning()) throw refusal("Cannot change tools while the session is running", 409);
-  if (readSubagentSessionResources(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
+  if (readSubagentSessionResources(existing.inner.sessionManager.getEntries())) {
     throw refusal("Subagent tool selection is fixed by its profile", 409);
   }
-  if (hasSideMetadata(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
+  if (hasSideMetadata(existing.inner.sessionManager.getEntries())) {
     throw refusal("Side chat tools are fixed when it is forked", 409);
   }
 
@@ -399,7 +399,8 @@ export async function setRpcSessionTools(
 }
 
 function runtimeMessageText(entry: SessionMessageEntry): string {
-  if (entry.message.role === "bashExecution") return "";
+  // A `!` command and the summaries pi keeps as entries of their own carry no message text.
+  if (!("content" in entry.message)) return "";
   const content = entry.message.content;
   if (typeof content === "string") return content;
   return content
@@ -448,15 +449,13 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
     const manager = session.inner?.sessionManager;
     if (!manager) continue;
     const header = manager.getHeader();
-    const entries = manager.getEntries() as unknown as Array<
-      { type: string; timestamp: string } | SessionMessageEntry
-    >;
+    const entries = manager.getEntries();
     const messages = entries.filter((entry): entry is SessionMessageEntry => entry.type === "message");
     const firstUserMessage = messages.find((entry) => entry.message.role === "user");
     const sessionFile = manager.getSessionFile() ?? session.sessionFile;
     const persisted = Boolean(sessionFile && existsSync(sessionFile));
-    const subagent = readSubagentRun(entries as unknown as SessionEntry[], header?.id ?? session.sessionId, sessionFile ?? "");
-    const side = subagent ? null : readSideRelation(entries as unknown as SessionEntry[]);
+    const subagent = readSubagentRun(entries, header?.id ?? session.sessionId, sessionFile ?? "");
+    const side = subagent ? null : readSideRelation(entries);
 
     // An ensure_session call creates an idle, empty runtime while the composer
     // loads commands. Do not leak it into history before a prompt is accepted.
@@ -667,6 +666,13 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
   return [...ids];
 }
 
+/** The model runtime of a subagent child's parent, while the parent's session is open here. */
+function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
+  const parentId = readSubagentParentSessionId(entries);
+  const parent = parentId ? getRegistry().get(parentId) : undefined;
+  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
+}
+
 /**
  * Get or create an AgentSession for the given session.
  * For new sessions (sessionFile === ""), pi generates its own id.
@@ -674,12 +680,6 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
  * thinking pin, and SDK scopedModels share one settings snapshot.
  * Pass options.toolNames to pre-configure active tools (empty = all disabled).
  */
-/** The model runtime of a subagent child's parent, while the parent's session is open here. */
-function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
-  const parentId = readSubagentParentSessionId(entries);
-  const parent = parentId ? getRegistry().get(parentId) : undefined;
-  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
-}
 
 export async function startRpcSession(
   sessionId: string,
@@ -726,7 +726,7 @@ export async function startRpcSession(
     sessionManager = SessionManager.create(cwd, undefined);
   }
   const sessionCwd = sessionManager.getCwd();
-  const sessionEntries = sessionManager.getEntries() as unknown as SessionEntry[];
+  const sessionEntries = sessionManager.getEntries();
   const hasPersistedSubagentSnapshot = sessionFile && hasSubagentResourceSnapshot(sessionEntries);
   const subagentResources = sessionFile
     ? readSubagentSessionResources(sessionEntries)
@@ -936,7 +936,7 @@ export async function startRpcSession(
     // System messages carry the prompt and tool loadout, not a conversation.
     const hasExistingMessages = branch.some((entry) => entry.type === "message" && entry.message.role !== "system");
     const savedModel = hasExistingMessages
-      ? getLatestModelChange(branch as unknown as SessionEntry[])
+      ? getLatestModelChange(branch)
       : null;
     const restoredModel = savedModel
       ? services.modelRuntime.getModel(savedModel.provider, savedModel.modelId)

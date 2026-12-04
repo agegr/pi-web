@@ -1,6 +1,7 @@
 import type { TextContent, UserMessage } from "@/lib/types";
 import type { ChatDraftImage } from "@/lib/draft-store";
 import { MAX_ATTACHED_IMAGES, isBase64ImageWithinLimits } from "@/lib/image-attachments";
+import { inlineImageData } from "@/lib/image-content";
 
 // Images attached in the composer: read for pi, kept in drafts, restored from a
 // message being edited.
@@ -68,14 +69,8 @@ export function getUserMessageDraftImages(message: UserMessage): ChatDraftImage[
   return message.content.flatMap((block) => {
     if (block.type !== "image") return [];
 
-    // Support both the current nested image format and older flat pi-ai entries.
-    const flat = block as unknown as { data?: unknown; mimeType?: unknown };
-    const data = block.source?.type === "base64" ? block.source.data : flat.data;
-    const mimeType = block.source?.type === "base64" ? block.source.media_type : flat.mimeType;
-    if (typeof data !== "string" || typeof mimeType !== "string") return [];
-
-    const image = { data, mimeType };
-    return isBase64ImageWithinLimits(image) ? [image] : [];
+    const image = inlineImageData(block);
+    return image && isBase64ImageWithinLimits(image) ? [image] : [];
   });
 }
 
@@ -83,4 +78,17 @@ export function revokeImagePreview(image: AttachedImage): void {
   if (image.previewUrl.startsWith("blob:")) {
     URL.revokeObjectURL(image.previewUrl);
   }
+}
+
+/** The attach button's pick: the chat's attach handler takes any file; without one they attach as images (#1101). */
+export function attachPickedFiles(
+  input: Pick<HTMLInputElement, "files" | "value">,
+  onAttachFiles: ((files: File[]) => void) | undefined,
+  processImageFiles: (files: File[]) => void,
+): void {
+  const files = Array.from(input.files ?? []);
+  // Clearing the value lets the same file be picked again.
+  input.value = "";
+  if (onAttachFiles) onAttachFiles(files);
+  else processImageFiles(files);
 }

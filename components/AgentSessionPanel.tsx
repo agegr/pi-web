@@ -411,7 +411,7 @@ function RowSideButton({ title, pressed, danger, disabled, onClick, children }: 
   const state = disabled
     ? "cursor-not-allowed text-text-dim opacity-40"
     : danger
-      ? "cursor-pointer text-text-muted hover:bg-[rgba(239,68,68,0.08)] hover:text-[var(--danger)] focus-visible:bg-[rgba(239,68,68,0.08)] focus-visible:text-[var(--danger)]"
+      ? "cursor-pointer text-text-muted hover:bg-[rgba(239,68,68,0.08)] hover:text-danger focus-visible:bg-[rgba(239,68,68,0.08)] focus-visible:text-danger"
       : pressed
         ? "cursor-pointer text-accent hover:bg-bg-hover"
         : "cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text";

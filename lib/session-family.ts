@@ -8,11 +8,12 @@ export const SIDE_SESSION_NAME = "Side chat";
 
 const SIDE_NAME_MAX_LENGTH = 40;
 
-/** Text as a side chat's name: its first line, shortened. */
+/** Text as a side chat's name: its first line, shortened by code points so a surrogate pair is never split. */
 export function sideChatNameFromText(text: string): string | null {
   const line = text.trim().split("\n")[0].trim();
   if (!line) return null;
-  return line.length > SIDE_NAME_MAX_LENGTH ? `${line.slice(0, SIDE_NAME_MAX_LENGTH).trimEnd()}…` : line;
+  const points = Array.from(line);
+  return points.length > SIDE_NAME_MAX_LENGTH ? `${points.slice(0, SIDE_NAME_MAX_LENGTH).join("").trimEnd()}…` : line;
 }
 
 /** A side chat's name from a message it is sent. Commands name nothing. */

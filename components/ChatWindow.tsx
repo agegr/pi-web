@@ -37,17 +37,8 @@ import {
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import {
-  collectDroppedItems,
-  dropMentionText,
-  MAX_UPLOAD_TOTAL_BYTES,
-  splitDroppedItems,
-  summarizeNames,
-  uploadFiles,
-  uploadTotalBytes,
-  type DroppedItem,
-} from "@/lib/file-upload-client";
-import { formatImageBytes } from "@/lib/model-image-limits";
+import type { DroppedItem } from "@/lib/file-upload-client";
+import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
@@ -61,10 +52,12 @@ import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
 import { createLongLivedUiFeed, type LongLivedUiFeed } from "@/lib/long-lived-ui-feed";
+import { createChatToolbarFeed, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { PluginUiCard, showsPluginUiCard } from "./PluginUiCard";
 import { useI18n } from "@/hooks/useI18n";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices } from "@/hooks/useAgentSession";
+import { useTranscriptScroll, type TranscriptScroll } from "@/hooks/useTranscriptScroll";
 import type { NoticeItem } from "@/lib/notice-queue";
 import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
 import type { StreamingStore } from "@/lib/streaming-message";
@@ -73,7 +66,6 @@ import { useDragDrop } from "@/hooks/useDragDrop";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
-import type { SessionStatsInfo } from "@/lib/pi-types";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
@@ -84,10 +76,12 @@ import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll
 import { claimDoneChime, DONE_CHIME_SAME_EVENT_MS } from "@/lib/done-chime";
 import {
   captureScrollDistance,
-  getNextVisibleCount,
+  forgetRequestedCursor,
   getPromptAnchorSpacerHeight,
   getVisibleRenderWindow,
   isScrollAtTail,
+  loadOlderHistoryPage,
+  onHistorySentinel,
   restoreScrollTop,
   VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
@@ -121,13 +115,11 @@ interface Props {
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
-  onSystemPromptChange?: (prompt: string | null) => void;
-  onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
-  /** Registers the debug panel's read-only reader of this chat's stream and lease. */
-  onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
-  onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
+  /**
+   * The main chat's side of the page's toolbar (branches, system prompt and tools, session info
+   * and usage, the debug panel's reader); null once this chat unmounts.
+   */
+  onToolbarFeed?: (feed: ChatToolbarFeed | null) => void;
   /**
    * The main chat's long-lived custom UIs (a game a command opened), for the right panel's tabs;
    * null once this chat unmounts. A panel chat keeps its own in the floating extension panel.
@@ -136,7 +128,6 @@ interface Props {
   onSessionStatsPanelOpen?: () => void;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
-  onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Files dropped onto the chat were written into the working directory. */
   onFilesUploaded?: () => void;
@@ -310,7 +301,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -342,6 +333,29 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return position && !position.atBottom ? position : null;
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
+  // The session hook runs before the transcript's scroll (which reads its messages), so it
+  // reaches the scroll through this ref: both calls come from events, after the first commit.
+  const transcriptScrollRef = useRef<TranscriptScroll | null>(null);
+  const anchorSentPrompt = useCallback(() => transcriptScrollRef.current?.anchorPrompt(), []);
+  const followStreamOutput = useCallback(() => transcriptScrollRef.current?.followLiveOutput(), []);
+  // The page's toolbar reads this chat through one feed (lib/chat-toolbar-feed.ts): the session
+  // hook's reports go into it, and AppShell subscribes to it.
+  const [toolbarFeed] = useState(createChatToolbarFeed);
+  const [toolbarReports] = useState(() => ({
+    onBranchDataChange: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
+      toolbarFeed.setActions({ changeLeaf: onLeafChange });
+      toolbarFeed.set({ branchTree: tree, branchActiveLeafId: activeLeafId, branchSwitchLocked: locked });
+    },
+    onSystemPromptChange: (prompt: string | null) => toolbarFeed.set({ systemPrompt: prompt }),
+    onSystemToolsChange: (tools: ToolEntry[] | null) => toolbarFeed.set({ systemTools: tools }),
+    onSystemInfoLoaderChange: (loader: (() => Promise<void>) | null) => toolbarFeed.setActions({ loadSystemInfo: loader ?? undefined }),
+    onDebugSnapshotReaderChange: (reader: (() => DebugClientSession) | null) => toolbarFeed.setActions({ readDebugSnapshot: reader ?? undefined }),
+  }));
+  useEffect(() => {
+    if (!onToolbarFeed) return;
+    onToolbarFeed(toolbarFeed);
+    return () => onToolbarFeed(null);
+  }, [toolbarFeed, onToolbarFeed]);
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
@@ -358,21 +372,34 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentPhase,
     isNew,
     editEntryId,
-    showScrollToBottom,
-    sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, promptAnchorActive,
+    sessionIdRef, agentRunningRef,
     handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
-    loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
+    loadContext, activeLeafId,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
-    modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
-    onOpenSettings, onDebugSnapshotReaderChange, t,
+    modelsRefreshKey, chatInputRef, onSessionStatsPanelOpen, onOpenSettings, t,
+    ...toolbarReports,
+    onPromptSent: anchorSentPrompt,
+    onStreamOutput: followStreamOutput,
+  });
+  const transcriptScroll = useTranscriptScroll({
+    messageCount: messages.length,
+    loading,
+    agentRunning,
+    agentRunningRef,
     deferInitialScroll: Boolean(pendingScrollRestore),
+  });
+  const {
+    scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive,
+    scrollToBottom, scrollToLatest, scrollToMessage, scrollUserMsgToTop,
+  } = transcriptScroll;
+  useLayoutEffect(() => {
+    transcriptScrollRef.current = transcriptScroll;
   });
   // Only whether a reply is streaming and has content yet: the chunks themselves
   // re-render StreamingReply alone.
@@ -500,19 +527,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const searchHistoryRef = useRef({ entryIds, historyCursor, hasEarlierMessages });
   searchHistoryRef.current = { entryIds, historyCursor, hasEarlierMessages };
   // The cursor of the older page asked for last, kept until the next cursor
-  // renders: the page lands, and loadingOlderRef clears, a moment before that
-  // render, and an observer report in between still holds this cursor.
+  // renders (loadOlderHistoryPage() in lib/chat-lazy-load.ts).
   const requestedCursorRef = useRef<string | null>(null);
-  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => {
-    requestedCursorRef.current = before;
-    const context = await loadContext(sid, activeLeafId, before, options);
-    // Nothing landed, so the same page may be asked for again.
-    if (!context && requestedCursorRef.current === before) requestedCursorRef.current = null;
-    return context;
-  }, [activeLeafId, loadContext]);
+  const loadOlderPage = useCallback((sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => (
+    loadOlderHistoryPage(requestedCursorRef, before, () => loadContext(sid, activeLeafId, before, options))
+  ), [activeLeafId, loadContext]);
   useEffect(() => {
-    // A reloaded history can come back to a cursor asked for before.
-    if (historyCursor !== requestedCursorRef.current) requestedCursorRef.current = null;
+    forgetRequestedCursor(requestedCursorRef, historyCursor);
   }, [historyCursor]);
 
   useLayoutEffect(() => {
@@ -666,32 +687,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const container = scrollContainerRef.current;
     if (!sentinel || !container) return;
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries[0]?.isIntersecting) return;
-        // Skip while a page is already loading.
-        if (loadingOlderRef.current) return;
-        if (!hasEarlierMessages) {
-          // Everything is loaded, yet the sentinel shows: the messages render as
-          // more rows than the window holds (an answer and its thinking are
-          // two), so widen the window. The observer is renewed with it, in case
-          // the sentinel stays in view.
-          prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-          setVisibleCount((current) => getNextVisibleCount(current));
-          return;
-        }
-        // Fetch the previous page from the server and prepend it (loadContext
-        // handles prepend + scroll anchoring).
-        const oldestId = historyCursor;
-        // Its page already landed; the next cursor has not rendered yet.
-        if (!oldestId || oldestId === requestedCursorRef.current) return;
-        const sid = session?.id ?? sessionIdRef.current;
-        if (!sid) return;
-        loadingOlderRef.current = true;
-        prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-        void loadOlderPage(sid, oldestId).finally(() => {
-          loadingOlderRef.current = false;
-        });
-      },
+      (entries) => onHistorySentinel(entries, {
+        container,
+        loadingOlderRef,
+        prevScrollDistanceRef,
+        requestedCursorRef,
+        hasEarlierMessages,
+        historyCursor,
+        sessionId: () => session?.id ?? sessionIdRef.current,
+        setVisibleCount,
+        loadOlderPage,
+      }),
       { root: container, threshold: 0 }
     );
     observer.observe(sentinel);
@@ -713,7 +719,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
-  // Push session stats up to AppShell for the top bar.
+  // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
     ? [
@@ -737,86 +743,37 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const sessionStatsRef = useRef(sessionStats);
   sessionStatsRef.current = sessionStats;
   useEffect(() => {
-    onSessionStatsChange?.(sessionStatsRef.current);
-  }, [statsKey, onSessionStatsChange]);
-  useEffect(() => () => { onSessionStatsChange?.(null); }, [onSessionStatsChange]);
+    toolbarFeed.set({ sessionStats: sessionStatsRef.current });
+  }, [statsKey, toolbarFeed]);
 
-  // Push context usage up to AppShell as well.
+  // Context usage, for the toolbar as well.
   const ctxKey = contextUsage
     ? `${contextUsage.percent ?? "null"}|${contextUsage.contextWindow}|${contextUsage.tokens ?? "null"}`
     : null;
   const contextUsageRef = useRef(contextUsage);
   contextUsageRef.current = contextUsage;
   useEffect(() => {
-    onContextUsageChange?.(contextUsageRef.current);
-  }, [ctxKey, onContextUsageChange]);
-  useEffect(() => () => { onContextUsageChange?.(null); }, [onContextUsageChange]);
+    toolbarFeed.set({ contextUsage: contextUsageRef.current });
+  }, [ctxKey, toolbarFeed]);
 
-  // Images attach to the prompt. Other files and folders go through the file
-  // explorer's upload into the working directory, never replacing a file
-  // already there, and come back as @mentions (a folder as `@folder/`). The
-  // composer's attach button takes the same path, for phones that cannot drop files.
-  const uploadDroppedItems = useCallback(async (dropped: DroppedItem[]) => {
-    const cwd = session?.cwd ?? newSessionCwd;
-    if (!cwd) {
-      addNotice({ type: "warning", message: t("chat.dropNeedsCwd") });
-      return;
-    }
-    const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
-    try {
-      const { items, empty, failed } = await collectDroppedItems(dropped);
-      if (failed.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(failed.map((item) => `${item.name}: ${item.error}`)) }) });
-      }
-      if (empty.length > 0) addNotice({ type: "warning", message: t("files.folderEmpty", { names: empty.join(", ") }) });
-      if (items.length === 0) return;
-      const total = uploadTotalBytes(items);
-      if (total > MAX_UPLOAD_TOTAL_BYTES) {
-        addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
-        return;
-      }
-      const { status, data } = await uploadFiles(cwd, items, "skip");
-      if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
-      const uploaded = data.uploaded ?? [];
-      const skipped = data.skipped ?? [];
-      const mentions = dropMentionText(items, [...uploaded, ...skipped]);
-      if (mentions) chatInputRef?.current?.insertText(mentions);
-      if (uploaded.length > 0) {
-        addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
-        onFilesUploaded?.();
-      }
-      if (skipped.length > 0) {
-        addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: names(skipped) }) });
-      }
-      const errors = data.errors ?? [];
-      if (errors.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(errors.map((failure) => `${failure.name}: ${failure.error}`)) }) });
-      }
-    } catch (uploadError) {
-      addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });
-    }
-  }, [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
+  // Images attach to the prompt; other files and folders are uploaded into the
+  // working directory and mentioned (lib/chat-drop.ts). The composer's attach
+  // button takes the same path, for phones that cannot drop files.
+  const dropTarget = useMemo<ChatDropTarget>(() => ({
+    cwd: session?.cwd ?? newSessionCwd,
+    composerRef: chatInputRef,
+    addNotice,
+    t,
+    onFilesUploaded,
+  }), [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
 
   const onDrop = useCallback((items: DroppedItem[], session?: SessionReferenceTarget, mention?: string) => {
-    // A dragged session row quotes it: it joins the composer as a chip and its
-    // token is written when the message is sent (#1716).
-    if (session) {
-      chatInputRef?.current?.addSessionReference(session);
-      return;
-    }
-    // A dragged explorer row: its @ mention, as the row's Mention button inserts it.
-    if (mention) {
-      chatInputRef?.current?.insertText(mention);
-      return;
-    }
-    const { images, uploads } = splitDroppedItems(items);
-    if (images.length > 0) chatInputRef?.current?.addImages(images);
-    if (uploads.length > 0) void uploadDroppedItems(uploads);
-  }, [chatInputRef, uploadDroppedItems]);
+    dropIntoChat(items, dropTarget, session, mention);
+  }, [dropTarget]);
 
   const onAttachFiles = useCallback((files: File[]) => {
-    onDrop(files.map((file) => ({ kind: "file", file })));
-  }, [onDrop]);
+    attachFilesToChat(files, dropTarget);
+  }, [dropTarget]);
 
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
 
@@ -1472,7 +1429,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
-              onClick={() => scrollToBottom("smooth")}
+              onClick={scrollToLatest}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12l7 7 7-7" />
@@ -1598,11 +1555,11 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
     >
       {notices.map((notice, index) => {
         const color = notice.type === "error"
-          ? "#ef4444"
+          ? "var(--danger)"
           : notice.type === "warning"
-            ? "#d97706"
+            ? "var(--warning)"
             : notice.type === "success"
-              ? "#10b981"
+              ? "var(--success)"
               : "var(--accent)";
         return (
           <div

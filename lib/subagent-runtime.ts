@@ -33,7 +33,6 @@ import {
   type SubagentResultMetadata,
   type SubagentRunInfo,
 } from "./subagents";
-import type { SessionEntry } from "./types";
 import type { DebugParentNotification, DebugSubagentRun } from "./debug-types";
 import { buildSubagentPromptPlan, subagentPromptLoaderOptions } from "./subagent-prompt";
 import { createSubagentSkillsBinding } from "./subagent-skills";
@@ -982,6 +981,10 @@ export function createSubagentController(
     }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
+    // Checked again after the awaits above: two parallel `resume` calls of one child both read it
+    // settled, and the second would replace the first's stored run and prompt the session twice.
+    // Nothing below awaits before dispatchRun() stores this run.
+    if (getSubagentRuns().has(request.sessionId)) throw new Error("Subagent is already running");
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
     // `send()` does: an isolated child's worktree is removed when its run ends, and a run in the
     // missing folder would only let the model's tools fail (and `write` recreate it outside git).
@@ -1032,7 +1035,7 @@ export function createSubagentController(
     const wrapper = dependencies.getSession(sessionId);
     if (wrapper?.isAlive()) {
       const run = readSubagentRun(
-        wrapper.inner.sessionManager.getEntries() as unknown as SessionEntry[],
+        wrapper.inner.sessionManager.getEntries(),
         sessionId,
         wrapper.sessionFile,
       );
@@ -1042,7 +1045,7 @@ export function createSubagentController(
     const sessionPath = await dependencies.resolveSessionPath(sessionId);
     if (!sessionPath) return null;
     const manager = SessionManager.open(sessionPath);
-    const run = readSubagentRun(manager.getEntries() as unknown as SessionEntry[], sessionId, sessionPath);
+    const run = readSubagentRun(manager.getEntries(), sessionId, sessionPath);
     return run && settleOrphanedRun(run);
   }
 
@@ -1155,7 +1158,7 @@ export function createSubagentController(
     const wrapper = dependencies.getSession(sessionId);
     if (!wrapper?.isAlive()) return;
     const manager = wrapper.inner.sessionManager;
-    const run = readSubagentRun(manager.getEntries() as unknown as SessionEntry[], sessionId, wrapper.sessionFile);
+    const run = readSubagentRun(manager.getEntries(), sessionId, wrapper.sessionFile);
     if (!run || (run.status !== "running" && run.status !== "queued")) return;
     const text = wrapper.inner.getLastAssistantText()?.trim();
     const stop = aborted ? undefined : lastAssistantStop(manager);

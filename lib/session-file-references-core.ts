@@ -129,7 +129,7 @@ function collectEntryStrings(entry: SessionEntry, out: string[]): void {
   collectStrings(entry, out);
 }
 
-export function isFilePathReferencedByEntries(filePath: string, entries: SessionEntry[]): boolean {
+export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
   for (const entry of entries) {
     const strings: string[] = [];
     collectEntryStrings(entry, strings);
@@ -138,7 +138,7 @@ export function isFilePathReferencedByEntries(filePath: string, entries: Session
   return false;
 }
 
-export function isBashOutputPathReferencedByEntries(filePath: string, entries: SessionEntry[]): boolean {
+export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
   return entries.some((entry) => (
     entry.type === "message"
     && entry.message.role === "bashExecution"

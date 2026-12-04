@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type CSSProperties, type MouseEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type MouseEvent } from "react";
 import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
@@ -31,8 +31,24 @@ import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { isPlantUmlLang } from "@/lib/plantuml";
 import { DelimitedTable } from "./DelimitedTable";
-import { isDelimitedTablePath } from "@/lib/delimited-table";
 import { FrontmatterCard } from "./FrontmatterCard";
+import { FileTextEditor } from "./FileTextEditor";
+import { copyText } from "@/lib/clipboard";
+import {
+  endFileDraft,
+  getFileDraft,
+  getFileDraftRevision,
+  fileDraftAfterSave,
+  isFileDraftDirty,
+  markFileDraftConflict,
+  rebaseFileDraft,
+  startFileDraft,
+  useFileDraft,
+} from "@/lib/file-drafts";
+import { saveTextFile } from "@/lib/file-manage-client";
+import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
+import type { MessageKey } from "@/lib/i18n/types";
+import { editableText } from "@/lib/text-editor";
 import { MentionIcon } from "./SidebarIcons";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
@@ -43,6 +59,16 @@ import {
   type FileViewerDisplayMode as DisplayMode,
   type FileViewerState,
 } from "@/lib/file-viewer-state";
+
+import {
+  FILE_CODE_STYLE,
+  FILE_LINE_NUMBER_STYLE,
+  FILE_PINNED_LINE_NUMBER_STYLE,
+  SOURCE_HIGHLIGHT_MAX_LINES,
+  SPLIT_DIFF_MIN_WIDTH,
+  fileSourceView,
+  sourceLineClassName,
+} from "@/lib/file-viewer-source";
 
 export type { FileViewerState } from "@/lib/file-viewer-state";
 
@@ -73,20 +99,21 @@ interface FileData {
   truncated: boolean;
   // A NUL in the first bytes (lib/text-preview.ts): no text view, only the download.
   binary?: boolean;
+  // A first chunk's answer to whether the file can be edited here (ADR 0009).
+  edit?: TextEditInfo;
 }
 
-const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
+const NOT_EDITABLE_KEYS: Record<TextEditBlockReason, MessageKey> = {
+  size: "files.notEditableSize",
+  encoding: "files.notEditableEncoding",
+  lineEndings: "files.notEditableLineEndings",
+  access: "files.notEditableAccess",
+};
+
 const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
   source: "Source",
   preview: "Preview",
   diff: "Diff",
-};
-
-const FILE_CODE_STYLE: CSSProperties = {
-  fontFamily: "var(--font-mono)",
-  fontWeight: "var(--font-mono-weight)",
-  fontSize: 13,
-  lineHeight: 1.6,
 };
 
 // Prism's light theme colors <pre> with backgroundColor, its dark theme with
@@ -102,56 +129,10 @@ const fileViewerDarkTheme = {
 };
 delete fileViewerDarkTheme['pre[class*="language-"]'].background;
 
-// `lineHeight` is FILE_CODE_STYLE's 13px * 1.6, so both columns share one line
-// box; a code-font change must move it with fontSize.
-const FILE_LINE_NUMBER_STYLE: CSSProperties = {
-  width: 48,
-  minWidth: 48,
-  padding: "0 10px",
-  textAlign: "right",
-  color: "var(--text-dim)",
-  background: "var(--bg-panel)",
-  borderRight: "1px solid var(--border)",
-  fontFamily: "var(--font-mono)",
-  fontWeight: "var(--font-mono-weight)",
-  fontSize: 11,
-  fontStyle: "normal",
-  fontVariantNumeric: "tabular-nums",
-  lineHeight: "20.8px",
-  userSelect: "none",
-  flexShrink: 0,
-  verticalAlign: "top",
-};
-
-// The gutter stays put while a wide line scrolls sideways: `position: sticky`
-// against the viewer's own scrolling box (`.file-viewer-content`; the
-// highlighted <pre> sets `overflow: visible`, so it is the nearest scroller in
-// every view). It has room to travel because every row spans the widest line
-// (the <pre> or wrapper is `width: max-content` and a row is `min-width:
-// 100%`), so no line's number scrolls away behind its text.
-// The browser repositions every sticky number on each scroll, vertical too, so
-// only views of at most SOURCE_HIGHLIGHT_MAX_LINES rows pin it: the highlighted
-// Source view and a diff that short. Pinned, a 24,000-line log in the plain
-// fallback scrolled with 50-67 ms frames; it and longer diffs keep the plain
-// gutter.
-const FILE_PINNED_LINE_NUMBER_STYLE: CSSProperties = {
-  ...FILE_LINE_NUMBER_STYLE,
-  position: "sticky",
-  left: 0,
-  zIndex: 1,
-};
-
 type SourceCodeRendererProps = Parameters<NonNullable<SyntaxHighlighterProps["renderer"]>>[0] & {
   wrapLines: boolean;
   targetLines?: FileLineRange;
 };
-
-/** The class of a source row: a row among the lines a link pointed at is marked. */
-function sourceLineClassName(lineNumber: number, targetLines: FileLineRange | undefined): string {
-  return targetLines && lineNumber >= targetLines.start && lineNumber <= targetLines.end
-    ? "file-source-line is-link-target"
-    : "file-source-line";
-}
 
 /**
  * Scroll the viewer's own box to a link's lines: a range that fits is centred,
@@ -279,6 +260,79 @@ function SourceCodeRenderer({ rows, stylesheet, useInlineStyles, wrapLines, targ
   });
 }
 
+/** The highlighted source view of a file of at most SOURCE_HIGHLIGHT_MAX_LINES lines. */
+export function highlightedSourceView({ content, language, prismReady, isDark, wrapLines, targetLines }: {
+  content: string;
+  language: string;
+  prismReady: boolean;
+  isDark: boolean;
+  wrapLines: boolean;
+  targetLines: FileLineRange | undefined;
+}) {
+  return (
+    <SyntaxHighlighter
+      className={wrapLines ? "file-source-view is-wrapped" : "file-source-view"}
+      language={language === "text" || !prismReady ? "plaintext" : language}
+      style={isDark ? fileViewerDarkTheme : vs}
+      showLineNumbers
+      lineNumberStyle={{
+        ...FILE_PINNED_LINE_NUMBER_STYLE,
+      }}
+      customStyle={{
+        margin: 0,
+        padding: 0,
+        border: 0,
+        backgroundColor: "var(--bg)",
+        ...FILE_CODE_STYLE,
+        width: wrapLines ? "100%" : "max-content",
+        minWidth: "100%",
+        minHeight: "100%",
+        overflow: "visible",
+      }}
+      codeTagProps={{
+        style: {
+          fontFamily: "var(--font-mono)",
+          fontWeight: "var(--font-mono-weight)",
+          overflowWrap: wrapLines ? "anywhere" : "normal",
+        },
+      }}
+      renderer={(rendererProps) => (
+        <SourceCodeRenderer {...rendererProps} wrapLines={wrapLines} targetLines={targetLines} />
+      )}
+      wrapLongLines={wrapLines}
+    >
+      {content}
+    </SyntaxHighlighter>
+  );
+}
+
+/** The plain source rows of a file longer than SOURCE_HIGHLIGHT_MAX_LINES: numbered, never highlighted. */
+export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined, wrapLines: boolean) {
+  return sourceLines.map((line, lineIndex) => (
+    <span
+      className={sourceLineClassName(lineIndex + 1, targetLines)}
+      data-line-number={lineIndex + 1}
+      key={`source-line-${lineIndex}`}
+      style={{ display: "flex", minWidth: "100%" }}
+    >
+      <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>
+        {lineIndex + 1}
+      </span>
+      <span
+        className="file-source-line-content"
+        style={{
+          flex: "1 1 auto",
+          minWidth: 0,
+          overflowWrap: wrapLines ? "anywhere" : "normal",
+          whiteSpace: wrapLines ? "pre-wrap" : "pre",
+        }}
+      >
+        {line}
+      </span>
+    </span>
+  ));
+}
+
 // Each load of a media or document preview gets a URL new to this page. The
 // browser shows an image it already holds for a URL again, whatever the
 // response's Cache-Control, so a counter local to one viewer (1 on every mount)
@@ -386,12 +440,6 @@ const DiffLineCode = memo(function DiffLineCode({
 
 /** Two code columns side by side, or one column; the chat's patch cards take the same two. */
 type DiffLayout = "split" | "stacked";
-
-// Two columns where each still holds about 25 characters of code beside its
-// gutter: the panel's default width on a desktop (42% of the window, at least
-// 360px) has them, a phone's full-screen panel and one dragged narrow do not.
-// Narrower, a split view wraps nearly every line of each column.
-const SPLIT_DIFF_MIN_WIDTH = 520;
 
 /**
  * The diff layout the viewer's own box has room for. Its width, not the
@@ -512,7 +560,7 @@ function DiffGapMarker({ count }: { count: number | null }) {
   );
 }
 
-function DiffView({
+export function DiffView({
   patch,
   wrapLines,
   language = "text",
@@ -636,7 +684,7 @@ function DiffView({
  * a column must be as wide as the longest line on either side, and in a panel
  * narrower than one long line the new side sat wholly off screen.
  */
-function SplitDiffView({
+export function SplitDiffView({
   patch,
   language,
   prismReady,
@@ -1278,6 +1326,130 @@ function TextFileViewer({
     }
   }, [cwd]);
 
+  // In-place editing (ADR 0009). The draft lives in a page-wide store, so a
+  // remount (an evicted tab, a workspace switched back) finds it again.
+  const draft = useFileDraft(filePath);
+  const editing = draft !== undefined;
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftCopied, setDraftCopied] = useState(false);
+  const [focusEditor, setFocusEditor] = useState(false);
+
+  useEffect(() => {
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+  }, [filePath]);
+
+  const startEditing = useCallback(() => {
+    if (!data?.edit?.editable) return;
+    setSaveError(null);
+    setFocusEditor(true);
+    startFileDraft(filePath, {
+      text: editableText(data.content),
+      base: data.edit.sha256,
+      returnMode: displayMode,
+    });
+  }, [data, displayMode, filePath]);
+
+  const finishEditing = useCallback(() => {
+    const current = getFileDraft(filePath);
+    endFileDraft(filePath);
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+    if (current) updateDisplayMode(current.returnMode);
+  }, [filePath, updateDisplayMode]);
+
+  const confirmDiscard = useCallback(() => {
+    return !isFileDraftDirty(getFileDraft(filePath))
+      || window.confirm(t("files.discardEdit", { file: getFileName(filePath) }));
+  }, [filePath, t]);
+
+  const cancelEditing = useCallback(() => {
+    if (confirmDiscard()) finishEditing();
+  }, [confirmDiscard, finishEditing]);
+
+  const saveDraft = useCallback(async () => {
+    const current = getFileDraft(filePath);
+    if (!current || savingRef.current) return;
+    // Nothing changed: Save is Done, with nothing written.
+    if (!isFileDraftDirty(current) && !current.conflict) {
+      finishEditing();
+      return;
+    }
+    const { text, base, revision } = current;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const result = await saveTextFile(filePath, text, base);
+      // The answer belongs to the draft it was sent from, found by its revision:
+      // cancelled and started again meanwhile, the path has a new draft it must
+      // not touch; renamed meanwhile, the draft (and its tab, in another viewer)
+      // is at the new path, and the answer still settles it there.
+      if (!result.ok) {
+        if (result.conflict) markFileDraftConflict(revision);
+        else if (getFileDraftRevision(filePath, revision)) setSaveError(result.error);
+        return;
+      }
+      const after = fileDraftAfterSave(revision, text);
+      const moved = after.kind !== "gone" && after.filePath !== filePath;
+      if (after.kind === "done") {
+        if (moved) endFileDraft(after.filePath);
+        else finishEditing();
+      }
+      // The view shows the saved file even without a watch; the watch's own
+      // change event reads the git diff again, as after an agent's write. A
+      // renamed file's new viewer read it itself.
+      if (!moved) await fetchContent(filePath);
+      // Typing during the save goes on from the saved text. Rebased after the
+      // read, so the new read and the new base land together.
+      if (after.kind === "typed") rebaseFileDraft(revision, text, result.sha256);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [fetchContent, filePath, finishEditing]);
+
+  // Back to the file as it is on disk, dropping the draft (after asking).
+  const reloadDraft = useCallback(async () => {
+    if (!confirmDiscard()) return;
+    const confirmed = getFileDraft(filePath);
+    if (!confirmed) return;
+    const { revision, text } = confirmed;
+    const fresh = await fetchContent(filePath);
+    // Only the draft the user agreed to drop, as it was then: text typed while
+    // the read ran, a failed read, or one a newer watch read superseded (null)
+    // leaves the draft as it is, and Reload can be pressed again.
+    const current = getFileDraftRevision(filePath, revision);
+    if (!fresh || !current || current.text !== text) return;
+    setSaveError(null);
+    if (fresh.edit?.editable) {
+      startFileDraft(filePath, {
+        text: editableText(fresh.content),
+        base: fresh.edit.sha256,
+        returnMode: current.returnMode,
+      });
+    } else {
+      finishEditing();
+    }
+  }, [confirmDiscard, fetchContent, filePath, finishEditing]);
+
+  const copyDraft = useCallback(() => {
+    const current = getFileDraft(filePath);
+    if (!current) return;
+    copyText(current.text).then(() => setDraftCopied(true), () => setDraftCopied(false));
+  }, [filePath]);
+
+  // The file on disk is no longer the one the draft started from: the last
+  // save said so, or the watch brought a newer read.
+  const changedOnDisk = editing && (
+    draft.conflict
+    || (data?.edit !== undefined && (!data.edit.editable || data.edit.sha256 !== draft.base))
+  );
+
   // Reset and load the file itself when its identity changes. Live watching is
   // managed separately so pausing it never clears the displayed content.
   useEffect(() => {
@@ -1369,8 +1541,20 @@ function TextFileViewer({
     void fetchGitDiff(filePath);
   }, [fetchGitDiff, filePath, gitRefreshKey, watchEnabled]);
 
-  const isBinary = data?.binary === true;
-  const isDelimitedTable = !isBinary && isDelimitedTablePath(filePath);
+  const hasGitDiff = gitDiff?.supported === true && typeof gitDiff.patch === "string";
+  const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
+  const viewerContent = data?.content ?? "";
+  const sourceLines = useMemo(() => viewerContent.split("\n"), [viewerContent]);
+  const {
+    isBinary,
+    isDelimitedTable,
+    language,
+    isHtml,
+    isMarkdown,
+    hasPreview,
+    effectiveDisplayMode,
+    useLightweightSource,
+  } = fileSourceView({ data, filePath, displayMode, hasGitDiff, isDeletedDiff, lineCount: sourceLines.length });
 
   useEffect(() => {
     // HTML gets the same rendered-first treatment as markdown: a generated page
@@ -1418,9 +1602,6 @@ function TextFileViewer({
     return () => controller.abort();
   }, [needsHtmlFull, data, filePath, sourceSessionId]);
 
-  const hasGitDiff = gitDiff?.supported === true && typeof gitDiff.patch === "string";
-  const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
-
   useEffect(() => {
     if (gitDiffResolved && !hasGitDiff && displayMode === "diff") updateDisplayMode("source");
   }, [displayMode, gitDiffResolved, hasGitDiff, updateDisplayMode]);
@@ -1444,19 +1625,8 @@ function TextFileViewer({
     [data],
   );
 
-  const viewerContent = data?.content ?? "";
-  const sourceLines = useMemo(() => viewerContent.split("\n"), [viewerContent]);
-  const language = data?.language ?? "text";
   // Plain text needs no Prism language; any other file loads its own once.
   const prismReady = usePrismLanguage(language, Boolean(data) && language !== "text");
-  const isHtml = !isBinary && language === "html";
-  const isMarkdown = !isBinary && language === "markdown";
-  // A table shows a loaded prefix too, without its cut last record; an HTML
-  // preview fetches the whole file up to HTML_PREVIEW_MAX_BYTES.
-  const hasPreview = isDelimitedTable || (isHtml
-    ? !!data && (!data.truncated || data.size <= HTML_PREVIEW_MAX_BYTES)
-    : isMarkdown && !data?.truncated);
-  const effectiveDisplayMode = isDeletedDiff ? "diff" : displayMode;
   const rawHtml = data?.truncated ? htmlFull?.text : viewerContent;
   const htmlPreview = useMemo(
     () => isHtml && effectiveDisplayMode === "preview" ? injectSandboxedHtmlPolyfill(rawHtml ?? "") : "",
@@ -1464,74 +1634,15 @@ function TextFileViewer({
   );
   // A partly loaded HTML file previews whole, so Load more belongs to its source view.
   const showLoadMore = !!data?.truncated && !(isHtml && effectiveDisplayMode === "preview");
-  const useLightweightSource = sourceLines.length > SOURCE_HIGHLIGHT_MAX_LINES
-    && !(effectiveDisplayMode === "diff" && hasGitDiff)
-    && !(effectiveDisplayMode === "preview" && hasPreview);
   // react-syntax-highlighter rebuilds every token element on each render, which
   // costs hundreds of milliseconds on large files. Cache the rendered trees so
   // unrelated re-renders (panel open/close, selection changes) reuse them as-is.
   const highlightedSource = useMemo(
-    () => (
-      <SyntaxHighlighter
-        className={wrapLines ? "file-source-view is-wrapped" : "file-source-view"}
-        language={language === "text" || !prismReady ? "plaintext" : language}
-        style={isDark ? fileViewerDarkTheme : vs}
-        showLineNumbers
-        lineNumberStyle={{
-          ...FILE_PINNED_LINE_NUMBER_STYLE,
-        }}
-        customStyle={{
-          margin: 0,
-          padding: 0,
-          border: 0,
-          backgroundColor: "var(--bg)",
-          ...FILE_CODE_STYLE,
-          width: wrapLines ? "100%" : "max-content",
-          minWidth: "100%",
-          minHeight: "100%",
-          overflow: "visible",
-        }}
-        codeTagProps={{
-          style: {
-            fontFamily: "var(--font-mono)",
-            fontWeight: "var(--font-mono-weight)",
-            overflowWrap: wrapLines ? "anywhere" : "normal",
-          },
-        }}
-        renderer={(rendererProps) => (
-          <SourceCodeRenderer {...rendererProps} wrapLines={wrapLines} targetLines={targetLines} />
-        )}
-        wrapLongLines={wrapLines}
-      >
-        {viewerContent}
-      </SyntaxHighlighter>
-    ),
+    () => highlightedSourceView({ content: viewerContent, language, prismReady, isDark, wrapLines, targetLines }),
     [isDark, language, prismReady, targetLines, viewerContent, wrapLines],
   );
   const lightweightSourceLines = useMemo(
-    () => useLightweightSource ? sourceLines.map((line, lineIndex) => (
-      <span
-        className={sourceLineClassName(lineIndex + 1, targetLines)}
-        data-line-number={lineIndex + 1}
-        key={`source-line-${lineIndex}`}
-        style={{ display: "flex", minWidth: "100%" }}
-      >
-        <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>
-          {lineIndex + 1}
-        </span>
-        <span
-          className="file-source-line-content"
-          style={{
-            flex: "1 1 auto",
-            minWidth: 0,
-            overflowWrap: wrapLines ? "anywhere" : "normal",
-            whiteSpace: wrapLines ? "pre-wrap" : "pre",
-          }}
-        >
-          {line}
-        </span>
-      </span>
-    )) : null,
+    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
     [sourceLines, targetLines, useLightweightSource, wrapLines],
   );
 
@@ -1709,7 +1820,7 @@ function TextFileViewer({
     );
   }
 
-  if (error && !isDeletedDiff) {
+  if (error && !isDeletedDiff && !editing) {
     return (
       <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--danger)", fontSize: 13 }}>
         {error}
@@ -1717,7 +1828,7 @@ function TextFileViewer({
     );
   }
 
-  if (!data && !isDeletedDiff) return null;
+  if (!data && !isDeletedDiff && !editing) return null;
 
   const content = viewerContent;
   const lines = sourceLines;
@@ -1730,9 +1841,12 @@ function TextFileViewer({
       ];
   const metadata = isDeletedDiff
     ? t("files.deleted")
-    : isBinary
-      ? `${t("files.binary")} · ${formatSize(data!.size)}`
-      : `${language} · ${lines.length} lines · ${formatSize(data!.size)}`;
+    : !data
+      ? language
+      : isBinary
+        ? `${t("files.binary")} · ${formatSize(data.size)}`
+        : `${language} · ${lines.length} lines · ${formatSize(data.size)}`;
+  const draftDirty = isFileDraftDirty(draft);
 
   return (
     <div className="file-viewer-shell" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
@@ -1768,7 +1882,35 @@ function TextFileViewer({
         )}
 
         <div className="file-viewer-controls">
-          {displayModes.length > 1 && (
+          {editing && (
+            <div className="file-viewer-mode-switch">
+              <button
+                type="button"
+                onClick={cancelEditing}
+                className="file-viewer-mode-button"
+                style={{ background: "transparent", color: "var(--text-muted)" }}
+              >
+                {t("files.cancelEdit")}
+              </button>
+              {/* A save over a file that changed on disk is refused anyway: the
+                  way on is the notice's Reload or Copy text. */}
+              <button
+                type="button"
+                onClick={() => void saveDraft()}
+                disabled={saving || changedOnDisk}
+                title={changedOnDisk ? t("files.changedOnDisk") : undefined}
+                className="file-viewer-mode-button"
+                style={{
+                  background: draftDirty && !changedOnDisk ? "var(--accent)" : "transparent",
+                  color: changedOnDisk ? "var(--text-dim)" : draftDirty ? "var(--accent-contrast)" : "var(--text-muted)",
+                  cursor: changedOnDisk ? "not-allowed" : undefined,
+                }}
+              >
+                {saving ? t("files.saving") : t("files.save")}
+              </button>
+            </div>
+          )}
+          {displayModes.length > 1 && !editing && (
             <div className="file-viewer-mode-switch" aria-label={t("i18n.fileViewMode")}>
               {displayModes.map((mode) => {
                 const active = effectiveDisplayMode === mode;
@@ -1793,7 +1935,22 @@ function TextFileViewer({
           )}
 
           <div className="file-viewer-actions">
-            {(onAtMention || onMentionLines) && (
+            {!editing && !isBinary && !isDeletedDiff && data?.edit && (
+              <button
+                type="button"
+                onClick={startEditing}
+                aria-disabled={!data.edit.editable}
+                title={data.edit.editable ? t("files.edit") : t(NOT_EDITABLE_KEYS[data.edit.reason])}
+                aria-label={t("files.edit")}
+                className="file-viewer-icon-button"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {(onAtMention || onMentionLines) && !editing && (
               <button
                 type="button"
                 onPointerDown={(event) => event.preventDefault()}
@@ -1820,7 +1977,7 @@ function TextFileViewer({
               </button>
             )}
             {/* A split diff always wraps (see SplitDiffView): no wrap choice to offer there. */}
-            {(effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
+            {(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
               <>
                 <button
                   type="button"
@@ -1887,9 +2044,37 @@ function TextFileViewer({
           viewerStateRef.current.scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollLeft = event.currentTarget.scrollLeft;
         }}
-        style={{ flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
+        style={editing
+          ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--bg)" }
+          : { flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
       >
-        {effectiveDisplayMode === "diff" && hasGitDiff ? (
+        {editing ? (
+          <>
+            {(changedOnDisk || saveError) && (
+              <div className="file-editor-notice" role="status">
+                <span>{changedOnDisk ? t("files.changedOnDisk") : t("files.saveFailed", { error: saveError ?? "" })}</span>
+                {changedOnDisk && (
+                  <div className="file-viewer-mode-switch">
+                    <button type="button" className="file-viewer-mode-button" onClick={() => void reloadDraft()}>
+                      {t("files.reloadFromDisk")}
+                    </button>
+                    <button type="button" className="file-viewer-mode-button" onClick={copyDraft}>
+                      {draftCopied ? t("files.copied") : t("files.copyText")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <FileTextEditor
+              filePath={filePath}
+              draft={draft}
+              label={getFileName(filePath)}
+              wrapLines={wrapLines}
+              focusOnMount={focusEditor}
+              onSave={() => { if (!changedOnDisk) void saveDraft(); }}
+            />
+          </>
+        ) : effectiveDisplayMode === "diff" && hasGitDiff ? (
           <MemoizedDiffView
             patch={gitDiff.patch!}
             wrapLines={wrapLines}

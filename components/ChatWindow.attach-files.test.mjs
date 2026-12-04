@@ -1,30 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { Script } from "node:vm";
 import { createJiti } from "jiti";
-import ts from "typescript";
 
 const jiti = createJiti(import.meta.url);
-const uploadClient = await jiti.import("../lib/file-upload-client.ts");
-const { formatImageBytes } = await jiti.import("../lib/model-image-limits.ts");
-const { errorMessage } = await jiti.import("../lib/errors.ts");
-
-const sourceText = readFileSync(new URL("./ChatWindow.tsx", import.meta.url), "utf8");
-const source = ts.createSourceFile("ChatWindow.tsx", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-
-/** Runs one of ChatWindow's useCallback bodies against the given scope. */
-function chatWindowCallback(name, context) {
-  function findCallback(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      return node.initializer.arguments[0];
-    }
-    return ts.forEachChild(node, findCallback);
-  }
-  return new Script(ts.transpileModule(findCallback(source).getText(source), {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText).runInNewContext(context);
-}
+const { attachFilesToChat, dropIntoChat } = await jiti.import("../lib/chat-drop.ts");
 
 const photo = new File(["x"], "photo.png", { type: "image/png" });
 const report = new File(["x"], "report.pdf", { type: "application/pdf" });
@@ -33,10 +12,9 @@ const log = new File(["x"], "server.log", { type: "" });
 /** Runs ChatWindow's real drop path, as the composer's attach button or a drop does. */
 async function drop(items, { cwd = "/project", response } = {}) {
   const calls = { images: [], uploads: [], mentions: [], notices: [], refreshed: 0 };
-  const scope = {
-    session: null,
-    newSessionCwd: cwd,
-    chatInputRef: {
+  const target = {
+    cwd,
+    composerRef: {
       current: {
         addImages: (images) => calls.images.push(...images),
         insertText: (text) => calls.mentions.push(text),
@@ -45,18 +23,13 @@ async function drop(items, { cwd = "/project", response } = {}) {
     addNotice: (notice) => calls.notices.push([notice.type, notice.message]),
     t: (key, vars) => (vars ? `${key} ${JSON.stringify(vars)}` : key),
     onFilesUploaded: () => { calls.refreshed += 1; },
-    ...uploadClient,
-    formatImageBytes,
-    errorMessage,
-    uploadFiles: async (target, uploads, strategy) => {
+    upload: async (target, uploads, strategy) => {
       calls.uploads.push([target, uploads.map((item) => item.path), strategy]);
       return response;
     },
   };
-  scope.uploadDroppedItems = chatWindowCallback("uploadDroppedItems", scope);
-  scope.onDrop = chatWindowCallback("onDrop", scope);
-  if (items.every((item) => item instanceof File)) chatWindowCallback("onAttachFiles", scope)(items);
-  else scope.onDrop(items);
+  if (items.every((item) => item instanceof File)) attachFilesToChat(items, target);
+  else dropIntoChat(items, target);
   await new Promise((resolve) => setImmediate(resolve));
   return calls;
 }

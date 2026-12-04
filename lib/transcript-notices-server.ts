@@ -67,10 +67,8 @@ function isUsage(value: unknown): value is AgentUsage {
 }
 
 function assistantMessageOf(entry: SessionEntry): UsageMessage | undefined {
-  if (entry.type !== "message") return undefined;
-  const message = entry.message as unknown as Record<string, unknown>;
-  if (message.role !== "assistant" || !isUsage(message.usage)) return undefined;
-  return message as unknown as UsageMessage;
+  if (entry.type !== "message" || entry.message.role !== "assistant" || !isUsage(entry.message.usage)) return undefined;
+  return entry.message;
 }
 
 function detectMiss(prev: PreviousRequest | undefined, message: UsageMessage, models: NoticeModelLookup): CacheMiss | undefined {
@@ -335,7 +333,7 @@ export function collectLiveAssistantNotices(
 ): TranscriptNotice[] {
   if (!isRecord(message) || message.role !== "assistant" || !isUsage(message.usage)) return [];
   if (message.stopReason === "aborted" || message.stopReason === "error") return [];
-  const isThis = (entry: SessionEntry) => entry.type === "message" && (entry.message as unknown) === message;
+  const isThis = (entry: SessionEntry) => entry.type === "message" && entry.message === message;
   const assistant = message as unknown as UsageMessage;
   const notices: TranscriptNotice[] = [];
 

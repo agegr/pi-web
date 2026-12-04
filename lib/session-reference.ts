@@ -214,7 +214,7 @@ export async function expandSessionReferences(
 
 /** The minimal SessionManager surface the send-time resolver needs. */
 export interface SessionManagerLike {
-  getEntries(): unknown[];
+  getEntries(): readonly SessionEntry[];
   getLeafId(): string | null;
   getSessionName(): string | undefined;
   getHeader(): { cwd?: string; timestamp?: string } | null | undefined;
@@ -242,11 +242,8 @@ export async function resolveSessionReferenceForSend(
   const filePath = await deps.resolveSessionPath(id);
   if (!filePath) return null;
   const sm = deps.openSessionManager(filePath);
-  // SAFETY: the SDK's SessionManager parses the same JSONL that lib/types.ts
-  // describes, so its entries satisfy SessionEntry structurally; the session
-  // GET reads them the same way.
   const rendered = sessionToMarkdown(
-    sm.getEntries() as unknown as SessionEntry[],
+    sm.getEntries(),
     sm.getLeafId(),
     { maxChars: Math.min(maxChars, TRANSCRIPT_MAX_CHARS) },
   );

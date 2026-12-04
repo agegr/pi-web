@@ -97,8 +97,8 @@ export function createSideBoundaryEntry(id: string, parentId: string, permittedT
  * The entries a side chat added itself: inherited ones are older than its
  * creation. Usage is counted on these, or the parent's would count twice.
  */
-export function sideOwnEntries<T extends { timestamp?: string }>(entries: readonly T[]): readonly T[] {
-  const createdAt = readSideMetadata(entries as unknown as SessionEntry[])?.createdAt;
+export function sideOwnEntries<T extends SessionEntry>(entries: readonly T[]): readonly T[] {
+  const createdAt = readSideMetadata(entries)?.createdAt;
   return createdAt ? entries.filter((entry) => (entry.timestamp ?? "") > createdAt) : entries;
 }
 

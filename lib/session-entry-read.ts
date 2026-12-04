@@ -14,7 +14,7 @@ export async function readSessionEntryById(
 ): Promise<{ entry: SessionEntry | undefined } | null> {
   const live = getLiveRpcSession(sessionId);
   const liveEntry = live?.inner.sessionManager.getEntry(entryId);
-  if (liveEntry) return { entry: liveEntry as unknown as SessionEntry };
+  if (liveEntry) return { entry: liveEntry };
 
   const filePath = live?.sessionFile || await resolveSessionPath(sessionId);
   if (!filePath) return live ? { entry: undefined } : null;
