@@ -3,6 +3,8 @@
 // and the folder to their error body, so the composer names the folder instead
 // of showing the refusal as a model error.
 
+import { refusal } from "./errors";
+
 export const CWD_MISSING_REASON = "cwd-missing" as const;
 
 /** The English `error` text routes answer with; the page shows a translated one. */
@@ -16,8 +18,8 @@ export function cwdMissingMessage(cwd: string): string {
  * a class to test with `instanceof`: the wrapper that throws it may come from another route's
  * bundle (the events route starts most wrappers), so class identity differs between routes.
  */
-export function cwdMissingError(cwd: string): Error & { reason: typeof CWD_MISSING_REASON; cwd: string; status: 409 } {
-  return Object.assign(new Error(cwdMissingMessage(cwd)), { reason: CWD_MISSING_REASON, cwd, status: 409 as const });
+export function cwdMissingError(cwd: string): ReturnType<typeof refusal> & { reason: typeof CWD_MISSING_REASON; cwd: string } {
+  return Object.assign(refusal(cwdMissingMessage(cwd), 409), { reason: CWD_MISSING_REASON, cwd });
 }
 
 /** The error body fields a route answers a missing folder with. */
