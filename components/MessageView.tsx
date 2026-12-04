@@ -877,7 +877,7 @@ function AssistantMessageView({
             border: "1px solid rgba(234,179,8,0.3)",
             borderRadius: 6,
             background: "rgba(234,179,8,0.07)",
-            color: "#ca8a04",
+            color: "var(--warning)",
             fontFamily: "var(--font-mono)",
             fontSize: 12,
             lineHeight: 1.5,

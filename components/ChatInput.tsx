@@ -264,6 +264,7 @@ function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: s
 function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "error" | "warning"; title: string; body: string; onClose?: () => void; children?: React.ReactNode }) {
   const { t } = useI18n();
   const color = tone === "error" ? "239,68,68" : "234,179,8";
+  const textColor = tone === "error" ? "var(--danger)" : "var(--warning)";
   return (
     <div
       role="alert"
@@ -278,7 +279,7 @@ function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "er
         border: `1px solid rgba(${color},0.3)`,
         borderRadius: 6,
         background: `rgba(${color},0.07)`,
-        color: `rgb(${color})`,
+        color: textColor,
         fontSize: 11,
         lineHeight: 1.45,
       }}

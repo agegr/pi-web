@@ -114,7 +114,7 @@ for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
 // ANSI colors, the favicon badge, the reasoning-level scale) are not status.
 test("status text, strokes and borders take the tokens, not literal colors", async () => {
   const { readdirSync } = await import("node:fs");
-  const STATUS_HEX = /#(?:4ade80|22c55e|16a34a|10b981|34d399|f87171|ef4444|dc2626|b91c1c|f59e0b|fbbf24|d97706|d6a84b|eab308)\b/i;
+  const STATUS_HEX = /#(?:4ade80|22c55e|16a34a|10b981|34d399|f87171|ef4444|dc2626|b91c1c|f59e0b|fbbf24|d97706|ca8a04|d6a84b|eab308)\b/i;
   const USE = /\b(?:color|stroke|borderColor|border(?:Top|Bottom|Left|Right)?)\b\s*[:=]|\b(?:hover:|focus-visible:)?(?:text|border|stroke)-\[#/;
   const offenders = [];
   for (const dir of ["components", "hooks", "lib"]) {
