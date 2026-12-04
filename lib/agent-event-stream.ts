@@ -3,7 +3,9 @@ import {
   isEventIncludedInSnapshot,
   toClientAgentEvent,
   type AgentEventLike,
+  type ClientMessageUpdateEvent,
 } from "./agent-event-wire";
+import type { PiWebAgentEvent } from "./agent-events";
 import type { DebugEventStream } from "./debug-types";
 import { errorMessage } from "./errors";
 
@@ -255,9 +257,13 @@ export function createAgentEventStream(
           cleanup(false);
         }
       };
-      const encode = (data: unknown, options?: { droppable?: boolean }) => {
+      const encode = (data: AgentEventLike | ClientMessageUpdateEvent | PiWebAgentEvent, options?: { droppable?: boolean }) => {
         enqueueText(`data: ${JSON.stringify(data)}\n\n`, options);
       };
+      // The events this stream writes itself, typed: the client parses them as `AgentWireEvent`.
+      // The session's own events are relayed as they come (`encode`), shaped by the wrapper
+      // (`emitPiWeb()`) and toClientAgentEvent().
+      const write = (event: PiWebAgentEvent, options?: { droppable?: boolean }) => encode(event, options);
       const flushToolUpdates = () => {
         toolUpdateTimer = null;
         const updates = [...pendingToolUpdates.values()];
@@ -327,7 +333,7 @@ export function createAgentEventStream(
           unsubscribe = stopListening;
 
           const snapshot = session.streamingMessage;
-          encode({
+          write({
             type: "connected",
             sessionId,
             isStreaming: session.isStreaming,
@@ -345,7 +351,7 @@ export function createAgentEventStream(
           snapshotPublished = true;
         } catch (error) {
           if (closed) return;
-          encode({
+          write({
             type: "startup_error",
             errorMessage: `Failed to start agent: ${errorMessage(error)}`,
           });
@@ -364,7 +370,7 @@ export function createAgentEventStream(
       }
       req.signal.addEventListener("abort", abortHandler, { once: true });
 
-      heartbeat = setInterval(() => encode({ type: "heartbeat" }, { droppable: true }), AGENT_EVENT_HEARTBEAT_MS);
+      heartbeat = setInterval(() => write({ type: "heartbeat" }, { droppable: true }), AGENT_EVENT_HEARTBEAT_MS);
 
       // Force the response headers through without claiming that the agent is
       // ready. The client waits for the later `connected` data event.
