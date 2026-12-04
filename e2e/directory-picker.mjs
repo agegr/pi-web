@@ -38,9 +38,11 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    // Dev's StrictMode browses twice on open, and the later answer rewrites the
-    // field: type only once no browse is still running.
+    // Dev's StrictMode browses twice on open: the steps below start once both
+    // have answered, so the list shows the folder they expect.
     const isBrowse = (request) => new URL(request.url()).pathname === "/api/cwd/browse";
+    // One predicate for route and unroute: unroute matches it by identity.
+    const browseUrl = (url) => url.pathname === "/api/cwd/browse";
     let browsing = 0;
     const validates = [];
     page.on("request", (request) => {
@@ -115,7 +117,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     const holdBrowse = async (route) => { await held; await route.continue(); };
-    await page.route((url) => url.pathname === "/api/cwd/browse", holdBrowse);
+    await page.route(browseUrl, holdBrowse);
     const validateCount = validates.length;
     await picker.input.fill(fixture.beta);
     await picker.select.click();
@@ -124,7 +126,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     const answered = page.waitForResponse((response) => isBrowse(response.request()));
     release();
     await answered;
-    await page.unroute((url) => url.pathname === "/api/cwd/browse", holdBrowse);
+    await page.unroute(browseUrl, holdBrowse);
     await nextFrames();
     assert.equal(validates.length, validateCount, "a cancelled Select validates nothing");
     await projectIs(fixture.alpha);
@@ -139,8 +141,41 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     await page.keyboard.press("Escape");
     await picker.panel.waitFor({ state: "detached" });
     await projectIs(fixture.alpha);
+
+    // Typed while the opening listing still loads: its late answer lists the
+    // folder but keeps the typed text, and Select picks what was typed.
+    const heldOpen = [];
+    let releasedOpen = false;
+    const holdOpen = async (route) => {
+      if (!releasedOpen) await new Promise((resolve) => heldOpen.push(resolve));
+      await route.continue();
+    };
+    await page.route(browseUrl, holdOpen);
+    await project.click();
+    await page.getByRole("menu").getByRole("menuitem", { name: /^(Open another project…|Custom path…)$/ }).click();
+    const panel = page.locator(".directory-picker-panel");
+    await panel.waitFor({ state: "visible" });
+    for (const deadline = Date.now() + 10_000; heldOpen.length === 0;) {
+      assert.ok(Date.now() < deadline, "the picker's opening listing is held");
+      await nextFrames();
+    }
+    const input = panel.locator("input.directory-picker-path").first();
+    await input.fill(fixture.beta);
+    releasedOpen = true;
+    for (const resolve of heldOpen.splice(0)) resolve();
+    await panel.getByText("Loading directories…").waitFor({ state: "detached" });
+    for (const deadline = Date.now() + 10_000; browsing > 0;) {
+      assert.ok(Date.now() < deadline, "the picker's browse requests finish");
+      await nextFrames();
+    }
+    await page.unroute(browseUrl, holdOpen);
+    await nextFrames();
+    assert.equal(await input.inputValue(), fixture.beta, "a late listing keeps the typed path");
+    await panel.getByRole("button", { name: "Select this folder", exact: true }).click();
+    await panel.waitFor({ state: "detached" });
+    await projectIs(fixture.beta);
     assert.deepEqual(errors, [], "Browser errors in the directory picker check");
-    console.log("PASS: directory picker selects a typed path's real folder without Go and shows a refused one's error");
+    console.log("PASS: directory picker selects a typed path's real folder without Go, keeps it over a late listing, and shows a refused one's error");
   } finally {
     await context.close();
   }
