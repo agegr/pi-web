@@ -89,22 +89,51 @@ export function getFileDraftRevision(filePath: string, revision: number): FileDr
 }
 
 /**
+ * The draft with this `revision` and the path it is at now. Revisions are unique on the page,
+ * and a rename keeps a draft's (moveFileDrafts): a save answers its draft through this, since
+ * the file may have been renamed, and its tab moved to another viewer, while the save ran.
+ */
+export function findFileDraft(revision: number): { filePath: string; draft: FileDraft } | undefined {
+  for (const [filePath, draft] of drafts) {
+    if (draft.revision === revision) return { filePath, draft };
+  }
+  return undefined;
+}
+
+/**
+ * What a save that succeeded means for the draft it was sent from (`revision`, which sent
+ * `text`), wherever that draft is now: `gone` (cancelled, or replaced by a new draft), `done`
+ * (nothing typed since: editing ends), or `typed` (typed on during the save: editing goes on
+ * from the saved text, rebaseFileDraft). `filePath` is where the draft is now, which a rename
+ * during the save made another than the one the save wrote.
+ */
+export function fileDraftAfterSave(
+  revision: number,
+  text: string,
+): { kind: "gone" } | { kind: "done" | "typed"; filePath: string } {
+  const sent = findFileDraft(revision);
+  if (!sent) return { kind: "gone" };
+  return { kind: sent.draft.text === text ? "done" : "typed", filePath: sent.filePath };
+}
+
+/**
  * A save wrote `original` and the file now hashes to `base`, while the draft
  * had moved on (typing during the save): editing goes on from the saved text,
- * the textarea untouched. Only for the draft the save was started from.
+ * the textarea untouched. Only for the draft the save was started from, at
+ * whatever path it is now.
  */
-export function rebaseFileDraft(filePath: string, revision: number, original: string, base: string): void {
-  const draft = getFileDraftRevision(filePath, revision);
-  if (!draft) return;
-  drafts.set(filePath, { ...draft, original, base, conflict: false });
+export function rebaseFileDraft(revision: number, original: string, base: string): void {
+  const sent = findFileDraft(revision);
+  if (!sent) return;
+  drafts.set(sent.filePath, { ...sent.draft, original, base, conflict: false });
   notify();
 }
 
-/** The save started from this draft found the file changed on disk. */
-export function markFileDraftConflict(filePath: string, revision: number): void {
-  const draft = getFileDraftRevision(filePath, revision);
-  if (!draft || draft.conflict) return;
-  drafts.set(filePath, { ...draft, conflict: true });
+/** The save started from this draft (at whatever path it is now) found the file changed on disk. */
+export function markFileDraftConflict(revision: number): void {
+  const sent = findFileDraft(revision);
+  if (!sent || sent.draft.conflict) return;
+  drafts.set(sent.filePath, { ...sent.draft, conflict: true });
   notify();
 }
 
