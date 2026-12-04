@@ -40,7 +40,8 @@ import { appendSubagentInputFiles, loadSubagentInputFiles, subagentInputLimits }
 import { getProjectTrustStatus } from "./project-trust";
 import { createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions";
 import type { McpHost } from "./mcp-host";
-import { createSubagentMcpPolicyExtension } from "./mcp-read-only-policy";
+import { createSubagentMcpPolicyExtension, isReadOnlySelection, isWriteCapableTool } from "./mcp-read-only-policy";
+import { readSessionToolSelection } from "./session-tool-selection";
 import { resolveShellTools } from "./powershell-settings";
 import { isBuiltInSubagentsEnabled, readSubagentSettings } from "./subagent-settings";
 import { SubagentQueue } from "./subagent-queue";
@@ -531,6 +532,19 @@ function expectedSubagentModel(
   }
 }
 
+/**
+ * A session pinned to a read-only tool selection (the Read-only preset) keeps `Agent`, so it
+ * refuses a child whose tools can write files or run commands: the child would do what the
+ * pin keeps the parent from doing. Read-only profiles (explore, plan) and chat-only ones run.
+ */
+function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentContext"], tools: readonly string[], name: string): void {
+  const selection = readSessionToolSelection(parentContext.sessionManager.getEntries());
+  if (!isReadOnlySelection(selection)) return;
+  const writing = tools.filter(isWriteCapableTool);
+  if (writing.length === 0) return;
+  throw new Error(`This session uses a read-only tool selection, so it cannot run the "${name}" subagent, whose tools can change files or run commands (${writing.join(", ")}). Use a read-only profile such as "explore" or "plan", or switch the session to a preset that allows changes.`);
+}
+
 function parentContextText(parent: HostSession): string {
   const messages = parent.inner.sessionManager.buildSessionContext().messages;
   const serialized = JSON.stringify(messages);
@@ -748,6 +762,7 @@ export function createSubagentController(
     try {
       const profile = resolveSubagentProfile(parent.cwd, request.profile);
       if (!profile) throw new Error(`Unknown or disabled subagent profile: ${request.profile}`);
+      refuseWriteCapableChild(request.parentContext, profile.tools, profile.name);
 
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
@@ -981,6 +996,7 @@ export function createSubagentController(
     }
     if (!wrapper.isAlive()) throw new Error("Subagent session is no longer available");
     if (wrapper.isRunning()) throw new Error("Subagent is already running");
+    refuseWriteCapableChild(request.parentContext, wrapper.inner.getActiveToolNames(), existing.profile);
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
     // `send()` does: an isolated child's worktree is removed when its run ends, and a run in the
     // missing folder would only let the model's tools fail (and `write` recreate it outside git).
