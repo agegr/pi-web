@@ -137,7 +137,7 @@ export function AgentMiniStrip({ rootSession, members, selectedSessionId, runnin
         aria-label={t("agentSwitcher.lockStrip")}
         title={locked ? t("agentSwitcher.unlockStrip") : t("agentSwitcher.lockStrip")}
         tabIndex={tabStopId === LOCK_FOCUS_KEY ? 0 : -1}
-        style={{ flexShrink: 0, width: 24, height: 24, borderRadius: 6 }}
+        style={{ flexShrink: 0, width: 24, height: 24, borderRadius: "var(--radius-card, 6px)" }}
       />
     </div>
   );
@@ -172,7 +172,7 @@ function Chip({ label, title, current, tabStop, icon, running, onFocus, onClick 
         height: 24,
         padding: "0 9px",
         border: `1px solid ${current ? "var(--accent)" : "var(--border)"}`,
-        borderRadius: 12,
+        borderRadius: "var(--radius-card, 12px)",
         background: current ? "var(--bg-selected)" : undefined,
         fontSize: 11,
         fontWeight: current ? 600 : 500,

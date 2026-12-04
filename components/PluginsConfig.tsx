@@ -367,7 +367,7 @@ function PackageDetail({
                 style={{
                   fontSize: 10,
                   padding: "1px 5px",
-                  borderRadius: 3,
+                  borderRadius: "var(--radius-control, 3px)",
                   background: "rgba(245,158,11,0.12)",
                   color: "#d97706",
                 }}

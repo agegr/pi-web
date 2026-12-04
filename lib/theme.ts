@@ -4,6 +4,9 @@
 export const THEME_OPTIONS = [
   { id: "auto", label: "settings.themeSystem", scheme: null },
   { id: "light", label: "settings.themeLight", scheme: "light" },
+  // Editorial is the print variant of the light row: same paper canvas, serif
+  // titling and no radius. It sits next to Light because it is the same scheme.
+  { id: "editorial", label: "settings.themeEditorial", scheme: "light" },
   { id: "mist", label: "settings.themeMist", scheme: "light" },
   { id: "lilac", label: "settings.themeLilac", scheme: "light" },
   { id: "sand", label: "settings.themeSand", scheme: "light" },

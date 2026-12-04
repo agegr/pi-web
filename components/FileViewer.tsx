@@ -2247,7 +2247,7 @@ function TextFileViewer({
             gap: 10,
             padding: "5px 8px",
             border: "1px solid var(--border)",
-            borderRadius: 6,
+            borderRadius: "var(--radius-card, 6px)",
             color: "var(--text-dim)",
             fontSize: 11,
           }}
@@ -2327,7 +2327,7 @@ function TextFileViewer({
               href={getFileApiUrl(filePath, "download", sourceSessionId)}
               download={getFileName(filePath)}
               className="file-viewer-mode-button"
-              style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", textDecoration: "none" }}
+              style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--border)", borderRadius: "var(--radius-card, 6px)", color: "var(--text)", textDecoration: "none" }}
             >
               {t("files.download")}
             </a>

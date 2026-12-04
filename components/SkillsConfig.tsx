@@ -495,7 +495,7 @@ function AddSkillPanel({
               fontSize: 12,
               background: "var(--bg-panel)",
               border: "1px solid var(--border)",
-              borderRadius: 6,
+              borderRadius: "var(--radius-card, 6px)",
               color: "var(--text)",
               outline: "none",
             }}

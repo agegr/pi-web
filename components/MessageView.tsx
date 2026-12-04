@@ -144,7 +144,7 @@ function SafeMarkdownBody({ children, className, maxHeight, ...props }: React.Co
           margin: "4px 0",
           padding: "7px 10px",
           border: "1px solid var(--border)",
-          borderRadius: 6,
+          borderRadius: "var(--radius-card, 6px)",
           background: "var(--bg-panel)",
           color: "var(--text-muted)",
           cursor: "pointer",
@@ -427,7 +427,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             <img
               src={src}
               alt=""
-              style={{ maxWidth: 240, maxHeight: 240, borderRadius: 6, objectFit: "contain", display: "block", border: "1px solid rgba(59,130,246,0.15)" }}
+              style={{ maxWidth: 240, maxHeight: 240, borderRadius: "var(--radius-card, 6px)", objectFit: "contain", display: "block", border: "1px solid rgba(59,130,246,0.15)" }}
             />
           </ImagePreview>
         );
@@ -460,7 +460,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             background: isEditing ? "color-mix(in srgb, var(--accent) 14%, var(--user-bg))" : "var(--user-bg)",
             border: isEditing ? "1px solid color-mix(in srgb, var(--accent) 62%, var(--user-bg))" : "1px solid rgba(59,130,246,0.2)",
             boxShadow: isEditing ? "0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent)" : undefined,
-            borderRadius: 12,
+            borderRadius: "var(--radius-card, 12px)",
             padding: "8px 12px",
             fontSize: "calc(14px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.6,
@@ -507,7 +507,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                 display: "flex", alignItems: "center", gap: 4,
                 padding: "3px 8px", height: 22,
                 background: "none", border: "none",
-                borderRadius: 5,
+                borderRadius: "var(--radius-control, 5px)",
                 color: copied ? "var(--accent)" : "var(--text-dim)",
                 cursor: "pointer",
                 fontSize: 11, fontWeight: 400,
@@ -544,7 +544,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     display: "flex", alignItems: "center", gap: 4,
                     padding: "3px 8px", height: 22,
                     background: "none", border: "none",
-                    borderRadius: 5,
+                    borderRadius: "var(--radius-control, 5px)",
                     color: "var(--text-dim)",
                     cursor: "pointer",
                     fontSize: 11, fontWeight: 400,
@@ -570,7 +570,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     display: "flex", alignItems: "center", gap: 4,
                     padding: "3px 8px", height: 22,
                     background: "none", border: "none",
-                    borderRadius: 5,
+                    borderRadius: "var(--radius-control, 5px)",
                     color: "var(--accent)",
                     cursor: "pointer",
                     fontSize: 11, fontWeight: 500,
@@ -592,7 +592,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     display: "flex", alignItems: "center", gap: 4,
                     padding: "3px 8px", height: 22,
                     background: "none", border: "none",
-                    borderRadius: 5,
+                    borderRadius: "var(--radius-control, 5px)",
                     color: forking ? "var(--accent)" : "var(--text-dim)",
                     cursor: forking ? "not-allowed" : "pointer",
                     fontSize: 11, fontWeight: 400,
@@ -639,7 +639,7 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
           </span>
           {tps !== null && (
             // Room for `99.9 t/s` plus a pixel of glyph rounding; a faster rate widens it.
-            <span style={{ marginLeft: 6, padding: "1px 6px", minWidth: "calc(8ch + 1px)", boxSizing: "content-box", textAlign: "center", borderRadius: 4, background: bg, color: "#fff", fontSize: 11, fontWeight: 400 }}>
+            <span style={{ marginLeft: 6, padding: "1px 6px", minWidth: "calc(8ch + 1px)", boxSizing: "content-box", textAlign: "center", borderRadius: "var(--radius-control, 4px)", background: bg, color: "#fff", fontSize: 11, fontWeight: 400 }}>
               {tps.toFixed(1)} t/s
             </span>
           )}
@@ -862,7 +862,7 @@ function AssistantMessageView({
             marginTop: blocks.length > 0 ? 8 : 0,
             padding: "7px 10px",
             border: "1px solid rgba(239,68,68,0.3)",
-            borderRadius: 6,
+            borderRadius: "var(--radius-card, 6px)",
             background: "rgba(239,68,68,0.07)",
             color: "#ef4444",
             fontFamily: "var(--font-mono)",
@@ -883,7 +883,7 @@ function AssistantMessageView({
             marginTop: blocks.length > 0 || providerError ? 8 : 0,
             padding: "7px 10px",
             border: "1px solid rgba(234,179,8,0.3)",
-            borderRadius: 6,
+            borderRadius: "var(--radius-card, 6px)",
             background: "rgba(234,179,8,0.07)",
             color: "#ca8a04",
             fontFamily: "var(--font-mono)",
@@ -904,7 +904,7 @@ function AssistantMessageView({
                 marginTop: 8,
                 padding: "3px 8px",
                 border: "1px solid currentColor",
-                borderRadius: 5,
+                borderRadius: "var(--radius-control, 5px)",
                 background: "transparent",
                 color: "inherit",
                 cursor: isCompacting ? "default" : "pointer",
@@ -944,7 +944,7 @@ function AssistantMessageView({
               display: "flex", alignItems: "center", gap: 4,
               padding: "3px 8px", height: 22,
               background: "none", border: "none",
-              borderRadius: 5,
+              borderRadius: "var(--radius-control, 5px)",
               color: copied ? "var(--accent)" : "var(--text-dim)",
               cursor: "pointer",
               fontSize: 11, fontWeight: 400,
@@ -1081,7 +1081,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
     <div style={{
       display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
       border: "1px solid var(--border)",
-      borderRadius: 7,
+      borderRadius: "var(--radius-card, 7px)",
       padding: "6px 10px",
       background: "var(--bg)",
       fontFamily: "var(--font-mono)",
@@ -1259,7 +1259,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
   return (
     <div
       style={{
-        borderRadius: 7,
+        borderRadius: "var(--radius-card, 7px)",
         overflow: "hidden",
         fontSize: 12,
         border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
@@ -1844,7 +1844,7 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
                 display: "block",
                 maxWidth: "min(100%, 720px)",
                 maxHeight: 520,
-                borderRadius: 6,
+                borderRadius: "var(--radius-card, 6px)",
                 objectFit: "contain",
                 border: "1px solid var(--border)",
               }}
@@ -1906,7 +1906,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
       <div
         style={{
           border: "1px solid var(--border)",
-          borderRadius: 8,
+          borderRadius: "var(--radius-card, 8px)",
           overflow: "hidden",
           background: "var(--bg)",
         }}
@@ -2048,7 +2048,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
       <div
         style={{
           border: "1px solid var(--border)",
-          borderRadius: 8,
+          borderRadius: "var(--radius-card, 8px)",
           overflow: "hidden",
           background: "var(--bg)",
         }}
@@ -2114,7 +2114,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
                         <img
                           src={src}
                           alt=""
-                          style={{ maxWidth: 240, maxHeight: 240, borderRadius: 6, objectFit: "contain", display: "block", border: "1px solid var(--border)" }}
+                          style={{ maxWidth: 240, maxHeight: 240, borderRadius: "var(--radius-card, 6px)", objectFit: "contain", display: "block", border: "1px solid var(--border)" }}
                         />
                       </ImagePreview>
                     );
@@ -2265,7 +2265,7 @@ const TOOL_FIELD_BLOCK: CSSProperties = {
   maxHeight: 260,
   overflow: "auto",
   border: "1px solid var(--border)",
-  borderRadius: 6,
+  borderRadius: "var(--radius-card, 6px)",
   background: "var(--bg)",
   font: "inherit",
   lineHeight: 1.5,

@@ -1767,7 +1767,7 @@ export function AppShell() {
               style={{
                 flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                 height: 32, padding: 0, background: "none", border: "none",
-                borderRadius: 9, color: "var(--text-muted)", cursor: disabled ? "default" : "pointer",
+                borderRadius: "var(--radius-card, 9px)", color: "var(--text-muted)", cursor: disabled ? "default" : "pointer",
                 fontSize: 12, opacity: disabled ? 0.35 : 1,
               }}
               onMouseEnter={(event) => { if (!disabled) { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; } }}
@@ -1789,7 +1789,7 @@ export function AppShell() {
           style={{
             flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
             height: 32, padding: 0, background: "none", border: "none",
-            borderRadius: 9, color: "var(--text-muted)", cursor: "pointer",
+            borderRadius: "var(--radius-card, 9px)", color: "var(--text-muted)", cursor: "pointer",
             fontSize: 12,
           }}
           onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
@@ -1860,7 +1860,7 @@ export function AppShell() {
       style={{
         position: "relative",
         minWidth: 15, height: 15, padding: "0 4px", display: "grid", placeItems: "center",
-        borderRadius: 7,
+        borderRadius: "var(--radius-card, 7px)",
         background: badge.running ? "color-mix(in srgb, var(--accent) 22%, var(--bg-panel))" : "var(--bg-selected)",
         color: "var(--accent)",
         fontSize: 10, lineHeight: 1, fontVariantNumeric: "tabular-nums",
@@ -2824,7 +2824,7 @@ export function AppShell() {
                             color: copied ? "var(--accent)" : "var(--text-dim)",
                             background: "transparent",
                             border: "1px solid var(--border)",
-                            borderRadius: 4,
+                            borderRadius: "var(--radius-control, 4px)",
                             cursor: "pointer",
                             flex: "0 0 auto",
                           }}

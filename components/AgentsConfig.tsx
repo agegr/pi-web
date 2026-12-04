@@ -69,7 +69,7 @@ const inputStyle: CSSProperties = {
   height: 34,
   padding: "0 9px",
   border: "1px solid var(--border)",
-  borderRadius: 5,
+  borderRadius: "var(--radius-control, 5px)",
   background: "var(--bg)",
   color: "var(--text)",
   fontSize: 12,

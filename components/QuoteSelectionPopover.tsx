@@ -165,7 +165,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         overflowY: "auto",
         padding: quoteInputOpen ? 12 : 3,
         border: "1px solid var(--border)",
-        borderRadius: 6,
+        borderRadius: "var(--radius-card, 6px)",
         background: "var(--bg)",
         boxShadow: "0 2px 10px rgba(0,0,0,0.12)",
       }}

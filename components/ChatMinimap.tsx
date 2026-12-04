@@ -727,7 +727,7 @@ export const ChatMinimap = memo(function ChatMinimap({
               style={{
                 width: 8,
                 height: 8,
-                borderRadius: 2,
+                borderRadius: "var(--radius-control, 2px)",
                 background: isActive ? "rgba(128,128,128,0.42)" : "rgba(128,128,128,0.16)",
                 border: `1.5px solid ${isActive ? "rgba(128,128,128,0.95)" : "rgba(128,128,128,0.58)"}`,
                 boxShadow: isActive ? "0 0 0 2px var(--bg-panel)" : "none",

@@ -25,7 +25,7 @@ export function ExpandableBlock({ label, title, details, children }: {
     <div
       style={{
         border: "1px solid rgba(59,130,246,0.22)",
-        borderRadius: 8,
+        borderRadius: "var(--radius-card, 8px)",
         background: "color-mix(in srgb, var(--bg) 45%, var(--user-bg))",
         minWidth: 0,
         overflow: "hidden",
