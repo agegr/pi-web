@@ -41,12 +41,6 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     setSelectedSession: (value) => { state.setSelectedSession.push(value); },
     setNewSessionCwd: (value) => { state.setNewSessionCwd.push(value); },
     setSessionKey: (fn) => { state.sessionKey = fn(state.sessionKey); },
-    setBranchTree() {},
-    setBranchActiveLeafId() {},
-    setBranchSwitchLocked() {},
-    setSystemPrompt() {},
-    setSystemTools() {},
-    setSystemInfoLoading() {},
     setActiveTopPanel() {},
     useCallback: (callback) => callback,
   });

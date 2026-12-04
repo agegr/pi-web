@@ -1,12 +1,13 @@
 "use client";
 
 import type { MessageKey } from "@/lib/i18n/types";
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { OpenSessionContext } from "./open-session-context";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { ChatWindow } from "./ChatWindow";
+import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileViewer } from "./FileViewer";
@@ -77,15 +78,14 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from "@/lib/panel-layout";
-import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode } from "@/lib/types";
+import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
-import type { SessionStatsInfo } from "@/lib/pi-types";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
-import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
+import { PRESET_READ_ONLY } from "@/lib/tool-presets";
 import { createSideChat, deleteSideChat } from "@/lib/side-chat-client";
 import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
@@ -115,6 +115,9 @@ const TOOL_END_REFRESH_MS = 1000;
 const NO_LONG_LIVED_UI_TABS: readonly LongLivedUiTabInfo[] = [];
 const noLongLivedUiTabs = () => NO_LONG_LIVED_UI_TABS;
 const subscribeNowhere = () => () => {};
+
+/** No toolbar feed to watch (no chat shown, or another session's): its state is the empty one. */
+const subscribeToNothing = () => () => {};
 
 export function AppShell() {
   const router = useRouter();
@@ -359,66 +362,50 @@ export function AppShell() {
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
-  // Branch navigator state — populated by ChatWindow via onBranchDataChange
-  const [branchTree, setBranchTree] = useState<SessionTreeNode[]>([]);
-  const [branchActiveLeafId, setBranchActiveLeafId] = useState<string | null>(null);
-  const [branchSwitchLocked, setBranchSwitchLocked] = useState(false);
-  const branchLeafChangeFnRef = useRef<((leafId: string | null) => void) | null>(null);
+  // The main chat's side of the toolbar (lib/chat-toolbar-feed.ts): branches, system prompt and
+  // tools, session stats and context usage, and the chat's actions. Read only while it belongs
+  // to the chat now shown: a session switch (a new sessionKey) shows an empty toolbar in the same
+  // render, before the old chat's unmount withdraws its feed and the new one hands in its own.
+  const [toolbarFeedEntry, setToolbarFeedEntry] = useState<{ sessionKey: number; feed: ChatToolbarFeed } | null>(null);
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const handleToolbarFeed = useCallback((feed: ChatToolbarFeed | null) => {
+    setToolbarFeedEntry(feed ? { sessionKey: sessionKeyRef.current, feed } : null);
+  }, []);
+  const toolbarFeed = toolbarFeedEntry?.sessionKey === sessionKey ? toolbarFeedEntry.feed : null;
+  const toolbarFeedRef = useRef(toolbarFeed);
+  toolbarFeedRef.current = toolbarFeed;
+  const {
+    branchTree, branchActiveLeafId, branchSwitchLocked,
+    systemPrompt, systemTools, systemInfoLoading,
+    sessionStats, contextUsage,
+  } = useSyncExternalStore(
+    toolbarFeed?.subscribe ?? subscribeToNothing,
+    () => toolbarFeed?.getState() ?? EMPTY_CHAT_TOOLBAR_STATE,
+    () => EMPTY_CHAT_TOOLBAR_STATE,
+  );
   const sessionHasBranches = hasSessionBranches(branchTree);
 
-  const handleBranchDataChange = useCallback((tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
-    setBranchTree(tree);
-    setBranchActiveLeafId(activeLeafId);
-    setBranchSwitchLocked(locked);
-    branchLeafChangeFnRef.current = onLeafChange;
-  }, []);
-
   const handleBranchLeafChange = useCallback((leafId: string | null) => {
-    branchLeafChangeFnRef.current?.(leafId);
+    toolbarFeedRef.current?.changeLeaf(leafId);
   }, []);
 
-  const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
-  const [systemTools, setSystemTools] = useState<ToolEntry[] | null>(null);
-  const [systemInfoLoading, setSystemInfoLoading] = useState(false);
-  const systemInfoLoaderRef = useRef<(() => Promise<void>) | null>(null);
-  const systemInfoLoadIdRef = useRef(0);
   const systemBtnRef = useRef<HTMLButtonElement>(null);
 
-  const handleSystemPromptChange = useCallback((prompt: string | null) => {
-    setSystemPrompt(prompt);
-    setSystemInfoLoading(false);
-  }, []);
-
-  const handleSystemToolsChange = useCallback((tools: ToolEntry[] | null) => {
-    setSystemTools(tools);
-  }, []);
-
-  const handleSystemInfoLoaderChange = useCallback((loader: (() => Promise<void>) | null) => {
-    systemInfoLoadIdRef.current += 1;
-    systemInfoLoaderRef.current = loader;
-    setSystemInfoLoading(false);
-  }, []);
-
-  // The debug panel's reader of the chat's own state: kept in a ref, so registering renders
-  // nothing, and read only by the open panel (DebugPanel), never on AppShell's renders.
-  const debugSnapshotReaderRef = useRef<(() => DebugClientSession) | null>(null);
-  const handleDebugSnapshotReaderChange = useCallback((reader: (() => DebugClientSession) | null) => {
-    debugSnapshotReaderRef.current = reader;
-  }, []);
+  // The debug panel's reader of the chat's own state, read only by the open panel (DebugPanel),
+  // never on AppShell's renders.
+  const debugSnapshotReaderRef = useMemo<RefObject<(() => DebugClientSession) | null>>(() => ({
+    get current() { return toolbarFeedRef.current?.debugSnapshotReader ?? null; },
+  }), []);
   // The panel reports the page's visibility history from the first mount on, opened or not.
   useEffect(() => {
     startPageVisibilityTracking();
   }, []);
 
-  // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
-  const [sessionStats, setSessionStats] = useState<SessionStatsInfo | null>(null);
   const [autoNameStatus, setAutoNameStatus] = useState<AutoNameStatus>({ kind: "idle" });
   const autoNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
   activeSessionIdRef.current = selectedSession?.id ?? null;
-  const handleSessionStatsChange = useCallback((stats: SessionStatsInfo | null) => {
-    setSessionStats(stats);
-  }, []);
   const [copiedSessionField, setCopiedSessionField] = useState<SessionCopyField | null>(null);
   const sessionCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleCopySessionField = useCallback((field: SessionCopyField, value: string) => {
@@ -436,12 +423,6 @@ export function AppShell() {
       if (sessionCopyTimerRef.current) clearTimeout(sessionCopyTimerRef.current);
       if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
     };
-  }, []);
-
-  // Context usage — populated by ChatWindow, displayed in top bar
-  const [contextUsage, setContextUsage] = useState<{ percent: number | null; contextWindow: number; tokens: number | null } | null>(null);
-  const handleContextUsageChange = useCallback((usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => {
-    setContextUsage(usage);
   }, []);
 
   // Single active panel — only one dropdown open at a time
@@ -490,20 +471,9 @@ export function AppShell() {
   ) => {
     const opening = activeTopPanel !== panel;
     toggleTopPanel(panel, keepMobileToolbarOpen);
-    if (!opening || systemInfoLoading) return;
-
-    const load = systemInfoLoaderRef.current;
-    if (!load) return;
-    const loadId = ++systemInfoLoadIdRef.current;
-    setSystemInfoLoading(true);
-    void load().catch((error) => {
-      console.error("Failed to load system information:", error);
-    }).finally(() => {
-      if (systemInfoLoadIdRef.current === loadId) {
-        setSystemInfoLoading(false);
-      }
-    });
-  }, [activeTopPanel, systemInfoLoading, toggleTopPanel]);
+    if (!opening) return;
+    toolbarFeedRef.current?.loadSystemInfo();
+  }, [activeTopPanel, toggleTopPanel]);
 
   const openSessionStatsPanel = useCallback(() => {
     if (isMobile) setSidebarOpen(false);
@@ -1023,12 +993,6 @@ export function AppShell() {
       return prev;
     });
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     // The debug panel stays open across the switch: it follows whichever session is shown.
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
     if (currentProject !== newProject) {
@@ -1075,13 +1039,6 @@ export function AppShell() {
     setNewSessionCwd(null);
     setSelectedSession(session);
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    branchLeafChangeFnRef.current = null;
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     setInitialSessionRestored(true);
     // On mobile, collapse the overlay drawer so the chat is revealed after pick
     // (unless the sidebar still has something to show: a fork's row and toast).
@@ -1134,12 +1091,6 @@ export function AppShell() {
     setSelectedSession(null);
     setNewSessionCwd(cwd);
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
     if (isMobile) setSidebarOpen(false);
     router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
@@ -1311,7 +1262,7 @@ export function AppShell() {
       setRefreshKey((key) => key + 1);
       if (activeSessionIdRef.current !== sessionId) return;
       setSelectedSession((current) => current?.id === sessionId ? { ...current, name: title } : current);
-      setSessionStats((current) => current?.sessionId === sessionId ? { ...current, sessionName: title } : current);
+      toolbarFeedRef.current?.renameSession(sessionId, title);
       setAutoNameStatus({ kind: "success" });
       autoNameTimerRef.current = setTimeout(() => setAutoNameStatus({ kind: "idle" }), 1800);
     } catch (error) {
@@ -1393,12 +1344,6 @@ export function AppShell() {
       setSelectedSession(null);
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      setBranchSwitchLocked(false);
-      setSystemPrompt(null);
-      setSystemTools(null);
-      setSystemInfoLoading(false);
       setActiveTopPanel((panel) => panel === "debug" ? panel : null);
       router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
@@ -2977,16 +2922,10 @@ export function AppShell() {
               onSideSession={handleSideSession}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
-              onBranchDataChange={handleBranchDataChange}
-              onSystemPromptChange={handleSystemPromptChange}
-              onSystemToolsChange={handleSystemToolsChange}
-              onSystemInfoLoaderChange={handleSystemInfoLoaderChange}
-              onDebugSnapshotReaderChange={handleDebugSnapshotReaderChange}
-              onSessionStatsChange={handleSessionStatsChange}
+              onToolbarFeed={handleToolbarFeed}
               onLongLivedUiFeed={setLongLivedUiFeed}
               onSessionStatsPanelOpen={openSessionStatsPanel}
               onOpenSettings={openSettingsSection}
-              onContextUsageChange={handleContextUsageChange}
               onOpenFile={handleOpenLinkedFile}
               onFilesUploaded={handleExplorerRefresh}
               onOpenSubagent={handleOpenSubagentTab}
