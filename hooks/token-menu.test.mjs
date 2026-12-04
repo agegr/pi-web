@@ -53,6 +53,11 @@ test("the selection stays within the rows there are", () => {
   assert.equal(hook.result.index, 4);
   rerender({ itemCount: 2 });
   assert.equal(hook.result.index, 1);
+  // The rows coming back leave the selection where the shorter list put it.
+  rerender({ itemCount: 5 });
+  assert.equal(hook.result.index, 1);
   rerender({ itemCount: 0 });
+  assert.equal(hook.result.index, 0);
+  rerender({ itemCount: 5 });
   assert.equal(hook.result.index, 0);
 });

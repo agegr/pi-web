@@ -57,6 +57,7 @@ import {
 } from "@/lib/sidebar-prefs";
 import {
   deleteProjectSessions,
+  deleteSessionFamily,
   forkFailureMessage,
   projectRenameRequest,
   type SessionMenuActionId,
@@ -102,10 +103,10 @@ import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/
 import { useWorktreeListing } from "@/hooks/useWorktreeListing";
 import { useCustomProjectPath } from "@/hooks/useCustomProjectPath";
 import {
+  applyUnreadMarksStorageEvent,
   manualMarkTime,
   needsRead,
   parseUnreadMarks,
-  sameMarksOr,
   serializeUnreadMarks,
   unreadIdsOf,
   UNREAD_SESSIONS_STORAGE_KEY,
@@ -948,10 +949,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // one, and this tab's next local write would persist the stale marker
   // again, resurrecting it everywhere after a refresh.
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== UNREAD_SESSIONS_STORAGE_KEY) return;
-      setUnreadMarks((prev) => sameMarksOr(prev, parseUnreadMarks(event.newValue)));
-    };
+    const onStorage = (event: StorageEvent) => applyUnreadMarksStorageEvent(event, setUnreadMarks);
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
@@ -1808,11 +1806,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     if (session.transient) return;
     setConfirmDeleteRootId((current) => (current === session.id ? null : current));
     try {
-      // The server deletes the family's subagent sessions with it.
-      const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
-      // Drafts are kept in this browser's storage: they go with their sessions.
-      if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
-      onSessionDeleted?.(session.id);
+      await deleteSessionFamily(family, fetch, onSessionDeleted);
       void loadSessions();
     } catch {
       // The row stays; the next refresh shows what happened.

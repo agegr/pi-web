@@ -21,35 +21,32 @@ test("a dirty draft is confirmed before another profile replaces it", () => {
 });
 
 test("editor draft preserves named and empty selections independently of activation", () => {
-  const editable = editableProfile;
   for (const skills of [["review", "audit"], []]) {
-    const draft = editable({ name: "reviewer", tools: [], loadSkills: false, skills });
+    const draft = editableProfile({ name: "reviewer", tools: [], loadSkills: false, skills });
     assert.equal(draft.loadSkills, false);
     assert.deepEqual(Array.from(draft.skills ?? ["LOST"]), skills);
     draft.skills.push("new");
     assert.notEqual(draft.skills.length, skills.length);
   }
   for (const extensions of [["codegraph"], []]) {
-    const draft = editable({ name: "reviewer", tools: [], loadExtensions: true, extensions });
+    const draft = editableProfile({ name: "reviewer", tools: [], loadExtensions: true, extensions });
     assert.deepEqual(Array.from(draft.extensions ?? ["LOST"]), extensions);
   }
 });
 
 test("draft backfills MCP as off and keeps an explicit choice", () => {
-  const editable = editableProfile;
-  assert.equal(editable({ name: "legacy", tools: [], loadSkills: false, loadExtensions: false }).mcp, "off");
+  assert.equal(editableProfile({ name: "legacy", tools: [], loadSkills: false, loadExtensions: false }).mcp, "off");
   for (const mcp of ["on", "off"]) {
-    assert.equal(editable({ name: "reviewer", tools: [], loadSkills: false, loadExtensions: false, mcp }).mcp, mcp);
+    assert.equal(editableProfile({ name: "reviewer", tools: [], loadSkills: false, loadExtensions: false, mcp }).mcp, mcp);
   }
 });
 
 test("draft backfills code mode for legacy profiles and keeps an explicit choice", () => {
-  const editable = editableProfile;
   // Profiles written before the setting existed have no value: code mode stays disabled.
-  assert.equal(editable({ name: "legacy", tools: [], loadSkills: false, loadExtensions: false }).codemode, "off");
+  assert.equal(editableProfile({ name: "legacy", tools: [], loadSkills: false, loadExtensions: false }).codemode, "off");
   // An explicit choice survives the draft, so duplicating a profile keeps it too.
   for (const codemode of ["on", "off", "inherit"]) {
-    const draft = editable({ name: "reviewer", tools: [], loadSkills: false, loadExtensions: false, codemode });
+    const draft = editableProfile({ name: "reviewer", tools: [], loadSkills: false, loadExtensions: false, codemode });
     assert.equal(draft.codemode, codemode);
   }
 });
