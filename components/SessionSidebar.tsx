@@ -11,7 +11,6 @@ import { cancelHoverPrefetch, prefetchSessionView, prefetchSessionViewOnHover, s
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import {
-  adjacentProjectMove,
   archivedFamilyIds,
   buildArchiveRows,
   buildSessionTree,
@@ -59,12 +58,23 @@ import {
 import {
   deleteProjectSessions,
   forkFailureMessage,
-  projectNameMenuEntries,
   projectRenameRequest,
-  sessionMenuEntries,
   type SessionMenuActionId,
   worktreeCreateFailure,
 } from "@/lib/sidebar-actions";
+import {
+  archiveDeleteQuestion,
+  archiveGroupMenuItems,
+  archiveMenuItems,
+  groupMenuItems,
+  projectDeleteQuestion,
+  sessionMenuItems,
+  uploadMenuItems,
+  type ArchiveDeleteScope,
+  type DeleteQuestion,
+  type SidebarMenuEntry,
+  type SidebarMenuIcon,
+} from "@/lib/sidebar-menus";
 import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
 import {
@@ -90,6 +100,7 @@ import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
 import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/useSessionCatalog";
 import { useWorktreeListing } from "@/hooks/useWorktreeListing";
+import { useCustomProjectPath } from "@/hooks/useCustomProjectPath";
 import {
   manualMarkTime,
   needsRead,
@@ -306,12 +317,6 @@ interface ProjectSelection {
   key: string;
 }
 
-interface ValidatedProject {
-  cwd: string;
-  root: string;
-  key: string;
-}
-
 type SessionRow = Extract<SidebarRow, { kind: "session" }>;
 
 /**
@@ -327,10 +332,6 @@ type SidebarMenuState =
   /** The files' Upload key: files, or a folder with its subfolders. */
   | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
 
-/** The archive bar's deletes: every archived session, or those archived over 30 days ago. */
-type ArchiveDeleteScope = "all" | "old";
-
-const LAST_CUSTOM_CWD_STORAGE_KEY = "pi-web:last-custom-cwd";
 /** "Archive sessions older than 7 days" in a project's menu. */
 const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
 /** The archive bar's "Delete archived over 30 days ago", by archive time. */
@@ -353,52 +354,29 @@ const FILES_SECTION_DEFAULT_SHARE = 0.45;
 const SESSIONS_SECTION_MIN_HEIGHT = 120;
 const SIDEBAR_HEADER_HEIGHT = 36;
 
-const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
-  "open-new-tab": "sidebar.openInNewTab",
-  "insert-into-chat": "sidebar.insertIntoChat",
-  pin: "sidebar.pin",
-  unpin: "sidebar.unpin",
-  rename: "sidebar.rename",
-  fork: "sidebar.fork",
-  "mark-read": "sidebar.markRead",
-  "mark-unread": "sidebar.markUnread",
-  archive: "sidebar.archive",
-  unarchive: "sidebar.unarchive",
-  delete: "sidebar.delete",
+// The menus' icons, by the name lib/sidebar-menus.ts gives each item.
+const MENU_ICONS: Record<SidebarMenuIcon, ReactNode> = {
+  "open-new-tab": <OpenInNewTabIcon />,
+  message: <MessageIcon />,
+  pin: <PinIcon />,
+  "pin-off": <PinOffIcon />,
+  pencil: <PencilIcon />,
+  fork: <ForkIcon />,
+  "dot-outline": <DotOutlineIcon />,
+  dot: <DotIcon />,
+  archive: <ArchiveIcon />,
+  restore: <RestoreIcon />,
+  trash: <TrashIcon />,
+  folder: <FolderIcon />,
+  "folder-open": <FolderOpenIcon />,
+  file: <FileIcon />,
+  chevron: <ChevronIcon />,
+  "chevron-up": <ChevronIcon className="sidebar-icon-up" />,
+  "chevron-down": <ChevronIcon className="sidebar-icon-down" />,
 };
 
-function sessionActionIcon(id: SessionMenuActionId): ReactNode {
-  switch (id) {
-    case "open-new-tab": return <OpenInNewTabIcon />;
-    case "insert-into-chat": return <MessageIcon />;
-    case "pin": return <PinIcon />;
-    case "unpin": return <PinOffIcon />;
-    case "rename": return <PencilIcon />;
-    case "fork": return <ForkIcon />;
-    case "mark-read": return <DotOutlineIcon />;
-    case "mark-unread": return <DotIcon />;
-    case "archive": return <ArchiveIcon />;
-    case "unarchive": return <RestoreIcon />;
-    case "delete": return <TrashIcon />;
-  }
-}
-
-function loadLastCustomCwd(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(LAST_CUSTOM_CWD_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function saveLastCustomCwd(cwd: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(LAST_CUSTOM_CWD_STORAGE_KEY, cwd);
-  } catch {
-    // Persistence is best-effort.
-  }
+function withMenuIcons(entries: readonly SidebarMenuEntry[]): SidebarMenuItem[] {
+  return entries.map((entry) => (entry.type === "item" ? { ...entry, icon: MENU_ICONS[entry.icon] } : entry));
 }
 
 function loadUnreadMarks(): Map<string, number> {
@@ -547,12 +525,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const touchRows = useTouchRows();
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
   const [homeDir, setHomeDir] = useState<string>("");
-  // Open for the files tab's project list, or for the composer's bar ("new-session").
-  const [customPathOpen, setCustomPathOpen] = useState<false | "files" | "new-session">(false);
-  const [customPathValue, setCustomPathValue] = useState(loadLastCustomCwd);
-  const [customPathError, setCustomPathError] = useState<string | null>(null);
-  const [customPathValidating, setCustomPathValidating] = useState(false);
-  const [validatedProject, setValidatedProject] = useState<ValidatedProject | null>(null);
   // The files tab's project and worktree picker.
   const filesPickerRef = useRef<ProjectWorktreePickerHandle>(null);
   const {
@@ -698,10 +670,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const filesFocusRef = useRef<"project-button" | "project-list" | "file-search" | null>(null);
   const [filesFocusRequest, setFilesFocusRequest] = useState(0);
   const contextMenuFocusRef = useRef<HTMLElement | null>(null);
-  // The composer's "Open another project…": where the validated folder goes,
-  // and the control focus returns to when the composer does not move.
-  const folderPickRef = useRef<((target: NewSessionTarget) => void) | null>(null);
-  const folderReturnFocusRef = useRef<HTMLElement | null>(null);
 
   // Focus to settle once a change is on the page, after the control that had
   // it went away with that change (a toast's button, a delete confirmation's
@@ -718,6 +686,24 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     focusAfterCommitRef.current = null;
     if (target) focusIfLost(document, target());
   }, [focusRequest]);
+
+  // The folder picker and "Use default directory" (hooks/useCustomProjectPath.ts):
+  // a folder validated for the files tab becomes the sidebar's cwd; the
+  // composer's bar gets its own. Also the project identity learned last.
+  const {
+    open: customPathOpen,
+    value: customPathValue,
+    error: customPathError,
+    validating: customPathValidating,
+    validatedProject,
+    commit: commitCustomPath,
+    openForFiles: handleCustomPathClick,
+    openForNewSession: openFolderForNewSession,
+    openDefaultDirectory,
+    openDefaultDirectoryForNewSession,
+    cancel: cancelCustomPath,
+    rememberProject,
+  } = useCustomProjectPath({ onSelectCwd: setSelectedCwd, focusAfterCommit });
 
   // Pins, archive and project order: pi-web's own state, kept on the server for every window.
   const {
@@ -1148,79 +1134,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     }
   }, [allSessions, selectedCwd, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
 
-  // `purpose`: who asked, the folder picker's opener by default ("Use default directory" names its own).
-  const commitCustomPath = useCallback(async (candidate?: string, { remember = true, purpose = customPathOpen } = {}) => {
-    const path = (candidate ?? customPathValue).trim();
-    if (!path || customPathValidating) return;
-
-    setCustomPathValidating(true);
-    setCustomPathError(null);
-    try {
-      const res = await fetch("/api/cwd/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd: path }),
-      });
-      const data = await res.json().catch(() => ({})) as {
-        cwd?: string;
-        projectRoot?: string;
-        projectKey?: string;
-        error?: string;
-      };
-      if (!res.ok || data.error || !data.cwd || !data.projectRoot || !data.projectKey) {
-        setCustomPathError(data.error ?? `HTTP ${res.status}`);
-        return;
-      }
-      if (remember) {
-        saveLastCustomCwd(data.cwd);
-        setCustomPathValue(data.cwd);
-      }
-      setCustomPathOpen(false);
-      if (purpose === "new-session") {
-        // The composer's bar asked: the shell decides whether its fresh
-        // composer moves there, and the sidebar's cwd moves only with it.
-        const pick = folderPickRef.current;
-        const opener = folderReturnFocusRef.current;
-        folderPickRef.current = null;
-        folderReturnFocusRef.current = null;
-        pick?.({ cwd: data.cwd, projectKey: data.projectKey, projectRoot: data.projectRoot });
-        // Not moved (the folder in use): the bar's control takes focus back.
-        focusAfterCommit(() => (opener?.isConnected ? opener : null));
-        return;
-      }
-      setValidatedProject({
-        cwd: data.cwd,
-        root: data.projectRoot,
-        key: data.projectKey,
-      });
-      setSelectedCwd(data.cwd);
-    } catch (e) {
-      setCustomPathError(errorMessage(e));
-    } finally {
-      setCustomPathValidating(false);
-    }
-  }, [customPathOpen, customPathValue, customPathValidating, focusAfterCommit]);
-
-  const handleCustomPathClick = useCallback(() => {
-    setCustomPathOpen("files");
-    setCustomPathError(null);
-  }, []);
-  const handleDefaultCwd = useCallback(async (purpose: "files" | "new-session" = "files") => {
-    try {
-      const res = await fetch("/api/default-cwd", { method: "POST" });
-      const data = await res.json() as { cwd?: string; error?: string };
-      // Select it like any other directory, so validation, project identity and
-      // the file allow-list all go through /api/cwd/validate. It is not a path
-      // the user typed, so the custom-path picker does not remember it.
-      if (data.cwd) await commitCustomPath(data.cwd, { remember: false, purpose });
-    } catch {
-      // ignore
-    }
-  }, [commitCustomPath]);
-  // The composer's bar asks through the handle, which is made once.
-  const handleDefaultCwdRef = useRef(handleDefaultCwd);
-  handleDefaultCwdRef.current = handleDefaultCwd;
-
   // Both pickers create through here: the worktree is listed at once, so
   // projectFor() keeps it in the project before the refetch lands, and
   // listed even when nobody moves there. The picker moves there itself.
@@ -1272,10 +1185,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // The files tab's picks move the sidebar's cwd, with the identity the
   // picker read from the project list or the worktree listing: a pinned
   // project without sessions keeps its server key, as in startNewSessionIn.
-  const handleFilesPick = useCallback(({ cwd, projectKey, projectRoot }: NewSessionTarget) => {
-    if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
-    setSelectedCwd(cwd);
-  }, []);
+  const handleFilesPick = useCallback((target: NewSessionTarget) => {
+    rememberProject(target);
+    setSelectedCwd(target.cwd);
+  }, [rememberProject]);
 
   // Clicking a session moves the effective cwd to that session's worktree.
   // Done on the click path (not via the selectedCwd prop sync) so it also
@@ -1309,10 +1222,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // project's file tabs instead of being mistaken for identity hydration.
   const startNewSessionIn = useCallback(({ cwd, projectKey, projectRoot, carryComposer }: NewSessionTarget) => {
     // A worktree without sessions has no other source of identity yet.
-    if (projectKey && projectRoot) setValidatedProject({ cwd, root: projectRoot, key: projectKey });
+    rememberProject({ cwd, projectKey, projectRoot });
     setSelectedCwd(cwd);
     onNewSession?.(createTempSessionId(), cwd, projectKey, carryComposer ? { carryComposer: true } : undefined);
-  }, [onNewSession]);
+  }, [onNewSession, rememberProject]);
   // The handle below is made once: it calls the newest closure.
   const startNewSessionInRef = useRef(startNewSessionIn);
   startNewSessionInRef.current = startNewSessionIn;
@@ -1332,20 +1245,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
-    openFolderForNewSession: (onPicked, returnFocusTo) => {
-      folderPickRef.current = onPicked;
-      folderReturnFocusRef.current = returnFocusTo;
-      setCustomPathError(null);
-      setCustomPathOpen("new-session");
-    },
-    openDefaultDirectoryForNewSession: (onPicked) => {
-      folderPickRef.current = onPicked;
-      folderReturnFocusRef.current = null;
-      void handleDefaultCwdRef.current("new-session");
-    },
+    openFolderForNewSession,
+    openDefaultDirectoryForNewSession,
     refreshWorktrees: reloadWorktrees,
     createWorktree,
-  }), [createWorktree, reloadWorktrees]);
+  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd is known to be a removed worktree, its folder gone (#1875)
@@ -2438,154 +2342,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     else filesPickerRef.current?.button("project")?.focus({ preventScroll: true });
   }, [filesShown, filesFocusRequest]);
 
-  const sessionMenuItems = (row: SessionRow): SidebarMenuItem[] => sessionMenuEntries(row.context, row.status).map((entry, index) => {
-    if (entry.kind === "separator") return { type: "separator", id: `separator-${index}` };
-    const label = t(SESSION_ACTION_LABEL_KEYS[entry.id]);
-    return {
-      type: "item",
-      id: entry.id,
-      label: entry.id === "delete" ? `${label}…` : label,
-      icon: sessionActionIcon(entry.id),
-      shortcut: entry.shortcut,
-      danger: entry.id === "delete",
-      disabled: entry.disabledReason !== undefined,
-      disabledReason: entry.disabledReason === "running" ? t("sidebar.cannotArchiveRunning") : undefined,
-      onSelect: ({ shiftKey }) => runSessionAction(entry.id, row, shiftKey),
-    };
-  });
-
-  const groupMenuItems = (project: SidebarProject, olderCount: number): SidebarMenuItem[] => {
-    const archivedCount = archiveIndex.countByProject.get(project.key) ?? 0;
-    const deletable = familiesToDelete(treeSelectionInput, project.key);
-    // Within the project's band; disabled at its edges.
-    const up = adjacentProjectMove(model.projects, project.key, "up");
-    const down = adjacentProjectMove(model.projects, project.key, "down");
-    const nameItems = projectNameMenuEntries(project).map((id): SidebarMenuItem => (id === "rename-project" ? {
-      type: "item",
-      id,
-      label: t("sidebar.renameProject"),
-      icon: <PencilIcon />,
-      onSelect: () => startProjectRename(project),
-    } : {
-      type: "item",
-      id,
-      label: t("sidebar.resetProjectName"),
-      icon: <RestoreIcon />,
-      onSelect: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
-    }));
-    // Three groups, by what they act on: the project itself, its place in the
-    // list, its sessions (Delete all last, in red).
-    return [
-      {
-        type: "item",
-        id: "pin-project",
-        label: t(project.pinned ? "sidebar.unpinProject" : "sidebar.pinProject"),
-        icon: project.pinned ? <PinOffIcon /> : <PinIcon />,
-        onSelect: () => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: !project.pinned }); },
-      },
-      ...nameItems,
-      {
-        type: "item",
-        id: "open-in-files",
-        label: t("sidebar.openInFilesTab"),
-        icon: <FolderIcon />,
-        onSelect: () => openProjectInFiles(project),
-      },
-      {
-        type: "item",
-        id: "open-new-tab",
-        label: t("sidebar.openInNewTab"),
-        icon: <OpenInNewTabIcon />,
-        shortcut: "T",
-        onSelect: () => openProjectInNewTab(project),
-      },
-      ...(fileManagerPlatformName === null ? [] : [{
-        type: "item" as const,
-        id: "open-in-file-manager",
-        label: fileManagerLabel,
-        icon: <FolderOpenIcon />,
-        onSelect: () => {
-          void openInFileManager({ cwd: project.root }).then((error) => {
-            if (error) showToast(error);
-          });
-        },
-      }]),
-      { type: "separator", id: "separator-layout" },
-      {
-        type: "item",
-        id: "move-up",
-        label: t("sidebar.moveProjectUp"),
-        icon: <ChevronIcon className="sidebar-icon-up" />,
-        disabled: up === null,
-        onSelect: () => { if (up) moveProject(project.key, up.anchorKey, up.position); },
-      },
-      {
-        type: "item",
-        id: "move-down",
-        label: t("sidebar.moveProjectDown"),
-        icon: <ChevronIcon className="sidebar-icon-down" />,
-        disabled: down === null,
-        onSelect: () => { if (down) moveProject(project.key, down.anchorKey, down.position); },
-      },
-      {
-        // This project open, every other one closed.
-        type: "item",
-        id: "collapse-others",
-        label: t("sidebar.collapseOtherGroups"),
-        icon: <ChevronIcon />,
-        disabled: model.projects.every((other) => isGroupExpanded(other, shownGroupExpansion) === (other.key === project.key)),
-        onSelect: () => setAllGroupsExpanded((other) => other.key === project.key),
-      },
-      {
-        type: "item",
-        id: "expand-all",
-        label: t("sidebar.expandAllGroups"),
-        icon: <ChevronIcon className="sidebar-icon-down" />,
-        disabled: model.projects.every((other) => isGroupExpanded(other, shownGroupExpansion)),
-        onSelect: () => setAllGroupsExpanded(() => true),
-      },
-      { type: "separator", id: "separator-sessions" },
-      {
-        type: "item",
-        id: "archive-older",
-        label: t("sidebar.archiveOlderThanWeek", { count: olderCount }),
-        icon: <ArchiveIcon />,
-        disabled: olderCount === 0,
-        onSelect: () => archiveOlderSessions(project),
-      },
-      {
-        type: "item",
-        id: "view-archived",
-        label: t("sidebar.viewArchived", { count: archivedCount }),
-        icon: <ArchiveIcon />,
-        disabled: archivedCount === 0,
-        onSelect: () => openArchiveView(project.key),
-      },
-      {
-        type: "item",
-        id: "delete-all",
-        label: t("sidebar.deleteProjectSessions", { count: deletable.ids.length }),
-        icon: <TrashIcon />,
-        danger: true,
-        disabled: deletable.ids.length === 0,
-        onSelect: ({ keepOpen }) => {
-          keepOpen();
-          askProjectDelete(project.key, true);
-        },
-      },
-    ];
-  };
-
   // A menu's delete question (a project's "Delete all sessions…", the
   // archive's deletes); its counts are live.
-  const deleteQuestionBody = ({ heading, headingTitle, notes, count, onConfirm, onCancel }: {
-    heading: string;
-    headingTitle?: string;
-    notes: string[];
-    count: number;
-    onConfirm: () => void;
-    onCancel: () => void;
-  }): ReactNode => (
+  const deleteQuestionBody = ({ heading, headingTitle, notes, count }: DeleteQuestion, onConfirm: () => void, onCancel: () => void): ReactNode => (
     <SidebarMenuQuestion
       heading={heading}
       headingTitle={headingTitle}
@@ -2599,160 +2358,110 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     />
   );
 
-  const projectDeleteBody = (project: SidebarProject): ReactNode => {
-    const { ids, running } = familiesToDelete(treeSelectionInput, project.key);
-    return deleteQuestionBody({
-      heading: t("sidebar.deleteProjectSessionsHeading", { name: project.name }),
-      headingTitle: project.root,
-      notes: [
-        t("sidebar.deleteProjectSessionsMessage"),
-        ...(running > 0 ? [t("sidebar.deleteProjectSessionsRunning", { count: running })] : []),
-      ],
-      count: ids.length,
-      onConfirm: () => deleteAllProjectSessions(project),
-      onCancel: () => askProjectDelete(project.key, false),
-    });
-  };
-
-  const archiveGroupMenuItems = (project: SidebarProject): SidebarMenuItem[] => {
-    const ids = archiveDeleteIds({ projectKey: project.key });
-    return [
-      {
-        type: "item",
-        id: "restore-all",
-        label: t("sidebar.restoreAllArchived", { count: ids.length }),
-        icon: <RestoreIcon />,
-        disabled: ids.length === 0,
-        onSelect: () => restoreFamilies(familiesOf(ids)),
-      },
-      { type: "separator", id: "separator-delete" },
-      {
-        type: "item",
-        id: "delete-all",
-        label: t("sidebar.deleteAllArchived", { count: ids.length }),
-        icon: <TrashIcon />,
-        danger: true,
-        disabled: ids.length === 0,
-        onSelect: ({ keepOpen }) => {
-          keepOpen();
-          askArchiveDelete("all");
-        },
-      },
-    ];
-  };
-
-  const archiveMenuItems = (): SidebarMenuItem[] => {
-    const all = archiveDeleteIds("all");
-    const old = archiveDeleteIds("old");
-    const folded = archiveGroups.filter((row) => !row.expanded).length;
-    return [
-      {
-        type: "item",
-        id: "collapse-all",
-        label: t("sidebar.collapseAllGroups"),
-        icon: <ChevronIcon />,
-        disabled: folded === archiveGroups.length,
-        onSelect: () => setAllArchiveGroupsExpanded(false),
-      },
-      {
-        type: "item",
-        id: "expand-all",
-        label: t("sidebar.expandAllGroups"),
-        icon: <ChevronIcon className="sidebar-icon-down" />,
-        disabled: folded === 0,
-        onSelect: () => setAllArchiveGroupsExpanded(true),
-      },
-      { type: "separator", id: "separator-sessions" },
-      {
-        type: "item",
-        id: "restore-all",
-        label: t("sidebar.restoreAllArchived", { count: all.length }),
-        icon: <RestoreIcon />,
-        disabled: all.length === 0,
-        onSelect: () => restoreFamilies(familiesOf(all)),
-      },
-      {
-        type: "item",
-        id: "delete-old",
-        label: t("sidebar.deleteOldArchived", { count: old.length }),
-        icon: <TrashIcon />,
-        danger: true,
-        disabled: old.length === 0,
-        onSelect: ({ keepOpen }) => {
-          keepOpen();
-          askArchiveDelete("old");
-        },
-      },
-      {
-        type: "item",
-        id: "delete-all",
-        label: t("sidebar.deleteAllArchived", { count: all.length }),
-        icon: <TrashIcon />,
-        danger: true,
-        disabled: all.length === 0,
-        onSelect: ({ keepOpen }) => {
-          keepOpen();
-          askArchiveDelete("all");
-        },
-      },
-    ];
-  };
-
-  const archiveDeleteBody = (scope: ArchiveDeleteScope | { projectKey: string }, project: SidebarProject | null): ReactNode => deleteQuestionBody({
-    heading: project
-      ? t("sidebar.deleteArchivedInProjectHeading", { name: project.name })
-      : t(scope === "old" ? "sidebar.deleteOldArchivedHeading" : "sidebar.deleteAllArchivedHeading"),
-    headingTitle: project?.root,
-    notes: [t("sidebar.deleteArchivedMessage")],
-    count: archiveDeleteIds(scope).length,
-    onConfirm: () => deleteArchived(scope),
-    onCancel: () => askArchiveDelete(undefined),
-  });
-
+  // The open menu: its items (lib/sidebar-menus.ts), with this render's
+  // actions, and its delete question when it asks one.
   let menuTitle: string | undefined;
   let menuLabel = "";
   // Room for "Archive sessions older than 7 days · N".
   let menuWidth: number | undefined;
-  let menuItems: SidebarMenuItem[] | undefined;
+  let menuEntries: SidebarMenuEntry[] | undefined;
   let menuBody: ReactNode = null;
   if (menu?.kind === "row" && menuRow) {
-    menuTitle = sessionRowTitle(menuRow.family.root);
+    const row = menuRow;
+    menuTitle = sessionRowTitle(row.family.root);
     menuLabel = t("sidebar.sessionActions");
-    menuItems = sessionMenuItems(menuRow);
+    menuEntries = sessionMenuItems(row, t, (id, shiftKey) => runSessionAction(id, row, shiftKey));
   } else if (menu?.kind === "group") {
     // The project as the tree has it now: pinned, unpinned, renamed or moved in another window while the menu is open.
     const project = projectByKey.get(menu.project.key) ?? menu.project;
+    const deletable = familiesToDelete(treeSelectionInput, project.key);
     menuTitle = project.name;
     menuLabel = t("sidebar.projectActions", { name: project.name });
-    menuItems = groupMenuItems(project, menu.olderCount);
-    if (menu.askDelete) menuBody = projectDeleteBody(project);
+    menuEntries = groupMenuItems({
+      project,
+      projects: model.projects,
+      groupExpansion: shownGroupExpansion,
+      olderCount: menu.olderCount,
+      archivedCount: archiveIndex.countByProject.get(project.key) ?? 0,
+      deletableCount: deletable.ids.length,
+      fileManagerLabel: fileManagerPlatformName === null ? null : fileManagerLabel,
+    }, {
+      setPinned: (pinned) => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned }); },
+      rename: () => startProjectRename(project),
+      resetName: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
+      openInFiles: () => openProjectInFiles(project),
+      openInNewTab: () => openProjectInNewTab(project),
+      openInFileManager: () => {
+        void openInFileManager({ cwd: project.root }).then((error) => {
+          if (error) showToast(error);
+        });
+      },
+      move: (anchorKey, position) => moveProject(project.key, anchorKey, position),
+      setAllExpanded: setAllGroupsExpanded,
+      archiveOlder: () => archiveOlderSessions(project),
+      viewArchived: () => openArchiveView(project.key),
+      askDelete: () => askProjectDelete(project.key, true),
+    }, t);
+    if (menu.askDelete) {
+      menuBody = deleteQuestionBody(
+        projectDeleteQuestion(project, deletable, t),
+        () => deleteAllProjectSessions(project),
+        () => askProjectDelete(project.key, false),
+      );
+    }
     menuWidth = 264;
   } else if (menu?.kind === "archive-group") {
     const project = archiveGroups.find((row) => row.project.key === menu.project.key)?.project ?? menu.project;
+    const scope = { projectKey: project.key };
+    const ids = archiveDeleteIds(scope);
     menuTitle = project.name;
     menuLabel = t("sidebar.archivedProjectActions", { name: project.name });
-    menuItems = archiveGroupMenuItems(project);
-    if (menu.askDelete) menuBody = archiveDeleteBody({ projectKey: project.key }, project);
+    menuEntries = archiveGroupMenuItems(ids.length, {
+      restoreAll: () => restoreFamilies(familiesOf(ids)),
+      askDelete: () => askArchiveDelete("all"),
+    }, t);
+    if (menu.askDelete) {
+      menuBody = deleteQuestionBody(
+        archiveDeleteQuestion(scope, project, ids.length, t),
+        () => deleteArchived(scope),
+        () => askArchiveDelete(undefined),
+      );
+    }
     menuWidth = 248;
   } else if (menu?.kind === "upload") {
     menuLabel = t("sidebar.uploadFilesTitle");
     // Picked from the menu's click, so the browser still opens its file dialog.
-    const pick = (kind: "files" | "folder") => {
+    menuEntries = uploadMenuItems((kind) => {
       // The upload's progress and summary are the tree's: a folded section opens.
       if (stacked && filesCollapsed) setFilesSectionCollapsed(false);
       fileExplorerRef.current?.openUploadPicker(kind);
-    };
-    menuItems = [
-      { type: "item", id: "upload-files", label: t("sidebar.uploadFiles"), icon: <FileIcon />, onSelect: () => pick("files") },
-      { type: "item", id: "upload-folder", label: t("sidebar.uploadFolder"), icon: <FolderIcon />, onSelect: () => pick("folder") },
-    ];
+    }, t);
   } else if (menu?.kind === "archive") {
+    const all = archiveDeleteIds("all");
+    const old = archiveDeleteIds("old");
     menuTitle = t("sidebar.archived");
     menuLabel = t("sidebar.archiveActions");
-    menuItems = archiveMenuItems();
-    if (menu.askDelete) menuBody = archiveDeleteBody(menu.askDelete, null);
+    menuEntries = archiveMenuItems({
+      groupCount: archiveGroups.length,
+      foldedCount: archiveGroups.filter((row) => !row.expanded).length,
+      allCount: all.length,
+      oldCount: old.length,
+    }, {
+      setAllExpanded: setAllArchiveGroupsExpanded,
+      restoreAll: () => restoreFamilies(familiesOf(all)),
+      askDelete: askArchiveDelete,
+    }, t);
+    const scope = menu.askDelete;
+    if (scope) {
+      menuBody = deleteQuestionBody(
+        archiveDeleteQuestion(scope, null, (scope === "old" ? old : all).length, t),
+        () => deleteArchived(scope),
+        () => askArchiveDelete(undefined),
+      );
+    }
     menuWidth = 280;
   }
+  const menuItems = menuEntries && withMenuIcons(menuEntries);
 
   // The tree row (and the button in it) that the open menu belongs to.
   const activeMenuRowKey = menu?.kind === "row"
@@ -2954,16 +2663,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           initialPath={customPathValue}
           busy={customPathValidating}
           error={customPathError}
-          onCancel={() => {
-            // The composer's "Open another project…" puts focus back on its
-            // control: the picker took it and leaves nothing behind.
-            const opener = customPathOpen === "new-session" ? folderReturnFocusRef.current : null;
-            folderPickRef.current = null;
-            folderReturnFocusRef.current = null;
-            setCustomPathOpen(false);
-            setCustomPathError(null);
-            if (opener) focusAfterCommit(() => (opener.isConnected ? opener : null));
-          }}
+          onCancel={cancelCustomPath}
           onSelect={(path) => void commitCustomPath(path)}
         />
       )}
@@ -3268,7 +2968,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
               worktreeHint={inactiveWorktreeSelector}
               newWorktreeTitle={t("sidebar.createWorktreeTitle")}
               onPick={handleFilesPick}
-              onUseDefaultDirectory={() => { void handleDefaultCwd(); }}
+              onUseDefaultDirectory={() => { void openDefaultDirectory(); }}
               onOpenFolder={handleCustomPathClick}
               onRefreshWorktrees={reloadWorktrees}
               onCreateWorktree={createWorktree}
