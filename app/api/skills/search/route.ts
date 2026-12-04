@@ -27,10 +27,16 @@ function parseLimit(value: unknown): number {
   return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, Math.floor(num)));
 }
 
+function compactInstalls(count: number, unit: number): string {
+  return (count / unit).toFixed(1).replace(/\.0$/, "");
+}
+
 function formatInstalls(count?: number): string {
   if (!count || count <= 0) return "";
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M installs`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, "")}K installs`;
+  // The unit follows the rounding: 999,950 rounds to 1000K, which reads as 1M.
+  const thousands = compactInstalls(count, 1_000);
+  if (count >= 1_000_000 || thousands === "1000") return `${compactInstalls(count, 1_000_000)}M installs`;
+  if (count >= 1_000) return `${thousands}K installs`;
   return `${count} install${count === 1 ? "" : "s"}`;
 }
 
