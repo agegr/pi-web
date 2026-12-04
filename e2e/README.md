@@ -39,6 +39,11 @@ Coverage:
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
 - Unknown sessions and paths outside the fixture project are rejected.
+- Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
+  widths, each in its own context): every theme applies its palette, class and
+  `color-scheme`, is stored, and its name fits its swatch. The desktop run also
+  checks each palette's text contrast (WCAG AA), a reload keeping the choice,
+  System following the browser's scheme, and the arrow keys.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   Chromium, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click, middle-click and the row
