@@ -1,73 +1,80 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import React from "react";
-import ts from "typescript";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
+const React = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { DiffView, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
+const {
+  FILE_CODE_STYLE,
+  FILE_LINE_NUMBER_STYLE,
+  FILE_PINNED_LINE_NUMBER_STYLE,
+  SOURCE_HIGHLIGHT_MAX_LINES,
+  SPLIT_DIFF_MIN_WIDTH,
+  fileHasPreview,
+  fileSourceView,
+} = await jiti.import("@/lib/file-viewer-source");
+const { HTML_PREVIEW_MAX_BYTES } = await jiti.import("@/lib/file-types");
 
 const source = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
-const sourceFile = ts.createSourceFile("FileViewer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
-/** The module's own top-level functions and constants of these names, as source text. */
-function declarations(...names) {
-  return names.map((name) => {
-    const node = sourceFile.statements.find((statement) =>
-      (ts.isFunctionDeclaration(statement) && statement.name?.text === name)
-      || (ts.isVariableStatement(statement) && statement.declarationList.declarations.some((declaration) =>
-        ts.isIdentifier(declaration.name) && declaration.name.text === name,
-      )),
-    );
-    assert.ok(node, `${name} is declared in the module`);
-    return node.getText(sourceFile);
-  }).join("\n");
+/**
+ * TextFileViewer's source views for a loaded file, without mounting the
+ * file-fetching component: the lightweight rows (null when the file does not
+ * take them) and the highlighted element.
+ */
+function render(data, displayMode, hasGitDiff = false, isDeletedDiff = false, wrapLines = false, filePath = "/tmp/file.txt", targetLines = undefined) {
+  const sourceLines = data.content.split("\n");
+  const { language, useLightweightSource } = fileSourceView({ data, filePath, displayMode, hasGitDiff, isDeletedDiff, lineCount: sourceLines.length });
+  return {
+    lightweightSourceLines: useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
+    highlightedSource: highlightedSourceView({ content: data.content, language, prismReady: true, isDark: false, wrapLines, targetLines }),
+  };
+}
+
+/** The element tree a component returns, its hooks run inside a real render. */
+function elementOf(Component, props) {
+  let tree;
+  function Capture() {
+    tree = Component(props);
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Capture)));
+  return tree;
 }
 
 test("lightweight source rows are skipped for highlighted, diff, and preview views", () => {
   // Execute the source-view calculations without mounting the file-fetching component.
-  const file = ts.createSourceFile("FileViewer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const viewer = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "TextFileViewer");
-  const calculations = viewer.body.statements.filter((node) =>
-    ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-      ["isBinary", "isDelimitedTable", "viewerContent", "sourceLines", "language", "isHtml", "isMarkdown", "hasPreview", "effectiveDisplayMode", "useLightweightSource", "lightweightSourceLines"].includes(declaration.name.getText(file)),
-    ),
-  ).map((node) => node.getText(file)).join("\n");
-  const { outputText } = ts.transpileModule(`
-    ${declarations("sourceLineClassName")}
-    return (data, displayMode, hasGitDiff = false, isDeletedDiff = false, wrapLines = false, filePath = "/tmp/file.txt", targetLines = undefined) => {
-      const isDelimitedTablePath = (path) => /\\.(csv|tsv)$/i.test(path);
-      const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
-      const HTML_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
-      const FILE_LINE_NUMBER_STYLE = {};
-      ${calculations}
-      return lightweightSourceLines;
-    };
-  `, { compilerOptions: { jsx: ts.JsxEmit.React } });
-  const render = new Function("React", "useMemo", outputText)(React, (calculate) => calculate());
+  const rows = (...args) => render(...args).lightweightSourceLines;
   const large = { content: "line\n".repeat(1_000), language: "text" };
 
-  assert.equal(render({ ...large, content: "line\n".repeat(999) }, "source"), null);
-  assert.equal(render(large, "diff", true), null);
-  assert.equal(render(large, "source", true, true), null);
+  assert.equal(rows({ ...large, content: "line\n".repeat(999) }, "source"), null);
+  assert.equal(rows(large, "diff", true), null);
+  assert.equal(rows(large, "source", true, true), null);
   for (const language of ["html", "markdown"]) {
-    assert.equal(render({ ...large, language }, "preview"), null);
+    assert.equal(rows({ ...large, language }, "preview"), null);
   }
   // A CSV/TSV table previews a loaded prefix too; markdown waits for the whole file.
-  assert.equal(render({ ...large, truncated: true }, "preview", false, false, false, "/tmp/data.csv"), null);
+  assert.equal(rows({ ...large, truncated: true }, "preview", false, false, false, "/tmp/data.csv"), null);
   // A binary file has no Preview, whatever its extension (#1401).
-  assert.equal(render({ ...large, binary: true }, "preview", false, false, false, "/tmp/data.csv").length, 1_001);
-  assert.equal(render({ ...large, language: "html", binary: true }, "preview").length, 1_001);
-  assert.equal(render({ ...large, language: "markdown", truncated: true }, "preview").length, 1_001);
+  assert.equal(rows({ ...large, binary: true }, "preview", false, false, false, "/tmp/data.csv").length, 1_001);
+  assert.equal(rows({ ...large, language: "html", binary: true }, "preview").length, 1_001);
+  assert.equal(rows({ ...large, language: "markdown", truncated: true }, "preview").length, 1_001);
   // A partly loaded HTML file previews too: the preview fetches it whole.
-  assert.equal(render({ ...large, language: "html", truncated: true, size: 900 * 1024 }, "preview"), null);
+  assert.equal(rows({ ...large, language: "html", truncated: true, size: 900 * 1024 }, "preview"), null);
   for (const mode of ["source", "diff", "preview"]) {
-    const rows = render(large, mode);
-    assert.equal(rows.length, 1_001, `${mode} must retain its source fallback`);
-    assert.equal(rows[0].props["data-line-number"], 1);
-    assert.equal(rows[0].props.children[1].props.children, "line");
+    const modeRows = rows(large, mode);
+    assert.equal(modeRows.length, 1_001, `${mode} must retain its source fallback`);
+    assert.equal(modeRows[0].props["data-line-number"], 1);
+    assert.equal(modeRows[0].props.children[1].props.children, "line");
   }
-  assert.equal(render(large, "source", false, false, true)[0].props.children[1].props.style.whiteSpace, "pre-wrap");
+  assert.equal(rows(large, "source", false, false, true)[0].props.children[1].props.style.whiteSpace, "pre-wrap");
 
   // A link's lines are marked, and only those.
-  const marked = render({ ...large, content: "line\n".repeat(1_200) }, "source", false, false, false, "/tmp/file.txt", { start: 10, end: 12 })
+  const marked = rows({ ...large, content: "line\n".repeat(1_200) }, "source", false, false, false, "/tmp/file.txt", { start: 10, end: 12 })
     .filter((row) => row.props.className.includes("is-link-target"))
     .map((row) => row.props["data-line-number"]);
   assert.deepEqual(marked, [10, 11, 12]);
@@ -115,9 +122,10 @@ test("a highlighted diff line keeps the row's line box, wrap and background", ()
 });
 
 test("partly loaded HTML previews up to the HTML cap; partly loaded markdown does not", () => {
-  const start = source.indexOf("  const hasPreview = ");
-  const statement = source.slice(start, source.indexOf(";\n", start) + 1);
-  const hasPreview = new Function("data", "isHtml", "isMarkdown", "isDelimitedTable", "HTML_PREVIEW_MAX_BYTES", `${statement}\nreturn hasPreview;`);
+  const hasPreview = (data, isHtml, isMarkdown, isDelimitedTable, cap) => {
+    assert.equal(cap, HTML_PREVIEW_MAX_BYTES);
+    return fileHasPreview(data, isHtml, isMarkdown, isDelimitedTable);
+  };
   const cap = 10 * 1024 * 1024;
   const partial = { truncated: true, size: 900 * 1024 };
 
@@ -129,59 +137,24 @@ test("partly loaded HTML previews up to the HTML cap; partly loaded markdown doe
 });
 
 test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT_MAX_LINES rows", () => {
-  // Evaluate the module's own style constants (the numbers in the highlighted,
-  // plain and diff views all come from these), the highlighted and lightweight
-  // source elements and the Diff view's rows, instead of matching the
-  // component's text.
-  const file = ts.createSourceFile("FileViewer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const constants = (...names) => {
-    const statements = names.map((name) => {
-      const statement = file.statements.find((node) =>
-        ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-          ts.isIdentifier(declaration.name) && declaration.name.text === name,
-        ),
-      );
-      assert.ok(statement, `${name} is declared in the module`);
-      return statement.getText(file);
-    });
-    const { outputText } = ts.transpileModule(`${statements.join("\n")}\nreturn [${names.join(", ")}];`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
-    return new Function(outputText)();
-  };
-  const [codeStyle, gutterStyle, pinnedStyle, maxRows] = constants("FILE_CODE_STYLE", "FILE_LINE_NUMBER_STYLE", "FILE_PINNED_LINE_NUMBER_STYLE", "SOURCE_HIGHLIGHT_MAX_LINES");
+  // Use the module's own style constants (the numbers in the highlighted, plain
+  // and diff views all come from these), the highlighted and lightweight source
+  // elements and the Diff view's rows, instead of matching the component's text.
+  const [codeStyle, gutterStyle, pinnedStyle, maxRows] = [FILE_CODE_STYLE, FILE_LINE_NUMBER_STYLE, FILE_PINNED_LINE_NUMBER_STYLE, SOURCE_HIGHLIGHT_MAX_LINES];
 
   // Build the source views without mounting the file-fetching component, with
   // the real gutter styles in place.
-  const calculations = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "TextFileViewer").body.statements.filter((node) =>
-    ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-      ["isBinary", "isDelimitedTable", "viewerContent", "sourceLines", "language", "isHtml", "isMarkdown", "hasPreview", "effectiveDisplayMode", "useLightweightSource", "lightweightSourceLines", "prismReady", "highlightedSource"].includes(declaration.name.getText(file)),
-    ),
-  ).map((node) => node.getText(file)).join("\n");
-  const { outputText } = ts.transpileModule(`
-    ${declarations("sourceLineClassName")}
-    return (data, displayMode, hasGitDiff = false, isDeletedDiff = false, wrapLines = false, filePath = "/tmp/file.txt", targetLines = undefined) => {
-      const isDelimitedTablePath = (path) => /\.(csv|tsv)$/i.test(path);
-      const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
-      const HTML_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
-      const FILE_LINE_NUMBER_STYLE = gutterStyle;
-      const FILE_PINNED_LINE_NUMBER_STYLE = pinnedStyle;
-      // Stand-ins for what the highlighted element only passes on.
-      const [usePrismLanguage, SyntaxHighlighter, SourceCodeRenderer, isDark, vs, fileViewerDarkTheme, FILE_CODE_STYLE] = [() => true, "pre", "span", false, {}, {}, {}];
-      ${calculations}
-      return { lightweightSourceLines, highlightedSource };
-    };
-  `, { compilerOptions: { jsx: ts.JsxEmit.React } });
-  const render = new Function("React", "useMemo", "gutterStyle", "pinnedStyle", outputText)(React, (calculate) => calculate(), gutterStyle, pinnedStyle);
   const { lightweightSourceLines: rows, highlightedSource } = render({ content: "line\n".repeat(1_000), language: "text" }, "source");
   const numberStyle = rows[0].props.children[0].props.style;
   // The Diff view's first row number, with every row an added line.
-  const diffView = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "DiffView");
-  const { outputText: diffOutput } = ts.transpileModule(`${declarations("DIFF_CONTEXT", "collapseDiff", "DIFF_ADDED_BACKGROUND", "DIFF_REMOVED_BACKGROUND", "diffChangeBackground", "diffChangeBorder")}\nreturn ${diffView.getText(file)}`, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } });
   const diffNumberStyle = (rowCount) => {
-    const added = Array.from({ length: rowCount }, (_, index) => ({ type: "added", text: "line", oldLineNo: null, newLineNo: index + 1 }));
-    const DiffView = new Function("React", "useI18n", "diffLines", "SOURCE_HIGHLIGHT_MAX_LINES", "FILE_CODE_STYLE", "FILE_LINE_NUMBER_STYLE", "FILE_PINNED_LINE_NUMBER_STYLE", diffOutput)(
-      React, () => ({ t: (key) => key }), () => added, maxRows, codeStyle, gutterStyle, pinnedStyle,
-    );
-    return DiffView({ patch: "" }).props.children[0].props.children[0].props.children[0].props.style;
+    const patch = [
+      "--- a/file.txt",
+      "+++ b/file.txt",
+      `@@ -0,0 +1,${rowCount} @@`,
+      ...Array.from({ length: rowCount }, () => "+line"),
+    ].join("\n");
+    return elementOf(DiffView, { patch, wrapLines: false }).props.children[0].props.children[0].props.children[0].props.style;
   };
 
   // The pinned gutter is the same column, pinned to the left edge of the
@@ -205,15 +178,7 @@ test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT
   assert.equal(parseFloat(numberStyle.lineHeight), Number((codeStyle.fontSize * codeStyle.lineHeight).toFixed(1)));
 });
 
-test("the split diff sets each old line beside the line that replaced it", async () => {
-  const { parseUnifiedPatch } = await import("../lib/patch.ts");
-  const { outputText } = ts.transpileModule(`
-    ${declarations("diffRows", "DIFF_CONTEXT", "collapseDiff", "DIFF_ADDED_BACKGROUND", "DIFF_REMOVED_BACKGROUND", "diffChangeBackground", "diffChangeBorder", "SplitDiffView")}
-    return SplitDiffView;
-  `, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } });
-  const SplitDiffView = new Function("React", "useI18n", "parseUnifiedPatch", "DiffGapMarker", "DiffLineCode", "SOURCE_HIGHLIGHT_MAX_LINES", "FILE_CODE_STYLE", "FILE_LINE_NUMBER_STYLE", outputText)(
-    React, () => ({ t: (key) => key }), parseUnifiedPatch, "gap", "code", 1_000, {}, {},
-  );
+test("the split diff sets each old line beside the line that replaced it", () => {
   const patch = [
     "--- a/app.ts",
     "+++ b/app.ts",
@@ -226,7 +191,7 @@ test("the split diff sets each old line beside the line that replaced it", async
     "+added",
     " end",
   ].join("\n");
-  const view = SplitDiffView({ patch, language: "text", prismReady: false, isDark: false });
+  const view = elementOf(SplitDiffView, { patch, language: "text", prismReady: false, isDark: false });
   const cells = view.props.children;
   const text = (cell) => cell.props.children[2].props.children;
   const number = (cell) => cell.props.children[0].props.children;
@@ -250,7 +215,7 @@ test("the diff takes two columns only where the viewer's own box has room for th
   assert.match(source, /<MemoizedDiffView[\s\S]{0,400}layout=\{diffLayout\}[\s\S]{0,40}\/>/);
   // The panel's default width on a desktop (at least 360px, 42% of the window:
   // 538px at 1280) splits; a phone's 390px panel does not.
-  const [minWidth] = new Function(`${ts.transpileModule(declarations("SPLIT_DIFF_MIN_WIDTH"), {}).outputText}\nreturn [SPLIT_DIFF_MIN_WIDTH];`)();
+  const minWidth = SPLIT_DIFF_MIN_WIDTH;
   assert.ok(minWidth <= 0.42 * 1280 && minWidth > 390);
 });
 

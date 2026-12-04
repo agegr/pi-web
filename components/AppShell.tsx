@@ -49,6 +49,7 @@ import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
+import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
@@ -347,7 +348,7 @@ export function AppShell() {
   // is visible on load. Runs once the breakpoint resolves after hydration.
   // Mobile drawer actions must not change the remembered desktop preference.
   useEffect(() => {
-    setSidebarOpen(isMobile ? false : desktopSidebarOpenRef.current);
+    setSidebarOpen(sidebarOpenAtBreakpoint(isMobile, desktopSidebarOpenRef.current));
   }, [isMobile]);
   useEffect(() => {
     setMobileSidebarReady(true);
@@ -493,9 +494,9 @@ export function AppShell() {
       setMobileToolbarMoreOpen(false);
     }
     setSidebarOpen((open) => {
-      const next = !open;
-      if (!isMobile) desktopSidebarOpenRef.current = next;
-      return next;
+      const next = toggleSidebarOpen({ open, desktopOpen: desktopSidebarOpenRef.current }, isMobile);
+      desktopSidebarOpenRef.current = next.desktopOpen;
+      return next.open;
     });
   }, [isMobile]);
 

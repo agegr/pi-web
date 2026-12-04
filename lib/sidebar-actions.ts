@@ -11,10 +11,12 @@
  * a saved session is, after the actions that manage the session and before
  * Delete. Never first: a menu's first item takes focus when it opens, so Enter
  * right after opening would leave the tab. Also the requests behind a project
- * group's "Delete all sessions", with `fetch` passed in.
+ * group's "Delete all sessions" and behind a row's Delete, with `fetch` passed in.
  */
 
 import type { MessageKey } from "./i18n/types";
+import { clearDraft } from "./draft-store";
+import type { SessionFamily } from "./session-family";
 import { projectNameOf, type SidebarFamilyStatus, type SidebarProject, type SidebarRow } from "./session-tree";
 import type { SessionUiStateRequest } from "./session-ui-state-shared";
 import { errorMessage } from "./errors";
@@ -149,6 +151,22 @@ export interface ProjectSessionsDeleteOutcome {
   running: string[];
   /** Why a request failed; the parts sent before it were deleted. */
   error: string | null;
+}
+
+/**
+ * Deletes one session family: the server deletes its subagent sessions with it.
+ * Drafts are kept in this browser's storage: they go with their sessions, only
+ * once the server deleted them. `onDeleted` hears of the root either way.
+ */
+export async function deleteSessionFamily(
+  family: SessionFamily,
+  fetchImpl: typeof fetch,
+  onDeleted?: (sessionId: string) => void,
+): Promise<void> {
+  const session = family.root;
+  const res = await fetchImpl(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
+  if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
+  onDeleted?.(session.id);
 }
 
 /**

@@ -1,42 +1,38 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { Script, createContext } from "node:vm";
-import ts from "typescript";
 
-const { captureScrollDistance, getNextVisibleCount } = await import("../lib/chat-lazy-load.ts");
-
-const source = ts.createSourceFile("ChatWindow.tsx", await readFile(new URL("./ChatWindow.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const nodes = [];
-function visit(node) { nodes.push(node); ts.forEachChild(node, visit); }
-visit(source);
-const hook = (name, includes) => nodes.find((node) => ts.isCallExpression(node)
-  && node.expression.getText(source) === name
-  && node.arguments[0].getText(source).includes(includes));
-const compile = (node) => new Script(ts.transpileModule(`(${node.getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText);
-const effect = hook("useEffect", "new IntersectionObserver");
-assert.ok(effect, "missing the sentinel observer effect");
-const [body] = effect.arguments;
-const script = compile(body);
-const loadOlderPage = compile(hook("useCallback", "requestedCursorRef.current = before").arguments[0]);
-const forgetCursor = compile(hook("useEffect", "requestedCursorRef.current = null").arguments[0]);
+const { forgetRequestedCursor, loadOlderHistoryPage, onHistorySentinel } = await import("../lib/chat-lazy-load.ts");
 
 // Mounts the observer effect with the given history state; `reachTop()` is the
 // sentinel coming into view, `render(cursor)` the next cursor rendering.
 function mount({ hasEarlierMessages, landed = true }) {
   const calls = { visibleCount: 50, loads: [] };
-  let observed = null;
-  const context = createContext({
-    sentinel: {}, scrollContainerRef: { current: { scrollHeight: 4000, scrollTop: 0 } },
+  const context = {
+    scrollContainerRef: { current: { scrollHeight: 4000, scrollTop: 0 } },
     loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, requestedCursorRef: { current: null },
     hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",
-    captureScrollDistance, getNextVisibleCount,
     setVisibleCount: (update) => { calls.visibleCount = update(calls.visibleCount); },
     loadContext: (...args) => { calls.loads.push(args); return Promise.resolve(landed ? { oldestEntryId: "oldest" } : undefined); },
-    IntersectionObserver: class { constructor(callback) { observed = callback; } observe() {} disconnect() {} },
-  });
-  context.loadOlderPage = loadOlderPage.runInContext(context);
-  const run = () => script.runInContext(context)();
+  };
+  // ChatWindow's loadOlderPage and its sentinel observer, with this render's values.
+  context.loadOlderPage = (sid, before, options) => loadOlderHistoryPage(
+    context.requestedCursorRef, before, () => context.loadContext(sid, context.activeLeafId, before, options),
+  );
+  let observed = null;
+  const run = () => {
+    const { historyCursor } = context;
+    observed = (entries) => onHistorySentinel(entries, {
+      container: context.scrollContainerRef.current,
+      loadingOlderRef: context.loadingOlderRef,
+      prevScrollDistanceRef: context.prevScrollDistanceRef,
+      requestedCursorRef: context.requestedCursorRef,
+      hasEarlierMessages: context.hasEarlierMessages,
+      historyCursor,
+      sessionId: () => context.session?.id ?? context.sessionIdRef.current,
+      setVisibleCount: context.setVisibleCount,
+      loadOlderPage: context.loadOlderPage,
+    });
+  };
   run();
   return {
     calls,
@@ -47,7 +43,7 @@ function mount({ hasEarlierMessages, landed = true }) {
     },
     render: (cursor) => {
       context.historyCursor = cursor;
-      forgetCursor.runInContext(context)();
+      forgetRequestedCursor(context.requestedCursorRef, cursor);
       run();
     },
   };
