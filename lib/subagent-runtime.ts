@@ -537,10 +537,11 @@ function expectedSubagentModel(
  * refuses a child whose tools can write files or run commands: the child would do what the
  * pin keeps the parent from doing. Read-only profiles (explore, plan) and chat-only ones run.
  */
-function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentContext"], tools: readonly string[], name: string): void {
+function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentContext"], name: string, tools: () => readonly string[]): void {
   const selection = readSessionToolSelection(parentContext.sessionManager.getEntries());
   if (!isReadOnlySelection(selection)) return;
-  const writing = tools.filter(isWriteCapableTool);
+  // Looked up only under a read-only pin, so other parents never ask a reopened child for its tools.
+  const writing = tools().filter(isWriteCapableTool);
   if (writing.length === 0) return;
   throw new Error(`This session uses a read-only tool selection, so it cannot run the "${name}" subagent, whose tools can change files or run commands (${writing.join(", ")}). Use a read-only profile such as "explore" or "plan", or switch the session to a preset that allows changes.`);
 }
@@ -762,7 +763,7 @@ export function createSubagentController(
     try {
       const profile = resolveSubagentProfile(parent.cwd, request.profile);
       if (!profile) throw new Error(`Unknown or disabled subagent profile: ${request.profile}`);
-      refuseWriteCapableChild(request.parentContext, profile.tools, profile.name);
+      refuseWriteCapableChild(request.parentContext, profile.name, () => profile.tools);
 
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
@@ -1000,7 +1001,7 @@ export function createSubagentController(
     // settled, and the second would replace the first's stored run and prompt the session twice.
     // Nothing below awaits before dispatchRun() stores this run.
     if (getSubagentRuns().has(request.sessionId)) throw new Error("Subagent is already running");
-    refuseWriteCapableChild(request.parentContext, wrapper.inner.getActiveToolNames(), existing.profile);
+    refuseWriteCapableChild(request.parentContext, existing.profile, () => wrapper.inner.getActiveToolNames());
     // The run prompts the SDK session directly, past the wrapper's `send()`, so refuse here as
     // `send()` does: an isolated child's worktree is removed when its run ends, and a run in the
     // missing folder would only let the model's tools fail (and `write` recreate it outside git).
