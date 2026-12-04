@@ -11,13 +11,13 @@ export function cwdMissingMessage(cwd: string): string {
 }
 
 /**
- * Thrown on the server where a prompt is refused before it reaches the model.
- * A plain Error with fields, never a class to test with `instanceof`: the
- * wrapper that throws it may come from another route's bundle (the events
- * route starts most wrappers), so class identity differs between routes.
+ * Thrown on the server where a prompt is refused before it reaches the model; routes answer
+ * it with its `status` (httpErrorStatus() in lib/errors.ts). A plain Error with fields, never
+ * a class to test with `instanceof`: the wrapper that throws it may come from another route's
+ * bundle (the events route starts most wrappers), so class identity differs between routes.
  */
-export function cwdMissingError(cwd: string): Error & { reason: typeof CWD_MISSING_REASON; cwd: string } {
-  return Object.assign(new Error(cwdMissingMessage(cwd)), { reason: CWD_MISSING_REASON, cwd });
+export function cwdMissingError(cwd: string): Error & { reason: typeof CWD_MISSING_REASON; cwd: string; status: 409 } {
+  return Object.assign(new Error(cwdMissingMessage(cwd)), { reason: CWD_MISSING_REASON, cwd, status: 409 as const });
 }
 
 /** The error body fields a route answers a missing folder with. */

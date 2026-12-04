@@ -3,7 +3,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { generateSessionTitle } from "@/lib/session-title";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 import { invalidateSessionListCache, resolveSessionPath } from "@/lib/session-reader";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, httpErrorStatus } from "@/lib/errors";
 
 export async function POST(
   _req: Request,
@@ -40,7 +40,7 @@ export async function POST(
   } catch (error) {
     return NextResponse.json(
       { error: errorMessage(error) },
-      { status: 500 },
+      { status: httpErrorStatus(error) },
     );
   }
 }

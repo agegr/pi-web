@@ -50,6 +50,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write";
 import { isThinkingLevel } from "./thinking-levels";
+import { refusal } from "./errors";
 
 interface HostSession {
   readonly inner: AgentSessionLike;
@@ -1047,9 +1048,9 @@ export function createSubagentController(
 
   async function steer(sessionId: string, message: string): Promise<void> {
     const wrapper = dependencies.getSession(sessionId);
-    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw new Error("Subagent is not running");
-    if (getSubagentRuns().get(sessionId)?.turnLimitReached) throw new Error("Subagent reached its turn limit and is stopping; resume it to continue");
-    if (!message.trim()) throw new Error("Steering message is required");
+    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal("Subagent is not running", 409);
+    if (getSubagentRuns().get(sessionId)?.turnLimitReached) throw refusal("Subagent reached its turn limit and is stopping; resume it to continue", 409);
+    if (!message.trim()) throw refusal("Steering message is required", 400);
     await wrapper.inner.steer(message.trim());
   }
 
@@ -1134,7 +1135,7 @@ export function createSubagentController(
     const stored = getSubagentRuns().get(sessionId);
     if (stored?.run.status === "queued") {
       stored.abortRequested = true;
-      if (!stored.cancelQueued?.()) throw new Error("Subagent is no longer queued");
+      if (!stored.cancelQueued?.()) throw refusal("Subagent is no longer queued", 409);
       return;
     }
     // Still connecting its MCP servers: no run to stop yet, so the wait ends instead.
@@ -1143,7 +1144,7 @@ export function createSubagentController(
       stored.mcpWait.abort();
       return;
     }
-    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw new Error("Subagent is not running");
+    if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal("Subagent is not running", 409);
     if (stored) stored.abortRequested = true;
     await wrapper.inner.abort();
   }
