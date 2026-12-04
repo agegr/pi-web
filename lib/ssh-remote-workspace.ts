@@ -8,6 +8,12 @@
 // Nothing here takes a host from a request: the endpoint must be one the
 // extension itself recorded in `ssh-remote-config.json`, and a remote path is
 // always the session's recorded workspace plus the upload's relative path.
+//
+// The write is meant to hold to the same file rules the local upload holds to,
+// which is why the generated command walks the path itself (a link inside the
+// workspace is refused, never followed) and makes the file with `set -C`
+// (`noclobber`, i.e. `O_EXCL`): a path that is already there is decided by the
+// open, not by a check that something else may undo a moment later.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -29,10 +35,21 @@ const MAX_SSH_REMOTE_CONFIG_BYTES = 256 * 1000;
 const MAX_SSH_ERROR_BYTES = 4000;
 /** An upload's ssh connection: long enough for a 100MB file on a real link. */
 export const SSH_PUSH_TIMEOUT_MS = 5 * 60 * 1000;
-/** The exit status `remoteUploadCommand` leaves for a path that already exists. */
+/** What an endpoint is called when the record has no name the extension wrote. */
+export const UNKNOWN_ENDPOINT_LABEL = "remote host";
+
+// The statuses the generated remote commands leave, so the response can name a
+// refused file the way the local upload names it instead of quoting a shell.
+/** `error`: the path is already there. */
 export const SSH_CONFLICT_EXIT = 17;
-/** …and the one it leaves when an existing path should be left alone. */
+/** A link inside the workspace, or at the path itself: never followed. */
+export const SSH_SYMLINK_EXIT = 18;
+/** A part of the path is there but is not a folder. */
+export const SSH_NOT_FOLDER_EXIT = 19;
+/** `skip`: the path is already there, and is left alone. */
 export const SSH_SKIP_EXIT = 20;
+/** The folder could not be made. */
+export const SSH_MKDIR_EXIT = 21;
 
 /** Where one session's workspace is, as its own record says. */
 export interface SshWorkspace {
@@ -62,7 +79,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** One entry's data as the extension writes it; undefined for anything else. */
-function parseWorkspaceData(data: unknown): { command: string; cwd: string; routeRemoteTools: boolean } | undefined {
+function parseWorkspaceData(data: unknown): { command: string; cwd: string } | undefined {
   if (!isPlainObject(data) || data.version !== SSH_REMOTE_ENTRY_VERSION || data.connected !== true) return undefined;
   const { command, cwd, routeRemoteTools } = data;
   if (typeof command !== "string" || !command.trim()) return undefined;
@@ -70,7 +87,7 @@ function parseWorkspaceData(data: unknown): { command: string; cwd: string; rout
   // Tunnel mode forwards ports and leaves pi's tools local: an upload belongs
   // on this machine there, so only a routed workspace counts.
   if (routeRemoteTools === false) return undefined;
-  return { command, cwd, routeRemoteTools: true };
+  return { command, cwd };
 }
 
 /**
@@ -88,10 +105,12 @@ export function readSessionSshWorkspace(
     if (entry.type !== "custom" || entry.customType !== SSH_REMOTE_ENTRY_TYPE) continue;
     const parsed = parseWorkspaceData(entry.data);
     if (!parsed) return null;
-    // The endpoint label is the extension's key for the command it recorded,
-    // so it comes from the same config the target is checked against.
-    const endpoint = sshEndpointOf(parsed.command, config);
-    return { endpoint: endpoint ?? hostOf(parsed.command), command: parsed.command, cwd: parsed.cwd };
+    // The endpoint label is the extension's key for the command it recorded, so
+    // it comes from the same config the target is checked against. A command
+    // with no such key gets a neutral word, never the command itself: the label
+    // goes to the page, and a command line can hold identity and proxy options.
+    const endpoint = sshEndpointOf(parsed.command, config) ?? (hostOf(parsed.command) || UNKNOWN_ENDPOINT_LABEL);
+    return { endpoint, command: parsed.command, cwd: parsed.cwd };
   }
   return null;
 }
@@ -109,8 +128,9 @@ export function sshEndpointOf(command: string, config: SshRemoteConfig): string 
 }
 
 /**
- * `user@host` read off the command line for display, when the config has no
- * key for it. The first word that is neither an option nor an option's value.
+ * `user@host` read off the command line for display, when the config has no key
+ * for it: the first word that is neither an option nor an option's value. Empty
+ * when the command holds no literal word to name it by.
  */
 export function hostOf(command: string): string {
   const words = literalWords(command).slice(1);
@@ -123,7 +143,7 @@ export function hostOf(command: string): string {
     }
     return word.replace(/^@+/, "");
   }
-  return command;
+  return "";
 }
 
 /** The command's words, each literal; an empty array when it is not that simple. */
@@ -174,28 +194,16 @@ export function resolveSshTarget(workspace: SshWorkspace, config: SshRemoteConfi
   const words = literalWords(workspace.command);
   const runner = words[0];
   if (words.length < 2 || runner === undefined || !/(^|[\\/])ssh(\.exe)?$/i.test(runner)) return { refusal: "not-an-ssh-command" };
-  if (sshEndpointOf(workspace.command, config) === undefined) return { refusal: "not-a-recorded-endpoint" };
-  return { ...workspace, endpoint: sshEndpointOf(workspace.command, config) ?? workspace.endpoint, argv: words };
+  const endpoint = sshEndpointOf(workspace.command, config);
+  if (endpoint === undefined) return { refusal: "not-a-recorded-endpoint" };
+  return { ...workspace, endpoint, argv: words };
 }
 
-/**
- * The remote folder an upload to `localDirectory` belongs in: the session's
- * recorded workspace, with the same mapping the extension applies to a path
- * under its local folder. Null when the folder is outside that workspace: the
- * upload has nothing to do with where the session works.
- */
-export function remoteDirectoryFor(localDirectory: string, sessionCwd: string, remoteCwd: string): string | null {
-  const local = stripTrailingSep(normalizeSeparators(localDirectory));
-  const root = stripTrailingSep(normalizeSeparators(sessionCwd));
-  if (!local || !root) return null;
-  const remote = stripTrailingSep(remoteCwd.replace(/\\/g, "/"));
-  if (!remote.startsWith("/")) return null;
-  if (local === root) return remote;
-  const prefix = `${root}/`;
-  if (!local.startsWith(prefix)) return null;
-  const relative = local.slice(prefix.length);
-  if (!relative) return remote;
-  return joinRemote(remote, relative);
+/** Text for the page about an endpoint that cannot be written to. */
+export function sshTargetRefusalText(refusal: SshTargetRefusal): string {
+  return refusal === "not-a-recorded-endpoint"
+    ? "This session's SSH endpoint is not in the extension's saved endpoints, so Pi Web will not write to it."
+    : "This session's SSH command is not a plain `ssh …` command, so Pi Web cannot write to its workspace.";
 }
 
 /** Backslashes as separators, then no trailing one (a Windows root included). */
@@ -207,30 +215,165 @@ function stripTrailingSep(value: string): string {
   return value.length > 1 ? value.replace(/\/+$/, "") : value;
 }
 
-/** A remote path from a folder and a `/`-separated relative path. */
-export function joinRemote(directory: string, uploadPath: string): string {
-  const segments = uploadPath.split("/").filter((segment) => segment !== "" && segment !== ".");
-  return `${stripTrailingSep(directory)}/${segments.map((segment) => segment.trim()).join("/")}`;
+/** Paths on this machine are compared the way this machine's disk compares them. */
+function sameLocalPath(a: string, b: string): boolean {
+  return process.platform === "win32" || process.platform === "darwin"
+    ? a.toLowerCase() === b.toLowerCase()
+    : a === b;
+}
+
+/**
+ * The path a folder really is, following links as far as the disk answers and
+ * keeping the rest of the name as written: a folder of an upload that has not
+ * been made yet still has to compare equal to its parent.
+ */
+function realLocalPath(value: string): string | null {
+  const missing: string[] = [];
+  let current = value;
+  for (;;) {
+    try {
+      const real = stripTrailingSep(normalizeSeparators(fs.realpathSync(current)));
+      return missing.length === 0 ? real : `${real}/${missing.join("/")}`;
+    } catch {
+      const parent = current.includes("/") ? current.slice(0, current.lastIndexOf("/")) : "";
+      const name = current.slice(parent.length + 1);
+      if (!parent || !name) return null;
+      missing.unshift(name);
+      current = parent;
+    }
+  }
+}
+
+/**
+ * `directory` as a path inside `root`, `/`-separated and empty for the root
+ * itself; null when it is outside it. The route hands over the folder after its
+ * links have been resolved while the session recorded the path as typed, and a
+ * Windows disk does not care about case, so a plain string prefix is not
+ * enough: equal folders are found by asking the disk what each one really is.
+ */
+export function localPathInside(directory: string, root: string): string | null {
+  const dir = stripTrailingSep(normalizeSeparators(directory));
+  const base = stripTrailingSep(normalizeSeparators(root));
+  if (!dir || !base) return null;
+  const inside = (a: string, b: string): string | null => {
+    if (sameLocalPath(a, b)) return "";
+    const prefix = `${b}/`;
+    return a.length > prefix.length && a.startsWith(prefix) ? a.slice(prefix.length) : null;
+  };
+  const direct = inside(dir, base);
+  if (direct !== null) return direct;
+  const dirReal = realLocalPath(dir);
+  const baseReal = realLocalPath(base);
+  if (dirReal === null || baseReal === null) return null;
+  return inside(dirReal, baseReal);
+}
+
+/**
+ * The remote folder an upload to `localDirectory` belongs in: the session's
+ * recorded workspace, with the same mapping the extension applies to a path
+ * under its local folder. Null when the folder is outside that workspace: the
+ * upload has nothing to do with where the session works.
+ */
+export function remoteDirectoryFor(localDirectory: string, sessionCwd: string, remoteCwd: string): string | null {
+  const remote = stripTrailingSep(normalizeSeparators(remoteCwd));
+  if (!remote.startsWith("/")) return null;
+  const inside = localPathInside(localDirectory, sessionCwd);
+  if (inside === null) return null;
+  return inside === "" ? remote : joinRemote(remote, inside);
+}
+
+/**
+ * A remote path from a folder and a `/`-separated relative path. The segments
+ * are kept exactly as they were validated: trimming would turn ` ../x` into
+ * `../x`, and would quietly rename a file whose name has a space at either end.
+ * `validateUploadPaths()` rejects `.` and `..` segments; the check here is a
+ * second one, so a caller that forgot it still cannot leave the folder.
+ */
+export function joinRemote(directory: string, uploadPath: string): string | null {
+  const segments = uploadPath.split("/").filter((segment) => segment !== "");
+  if (segments.some((segment) => segment === "." || segment === "..")) return null;
+  return `${stripTrailingSep(directory)}/${segments.join("/")}`;
 }
 
 /** What an upload does with a path that is already there, as the file API says it. */
 export type SshUploadStrategy = "error" | "overwrite" | "skip";
 
+/** The walk's words, one folder segment at a time, each its own quoted word. */
+function remoteWalkCommand(remoteDirectory: string, segments: readonly string[]): string {
+  const parts = [`d=${quoteShellWord(stripTrailingSep(remoteDirectory))}`];
+  for (const segment of segments) {
+    parts.push(`d="$d"/${quoteShellWord(segment)}`);
+    // A link inside the workspace is refused, never followed: it is what would
+    // let one upload write outside the recorded folder. Same rule as the local
+    // `prepareUploadDestination()`.
+    parts.push(`if [ -L "$d" ]; then exit ${SSH_SYMLINK_EXIT}; fi`);
+    parts.push(`if [ -e "$d" ] && [ ! -d "$d" ]; then exit ${SSH_NOT_FOLDER_EXIT}; fi`);
+    parts.push(`if [ ! -d "$d" ]; then mkdir "$d" 2>/dev/null || [ -d "$d" ] || exit ${SSH_MKDIR_EXIT}; fi`);
+  }
+  return parts.join("; ");
+}
+
+/** The file the walk arrives at, and the link check for the path itself. */
+function remoteFileTail(): string {
+  return 'f="$d"; if [ -L "$f" ]; then exit ' + SSH_SYMLINK_EXIT + "; fi";
+}
+
 /**
  * The command the remote shell runs for one upload: the folders it needs, then
- * the bytes into the file. `error` refuses an existing path with
- * `SSH_CONFLICT_EXIT` and `skip` passes one with `SSH_SKIP_EXIT`, both before
- * `cat` reads anything, so nothing is ever written over a file. Paths are
- * quoted, never interpolated.
+ * the bytes into the file.
+ *
+ * `error` and `skip` make the file with `set -C` (`noclobber` is `O_EXCL`), so
+ * "already there" is decided by the open itself and two uploads cannot both
+ * pass a check and then truncate each other; the created file is then the one
+ * written. The statuses 17 and 20 say which rule stopped or allowed the write.
+ * Paths are quoted words, never interpolated into the command.
  */
-export function remoteUploadCommand(remoteDirectory: string, uploadPath: string, strategy: SshUploadStrategy): string {
-  const file = joinRemote(remoteDirectory, uploadPath);
-  const dir = stripTrailingSep(file.slice(0, file.lastIndexOf("/"))) || "/";
-  const write = `cat > ${quoteShellWord(file)}`;
-  const gate = strategy === "overwrite"
-    ? null
-    : `test -e ${quoteShellWord(file)} && exit ${strategy === "skip" ? SSH_SKIP_EXIT : SSH_CONFLICT_EXIT} || `;
-  return `mkdir -p ${quoteShellWord(dir)} && { ${gate ?? ""}${write}; }`;
+export function remoteUploadCommand(remoteDirectory: string, uploadPath: string, strategy: SshUploadStrategy): string | null {
+  const segments = uploadPath.split("/").filter((segment) => segment !== "");
+  if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) return null;
+  const walk = remoteWalkCommand(remoteDirectory, segments.slice(0, -1));
+  const into = `d="$d"/${quoteShellWord(segments[segments.length - 1])}`;
+  const write = strategy === "overwrite"
+    // Replacing is what the local upload does to a plain file it owns: truncate
+    // and write. A link at the path left already, and a folder is no file.
+    ? `if [ -d "$f" ]; then exit ${SSH_NOT_FOLDER_EXIT}; fi; cat > "$f"`
+    : // The open decides. A failure means the path is there, which is exactly
+      // the case `error` refuses and `skip` leaves alone.
+      `( set -C; : > "$f" ) || exit ${strategy === "skip" ? SSH_SKIP_EXIT : SSH_CONFLICT_EXIT}; cat > "$f"`;
+  return `set -u; ${walk}; ${into}; ${remoteFileTail()}; ${write}`;
+}
+
+/**
+ * The command that says, for each path, what is already there, so an upload can
+ * be asked about before anything is sent — the remote answer to the local
+ * `inspectUploadTargets()`. One line per path that exists: `e` a file, `d` a
+ * folder, `l` a link, then the path's number.
+ */
+export function remoteInspectCommand(remoteDirectory: string, uploadPaths: readonly string[]): string | null {
+  const parts = ["set -u"];
+  uploadPaths.forEach((uploadPath, index) => {
+    const file = joinRemote(remoteDirectory, uploadPath);
+    if (file === null) return;
+    const word = quoteShellWord(file);
+    parts.push(`if [ -L ${word} ]; then echo "l ${index}"; elif [ -d ${word} ]; then echo "d ${index}"; elif [ -e ${word} ]; then echo "e ${index}"; fi`);
+  });
+  return parts.join("; ");
+}
+
+/** The lines back from `remoteInspectCommand()`, as the file API reports them. */
+export function parseRemoteInspection(output: string, uploadPaths: readonly string[]): { conflicts: string[]; nonReplaceable: string[] } {
+  const conflicts: string[] = [];
+  const nonReplaceable: string[] = [];
+  for (const line of output.split("\n")) {
+    const match = /^([edl]) (\d+)$/.exec(line.trim());
+    if (!match) continue;
+    const uploadPath = uploadPaths[Number(match[2])];
+    if (uploadPath === undefined) continue;
+    conflicts.push(uploadPath);
+    // A folder or a link is not a file to replace, as locally.
+    if (match[1] !== "e") nonReplaceable.push(uploadPath);
+  }
+  return { conflicts, nonReplaceable };
 }
 
 /** A session id as the file API may accept it. */
@@ -244,19 +387,29 @@ export interface SshPushResult {
   error?: string;
 }
 
+/** What a command run on the far machine gave back. */
+export interface SshRunResult {
+  outcome: "ok" | "exists" | "skipped" | "error";
+  stdout: string;
+  error?: string;
+}
+
 type Spawn = typeof spawn;
 
+interface SshRunOptions {
+  spawnImpl?: Spawn;
+  timeoutMs?: number;
+  /** Bytes to send to the command's stdin; without them nothing is written. */
+  stdin?: Uint8Array;
+}
+
 /**
- * Streams `bytes` into the remote file through `ssh`. The command is the
- * recorded one plus `BatchMode` (an endpoint needing a password fails here
- * rather than waiting for a prompt no one can answer) and a connect timeout.
+ * Runs one command on the far machine through `ssh`: the recorded command plus
+ * `BatchMode` (an endpoint needing a password fails here rather than waiting
+ * for a prompt no one can answer) and a connect timeout. No shell on this side,
+ * so the command is one word of the argument list.
  */
-export function pushFileOverSsh(
-  target: SshTarget,
-  remoteCommand: string,
-  bytes: Uint8Array,
-  options: { spawnImpl?: Spawn; timeoutMs?: number } = {},
-): Promise<SshPushResult> {
+export function runOverSsh(target: SshTarget, remoteCommand: string, options: SshRunOptions = {}): Promise<SshRunResult> {
   const spawnImpl = options.spawnImpl ?? spawn;
   const timeoutMs = options.timeoutMs ?? SSH_PUSH_TIMEOUT_MS;
   return new Promise((resolve) => {
@@ -267,15 +420,16 @@ export function pushFileOverSsh(
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=10",
         remoteCommand,
-      ], { stdio: ["pipe", "pipe", "pipe"] });
+      ], { stdio: [options.stdin ? "pipe" : "ignore", "pipe", "pipe"] });
     } catch (error) {
-      resolve({ outcome: "error", error: errorMessage(error) });
+      resolve({ outcome: "error", stdout: "", error: errorMessage(error) });
       return;
     }
 
+    const out: Buffer[] = [];
     const chunks: Buffer[] = [];
     let settled = false;
-    const finish = (result: SshPushResult) => {
+    const finish = (result: SshRunResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -283,35 +437,60 @@ export function pushFileOverSsh(
     };
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      finish({ outcome: "error", error: `The SSH upload to ${target.endpoint} timed out` });
+      finish({ outcome: "error", stdout: "", error: `The SSH upload to ${target.endpoint} timed out` });
     }, timeoutMs);
 
+    child.stdout?.on("data", (chunk: Buffer) => {
+      const total = out.reduce((sum, part) => sum + part.length, 0);
+      if (total < MAX_SSH_ERROR_BYTES) out.push(chunk.subarray(0, MAX_SSH_ERROR_BYTES - total));
+    });
     child.stderr?.on("data", (chunk: Buffer) => {
       const total = chunks.reduce((sum, part) => sum + part.length, 0);
       if (total < MAX_SSH_ERROR_BYTES) chunks.push(chunk.subarray(0, MAX_SSH_ERROR_BYTES - total));
     });
     child.on("error", (error: Error) => {
-      finish({ outcome: "error", error: error.message.includes("ENOENT") ? "The ssh command is not available on this server" : errorMessage(error) });
+      finish({
+        outcome: "error",
+        stdout: "",
+        error: error.message.includes("ENOENT") ? "The ssh command is not available on this server" : errorMessage(error),
+      });
     });
     child.on("close", (code) => {
-      if (code === SSH_CONFLICT_EXIT) finish({ outcome: "exists" });
-      else if (code === SSH_SKIP_EXIT) finish({ outcome: "skipped" });
-      else if (code === 0) finish({ outcome: "ok" });
-      else finish({ outcome: "error", error: sshErrorText(Buffer.concat(chunks).toString("utf8"), code, target.endpoint) });
+      const stdout = Buffer.concat(out).toString("utf8");
+      if (code === 0) finish({ outcome: "ok", stdout });
+      else if (code === SSH_CONFLICT_EXIT) finish({ outcome: "exists", stdout });
+      else if (code === SSH_SKIP_EXIT) finish({ outcome: "skipped", stdout });
+      else if (code === SSH_SYMLINK_EXIT) finish({ outcome: "error", stdout, error: "A folder of the remote path, or the file itself, is a link" });
+      else if (code === SSH_NOT_FOLDER_EXIT) finish({ outcome: "error", stdout, error: "A part of the remote path is there but is not a folder" });
+      else if (code === SSH_MKDIR_EXIT) finish({ outcome: "error", stdout, error: `The remote folder could not be created (${target.endpoint})` });
+      else finish({ outcome: "error", stdout, error: sshErrorText(Buffer.concat(chunks).toString("utf8"), code, target.endpoint) });
     });
 
-    const stdin = child.stdin;
-    if (!stdin) {
-      child.kill("SIGKILL");
-      finish({ outcome: "error", error: "The SSH upload could not open its input" });
-      return;
+    if (options.stdin !== undefined) {
+      const stdin = child.stdin;
+      if (!stdin) {
+        child.kill("SIGKILL");
+        finish({ outcome: "error", stdout: "", error: "The SSH upload could not open its input" });
+        return;
+      }
+      stdin.on("error", () => {
+        // EPIPE when the remote command refused before reading everything: its
+        // exit status says what happened, so let `close` answer.
+      });
+      stdin.end(options.stdin);
     }
-    stdin.on("error", () => {
-      // EPIPE when the remote command refused before reading everything: its
-      // exit status says what happened, so let `close` answer.
-    });
-    stdin.end(bytes);
   });
+}
+
+/** Streams `bytes` into the remote file with one `ssh` connection. */
+export async function pushFileOverSsh(
+  target: SshTarget,
+  remoteCommand: string,
+  bytes: Uint8Array,
+  options: { spawnImpl?: Spawn; timeoutMs?: number } = {},
+): Promise<SshPushResult> {
+  const run = await runOverSsh(target, remoteCommand, { ...options, stdin: bytes });
+  return run.outcome === "error" ? { outcome: "error", error: run.error } : { outcome: run.outcome };
 }
 
 function sshErrorText(stderr: string, code: number | null, endpoint: string): string {

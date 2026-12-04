@@ -35,7 +35,7 @@ import { hasParentDirectorySegment } from "@/lib/path-security";
 import { readTextPreviewChunk } from "@/lib/text-preview";
 import { registerFileWatch } from "@/lib/file-watch-registry";
 import { isSessionId } from "@/lib/ssh-remote-workspace";
-import { resolveRemoteUploadWorkspace, uploadToRemoteWorkspace } from "@/lib/ssh-remote-upload";
+import { inspectRemoteWorkspace, resolveRemoteUploadWorkspace, uploadToRemoteWorkspace } from "@/lib/ssh-remote-upload";
 import { FILE_WATCH_HEARTBEAT_MS } from "@/lib/file-version";
 import { pageStreamLabel, registerPageStream } from "@/lib/page-stream-registry";
 import { contentDisposition } from "@/lib/content-disposition";
@@ -197,6 +197,27 @@ export async function POST(
     if ("response" in uploadDirectory) return uploadDirectory.response;
     const { directory } = uploadDirectory;
 
+    // A session whose file and shell tools are routed to another machine (the
+    // `pi-ssh-remote` extension) works in a folder that is not on this server:
+    // its upload belongs there, and so are its conflicts. The request never
+    // names a host — the session's own record says where it works, and only an
+    // endpoint that extension recorded can be written to. A session that
+    // recorded a workspace this server cannot write to is refused rather than
+    // quietly written here, where the session cannot see it.
+    const sessionId = request.nextUrl.searchParams.get("sessionId");
+    if (sessionId !== null && !isSessionId(sessionId)) {
+      return NextResponse.json({ error: "Unknown session" }, { status: 400 });
+    }
+    const remote = sessionId === null
+      ? ({ kind: "local" } as const)
+      : await resolveRemoteUploadWorkspace(sessionId);
+    if (remote.kind === "refusal") {
+      return NextResponse.json({ error: remote.reason }, { status: 422 });
+    }
+    const remoteInfo = remote.kind === "remote"
+      ? { endpoint: remote.workspace.target.endpoint, directory: remote.workspace.target.cwd }
+      : undefined;
+
     // Each file's path is relative to the upload folder: its name, or
     // `folder/sub/name` for a file of an uploaded folder.
     if (type === "upload-check") {
@@ -208,6 +229,19 @@ export async function POST(
       const validationError = validateUploadPaths(uploadPaths);
       if (validationError) {
         return NextResponse.json({ error: validationError }, { status: 400 });
+      }
+      if (remote.kind === "remote") {
+        // The replace-or-skip question has to be about the folder the files go
+        // to, which is on the far machine, not the one this page lists.
+        const inspected = await inspectRemoteWorkspace(remote.workspace, directory, uploadPaths);
+        if ("refusal" in inspected) {
+          return NextResponse.json({ error: inspected.refusal }, { status: 422 });
+        }
+        return NextResponse.json({
+          conflicts: inspected.conflicts,
+          nonReplaceable: inspected.nonReplaceable,
+          ...(remoteInfo ? { remote: remoteInfo } : {}),
+        });
       }
       return NextResponse.json(inspectUploadTargets(directory, uploadPaths));
     }
@@ -245,42 +279,48 @@ export async function POST(
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    // A session whose file and shell tools are routed to another machine (the
-    // `pi-ssh-remote` extension) works in a folder that is not on this server.
-    // Its upload belongs there, which is what makes a dropped file something
-    // the agent can read. The request never names a host: the session's own
-    // record says where it works, and only an endpoint that extension
-    // recorded can be written to.
-    const sessionId = request.nextUrl.searchParams.get("sessionId");
-    if (sessionId !== null) {
-      if (!isSessionId(sessionId)) {
-        return NextResponse.json({ error: "Unknown session" }, { status: 400 });
-      }
-      const workspace = await resolveRemoteUploadWorkspace(sessionId);
-      if (workspace) {
-        const remoteFiles: Array<{ path: string; bytes: Uint8Array }> = [];
-        const remoteErrors: Array<{ name: string; error: string }> = [];
-        for (const [index, file] of files.entries()) {
-          try {
-            remoteFiles.push({ path: uploadPaths[index], bytes: Buffer.from(await file.arrayBuffer()) });
-          } catch (error) {
-            remoteErrors.push({ name: uploadPaths[index], error: errorMessage(error) });
-          }
+    if (remote.kind === "remote") {
+      // `error` refuses the whole upload before anything is sent, as the local
+      // path does: the far folder is asked first, so a name that is already
+      // there is a 409 with `conflicts`, and the explorer may offer Replace.
+      if (strategy === "error") {
+        const inspected = await inspectRemoteWorkspace(remote.workspace, directory, uploadPaths);
+        if ("refusal" in inspected) {
+          return NextResponse.json({ error: inspected.refusal }, { status: 422 });
         }
-        const pushed = await uploadToRemoteWorkspace(workspace, directory, remoteFiles, strategy);
-        if ("refusal" in pushed) {
-          return NextResponse.json({ error: pushed.refusal }, { status: 422 });
+        if (inspected.conflicts.length > 0) {
+          return NextResponse.json({
+            conflicts: inspected.conflicts,
+            nonReplaceable: inspected.nonReplaceable,
+            ...(remoteInfo ? { remote: remoteInfo } : {}),
+          }, { status: 409 });
         }
-        return NextResponse.json(
-          {
-            uploaded: pushed.uploaded,
-            skipped: pushed.skipped,
-            errors: [...remoteErrors, ...pushed.errors],
-            remote: { endpoint: pushed.endpoint, directory: pushed.directory },
-          },
-          { status: remoteErrors.length + pushed.errors.length > 0 ? 207 : 200 },
-        );
       }
+      const remoteFiles: Array<{ path: string; bytes: Uint8Array }> = [];
+      const remoteErrors: Array<{ name: string; error: string }> = [];
+      for (const [index, file] of files.entries()) {
+        try {
+          remoteFiles.push({ path: uploadPaths[index], bytes: Buffer.from(await file.arrayBuffer()) });
+        } catch (error) {
+          remoteErrors.push({ name: uploadPaths[index], error: errorMessage(error) });
+        }
+      }
+      const pushed = await uploadToRemoteWorkspace(remote.workspace, directory, remoteFiles, strategy);
+      if ("refusal" in pushed) {
+        return NextResponse.json({ error: pushed.refusal }, { status: 422 });
+      }
+      // A name that appeared between the check and the push is the same
+      // per-file refusal the local path gives for that race.
+      const errors = [...remoteErrors, ...pushed.errors, ...pushed.conflicts.map((name) => ({ name, error: "Already exists" }))];
+      return NextResponse.json(
+        {
+          uploaded: pushed.uploaded,
+          skipped: pushed.skipped,
+          errors,
+          ...(remoteInfo ? { remote: { ...remoteInfo, directory: pushed.directory } } : {}),
+        },
+        { status: errors.length > 0 ? 207 : 200 },
+      );
     }
 
     const inspection = inspectUploadTargets(directory, uploadPaths);
