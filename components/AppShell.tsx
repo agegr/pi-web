@@ -16,7 +16,8 @@ import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
-import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
+import { dropDeletedFileTabs, movedFilePath, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
+import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -1380,6 +1381,7 @@ export function AppShell() {
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
+    moveFileDrafts((filePath) => movedFilePath(filePath, from, to));
     setFileTabs((prev) => retargetFileTabs(prev, from, to));
     setKeptFileTabIds((ids) => ids.map((id) => retargetFileTabId(id, from, to)));
     setActiveFileTabId((id) => (id ? retargetFileTabId(id, from, to) : id));
@@ -1394,6 +1396,7 @@ export function AppShell() {
   }, []);
 
   const handleFileEntryDeleted = useCallback((deleted: string) => {
+    dropFileDrafts((filePath) => movedFilePath(filePath, deleted, deleted) !== null);
     const remaining = dropDeletedFileTabs(fileTabs, deleted);
     if (remaining !== fileTabs) {
       const closing = fileTabs.filter((tab) => !remaining.includes(tab)).map((tab) => tab.id);
@@ -1557,6 +1560,15 @@ export function AppShell() {
       setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
       return;
     }
+    // A file with unsaved edits asks first; closing its tab ends the edit.
+    const fileTab = tabId.startsWith("file:") ? fileTabs.find((tab) => tab.id === tabId) : undefined;
+    if (fileTab?.filePath) {
+      if (
+        hasUnsavedFileDraft(fileTab.filePath)
+        && !window.confirm(translate("files.discardEdit", { file: fileTab.label }))
+      ) return;
+      endFileDraft(fileTab.filePath);
+    }
     const next = panelTabAfterClosing(panelStripIds, [tabId]);
     if (tabId.startsWith("agent:")) {
       setAgentTabs((tabs) => tabs.filter((tab) => `agent:${tab.sessionId}` !== tabId));
@@ -1565,7 +1577,7 @@ export function AppShell() {
     }
     setActiveFileTabId((cur) => (cur === tabId ? next : cur));
     if (!next) setRightPanelOpen(false);
-  }, [terminalTabs, longLivedUiFeed, panelStripIds]);
+  }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -2057,18 +2069,18 @@ export function AppShell() {
                 background: "none", border: "none",
                 borderTop: "2px solid transparent",
                 borderRight: "1px solid var(--border)",
-                color: isError ? "#dc2626" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)",
+                color: isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)",
                 cursor: disabled ? "not-allowed" : "pointer",
                 opacity: disabled && autoNameStatus.kind !== "naming" ? 0.45 : 1,
                 flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
               }}
               onMouseEnter={(event) => {
                 if (disabled) return;
-                event.currentTarget.style.color = isError ? "#dc2626" : "var(--text)";
+                event.currentTarget.style.color = isError ? "var(--danger)" : "var(--text)";
                 event.currentTarget.style.background = "var(--bg-hover)";
               }}
               onMouseLeave={(event) => {
-                event.currentTarget.style.color = isError ? "#dc2626" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)";
+                event.currentTarget.style.color = isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)";
                 event.currentTarget.style.background = "none";
               }}
               data-mobile-toolbar-action={mobile ? "name" : undefined}
@@ -2221,7 +2233,7 @@ export function AppShell() {
     let mobileContextText: string | null = null;
     if (contextUsage?.contextWindow) {
       const percent = contextUsage.percent;
-      if (percent !== null && percent > 90) contextColor = "#ef4444";
+      if (percent !== null && percent > 90) contextColor = "var(--danger)";
       else if (percent !== null && percent > 70) contextColor = "rgba(234,179,8,0.95)";
       desktopContextText = percent !== null
         ? `${percent.toFixed(0)}% / ${formatCompactCount(contextUsage.contextWindow)}`

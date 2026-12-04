@@ -221,7 +221,7 @@ export function mcpRowStateTone(state: McpServerRowState): McpStateTone {
 export function mcpStatusDot(tone: McpStateTone): { active?: boolean; color?: string } {
   if (tone === "on") return { active: true };
   if (tone === "off") return { active: false };
-  return { color: tone === "error" ? "#ef4444" : "#f59e0b" };
+  return { color: tone === "error" ? "var(--danger)" : "var(--warning)" };
 }
 
 /** When a status was written: a test's end, or a session's report, or its closing of that connection. */
