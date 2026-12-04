@@ -1,75 +1,95 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import test from "node:test";
-import { Script } from "node:vm";
-import ts from "typescript";
-import { createJiti } from "jiti";
+import { mock, test } from "node:test";
+import { jiti, refusal, renderHook, renderSession, settle } from "./__fixtures__/agent-session-harness.mjs";
 
-const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false });
-const { missingCwdFromBody } = await jiti.import("../lib/missing-cwd.ts");
+// useSessionModels loads the folder's model list on mount, and again for each
+// modelsRefreshKey, retrying a failed load after 2, 5 and 10 seconds. The hook is
+// rendered on the hook shim against a stub `fetch`, with mocked timers for the waits.
 
-const source = ts.createSourceFile(
-  "useSessionModels.ts",
-  await readFile(new URL("./useSessionModels.ts", import.meta.url), "utf8"),
-  ts.ScriptTarget.Latest,
-  true,
-);
-const nodes = [];
-function visit(node) {
-  nodes.push(node);
-  ts.forEachChild(node, visit);
-}
-visit(source);
-const loader = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === "loadModels");
-const schedule = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === "MODELS_RETRY_DELAYS_MS");
-const effect = nodes.find((node) => ts.isCallExpression(node)
-  && node.expression.getText(source) === "useEffect"
-  && node.arguments[1]?.getText(source) === "[loadModels, modelsRefreshKey]");
-const retry = effect.arguments[0].body.statements.find(ts.isExpressionStatement).expression;
-function script(text) {
-  return new Script(ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText);
-}
-const loadScript = script(`(${loader.initializer.arguments[0].getText(source)})`);
-const retryScript = script(retry.getText(source));
+const { useSessionModels } = await jiti.import("../useSessionModels.ts");
 
-function setup(fetchImpl) {
-  const writes = [];
-  const delays = [];
-  const context = {
-    Error, DOMException,
-    controller: new AbortController(),
-    newSessionCwd: "/project", session: null, isNew: true,
-    sessionIdRef: { current: null }, thinkingLevelOverrideRef: { current: null }, newSessionModelOverrideRef: { current: null },
-    thinkingLevelPinsRef: { current: {} }, defaultThinkingLevelRef: { current: null }, allModelsLoadRef: { current: null },
-    asConcreteThinkingLevel: (value) => (!value || value === "auto" ? null : value),
-    fetch: fetchImpl,
-    missingCwdFromBody,
-    MODELS_RETRY_DELAYS_MS: script(schedule.initializer.getText(source)).runInNewContext(),
-    delay: async (ms) => { delays.push(ms); },
+// useSessionModels' MODELS_RETRY_DELAYS_MS.
+const RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
+
+async function setup(t, fetchImpl, { initialChoices = null, sessionId = null } = {}) {
+  const savedFetch = globalThis.fetch;
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let attempts = 0;
+  globalThis.fetch = async (url, init) => { attempts++; return fetchImpl(url, init); };
+  let props = {
+    isNew: true,
+    session: null,
+    newSessionCwd: "/project",
+    context: undefined,
+    initialChoices,
+    modelsRefreshKey: 0,
+    onNewSessionChoicesChange: undefined,
+    addNotice() {},
+    sessionIdRef: { current: sessionId },
+    ensuringNewSessionRef: { current: null },
+    agentRunningRef: { current: false },
+    bashRunningRef: { current: false },
+    sessionHookMountedRef: { current: true },
+    loadSessionRef: { current: async () => null },
   };
-  for (const name of ["ModelError", "ModelsMissingCwd", "ModelNames", "ModelScopeWarnings", "IsModelScopeActive", "AllModelList", "ModelThinkingLevels", "ModelThinkingLevelMaps", "ModelList", "NewSessionDefaultModel", "NewSessionDefaultThinkingLevel", "SavedDefaultThinkingLevel", "NewSessionModel"]) {
-    context[`set${name}`] = (value) => writes.push([name, value]);
-  }
-  context.loadModels = loadScript.runInNewContext(context);
-  return { context, writes, delays, run: () => retryScript.runInNewContext(context) };
+  const hook = renderHook(useSessionModels, props);
+  let tornDown = false;
+  const teardown = async () => {
+    if (tornDown) return;
+    tornDown = true;
+    hook.unmount();
+    mock.timers.reset();
+    await settle();
+    globalThis.fetch = savedFetch;
+  };
+  t.after(teardown);
+  const step = async () => { await settle(); hook.flush(); };
+  const tick = async (ms) => { mock.timers.tick(ms); await step(); };
+  // A new modelsRefreshKey: the load under way is cancelled and another starts.
+  const refresh = () => { props = { ...props, modelsRefreshKey: props.modelsRefreshKey + 1 }; hook.rerender(props); };
+  await step();
+  return { hook, step, tick, refresh, teardown, attempts: () => attempts, result: () => hook.result };
 }
 
-test("model-load failures stay visible through bounded retries and clear on recovery", async () => {
+/** Waits out each retry delay: no attempt a moment before it ends, the next one once it has. */
+async function retries(state, delays, check) {
+  for (const ms of delays) {
+    const before = state.attempts();
+    await state.tick(ms - 1);
+    assert.equal(state.attempts(), before, `nothing before ${ms} ms`);
+    await state.tick(1);
+    assert.equal(state.attempts(), before + 1, `the next attempt after ${ms} ms`);
+    check?.(state.attempts());
+  }
+}
+
+/** A load that never answers: it ends once its request is cancelled. */
+const unanswered = (_url, { signal }) => new Promise((_resolve, reject) => {
+  signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+});
+
+test("model-load failures stay visible through bounded retries and clear on recovery", async (t) => {
   for (const [fetchImpl, expected] of [
     [async () => { throw new TypeError("Failed to fetch"); }, "Failed to fetch"],
     [async () => Response.json({ error: "Access denied" }, { status: 403 }), "Access denied"],
     [async () => new Response("Unavailable", { status: 503 }), "Failed to load models (HTTP 503)"],
     [async () => ({ ok: true, json: async () => { throw new SyntaxError("Invalid JSON"); } }), "Invalid JSON"],
   ]) {
-    const state = setup(fetchImpl);
-    await state.run();
-    assert.deepEqual(state.delays, [2_000, 5_000, 10_000]);
-    assert.deepEqual(state.writes.filter(([name]) => name === "ModelError"), Array.from({ length: 4 }, () => ["ModelError", expected]));
-    assert.deepEqual(state.writes.filter(([name]) => name === "ModelsMissingCwd"), Array.from({ length: 4 }, () => ["ModelsMissingCwd", null]));
+    const state = await setup(t, fetchImpl);
+    const shown = () => {
+      assert.equal(state.result().modelError, expected);
+      assert.equal(state.result().modelsMissingCwd, null);
+    };
+    assert.equal(state.attempts(), 1);
+    shown();
+    await retries(state, RETRY_DELAYS_MS, shown);
+    await state.tick(60_000);
+    assert.equal(state.attempts(), 4, "three retries, then no more");
+    await state.teardown();
   }
 
   let attempts = 0;
-  const recovered = setup(async () => {
+  const recovered = await setup(t, async () => {
     if (++attempts === 1) throw new TypeError("Failed to fetch");
     return Response.json({
       models: { "custom:test": "Test" },
@@ -78,72 +98,111 @@ test("model-load failures stay visible through bounded retries and clear on reco
       thinkingLevelPins: { "custom/test": "high" },
     });
   });
-  await recovered.run();
+  assert.equal(recovered.result().modelError, "Failed to fetch");
+  await retries(recovered, [2_000]);
+  await recovered.tick(60_000);
   assert.equal(attempts, 2);
-  assert.deepEqual(recovered.delays, [2_000]);
-  assert.deepEqual(recovered.writes.filter(([name]) => name === "ModelError"), [["ModelError", "Failed to fetch"], ["ModelError", null]]);
-  assert.ok(recovered.writes.some(([name, value]) => name === "ModelList" && value[0].id === "test"));
-  assert.ok(recovered.writes.some(([name, value]) => name === "NewSessionDefaultModel" && value.modelId === "test"));
-  assert.ok(recovered.writes.some(([name, value]) => name === "NewSessionDefaultThinkingLevel" && value === "high"));
+  assert.equal(recovered.result().modelError, null);
+  assert.equal(recovered.result().modelList[0].id, "test");
+  assert.equal(recovered.result().newSessionDefaultModel.modelId, "test");
+  assert.equal(recovered.result().displayThinkingLevel, "high");
 });
 
-test("a folder that no longer exists is reported as such, not as a model error (#1422)", async () => {
+test("a folder that no longer exists is reported as such, not as a model error (#1422)", async (t) => {
   let attempts = 0;
-  const state = setup(async () => {
+  const state = await setup(t, async () => {
     if (++attempts <= 2) {
       return Response.json({ error: "Directory does not exist: /old/app", reason: "cwd-missing", cwd: "/old/app" }, { status: 400 });
     }
     return Response.json({ models: {}, modelList: [] });
   });
-  await state.run();
+  const shown = () => [state.result().modelsMissingCwd, state.result().modelError];
+  assert.deepEqual(shown(), ["/old/app", null]);
+  await retries(state, [2_000]);
+  assert.deepEqual(shown(), ["/old/app", null]);
+  await retries(state, [5_000]);
   assert.equal(attempts, 3);
-  assert.deepEqual(state.writes.filter(([name]) => name === "ModelsMissingCwd" || name === "ModelError"), [
-    ["ModelsMissingCwd", "/old/app"], ["ModelError", null],
-    ["ModelsMissingCwd", "/old/app"], ["ModelError", null],
-    ["ModelsMissingCwd", null], ["ModelError", null],
-  ]);
-  // A load answered from a removed worktree's main repo succeeds while the folder
-  // is still gone: it never clears what a refused prompt reported.
-  assert.equal(loader.getText(source).includes("setPromptMissingCwd"), false);
+  assert.deepEqual(shown(), [null, null]);
 });
 
-test("cancelling model loads prevents state writes and further retries", async () => {
+test("a model load that succeeds never clears the folder a refused prompt reported (#1422)", async (t) => {
+  t.mock.method(console, "error", () => {});
+  // A load answered from a removed worktree's main repo succeeds while the folder
+  // is still gone: the composer keeps naming it.
+  const session = await renderSession(t, {
+    server: {
+      commands: {
+        prompt: () => refusal("Directory does not exist: /old/app", 409, { reason: "cwd-missing", cwd: "/old/app", code: "prompt_rejected", accepted: false }),
+      },
+    },
+  });
+  await session.hook.result.handleSend("hello");
+  await session.step();
+  assert.equal(session.hook.result.missingCwd, "/old/app");
+  const loads = () => session.requests.filter((request) => request.url.startsWith("/api/models")).length;
+  const before = loads();
+  session.rerender({ modelsRefreshKey: 1 });
+  await session.step();
+  assert.equal(loads(), before + 1);
+  assert.equal(session.hook.result.modelError, null);
+  assert.equal(session.hook.result.missingCwd, "/old/app");
+});
+
+test("cancelling model loads prevents state writes and further retries", async (t) => {
+  // A read under way when the load is cancelled: its answer (or its error) is dropped.
   for (const status of [200, 403]) {
-    const reading = Promise.withResolvers();
-    const state = setup(async (_url, { signal }) => ({
-      ok: status === 200, status,
-      json: () => new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-        reading.resolve();
-      }),
-    }));
-    const completed = state.run();
-    await reading.promise;
-    state.context.controller.abort();
-    await completed;
-    assert.deepEqual(state.writes, []);
-    assert.deepEqual(state.delays, []);
+    let reading;
+    let calls = 0;
+    const read = new Promise((resolve) => { reading = resolve; });
+    const state = await setup(t, async (url, init) => {
+      if (++calls > 1) return unanswered(url, init);
+      return {
+        ok: status === 200, status,
+        json: () => new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+          reading();
+        }),
+      };
+    });
+    await read;
+    state.refresh();
+    await state.step();
+    await state.tick(60_000);
+    assert.equal(state.result().modelError, null, String(status));
+    assert.equal(state.result().modelsMissingCwd, null, String(status));
+    assert.equal(state.attempts(), 2, "only the new load's request, no retry of the cancelled one");
+    await state.teardown();
   }
 
-  const late = setup(async (_url, { signal }) => ({
-    ok: true,
-    json: async () => {
-      late.context.controller.abort();
-      assert.equal(signal.aborted, true);
-      return { models: {}, modelList: [] };
-    },
-  }));
-  await late.run();
-  assert.deepEqual(late.writes, []);
+  // An answer that lands just as the load is cancelled.
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  let lateCalls = 0;
+  const late = await setup(t, async (url, init) => {
+    if (++lateCalls > 1) return unanswered(url, init);
+    return { ok: true, json: () => answered.then((cancel) => {
+      cancel();
+      assert.equal(init.signal.aborted, true);
+      return { models: { "custom:test": "Test" }, modelList: [{ provider: "custom", id: "test", name: "Test" }] };
+    }) };
+  });
+  answer(late.refresh);
+  await late.step();
+  assert.equal(lateCalls, 2);
+  assert.deepEqual(late.result().modelList, []);
+  assert.deepEqual(late.result().modelNames, {});
+  assert.equal(late.result().modelError, null);
+  await late.teardown();
 
-  let attempts = 0;
-  const waiting = setup(async () => { attempts++; throw new TypeError("Failed to fetch"); });
-  waiting.context.delay = async () => waiting.context.controller.abort();
-  await waiting.run();
-  assert.equal(attempts, 1);
+  // A retry waiting out its delay when the load is cancelled.
+  const waiting = await setup(t, async () => { throw new TypeError("Failed to fetch"); });
+  assert.equal(waiting.attempts(), 1);
+  waiting.hook.unmount();
+  await waiting.tick(60_000);
+  assert.equal(waiting.attempts(), 1);
 });
 
-test("a picked model the folder offers keeps its pinned reasoning level; one it does not list goes back to automatic", async () => {
+test("a picked model the folder offers keeps its pinned reasoning level; one it does not list goes back to automatic", async (t) => {
   const catalog = {
     models: { "custom:test": "Test", "custom:fast": "Fast" },
     modelList: [{ provider: "custom", id: "test", name: "Test" }, { provider: "custom", id: "fast", name: "Fast" }],
@@ -151,33 +210,27 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
     thinkingLevelPins: { "custom/test": "high", "custom/fast": "low" },
   };
   // Carried over from the composer this one replaced, and offered here.
-  const offered = setup(async () => Response.json(catalog));
   const fast = { provider: "custom", modelId: "fast" };
-  offered.context.newSessionModelOverrideRef.current = fast;
-  await offered.run();
-  assert.equal(offered.context.newSessionModelOverrideRef.current, fast);
-  assert.ok(!offered.writes.some(([name]) => name === "NewSessionModel"));
-  assert.ok(offered.writes.some(([name, value]) => name === "NewSessionDefaultThinkingLevel" && value === "low"));
+  const offered = await setup(t, async () => Response.json(catalog), { initialChoices: { model: fast, thinkingLevel: null } });
+  assert.equal(offered.result().newSessionModelOverrideRef.current, fast);
+  assert.equal(offered.result().newSessionModel, fast);
+  assert.equal(offered.result().displayThinkingLevel, "low");
+  await offered.teardown();
 
   // A model another project scoped in that this one does not list.
-  const missing = setup(async () => Response.json(catalog));
-  missing.context.newSessionModelOverrideRef.current = { provider: "other", modelId: "gone" };
-  await missing.run();
-  assert.equal(missing.context.newSessionModelOverrideRef.current, null);
-  assert.ok(missing.writes.some(([name, value]) => name === "NewSessionModel" && value === null));
-  assert.ok(missing.writes.some(([name, value]) => name === "NewSessionDefaultThinkingLevel" && value === "high"));
+  const missing = await setup(t, async () => Response.json(catalog), { initialChoices: { model: { provider: "other", modelId: "gone" }, thinkingLevel: null } });
+  assert.equal(missing.result().newSessionModelOverrideRef.current, null);
+  assert.equal(missing.result().newSessionModel, null);
+  assert.equal(missing.result().displayThinkingLevel, "high");
+  await missing.teardown();
 
   // A failed load answers 200 with no models (withSafeModelLoadFailure): nothing to compare with, the pick stays.
-  const failed = setup(async () => Response.json({ models: {}, modelList: [], defaultModel: null, modelError: "Models could not be loaded" }));
-  failed.context.newSessionModelOverrideRef.current = fast;
-  await failed.run();
-  assert.equal(failed.context.newSessionModelOverrideRef.current, fast);
-  assert.ok(!failed.writes.some(([name]) => name === "NewSessionModel"));
+  const failed = await setup(t, async () => Response.json({ models: {}, modelList: [], defaultModel: null, modelError: "Models could not be loaded" }), { initialChoices: { model: fast, thinkingLevel: null } });
+  assert.equal(failed.result().newSessionModelOverrideRef.current, fast);
+  assert.equal(failed.result().newSessionModel, fast);
+  await failed.teardown();
 
   // Once the session exists it keeps whatever it was started with.
-  const started = setup(async () => Response.json(catalog));
-  started.context.sessionIdRef.current = "live";
-  started.context.newSessionModelOverrideRef.current = { provider: "other", modelId: "gone" };
-  await started.run();
-  assert.deepEqual(started.context.newSessionModelOverrideRef.current, { provider: "other", modelId: "gone" });
+  const started = await setup(t, async () => Response.json(catalog), { initialChoices: { model: { provider: "other", modelId: "gone" }, thinkingLevel: null }, sessionId: "live" });
+  assert.deepEqual(started.result().newSessionModelOverrideRef.current, { provider: "other", modelId: "gone" });
 });
