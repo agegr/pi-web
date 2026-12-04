@@ -658,6 +658,11 @@ function subagentMetadataData(entries: readonly SessionEntry[]): ValidSubagentMe
   return data as ValidSubagentMetadataData;
 }
 
+/** The session that spawned this child, from its metadata entry. */
+export function readSubagentParentSessionId(entries: readonly SessionEntry[]): string | null {
+  return subagentMetadataData(entries)?.parentSessionId ?? null;
+}
+
 export function hasSubagentResourceSnapshot(entries: readonly SessionEntry[]): boolean {
   return entries.some((entry) =>
     entry.type === "custom"

@@ -29,6 +29,7 @@ import {
 import {
   listSubagentProfiles,
   hasSubagentResourceSnapshot,
+  readSubagentParentSessionId,
   readSubagentRun,
   readSubagentSessionResources,
   settleOrphanedSubagentStatus,
@@ -141,8 +142,10 @@ const SUBAGENT_CONTROLLER = createSubagentController({
     registerRpcWrapper(wrapper);
     return wrapper;
   },
-  reopenSession: async (sessionId, sessionFile) =>
-    (await startRpcSession(sessionId, sessionFile, undefined)).session,
+  reopenSession: async (sessionId, sessionFile, options) =>
+    (await startRpcSession(sessionId, sessionFile, undefined, {
+      ...(options?.parentModelRuntime ? { parentModelRuntime: options.parentModelRuntime } : {}),
+    })).session,
   resolveSessionPath,
   invalidateSessionList: invalidateSessionListCache,
   isBuiltInSubagentsEnabled,
@@ -670,6 +673,13 @@ export function getCompletionNotificationSuppressedRpcSessionIds(): string[] {
  * thinking pin, and SDK scopedModels share one settings snapshot.
  * Pass options.toolNames to pre-configure active tools (empty = all disabled).
  */
+/** The model runtime of a subagent child's parent, while the parent's session is open here. */
+function openParentModelRuntime(entries: readonly SessionEntry[]): ModelRuntime | undefined {
+  const parentId = readSubagentParentSessionId(entries);
+  const parent = parentId ? getRegistry().get(parentId) : undefined;
+  return parent?.isAlive() ? parent.inner.modelRuntime as ModelRuntime : undefined;
+}
+
 export async function startRpcSession(
   sessionId: string,
   sessionFile: string,
@@ -723,6 +733,12 @@ export async function startRpcSession(
   if (hasPersistedSubagentSnapshot && !subagentResources) {
     throw new Error("Invalid subagent resource snapshot");
   }
+  // A child runs on its parent's model runtime, as at spawn (lib/subagent-runtime.ts): the
+  // parent's model may come from a provider only the parent's extensions registered. A child
+  // whose parent is not open (after a restart) builds its own, as any session does.
+  const parentModelRuntime = subagentResources
+    ? options.parentModelRuntime ?? openParentModelRuntime(sessionEntries)
+    : undefined;
   const persistedToolNames = subagentResources
     ? undefined
     : readSessionToolSelection(sessionEntries);
@@ -828,7 +844,8 @@ export async function startRpcSession(
       exactSystemPrompt: subagentExactPrompt,
     }) : undefined;
     const subagentExtensionFactories = [
-      llamaCppExtension,
+      // A shared runtime has the provider already, from the parent's own load.
+      ...(parentModelRuntime ? [] : [llamaCppExtension]),
       ...(subagentCodemode ? [subagentCodemode] : []),
       ...(subagentMcp && subagentResources
         ? [...subagentMcp.extensions, createSubagentMcpPolicyExtension(() => subagentResources)]
@@ -840,6 +857,7 @@ export async function startRpcSession(
     const services = await createAgentSessionServices({
       cwd: sessionCwd,
       agentDir,
+      ...(parentModelRuntime ? { modelRuntime: parentModelRuntime } : {}),
       settingsManager,
       resourceLoaderOptions: {
         // The web plugin host hears this bus before any extension loads (ADR 0008).
