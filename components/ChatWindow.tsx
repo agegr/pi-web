@@ -396,7 +396,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   });
   const {
     scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive,
-    scrollToBottom, scrollToMessage, scrollUserMsgToTop,
+    scrollToBottom, scrollToLatest, scrollToMessage, scrollUserMsgToTop,
   } = transcriptScroll;
   useLayoutEffect(() => {
     transcriptScrollRef.current = transcriptScroll;
@@ -1429,7 +1429,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               className={`chat-scroll-to-bottom${showScrollToBottom && !pendingScrollRestore ? " is-visible" : ""}`}
               title={t("chat.scrollToLatest")}
               aria-label={t("chat.scrollToLatest")}
-              onClick={() => scrollToBottom("smooth")}
+              onClick={scrollToLatest}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 5v14M5 12l7 7 7-7" />
