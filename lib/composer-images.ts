@@ -79,3 +79,16 @@ export function revokeImagePreview(image: AttachedImage): void {
     URL.revokeObjectURL(image.previewUrl);
   }
 }
+
+/** The attach button's pick: the chat's attach handler takes any file; without one they attach as images (#1101). */
+export function attachPickedFiles(
+  input: Pick<HTMLInputElement, "files" | "value">,
+  onAttachFiles: ((files: File[]) => void) | undefined,
+  processImageFiles: (files: File[]) => void,
+): void {
+  const files = Array.from(input.files ?? []);
+  // Clearing the value lets the same file be picked again.
+  input.value = "";
+  if (onAttachFiles) onAttachFiles(files);
+  else processImageFiles(files);
+}

@@ -39,7 +39,6 @@ import { canAddSessionReference, referenceTitle, withSessionReferences, type Ses
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
-import { isBareMcpCommand } from "@/lib/mcp-command";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
 import { ImagePreview } from "./ImagePreview";
@@ -54,6 +53,8 @@ import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 import { subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
 import { composerKeyAction } from "@/lib/composer-keys";
+import { pasteIntoComposer } from "@/lib/composer-paste";
+import { builtinCommandFocusEffect, queueDraft, runLockedBuiltinCommand, sendDraft } from "@/lib/composer-send";
 import { useTokenMenu } from "@/hooks/useTokenMenu";
 import {
   argumentCompletionSnapshotKey,
@@ -64,12 +65,10 @@ import {
   getArgumentCompletionTarget,
   replaceArgumentCompletion,
 } from "@/lib/composer-argument-completion";
-import { replaceTextareaRange, replaceLinksWithMarkdown, autoGrowTextarea, scrollTextareaCaretIntoView } from "@/lib/composer-textarea";
+import { replaceTextareaRange, autoGrowTextarea, scrollTextareaCaretIntoView } from "@/lib/composer-textarea";
 import {
   SlashCommandPaletteItem,
   BUILTIN_SLASH_COMMANDS,
-  canRunBuiltinSlashCommandWhileStreaming,
-  offersBuiltinSlashCommandWhileStreaming,
   SLASH_SOURCE_GROUP_LABEL_KEYS,
   getSlashDescription,
   filterSlashCommands,
@@ -77,6 +76,7 @@ import {
   buildSlashCommandLayout,
 } from "@/lib/composer-slash-commands";
 import {
+  attachPickedFiles,
   readImageFile,
   imageToDraftImage,
   draftImagesToAttachedImages,
@@ -215,10 +215,6 @@ export const RUN_END_CLICK_GUARD_MS = 600;
  */
 export function isRunEndStrayClick(detail: number, msSinceRunEnd: number): boolean {
   return detail > 0 && msSinceRunEnd < RUN_END_CLICK_GUARD_MS;
-}
-
-export function canClearBuiltinCommandInput(message: string, imageCount: number, submittedMessage: string): boolean {
-  return imageCount === 0 && message.trim() === submittedMessage;
 }
 
 /**
@@ -837,11 +833,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [compact]);
 
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    // Clearing the value lets the same file be picked again.
-    e.target.value = "";
-    if (onAttachFiles) onAttachFiles(files);
-    else processImageFiles(files);
+    attachPickedFiles(e.target, onAttachFiles, processImageFiles);
   }, [onAttachFiles, processImageFiles]);
 
   const removeImage = useCallback((index: number) => {
@@ -1000,59 +992,32 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     };
   }, []);
 
-  useLayoutEffect(() => {
-    if (builtinCommandPending) {
-      const cancelRestore = (event: PointerEvent) => {
-        if (event.target !== builtinCommandFocusRef.current) builtinCommandFocusRef.current = null;
-      };
-      document.addEventListener("pointerdown", cancelRestore, true);
-      return () => document.removeEventListener("pointerdown", cancelRestore, true);
-    }
-    const textarea = builtinCommandFocusRef.current;
-    builtinCommandFocusRef.current = null;
-    // Disabling the fieldset blurs its editor. Wait for the enabling commit,
-    // and leave focus alone if the command or the user moved it elsewhere.
-    if (textarea?.isConnected && document.activeElement === document.body
-      && !document.querySelector('[aria-modal="true"]')) {
-      textarea.focus({ preventScroll: true });
-    }
-  }, [builtinCommandPending]);
+  useLayoutEffect(() => builtinCommandFocusEffect(builtinCommandPending, builtinCommandFocusRef), [builtinCommandPending]);
 
-  const runBuiltinCommand = useCallback(async (msg: string): Promise<boolean> => {
-    if (attachedImages.length || !msg.startsWith("/") || !onBuiltinCommand) return false;
-    if (builtinCommandPendingRef.current) return true;
-    builtinCommandFocusRef.current = document.activeElement === textareaRef.current ? textareaRef.current : null;
-    builtinCommandPendingRef.current = true;
-    setBuiltinCommandPending(true);
-    // The command stays in the composer while it runs, but it was already
-    // issued: a reload meanwhile must not bring it back to be run again.
-    const releaseStoredDraft = draftKeyRef.current ? holdStoredDraft(draftKeyRef.current) : null;
-    try {
-      const result = await onBuiltinCommand(msg);
-      if (!result.handled) return false;
-      if (!result.error && canClearBuiltinCommandInput(valueRef.current, attachedImagesRef.current.length, msg)) clearInput();
-      return true;
-    } finally {
-      releaseStoredDraft?.();
-      builtinCommandPendingRef.current = false;
-      setBuiltinCommandPending(false);
-    }
-  }, [attachedImages.length, clearInput, onBuiltinCommand]);
+  const runBuiltinCommand = useCallback((msg: string): Promise<boolean> => runLockedBuiltinCommand(msg, {
+    attachedImageCount: attachedImages.length,
+    onBuiltinCommand,
+    builtinCommandPendingRef,
+    setBuiltinCommandPending,
+    builtinCommandFocusRef,
+    textareaRef,
+    draftKeyRef,
+    valueRef,
+    attachedImagesRef,
+    clearInput,
+    holdStoredDraft,
+  }), [attachedImages.length, clearInput, onBuiltinCommand]);
 
-  const handleSend = useCallback(async () => {
-    const msg = value.trim();
-    const references = attachedReferencesRef.current;
-    if (!msg && !attachedImages.length && !references.length) return;
-    onAudioUnlock?.();
-    const builtinAllowed = !isStreaming || offersBuiltinSlashCommandWhileStreaming(msg);
-    if (builtinAllowed && await runBuiltinCommand(msg)) return;
-    // A `!` command runs beside the run, as in pi's TUI; anything else queues.
-    if (isStreaming && !(msg.startsWith("!") && !attachedImages.length)) return;
-    clearInput();
-    // The chips become `[title](#session:id)` tokens at the end of the message,
-    // the one form the server expands (lib/session-reference.ts).
-    onSend(withSessionReferences(msg, references), attachedImages.length ? attachedImages : undefined);
-  }, [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+  const handleSend = useCallback(() => sendDraft({
+    value,
+    attachedImages,
+    attachedReferencesRef,
+    onAudioUnlock,
+    isStreaming,
+    runBuiltinCommand,
+    clearInput,
+    onSend,
+  }), [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const slashQuery = !compact && value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
@@ -1448,46 +1413,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     onSideChat(withSessionReferences(text, attachedReferencesRef.current));
   }, [value, attachedImages, onSideChat, clearInput]);
 
-  const sendQueued = useCallback((mode: "steer" | "followup") => {
-    const text = value.trim();
-    // A steer or follow-up carries the chips too: clearInput() drops them.
-    const msg = withSessionReferences(text, attachedReferencesRef.current);
-    if (!msg && !attachedImages.length) return;
-    if (text.startsWith("!") && !attachedImages.length) {
-      // A shell command is never steered into the run as text.
-      void handleSend();
-      return;
-    }
-    onAudioUnlock?.();
-    const images = attachedImages.length ? attachedImages : undefined;
-    const queue = () => {
-      const streamingBehavior = mode === "steer" ? "steer" : "followUp";
-      if (msg.startsWith("/") && onPromptWithStreamingBehavior) {
-        clearInput();
-        onPromptWithStreamingBehavior(msg, streamingBehavior, images);
-        return;
-      }
-      clearInput();
-      if (mode === "steer" && onSteer) {
-        onSteer(msg, images);
-      } else if (mode === "followup" && onFollowUp) {
-        onFollowUp(msg, images);
-      }
-    };
-    if (!attachedImages.length && onBuiltinCommand && canRunBuiltinSlashCommandWhileStreaming(msg)) {
-      void runBuiltinCommand(msg);
-      return;
-    }
-    if (!attachedImages.length && onBuiltinCommand && isBareMcpCommand(msg)) {
-      // Settings › MCP opens when pi's built-in MCP extension owns /mcp; another
-      // extension's /mcp is queued as before. The composer is disabled meanwhile.
-      void runBuiltinCommand(msg).then((handled) => {
-        if (!handled) queue();
-      }, () => queue());
-      return;
-    }
-    queue();
-  }, [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+  const sendQueued = useCallback((mode: "steer" | "followup") => queueDraft(mode, {
+    value,
+    attachedImages,
+    attachedReferencesRef,
+    onAudioUnlock,
+    runBuiltinCommand,
+    clearInput,
+    handleSend,
+    onBuiltinCommand,
+    onPromptWithStreamingBehavior,
+    onSteer,
+    onFollowUp,
+  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1665,65 +1603,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     autoGrowTextarea(ta);
   }, []);
 
-  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const imageItems = items.filter((item) => item.type.startsWith("image/"));
-    if (!compact && imageItems.length) {
-      e.preventDefault();
-      const files = imageItems.map((item) => item.getAsFile()).filter((f): f is File => f !== null);
-      processImageFiles(files);
-      return;
-    }
-
-    const html = e.clipboardData.getData("text/html");
-    const text = e.clipboardData.getData("text/plain");
-    if (text) {
-      // A dictation tool that pastes and then restores the clipboard can write
-      // it during this event; Chrome then drops its own insertion (#1513). When
-      // no input followed the paste, insert the text the event delivered.
-      const ta = e.currentTarget;
-      const native = e.nativeEvent;
-      const start = ta.selectionStart;
-      const end = ta.selectionEnd;
-      const paste = {};
-      pendingPasteRef.current = paste;
-      setTimeout(() => {
-        if (pendingPasteRef.current !== paste) return;
-        pendingPasteRef.current = null;
-        if (!native.defaultPrevented && ta.isConnected) replaceTextareaRange(ta, start, end, text);
-      }, 0);
-    }
-    if (!html || !text) return;
-    const document = new DOMParser().parseFromString(html, "text/html");
-    const links = Array.from(document.querySelectorAll("a[href]"), (link) => {
-      const label = link.textContent ?? "";
-      const range = document.createRange();
-      range.setStart(document.body, 0);
-      range.setEndBefore(link);
-      return {
-        label,
-        href: link.getAttribute("href")?.trim() ?? "",
-        occurrence: label ? range.toString().split(label).length - 1 : 0,
-      };
-    });
-    const markdown = replaceLinksWithMarkdown(text, links);
-    if (markdown === null) return;
-
-    const ta = e.currentTarget;
-    const start = ta.selectionStart;
-    const nextValue = ta.value.slice(0, start) + markdown + ta.value.slice(ta.selectionEnd);
-    e.preventDefault();
-    valueRef.current = nextValue;
-    setValue(nextValue);
-    setHistoryMenuOpen(false);
-    updateAtQuery(nextValue, start + markdown.length);
-    updateHashQuery(nextValue, start + markdown.length);
-    requestAnimationFrame(() => {
-      ta.focus();
-      ta.setSelectionRange(start + markdown.length, start + markdown.length);
-      scrollTextareaCaretIntoView(ta);
-    });
-  }, [compact, processImageFiles, updateAtQuery, updateHashQuery]);
+  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => pasteIntoComposer(e, {
+    compact,
+    processImageFiles,
+    pendingPasteRef,
+    valueRef,
+    setValue,
+    setHistoryMenuOpen,
+    updateAtQuery,
+    updateHashQuery,
+  }), [compact, processImageFiles, updateAtQuery, updateHashQuery]);
 
   useEffect(() => {
     if (slashQuery === null) {

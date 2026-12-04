@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
-import ts from "typescript";
-import vm from "node:vm";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
 const React = await jiti.import("react");
@@ -114,25 +112,24 @@ test("subagents fold into their main session row, which carries their running, u
 });
 
 test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {
-  const code = ts.transpileModule(`(${callbackBody("performDelete").replace(/^const performDelete = /, "").replace(/;\s*$/, "")})`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
+  const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
+  const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
+  const ids = ["main", "side", "worker", "other"];
   for (const ok of [true, false]) {
-    const cleared = [];
+    for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
     const deleted = [];
-    const performDelete = vm.runInNewContext(code, {
-      useCallback: (callback) => callback,
-      encodeURIComponent,
-      fetch: async () => ({ ok }),
-      clearDraft: (id) => cleared.push(id),
-      onSessionDeleted: (id) => deleted.push(id),
-      setConfirmDeleteRootId() {},
-      loadSessions: async () => {},
-    });
-    await performDelete({ root: session("main"), subagents: [session("side"), session("worker")] });
+    await deleteSessionFamily(
+      { root: session("main"), subagents: [session("side"), session("worker")] },
+      async () => ({ ok }),
+      (id) => deleted.push(id),
+    );
+    const cleared = ids.filter((id) => getDraft(id) === null);
+    ids.forEach(clearDraft);
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
     assert.deepEqual(deleted, ["main"]);
   }
+  // The row's Delete goes through it.
+  assert.match(callbackBody("performDelete"), /await deleteSessionFamily\(family, fetch, onSessionDeleted\);/);
   // A project's Delete all sessions clears what the server says it deleted.
   assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);
 });
@@ -460,18 +457,9 @@ test("the running poll keeps the same Set while the running ids stay the same", 
 });
 
 test("a read or a mark in another tab reaches this one: the storage handler adopts that tab's write", async () => {
-  const { parseUnreadMarks, sameMarksOr } = await jiti.import("@/lib/unread-markers.ts");
-  const handler = between("const onStorage = (event: StorageEvent) => {", '\n    window.addEventListener("storage", onStorage);');
-  const code = ts.transpileModule(handler, {
-    compilerOptions: { target: ts.ScriptTarget.ES2020 },
-  }).outputText;
+  const { applyUnreadMarksStorageEvent } = await jiti.import("@/lib/unread-markers.ts");
   const updaters = [];
-  const onStorage = vm.runInNewContext(`${code}\nonStorage`, {
-    UNREAD_SESSIONS_STORAGE_KEY: "pi-web:unread-session-ids",
-    parseUnreadMarks,
-    sameMarksOr,
-    setUnreadMarks: (updater) => updaters.push(updater),
-  });
+  const onStorage = (event) => applyUnreadMarksStorageEvent(event, (updater) => updaters.push(updater));
   const marks = (entries) => new Map(entries);
 
   // Another key's write never touches the unread markers.

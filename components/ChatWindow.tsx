@@ -37,17 +37,8 @@ import {
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
-import {
-  collectDroppedItems,
-  dropMentionText,
-  MAX_UPLOAD_TOTAL_BYTES,
-  splitDroppedItems,
-  summarizeNames,
-  uploadFiles,
-  uploadTotalBytes,
-  type DroppedItem,
-} from "@/lib/file-upload-client";
-import { formatImageBytes } from "@/lib/model-image-limits";
+import type { DroppedItem } from "@/lib/file-upload-client";
+import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
@@ -85,10 +76,12 @@ import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll
 import { claimDoneChime, DONE_CHIME_SAME_EVENT_MS } from "@/lib/done-chime";
 import {
   captureScrollDistance,
-  getNextVisibleCount,
+  forgetRequestedCursor,
   getPromptAnchorSpacerHeight,
   getVisibleRenderWindow,
   isScrollAtTail,
+  loadOlderHistoryPage,
+  onHistorySentinel,
   restoreScrollTop,
   VISIBLE_PAGE_SIZE,
 } from "@/lib/chat-lazy-load";
@@ -534,19 +527,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const searchHistoryRef = useRef({ entryIds, historyCursor, hasEarlierMessages });
   searchHistoryRef.current = { entryIds, historyCursor, hasEarlierMessages };
   // The cursor of the older page asked for last, kept until the next cursor
-  // renders: the page lands, and loadingOlderRef clears, a moment before that
-  // render, and an observer report in between still holds this cursor.
+  // renders (loadOlderHistoryPage() in lib/chat-lazy-load.ts).
   const requestedCursorRef = useRef<string | null>(null);
-  const loadOlderPage = useCallback(async (sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => {
-    requestedCursorRef.current = before;
-    const context = await loadContext(sid, activeLeafId, before, options);
-    // Nothing landed, so the same page may be asked for again.
-    if (!context && requestedCursorRef.current === before) requestedCursorRef.current = null;
-    return context;
-  }, [activeLeafId, loadContext]);
+  const loadOlderPage = useCallback((sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => (
+    loadOlderHistoryPage(requestedCursorRef, before, () => loadContext(sid, activeLeafId, before, options))
+  ), [activeLeafId, loadContext]);
   useEffect(() => {
-    // A reloaded history can come back to a cursor asked for before.
-    if (historyCursor !== requestedCursorRef.current) requestedCursorRef.current = null;
+    forgetRequestedCursor(requestedCursorRef, historyCursor);
   }, [historyCursor]);
 
   useLayoutEffect(() => {
@@ -700,32 +687,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const container = scrollContainerRef.current;
     if (!sentinel || !container) return;
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries[0]?.isIntersecting) return;
-        // Skip while a page is already loading.
-        if (loadingOlderRef.current) return;
-        if (!hasEarlierMessages) {
-          // Everything is loaded, yet the sentinel shows: the messages render as
-          // more rows than the window holds (an answer and its thinking are
-          // two), so widen the window. The observer is renewed with it, in case
-          // the sentinel stays in view.
-          prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-          setVisibleCount((current) => getNextVisibleCount(current));
-          return;
-        }
-        // Fetch the previous page from the server and prepend it (loadContext
-        // handles prepend + scroll anchoring).
-        const oldestId = historyCursor;
-        // Its page already landed; the next cursor has not rendered yet.
-        if (!oldestId || oldestId === requestedCursorRef.current) return;
-        const sid = session?.id ?? sessionIdRef.current;
-        if (!sid) return;
-        loadingOlderRef.current = true;
-        prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
-        void loadOlderPage(sid, oldestId).finally(() => {
-          loadingOlderRef.current = false;
-        });
-      },
+      (entries) => onHistorySentinel(entries, {
+        container,
+        loadingOlderRef,
+        prevScrollDistanceRef,
+        requestedCursorRef,
+        hasEarlierMessages,
+        historyCursor,
+        sessionId: () => session?.id ?? sessionIdRef.current,
+        setVisibleCount,
+        loadOlderPage,
+      }),
       { root: container, threshold: 0 }
     );
     observer.observe(sentinel);
@@ -784,71 +756,24 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     toolbarFeed.set({ contextUsage: contextUsageRef.current });
   }, [ctxKey, toolbarFeed]);
 
-  // Images attach to the prompt. Other files and folders go through the file
-  // explorer's upload into the working directory, never replacing a file
-  // already there, and come back as @mentions (a folder as `@folder/`). The
-  // composer's attach button takes the same path, for phones that cannot drop files.
-  const uploadDroppedItems = useCallback(async (dropped: DroppedItem[]) => {
-    const cwd = session?.cwd ?? newSessionCwd;
-    if (!cwd) {
-      addNotice({ type: "warning", message: t("chat.dropNeedsCwd") });
-      return;
-    }
-    const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
-    try {
-      const { items, empty, failed } = await collectDroppedItems(dropped);
-      if (failed.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(failed.map((item) => `${item.name}: ${item.error}`)) }) });
-      }
-      if (empty.length > 0) addNotice({ type: "warning", message: t("files.folderEmpty", { names: empty.join(", ") }) });
-      if (items.length === 0) return;
-      const total = uploadTotalBytes(items);
-      if (total > MAX_UPLOAD_TOTAL_BYTES) {
-        addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
-        return;
-      }
-      const { status, data } = await uploadFiles(cwd, items, "skip");
-      if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
-      const uploaded = data.uploaded ?? [];
-      const skipped = data.skipped ?? [];
-      const mentions = dropMentionText(items, [...uploaded, ...skipped]);
-      if (mentions) chatInputRef?.current?.insertText(mentions);
-      if (uploaded.length > 0) {
-        addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
-        onFilesUploaded?.();
-      }
-      if (skipped.length > 0) {
-        addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: names(skipped) }) });
-      }
-      const errors = data.errors ?? [];
-      if (errors.length > 0) {
-        addNotice({ type: "error", message: t("chat.dropFailed", { message: names(errors.map((failure) => `${failure.name}: ${failure.error}`)) }) });
-      }
-    } catch (uploadError) {
-      addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });
-    }
-  }, [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
+  // Images attach to the prompt; other files and folders are uploaded into the
+  // working directory and mentioned (lib/chat-drop.ts). The composer's attach
+  // button takes the same path, for phones that cannot drop files.
+  const dropTarget = useMemo<ChatDropTarget>(() => ({
+    cwd: session?.cwd ?? newSessionCwd,
+    composerRef: chatInputRef,
+    addNotice,
+    t,
+    onFilesUploaded,
+  }), [addNotice, chatInputRef, newSessionCwd, onFilesUploaded, session?.cwd, t]);
 
   const onDrop = useCallback((items: DroppedItem[], session?: SessionReferenceTarget, mention?: string) => {
-    // A dragged session row quotes it: it joins the composer as a chip and its
-    // token is written when the message is sent (#1716).
-    if (session) {
-      chatInputRef?.current?.addSessionReference(session);
-      return;
-    }
-    // A dragged explorer row: its @ mention, as the row's Mention button inserts it.
-    if (mention) {
-      chatInputRef?.current?.insertText(mention);
-      return;
-    }
-    const { images, uploads } = splitDroppedItems(items);
-    if (images.length > 0) chatInputRef?.current?.addImages(images);
-    if (uploads.length > 0) void uploadDroppedItems(uploads);
-  }, [chatInputRef, uploadDroppedItems]);
+    dropIntoChat(items, dropTarget, session, mention);
+  }, [dropTarget]);
 
   const onAttachFiles = useCallback((files: File[]) => {
-    onDrop(files.map((file) => ({ kind: "file", file })));
-  }, [onDrop]);
+    attachFilesToChat(files, dropTarget);
+  }, [dropTarget]);
 
   const { isDragOver, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } = useDragDrop(onDrop);
 
