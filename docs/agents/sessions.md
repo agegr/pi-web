@@ -63,6 +63,10 @@ Switching to the branch already shown sends nothing: since pi 1.8, `navigateTree
   - A message's "New session" copies the branch up to that message, not with it, so the new session's composer starts with the message (`setDraft()` under the new id before the switch; `forkFromMessage` in ChatWindow, the text and images as "Edit from here" restores them), as pi's `/fork` leaves the selected message in the editor: send it again or change it first.
 - **In-session branch** ("Edit from here" / BranchNavigator): `navigate_tree` within one file; entries share a `parentId`. Switching calls `/api/sessions/[id]/context?leafId=`.
 
+## Raw entries and display messages (`lib/types.ts`, `lib/normalize.ts`)
+
+Session entries are pi's own types, re-exported from the SDK by `lib/types.ts`: what `SessionManager.getEntries()` returns needs no cast, and a field pi renames breaks the build instead of reading `undefined`. The message and content types in `lib/types.ts` are the display shape the page renders. `normalizeToolCalls()` is where a raw message becomes one: pi's tool call (`id`, `name`, `arguments`) becomes `toolCallId`, `toolName`, `input`. Images keep pi's inline `{ data, mimeType }` or carry a `source` pi-web built (a deferred tool-result image's URL, the page's own copy of a prompt); `imageSrc()` and `inlineImageData()` (`lib/image-content.ts`) read either. A reader of entries takes `readonly SessionEntry[]`, as `getEntries()` returns them.
+
 ## Session files can be fully rewritten
 `parentSession` in the header is **display metadata only**, so rewriting the whole file (atomically, `writeSessionFileAtomicSync()`) is safe (pi does it in migrations); cascade-reparenting children on delete relies on this.
 

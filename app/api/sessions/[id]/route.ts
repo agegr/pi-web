@@ -15,7 +15,6 @@ import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { computeSessionStats } from "@/lib/session-stats";
 import { startServerPerf } from "@/lib/perf";
 import { computeSessionRevision } from "@/lib/session-revision";
-import type { SessionEntry } from "@/lib/types";
 import { readSubagentRun, readSubagentSessionResources } from "@/lib/subagents";
 import { readSideRelation, sideOwnEntries } from "@/lib/side-session";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
@@ -66,24 +65,24 @@ export async function GET(
     const tail = Number.isFinite(rawTail) && rawTail > 0 ? Math.min(rawTail, 1000) : 50;
     // pi's notices.* (#1265): cache, cost and provider notices on the messages they follow.
     const transcriptNotices = readSessionTranscriptNotices({
-      entries: entries as unknown as SessionEntry[],
+      entries: entries,
       cwd: sm.getHeader()?.cwd ?? "",
       leafId: leafId,
       models: liveRpc?.inner.modelRuntime,
     });
-    const context = attachTranscriptNotices(buildSessionContext(entries as never, leafId, {
+    const context = attachTranscriptNotices(buildSessionContext(entries, leafId, {
       deferThinking,
       deferToolResultImages,
       tail,
       sessionId: id, // local: lazy URLs for historical tool-result images
     }), transcriptNotices);
     perf?.span("context");
-    const ownEntries = sideOwnEntries(entries) as typeof entries;
+    const ownEntries = sideOwnEntries(entries);
     const totalActiveMs = computeSessionTotalActiveMs(ownEntries);
     // Cumulative usage over ALL entries, including history compacted away —
     // the same aggregation the SDK's getSessionStats() uses. Lets the client
     // keep monotonic token/cost counters across compaction and page reloads.
-    const stats = computeSessionStats(ownEntries as unknown as SessionEntry[]);
+    const stats = computeSessionStats(ownEntries);
     perf?.span("stats");
     // Opaque freshness token for the session view cache. Derived from the
     // disk fingerprint and the actual read source; null tells the client the
@@ -108,11 +107,11 @@ export async function GET(
       ? await resolveSessionIdByPath(header.parentSession)
       : undefined;
     const subagent = header
-      ? readSubagentRun(entries as never, header.id, filePath)
+      ? readSubagentRun(entries, header.id, filePath)
       : null;
-    const side = !subagent && header ? readSideRelation(entries as never) : null;
-    const toolNames = readSubagentSessionResources(entries as never)?.tools
-      ?? readSessionToolSelection(entries as never);
+    const side = !subagent && header ? readSideRelation(entries) : null;
+    const toolNames = readSubagentSessionResources(entries)?.tools
+      ?? readSessionToolSelection(entries);
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,

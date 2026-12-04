@@ -32,7 +32,7 @@ import { getProjectTrustStatus } from "./project-trust";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
-import type { ExtensionUiRequest, ExtensionUiResponse, SessionEntry, SessionMessageEntry } from "./types";
+import type { ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
 import { hasSideMetadata } from "./side-session";
@@ -749,7 +749,7 @@ export class AgentSessionWrapper {
   private announceUserMessageEntry(message: unknown): void {
     if (this.listeners.size === 0 || (message as { role?: unknown } | undefined)?.role !== "user") return;
     queueMicrotask(() => {
-      const branch = this.inner.sessionManager.getBranch() as unknown as SessionEntry[];
+      const branch = this.inner.sessionManager.getBranch();
       for (let i = branch.length - 1; i >= 0; i--) {
         const entry = branch[i];
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
@@ -776,10 +776,10 @@ export class AgentSessionWrapper {
       const settings = readNoticeSettings(manager.getCwd());
       // The only two kinds a reply carries.
       if (!settings.cacheMisses && !settings.reasoningDrops) return event;
-      const entries = manager.getEntries() as unknown as SessionEntry[];
+      const entries = manager.getEntries();
       const notices = shownNotices(collectLiveAssistantNotices(
         entries,
-        manager.getBranch() as unknown as SessionEntry[],
+        manager.getBranch(),
         message,
         withSessionPrices(entries, this.inner.modelRuntime),
       ), settings);
@@ -1193,7 +1193,7 @@ export class AgentSessionWrapper {
     const result = await this.inner.navigateTree(targetId, options);
     if (result.cancelled || this.chatOnly) return { cancelled: result.cancelled };
 
-    const entries = this.inner.sessionManager.getEntries() as unknown as SessionEntry[];
+    const entries = this.inner.sessionManager.getEntries();
     if (!readSubagentSessionResources(entries)) {
       const activeAfter = this.inner.getActiveToolNames();
       const isToolChanged = activeBefore.length !== activeAfter.length
@@ -1220,7 +1220,7 @@ export class AgentSessionWrapper {
     const model = this.inner.model;
     if (!model) return;
     const manager = this.inner.sessionManager;
-    const recorded = getLatestModelChange(manager.getBranch() as unknown as SessionEntry[]);
+    const recorded = getLatestModelChange(manager.getBranch());
     if (!recorded || (recorded.provider === model.provider && recorded.modelId === model.id)) return;
     manager.appendModelChange(model.provider, model.id);
   }
@@ -1236,7 +1236,7 @@ export class AgentSessionWrapper {
 
   /** A copy of a side chat would be read as one, or show its parent's history as a new session. */
   private refuseForkOfSideChat(): void {
-    if (hasSideMetadata(this.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
+    if (hasSideMetadata(this.inner.sessionManager.getEntries())) {
       throw refusal("A side chat cannot be forked", 409);
     }
   }

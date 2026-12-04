@@ -37,7 +37,7 @@ interface QuotedMessage {
 }
 
 /** The ancestor chain from `leafId` back to the session header, newest first. */
-function newestChain(entries: SessionEntry[], leafId: string | null): SessionEntry[] {
+function newestChain(entries: readonly SessionEntry[], leafId: string | null): SessionEntry[] {
   const byId = new Map<string, SessionEntry>();
   for (const entry of entries) byId.set(entry.id, entry);
   const chain: SessionEntry[] = [];
@@ -141,7 +141,7 @@ function cutToFit(rendered: string[], indexes: number[], room: number): void {
 }
 
 export function sessionToMarkdown(
-  entries: SessionEntry[],
+  entries: readonly SessionEntry[],
   leafId: string | null,
   options: { maxMessages?: number; maxChars?: number } = {},
 ): SessionMarkdownResult {

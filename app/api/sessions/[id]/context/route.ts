@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { resolveSessionPath, openSessionManager, buildSessionContext } from "@/lib/session-reader";
 import { getLiveRpcSession } from "@/lib/rpc-manager";
 import { attachTranscriptNotices, readSessionTranscriptNotices } from "@/lib/transcript-notices-server";
-import type { SessionEntry } from "@/lib/types";
 
 export async function GET(
   req: Request,
@@ -34,12 +33,12 @@ export async function GET(
     // Without a leaf, pi's own, as the full read walks from: the reply names it.
     const branchLeafId = leafId ?? sm.getLeafId();
     const transcriptNotices = readSessionTranscriptNotices({
-      entries: entries as unknown as SessionEntry[],
+      entries: entries,
       cwd: sm.getHeader()?.cwd ?? "",
       leafId: branchLeafId,
       models: liveRpc?.inner.modelRuntime,
     });
-    const context = attachTranscriptNotices(buildSessionContext(entries as never, before ?? branchLeafId, {
+    const context = attachTranscriptNotices(buildSessionContext(entries, before ?? branchLeafId, {
       deferThinking,
       deferToolResultImages,
       tail,
