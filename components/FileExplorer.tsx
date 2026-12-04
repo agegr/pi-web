@@ -283,11 +283,11 @@ const GIT_STATUS_KEYS: Record<GitFileStatusKind, MessageKey> = {
 
 const GIT_STATUS_COLORS: Record<GitFileStatusKind, string> = {
   modified: "#d6a84b",
-  added: "#4ade80",
-  deleted: "#f87171",
+  added: "var(--success)",
+  deleted: "var(--danger)",
   renamed: "#60a5fa",
-  untracked: "#4ade80",
-  conflict: "#f87171",
+  untracked: "var(--success)",
+  conflict: "var(--danger)",
 };
 
 function GitStatusBadge({ status, t }: { status: GitFileStatus; t: Translate }) {

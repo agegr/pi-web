@@ -12,7 +12,7 @@ import {
 import type { Translate } from "@/lib/i18n/types";
 
 // pi's TUI draws these lines in its warning color, cache warming dim (#1265).
-export const TRANSCRIPT_NOTICE_WARNING_COLOR = "#d97706";
+export const TRANSCRIPT_NOTICE_WARNING_COLOR = "var(--warning)";
 
 function costSuffix(t: Translate, cost: number): string {
   const formatted = formatNoticeCost(cost);

@@ -1036,9 +1036,9 @@ function ModelDetail({
     ? catalogState.message
     : catalogResultSummary;
   const catalogStatusColor = catalogState.phase === "error"
-    ? "#ef4444"
+    ? "var(--danger)"
     : catalogState.phase === "success" && catalogState.recommendation.price.status === "unreliable"
-      ? "#d97706"
+      ? "var(--warning)"
       : "var(--text-dim)";
   const costFields = [
     { key: "input", label: t("models.costInput") },
@@ -1520,7 +1520,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
         <ConfigDetailActions>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.loggedIn ? "#4ade80" : "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: provider.loggedIn ? "#4ade80" : "var(--text-dim)" }}>
+            <span style={{ fontSize: 11, color: provider.loggedIn ? "var(--success)" : "var(--text-dim)" }}>
                {provider.loggedIn ? t("i18n.connected") : t("i18n.notConnected")}
             </span>
           </div>
@@ -1659,7 +1659,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   const { t } = useI18n();
   const canSave = Boolean(llama ? serverUrl.trim() : apiKey.trim());
   const hasStoredKey = provider.configured || Boolean(provider.unresolved);
-  const statusColor = provider.configured ? "#4ade80" : provider.unresolved ? "#f87171" : undefined;
+  const statusColor = provider.configured ? "var(--success)" : provider.unresolved ? "var(--danger)" : undefined;
 
   async function handleSave() {
     if (!canSave || saving) return;
