@@ -674,13 +674,15 @@ export function AppShell() {
     })),
   ], panelTabOrder);
   // A closed tab leaves the saved order, so reopening it appends it like any new tab.
-  const panelTabIds = panelTabs.map((tab) => tab.id).join("\n");
+  // A key that changes only with the ids, in JSON: a file tab's id holds its path, and a
+  // path may hold any character a separator could be.
+  const panelTabIdsKey = JSON.stringify(panelTabs.map((tab) => tab.id));
   // The strip's tabs in the order it shows them: a closed shown tab gives way to the last one left.
-  const panelStripIds = useMemo(() => (panelTabIds ? panelTabIds.split("\n") : []), [panelTabIds]);
+  const panelStripIds = useMemo(() => JSON.parse(panelTabIdsKey) as string[], [panelTabIdsKey]);
   useEffect(() => {
-    const open = new Set(panelTabIds.split("\n"));
+    const open = new Set(panelStripIds);
     setPanelTabOrder((order) => order.every((id) => open.has(id)) ? order : order.filter((id) => open.has(id)));
-  }, [panelTabIds]);
+  }, [panelStripIds]);
 
   useEffect(() => {
     try {
