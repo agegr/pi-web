@@ -38,6 +38,7 @@ import {
   endFileDraft,
   getFileDraft,
   getFileDraftRevision,
+  fileDraftAfterSave,
   isFileDraftDirty,
   markFileDraftConflict,
   rebaseFileDraft,
@@ -1384,22 +1385,28 @@ function TextFileViewer({
     setSaveError(null);
     try {
       const result = await saveTextFile(filePath, text, base);
-      // The answer belongs to the draft it was sent from. Cancelled and
-      // started again meanwhile, the path has a new draft it must not touch.
-      const sent = getFileDraftRevision(filePath, revision);
+      // The answer belongs to the draft it was sent from, found by its revision:
+      // cancelled and started again meanwhile, the path has a new draft it must
+      // not touch; renamed meanwhile, the draft (and its tab, in another viewer)
+      // is at the new path, and the answer still settles it there.
       if (!result.ok) {
-        if (result.conflict) markFileDraftConflict(filePath, revision);
-        else if (sent) setSaveError(result.error);
+        if (result.conflict) markFileDraftConflict(revision);
+        else if (getFileDraftRevision(filePath, revision)) setSaveError(result.error);
         return;
       }
-      // Typing during the save goes on from the saved text.
-      const typedSince = sent !== undefined && sent.text !== text;
-      if (sent && !typedSince) finishEditing();
+      const after = fileDraftAfterSave(revision, text);
+      const moved = after.kind !== "gone" && after.filePath !== filePath;
+      if (after.kind === "done") {
+        if (moved) endFileDraft(after.filePath);
+        else finishEditing();
+      }
       // The view shows the saved file even without a watch; the watch's own
-      // change event reads the git diff again, as after an agent's write.
-      await fetchContent(filePath);
-      // Rebased after the read, so the new read and the new base land together.
-      if (typedSince) rebaseFileDraft(filePath, revision, text, result.sha256);
+      // change event reads the git diff again, as after an agent's write. A
+      // renamed file's new viewer read it itself.
+      if (!moved) await fetchContent(filePath);
+      // Typing during the save goes on from the saved text. Rebased after the
+      // read, so the new read and the new base land together.
+      if (after.kind === "typed") rebaseFileDraft(revision, text, result.sha256);
     } finally {
       savingRef.current = false;
       setSaving(false);
