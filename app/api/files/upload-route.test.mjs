@@ -239,3 +239,23 @@ test("a name taken after the check fails as already existing, without the server
   assert.doesNotMatch(JSON.stringify(body), new RegExp(directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.equal(fs.readFileSync(path.join(directory, "data", "late.txt"), "utf8"), "theirs");
 });
+
+test("on a case-insensitive disk, overwriting never lets one file of the upload replace another", async (t) => {
+  const { directory } = fixture();
+  if (!fs.existsSync(path.join(directory, "IMPORTANT.txt"))) {
+    t.skip("case-sensitive disk: important.txt and IMPORTANT.txt are two files");
+    return;
+  }
+  const encoded = encodeFilePathForApi(directory);
+  const form = new FormData();
+  form.append("files", new File(["first"], "important.txt"));
+  form.append("files", new File(["second"], "IMPORTANT.txt"));
+  const response = await POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload&conflict=overwrite`, {
+    method: "POST", headers: { host: "localhost" }, body: form,
+  }), { params: Promise.resolve({ path: encoded.split("/").map(decodeURIComponent) }) });
+  assert.equal(response.status, 207);
+  assert.deepEqual(await response.json(), {
+    uploaded: ["important.txt"], skipped: [], errors: [{ name: "IMPORTANT.txt", error: "Already exists" }],
+  });
+  assert.equal(fs.readFileSync(path.join(directory, "important.txt"), "utf8"), "first");
+});

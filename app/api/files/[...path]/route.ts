@@ -257,6 +257,18 @@ export async function POST(
     const uploaded: string[] = [];
     const skipped: string[] = [];
     const errors: Array<{ name: string; error: string }> = [];
+    // Files this upload wrote, by device and inode: on a case-insensitive disk
+    // `a.txt` and `A.txt` are one file, and the second never replaces the first.
+    const written = new Set<string>();
+    // A name gone since the check has no key: it is written again, as before.
+    const fileKey = (target: string): string | undefined => {
+      try {
+        const stat = fs.lstatSync(target);
+        return `${stat.dev}:${stat.ino}`;
+      } catch {
+        return undefined;
+      }
+    };
 
     for (const [index, file] of files.entries()) {
       const uploadPath = uploadPaths[index];
@@ -283,10 +295,16 @@ export async function POST(
         // stream and request this process serves until the disk catches up.
         // `wx` refuses whatever appeared there since, a link included.
         if (conflictSet.has(uploadPath)) {
+          const key = fileKey(destination);
+          if (key && written.has(key)) {
+            throw Object.assign(new Error("Already exists"), { code: "EEXIST" });
+          }
           await replaceFileContents(destination, bytes);
         } else {
           await fs.promises.writeFile(destination, bytes, { flag: "wx" });
         }
+        const key = fileKey(destination);
+        if (key) written.add(key);
         uploaded.push(uploadPath);
       } catch (error) {
         // Something took the name since the check, or another file of this
