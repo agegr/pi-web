@@ -9,6 +9,16 @@ import { errorMessage } from "./errors";
 // SettingsManager has no setter for (`defaultTools`). The lock is the one
 // SettingsManager takes on the same path, so neither overwrites the other.
 
+// pi's SettingsManager and these helpers hold the lock for a read or a write
+// of one small file, milliseconds. `retries: 10` alone takes `retry`'s default
+// backoff of 1 s, 2 s, 4 s, …, so Settings' parallel reads of this file queued
+// for up to 7 s each. pi itself retries every 20 ms; this backoff starts there
+// and still waits a few seconds in all for a holder that is slow.
+const LOCK_OPTIONS = {
+  realpath: false,
+  retries: { retries: 10, factor: 2, minTimeout: 20, maxTimeout: 500 },
+};
+
 export function getGlobalSettingsPath(agentDir = getAgentDir()): string {
   return join(agentDir, "settings.json");
 }
@@ -52,7 +62,7 @@ export async function readGlobalSettings<T>(
   read: (settings: Record<string, unknown>) => T,
 ): Promise<T> {
   if (!existsSync(settingsPath)) return read({});
-  const release = await lockfile.lock(settingsPath, { realpath: false, retries: 10 });
+  const release = await lockfile.lock(settingsPath, LOCK_OPTIONS);
   try {
     return read(parseSettings(settingsPath));
   } finally {
@@ -74,7 +84,7 @@ export async function updateGlobalSettings<T>(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  const release = await lockfile.lock(settingsPath, { realpath: false, retries: 10 });
+  const release = await lockfile.lock(settingsPath, LOCK_OPTIONS);
   try {
     const settings = parseSettings(settingsPath);
     const result = update(settings);
