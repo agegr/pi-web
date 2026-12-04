@@ -65,7 +65,7 @@ import {
   getArgumentCompletionTarget,
   replaceArgumentCompletion,
 } from "@/lib/composer-argument-completion";
-import { replaceTextareaRange, autoGrowTextarea, scrollTextareaCaretIntoView } from "@/lib/composer-textarea";
+import { replaceTextareaRange, autoGrowTextarea, scrollTextareaCaretIntoView, COMPOSER_MAX_HEIGHT } from "@/lib/composer-textarea";
 import {
   SlashCommandPaletteItem,
   BUILTIN_SLASH_COMMANDS,
@@ -959,13 +959,22 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (!ta) return;
     let previousWidth = -1;
     const observer = new ResizeObserver(([entry]) => {
-      // Height updates also notify the observer; only remeasure on width changes.
-      if (entry.contentRect.width === previousWidth) return;
+      // Height updates also notify the observer; remeasure on width changes,
+      // and when a lower cap (a shorter viewport, a phone keyboard) clipped
+      // text the last fit had shown without a scrollbar.
+      const clipped = Boolean(ta.value) && ta.style.overflowY === "hidden" && ta.scrollHeight > ta.clientHeight;
+      if (entry.contentRect.width === previousWidth && !clipped) return;
       previousWidth = entry.contentRect.width;
       resizeTextarea();
     });
     observer.observe(ta);
-    return () => observer.disconnect();
+    // The cap follows the viewport's height, so a taller window lets a capped
+    // draft grow again.
+    window.addEventListener("resize", resizeTextarea);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resizeTextarea);
+    };
   }, [resizeTextarea]);
 
   useEffect(() => {
@@ -2505,7 +2514,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               lineHeight: 1.6,
               fontFamily: "inherit",
               minHeight: compact ? 96 : 24,
-              maxHeight: 200,
+              maxHeight: COMPOSER_MAX_HEIGHT,
               overflow: "auto",
             }}
           />

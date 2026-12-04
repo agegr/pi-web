@@ -1107,8 +1107,37 @@ test("grows the composer to its text and hides the scrollbar until the text is t
 
   const tall = fake("lots", 320, 24);
   autoGrowTextarea(tall);
-  assert.equal(tall.style.height, "200px", "the box caps at 200 px");
+  assert.equal(tall.style.height, "200px", "the box caps at 200 px when it cannot resolve its max-height");
   assert.equal(tall.style.overflowY, "auto", "capped text scrolls");
+});
+
+test("the composer's cap is the box's resolved max-height: 30% of a tall viewport, 200 px at least", () => {
+  // As pi's TUI editor grows to 30% of the terminal's rows. A stand-in with no
+  // window (or a max-height that is not a length) falls back to 200 px.
+  const fake = (scrollHeight, maxHeight) => ({
+    value: "a long draft",
+    style: { height: "", overflowY: "" },
+    scrollTop: 0,
+    get scrollHeight() { return scrollHeight; },
+    clientHeight: 24,
+    ownerDocument: maxHeight === undefined ? undefined : { defaultView: { getComputedStyle: () => ({ maxHeight }) } },
+  });
+
+  const tallWindow = fake(800, "294px");
+  autoGrowTextarea(tallWindow);
+  assert.equal(tallWindow.style.height, "294px", "a 981 px viewport lets the box grow to 294 px");
+
+  const shortText = fake(120, "294px");
+  autoGrowTextarea(shortText);
+  assert.equal(shortText.style.height, "120px", "text under the cap still fits its own height");
+
+  const noWindow = fake(800);
+  autoGrowTextarea(noWindow);
+  assert.equal(noWindow.style.height, "200px");
+
+  const unresolved = fake(800, "none");
+  autoGrowTextarea(unresolved);
+  assert.equal(unresolved.style.height, "200px");
 });
 
 test("a capped composer keeps its scroll while it regrows, so a caret at the end stays visible", () => {
