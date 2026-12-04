@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "util";
 import { validateAgentImages } from "./image-attachments";
 import { EXTENSION_REPORTED_CODE } from "./agent-client";
 import { cwdMissingError } from "./missing-cwd";
+import { refusal } from "./errors";
 import { writeUnflushedSession } from "./session-file-write";
 import { invalidateModelsCache } from "./models-cache";
 import { invalidateModelRuntimeWithExtensions } from "./model-runtime";
@@ -154,8 +155,9 @@ const STARTUP_NOTICE_LIMIT = 20;
  * Said instead of "Model not found", or pi's "No API key found" for a session left without a model.
  */
 export function chatOnlyExtensionModelError(provider: string, modelId: string): Error {
-  return new Error(
+  return refusal(
     `${provider}/${modelId} is provided by an extension, and Chat only loads no extensions. Choose another model or tool preset.`,
+    409,
   );
 }
 
@@ -1235,7 +1237,7 @@ export class AgentSessionWrapper {
   /** A copy of a side chat would be read as one, or show its parent's history as a new session. */
   private refuseForkOfSideChat(): void {
     if (hasSideMetadata(this.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("A side chat cannot be forked");
+      throw refusal("A side chat cannot be forked", 409);
     }
   }
 
@@ -1393,7 +1395,7 @@ export class AgentSessionWrapper {
     replacement: "fork" | "clone",
     operation: () => Promise<T>,
   ): Promise<T> {
-    if (this.sessionReplacement) throw new Error("Session is already being copied");
+    if (this.sessionReplacement) throw refusal("Session is already being copied", 409);
     this.sessionReplacement = replacement;
     try {
       return await operation();
@@ -1431,10 +1433,10 @@ export class AgentSessionWrapper {
     const rule = commandRule(type);
     const allowedDuringReplacement = rule.readOnly === true;
     if (this.sessionReplacement && !allowedDuringReplacement) {
-      throw new Error("Session is being copied to a new session");
+      throw refusal("Session is being copied to a new session", 409);
     }
     if (rule.copiesSession && this.activeMutatingCommands > 0) {
-      throw new Error(`Cannot ${type} while another session command is running`);
+      throw refusal(`Cannot ${type} while another session command is running`, 409);
     }
 
     const tracksMutation = !allowedDuringReplacement;
@@ -1455,12 +1457,12 @@ export class AgentSessionWrapper {
       if (rule.waitsForExtensions) await this.waitForExtensionsBound();
       else if (type === "get_state") await this.waitForStateRead();
       if (this.sessionReplacement && !allowedDuringReplacement) {
-        throw new Error("Session is being copied to a new session");
+        throw refusal("Session is being copied to a new session", 409);
       }
 
       if (rule.carriesImages) {
         const imageError = validateAgentImages(command.images);
-        if (imageError) throw new Error(imageError);
+        if (imageError) throw refusal(imageError, 400);
       }
       // A session whose folder was deleted outside pi-web stays readable, but a
       // run there would reach the model only for its tools to fail (and `write`
@@ -1527,7 +1529,7 @@ export class AgentSessionWrapper {
         if (!model) {
           throw this.chatOnly && findDeferredModel(this.inner.modelRuntime as ModelRuntime, provider, modelId)
             ? chatOnlyExtensionModelError(provider, modelId)
-            : new Error(`Model not found: ${provider}/${modelId}`);
+            : refusal(`Model not found: ${provider}/${modelId}`, 400);
         }
         const previous = this.inner.model;
         // Reselecting an unchanged model writes nothing.
@@ -1553,7 +1555,7 @@ export class AgentSessionWrapper {
 
       case "navigate_tree": {
         if (this.shellRunning) {
-          throw new Error("Cannot navigate while a shell command is running");
+          throw refusal("Cannot navigate while a shell command is running", 409);
         }
         // pi's navigateTree() asks `session_before_tree` handlers first: an earlier Stop
         // must not close their dialog before it shows. A Stop while it waits still lets the
@@ -1590,7 +1592,7 @@ export class AgentSessionWrapper {
 
       case "set_session_name": {
         const name = (command.name as string | undefined)?.trim();
-        if (!name) throw new Error("Session name cannot be empty");
+        if (!name) throw refusal("Session name cannot be empty", 400);
         this.inner.setSessionName(name);
         invalidateSessionListCache();
         return null;
@@ -1661,7 +1663,7 @@ export class AgentSessionWrapper {
         const name = command.name;
         const prefix = command.prefix;
         if (typeof name !== "string" || typeof prefix !== "string") {
-          throw new Error("name and prefix must be strings");
+          throw refusal("name and prefix must be strings", 400);
         }
         const registered = this.inner.extensionRunner.getCommand(name);
         const getCompletions = registered?.getArgumentCompletions;
@@ -1748,7 +1750,7 @@ export class AgentSessionWrapper {
       }
 
         default:
-          throw new Error(`Unsupported command: ${type}`);
+          throw refusal(`Unsupported command: ${type}`, 400);
       }
     } finally {
       promptCounted();
@@ -1792,7 +1794,7 @@ export class AgentSessionWrapper {
       // A steer or follow-up joins the run beside a `!` command, as pi's TUI
       // queues it; only a prompt that would start a run waits for the command.
       if (this.shellRunning && !(command.streamingBehavior && this.inner.isStreaming)) {
-        throw new Error("Cannot send a prompt while a shell command is running");
+        throw refusal("Cannot send a prompt while a shell command is running", 409);
       }
       if (this.sideChat) this.nameSideChat(command.message);
       const model = this.inner.model;
@@ -1856,7 +1858,7 @@ export class AgentSessionWrapper {
           .then(() => {
             if (!controller.signal.aborted) return;
             finishPrompt();
-            throw new Error(MCP_WAIT_STOPPED_MESSAGE);
+            throw refusal(MCP_WAIT_STOPPED_MESSAGE, 409);
           });
         const wait = { controller, done: waited.then(() => undefined, () => undefined) };
         this.mcpPromptWait = wait;
@@ -2001,7 +2003,7 @@ export class AgentSessionWrapper {
   /** `fork` (a user message's New session): copies the branch up to that message into a new session. */
   private async runFork(command: Record<string, unknown>): Promise<unknown> {
     if (this.shellRunning) {
-      throw new Error("Cannot fork while a shell command is running");
+      throw refusal("Cannot fork while a shell command is running", 409);
     }
     this.refuseForkOfSideChat();
     const entryId = command.entryId as string;
@@ -2013,7 +2015,7 @@ export class AgentSessionWrapper {
       return { cancelled: true };
     }
     if (this.shellRunning) {
-      throw new Error("Cannot fork while a shell command is running");
+      throw refusal("Cannot fork while a shell command is running", 409);
     }
     // Forking copies finished entries from disk into a new file and never
     // touches this AgentSession, so a running source keeps its run. Only an
@@ -2027,7 +2029,7 @@ export class AgentSessionWrapper {
       if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
 
       const entry = sessionManager.getEntry(entryId);
-      if (!entry) throw new Error("Invalid entry ID for forking");
+      if (!entry) throw refusal("Invalid entry ID for forking", 400);
 
       // Beside the source, as the sidebar's Fork (`lib/session-fork.ts`).
       const sessionDir = dirname(currentSessionFile);
@@ -2042,7 +2044,7 @@ export class AgentSessionWrapper {
         newSessionFile = forkedManager.getSessionFile() as string;
       } else {
         // Fork after some history: copy path up to (but not including) the fork point
-        if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+        if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
         forkedManager = SessionManager.open(currentSessionFile, sessionDir);
         const forkedPath = forkedManager.createBranchedSession(entry.parentId);
         if (!forkedPath) throw new Error("Failed to create forked session");
@@ -2064,7 +2066,7 @@ export class AgentSessionWrapper {
   /** `fork_branch`: copies the branch up to an entry into a new session, leaving this one as it is. */
   private async runForkBranch(command: Record<string, unknown>): Promise<unknown> {
     if (this.shellRunning) {
-      throw new Error("Cannot fork while a shell command is running");
+      throw refusal("Cannot fork while a shell command is running", 409);
     }
     this.refuseForkOfSideChat();
     const entryId = command.entryId as string;
@@ -2072,8 +2074,8 @@ export class AgentSessionWrapper {
     const currentSessionFile = this.inner.sessionFile;
     if (!sessionManager.isPersisted()) return { cancelled: true };
     if (!currentSessionFile) throw new Error("Persisted session is missing a session file");
-    if (!sessionManager.getEntry(entryId)) throw new Error("Invalid entry ID for forking");
-    if (!existsSync(currentSessionFile)) throw new Error(UNSAVED_SESSION_FORK_ERROR);
+    if (!sessionManager.getEntry(entryId)) throw refusal("Invalid entry ID for forking", 400);
+    if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
 
     const sessionDir = dirname(currentSessionFile);
     const sourceManager = SessionManager.open(currentSessionFile, sessionDir);
@@ -2089,7 +2091,7 @@ export class AgentSessionWrapper {
   /** `clone` (`/clone`): copies the current branch into a new session and leaves this one. */
   private async runClone(command: Record<string, unknown>): Promise<unknown> {
     if (this.isSessionRunningForReplacement()) {
-      throw new Error("Cannot clone while the session is running");
+      throw refusal("Cannot clone while the session is running", 409);
     }
     this.refuseForkOfSideChat();
     const sessionManager = this.inner.sessionManager;
@@ -2107,7 +2109,7 @@ export class AgentSessionWrapper {
     // from the one above, which it reports as an empty or unsaved session.
     if (await this.forkCancelledByExtension(leafId, "at")) return { cancelled: true, byExtension: true };
     if (this.isSessionRunningForReplacement()) {
-      throw new Error("Cannot clone while the session is running");
+      throw refusal("Cannot clone while the session is running", 409);
     }
 
     return this.withSessionReplacement("clone", async () => {
@@ -2129,7 +2131,7 @@ export class AgentSessionWrapper {
     // A reload invalidates the extension ctx the running turn still holds,
     // and the turn dies at its next extension hook (#1172). pi refuses too.
     if (this.isSessionRunningForReplacement()) {
-      throw new Error("Wait for the current response to finish before reloading.");
+      throw refusal("Wait for the current response to finish before reloading.", 409);
     }
     this.ui.renewExtensionUiStop();
     const activeToolNames = this.inner.getActiveToolNames();
@@ -2159,7 +2161,7 @@ export class AgentSessionWrapper {
     // A prompt on its way to a run (arrived, admitted, not streaming yet), or a
     // compaction, still refuses it.
     if ((this.pendingPromptCount + this.arrivingPromptCount > 0 && !this.inner.isStreaming) || this.inner.isCompacting || this.shellRunning) {
-      throw new Error("Cannot run a shell command while the session is busy");
+      throw refusal("Cannot run a shell command while the session is busy", 409);
     }
     const bashCommand = command.command as string;
     const excludeFromContext = command.excludeFromContext === true;

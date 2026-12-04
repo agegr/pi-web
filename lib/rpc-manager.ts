@@ -72,6 +72,7 @@ import {
   type RpcSessionStartOptions,
 } from "./agent-session-wrapper";
 import { readSessionLifecycles, recordSessionStart } from "./rpc-session-lifecycle";
+import { refusal } from "./errors";
 
 // The wrapper is in lib/agent-session-wrapper.ts; its public names stay importable from here.
 export { AgentSessionWrapper, MCP_WAIT_STOPPED_MESSAGE, SESSION_IDLE_TIMEOUT_MS, resolveActiveToolNames, resolveSessionIdleTimeoutMs, resolveSessionShutdownDeadlineMs } from "./agent-session-wrapper";
@@ -319,7 +320,7 @@ export async function setRpcSessionTools(
   const existing = getRpcSession(sessionId);
 
   if (!existing?.isAlive()) {
-    if (!sessionFile) throw new Error("Session not found");
+    if (!sessionFile) throw refusal("Session not found", 404);
     // A wrapper still closing, or a start already under way, owns the file: wait for it and
     // apply the selection to whatever it left, or a start that opened the file first would
     // come up without the selection while this call reported success.
@@ -331,14 +332,14 @@ export async function setRpcSessionTools(
     if (!existsSync(sessionFile)) {
       invalidateSessionPathCache(sessionId);
       invalidateSessionListCache();
-      throw Object.assign(new Error("Session not found"), { status: 404 });
+      throw refusal("Session not found", 404);
     }
     const manager = SessionManager.open(sessionFile, undefined);
     if (readSubagentSessionResources(manager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("Subagent tool selection is fixed by its profile");
+      throw refusal("Subagent tool selection is fixed by its profile", 409);
     }
     if (hasSideMetadata(manager.getEntries() as unknown as SessionEntry[])) {
-      throw new Error("Side chat tools are fixed when it is forked");
+      throw refusal("Side chat tools are fixed when it is forked", 409);
     }
     if (toolNames === undefined) appendClearedSessionToolSelection(manager);
     else appendSessionToolSelection(manager, toolNames);
@@ -347,12 +348,12 @@ export async function setRpcSessionTools(
     return { session: started.session, sessionId: started.realSessionId, recreated: false };
   }
 
-  if (existing.isRunning()) throw new Error("Cannot change tools while the session is running");
+  if (existing.isRunning()) throw refusal("Cannot change tools while the session is running", 409);
   if (readSubagentSessionResources(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-    throw new Error("Subagent tool selection is fixed by its profile");
+    throw refusal("Subagent tool selection is fixed by its profile", 409);
   }
   if (hasSideMetadata(existing.inner.sessionManager.getEntries() as unknown as SessionEntry[])) {
-    throw new Error("Side chat tools are fixed when it is forked");
+    throw refusal("Side chat tools are fixed when it is forked", 409);
   }
 
   const hasCurrentResourcePolicy = typeof existing.isChatOnly === "function"
@@ -717,7 +718,7 @@ export async function startRpcSession(
     if (!existsSync(sessionFile)) {
       invalidateSessionPathCache(sessionId);
       invalidateSessionListCache();
-      throw Object.assign(new Error("Session not found"), { status: 404 });
+      throw refusal("Session not found", 404);
     }
     sessionManager = SessionManager.open(sessionFile, undefined);
   } else {

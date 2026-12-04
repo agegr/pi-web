@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { abortSubagent, getSubagentRun, steerSubagent } from "@/lib/rpc-manager";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, httpErrorStatus } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,6 @@ export async function POST(
     }
     return NextResponse.json({ ok: true, run: await getSubagentRun(id) });
   } catch (error) {
-    const message = errorMessage(error);
-    return NextResponse.json({ error: message }, { status: message.includes("not running") ? 409 : 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: httpErrorStatus(error) });
   }
 }
