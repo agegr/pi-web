@@ -558,7 +558,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const {
     worktreeState,
     worktreeLoadingCwd,
-    missingCwd,
+    removedCwd,
     nonGitCwdsRef,
     currentWorktreePath,
     reloadWorktrees,
@@ -1348,8 +1348,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   }), [createWorktree, reloadWorktrees]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
-  // once the cwd's folder is known to be gone (a removed worktree, #1875).
-  const newSessionCwd = newSessionCwdOf(selectedCwd, missingCwd, selectedProject?.root);
+  // once the cwd is known to be a removed worktree, its folder gone (#1875)
+  // or still standing (#1925).
+  const newSessionCwd = newSessionCwdOf(selectedCwd, removedCwd, selectedProject?.root);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
