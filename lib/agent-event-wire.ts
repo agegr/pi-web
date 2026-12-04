@@ -1,13 +1,26 @@
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentWireEvent,
+  ClientAssistantMessageEvent,
+  OmittedSdkEventType,
+  ServerAgentEvent,
+  ToolExecutionEndWireEvent,
+  ToolExecutionStartWireEvent,
+  ToolExecutionUpdateWireEvent,
+} from "./agent-events";
 import type { AgentSessionLike } from "./pi-types";
 import type { ToolResultMessage } from "./types";
 import { withoutContentSignatures, withoutMessageSignatures } from "./message-signatures";
 import { isRecord } from "./is-record";
 
-export interface AgentEventLike {
-  type: string;
-  [key: string]: unknown;
-}
+export type { ClientAssistantMessageEvent, ClientMessageUpdateEvent } from "./agent-events";
+
+/** An event on either side of the stream: the predicates below serve the server and the page. */
+type AnyAgentEvent = ServerAgentEvent | AgentWireEvent;
+
+type SdkEvent<T extends AgentSessionEvent["type"]> = Extract<AgentSessionEvent, { type: T }>;
+type SdkToolExecutionEvent = Extract<ServerAgentEvent, { type: "tool_execution_start" | "tool_execution_update" | "tool_execution_end" }>;
+type SdkAssistantMessageEvent = SdkEvent<"message_update">["assistantMessageEvent"];
 
 /**
  * How often an agent event stream sends `{ type: "heartbeat" }`. It is a data event, not an SSE
@@ -16,25 +29,7 @@ export interface AgentEventLike {
  */
 export const AGENT_EVENT_HEARTBEAT_MS = 30_000;
 
-type JsonMessageUpdateEvent = Extract<
-  JsonAgentSessionEvent,
-  { type: "message_update" }
->;
-
-type JsonAssistantMessageEvent = JsonMessageUpdateEvent["assistantMessageEvent"];
-type JsonToolCallStartEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_start" }>;
-type JsonToolCallDeltaEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_delta" }>;
-
-export type ClientAssistantMessageEvent =
-  | Exclude<JsonAssistantMessageEvent, { type: "toolcall_start" | "toolcall_delta" }>
-  | (JsonToolCallStartEvent & { id?: string; toolName?: string })
-  | (JsonToolCallDeltaEvent & { id?: string; toolName?: string });
-
-export type ClientMessageUpdateEvent = Omit<JsonMessageUpdateEvent, "assistantMessageEvent"> & {
-  assistantMessageEvent: ClientAssistantMessageEvent;
-};
-
-const OMITTED_EVENT_TYPES = new Set([
+const OMITTED_EVENT_TYPES: ReadonlySet<string> = new Set<OmittedSdkEventType>([
   "turn_start",
   "turn_end",
   // Carries the whole appended entry (an extension's custom entry, such as a
@@ -43,6 +38,10 @@ const OMITTED_EVENT_TYPES = new Set([
   // A `!` command's output per chunk: the wrapper sends `bash_output` snapshots instead.
   "bash_execution_update",
 ]);
+
+function isOmittedEvent(event: ServerAgentEvent): event is Extract<ServerAgentEvent, { type: OmittedSdkEventType }> {
+  return OMITTED_EVENT_TYPES.has(event.type);
+}
 
 /**
  * How many nested calls a codemode progress snapshot keeps. The script
@@ -57,7 +56,7 @@ export const CODEMODE_SNAPSHOT_CALL_LIMIT = 200;
  * `parentToolCallId` and ids of the form `<parent>/<n>`; the model never sees
  * them as tool calls, and the parent's own updates already report them.
  */
-export function isNestedToolExecutionEvent(event: AgentEventLike): boolean {
+export function isNestedToolExecutionEvent(event: AnyAgentEvent): boolean {
   return (
     event.type === "tool_execution_start"
     || event.type === "tool_execution_update"
@@ -90,14 +89,14 @@ export function parallelToolCallIds(content: unknown, agent: Pick<AgentSessionLi
   return new Set(calls.map((call) => call.id));
 }
 
-export function liveToolExecutionEvent(event: AgentEventLike, needsEarlyResult: boolean): AgentEventLike {
+export function liveToolExecutionEvent(event: ServerAgentEvent, needsEarlyResult: boolean): ServerAgentEvent {
   if (event.type !== "tool_execution_end" || needsEarlyResult || isNestedToolExecutionEvent(event) || !isRecord(event.result)) return event;
   const clientEvent = { ...event };
   delete clientEvent.result;
   return clientEvent;
 }
 
-export function toolResultFromExecutionEnd(event: AgentEventLike): ToolResultMessage | undefined {
+export function toolResultFromExecutionEnd(event: AgentWireEvent): ToolResultMessage | undefined {
   if (event.type !== "tool_execution_end" || isNestedToolExecutionEvent(event)
     || typeof event.toolCallId !== "string" || !isRecord(event.result)
     || !Array.isArray(event.result.content)) return undefined;
@@ -114,7 +113,9 @@ export function toolResultFromExecutionEnd(event: AgentEventLike): ToolResultMes
 }
 
 /** Early completions and replays carry display fields, never raw structuredContent. Nested calls stay slim. */
-function toClientToolExecutionEvent(event: AgentEventLike): AgentEventLike | null {
+function toClientToolExecutionEvent(
+  event: SdkToolExecutionEvent,
+): ToolExecutionStartWireEvent | ToolExecutionUpdateWireEvent | ToolExecutionEndWireEvent | null {
   const nested = isNestedToolExecutionEvent(event);
   if (event.type === "tool_execution_start") {
     if (!nested) return event;
@@ -154,7 +155,7 @@ function toClientToolExecutionEvent(event: AgentEventLike): AgentEventLike | nul
 }
 
 function toolCallMetadata(
-  event: Record<string, unknown>,
+  event: SdkAssistantMessageEvent,
 ): { id: string; toolName: string } | null {
   if (
     (event.type !== "toolcall_start" && event.type !== "toolcall_delta")
@@ -164,7 +165,8 @@ function toolCallMetadata(
   const contentIndex = event.contentIndex;
   if (!Array.isArray(content) || typeof contentIndex !== "number") return null;
 
-  const block = content[contentIndex];
+  // Read as data: a provider's block may name these fields either way.
+  const block: unknown = content[contentIndex];
   if (!isRecord(block) || block.type !== "toolCall") return null;
   const id = typeof block.id === "string"
     ? block.id
@@ -175,18 +177,30 @@ function toolCallMetadata(
   return id !== null && toolName !== null ? { id, toolName } : null;
 }
 
-/** A `message_start` / `message_end` for a transcript system message (prompt and tool loadout). */
-export function isSystemMessageEvent(event: AgentEventLike): boolean {
-  return (event.type === "message_start" || event.type === "message_end")
-    && isRecord(event.message)
-    && event.message.role === "system";
+/**
+ * A `message_start` / `message_end` for a transcript system message (prompt and tool loadout).
+ * pi's message types name no `system` role, so the role is read as data.
+ */
+export function isSystemMessageEvent(event: AnyAgentEvent): boolean {
+  if (event.type !== "message_start" && event.type !== "message_end") return false;
+  const message: unknown = event.message;
+  return isRecord(message) && message.role === "system";
+}
+
+type ServerMessageEvent = Extract<ServerAgentEvent, { type: "message_start" | "message_end" }>;
+type WireMessageEvent = Extract<AgentWireEvent, { type: "message_start" | "message_end" }>;
+
+/**
+ * A message event as the stream carries it: pi's own message object, serialized. The page reads
+ * it as `lib/types`' display message, which `normalizeToolCalls()` completes.
+ */
+function wireMessageEvent(event: ServerMessageEvent): WireMessageEvent {
+  return event as WireMessageEvent;
 }
 
 /** Apply pi-web's event filters plus Pi 0.84's message_update projection. */
-export function toClientAgentEvent(
-  event: AgentEventLike,
-): AgentEventLike | ClientMessageUpdateEvent | null {
-  if (OMITTED_EVENT_TYPES.has(event.type)) return null;
+export function toClientAgentEvent(event: ServerAgentEvent): AgentWireEvent | null {
+  if (isOmittedEvent(event)) return null;
   // Pi >= 0.86 appends the prompt and tool loadout to the transcript as system
   // messages, which the agent loop announces like any message. They carry the
   // whole prompt plus every tool schema and are never rendered, so drop them
@@ -194,21 +208,22 @@ export function toClientAgentEvent(
   if (isSystemMessageEvent(event)) return null;
   if (event.type === "message_start" || event.type === "message_end") {
     const message = withoutMessageSignatures(event.message);
-    if (message !== event.message) return { ...event, message };
-  }
-  // The agent loop announces a finished message (a tool result, a delivered
-  // user message) with `message_start` and `message_end` back to back. The
-  // browser builds only an assistant reply from its start and reads nothing
-  // but the role of the others, so their body (an image read's base64) went
-  // out twice.
-  if (event.type === "message_start" && isRecord(event.message) && event.message.role !== "assistant") {
-    return { type: "message_start", message: { role: event.message.role } };
+    if (message !== event.message) return wireMessageEvent({ ...event, message });
+    // The agent loop announces a finished message (a tool result, a delivered
+    // user message) with `message_start` and `message_end` back to back. The
+    // browser builds only an assistant reply from its start and reads nothing
+    // but the role of the others, so their body (an image read's base64) went
+    // out twice.
+    const body: unknown = event.message;
+    if (event.type === "message_start" && isRecord(body) && body.role !== "assistant") {
+      return { type: "message_start", message: { role: wireMessageEvent(event).message.role } };
+    }
+    return wireMessageEvent(event);
   }
 
   if (event.type === "message_update") {
-    const rawAssistantMessageEvent = event.assistantMessageEvent;
-    if (!isRecord(rawAssistantMessageEvent)) return null;
-    let assistantMessageEvent = rawAssistantMessageEvent;
+    let assistantMessageEvent = event.assistantMessageEvent;
+    if (!isRecord(assistantMessageEvent)) return null;
 
     if ("toolCall" in assistantMessageEvent) {
       const toolCall = withoutContentSignatures(assistantMessageEvent.toolCall);
@@ -218,19 +233,14 @@ export function toClientAgentEvent(
     }
 
     if (!("partial" in assistantMessageEvent)) {
-      return {
-        type: "message_update",
-        assistantMessageEvent,
-      } as ClientMessageUpdateEvent;
+      return { type: "message_update", assistantMessageEvent };
     }
 
-    const metadata = toolCallMetadata(assistantMessageEvent as Record<string, unknown>);
+    const metadata = toolCallMetadata(assistantMessageEvent);
     const { partial: _partial, ...deltaEvent } = assistantMessageEvent;
     void _partial;
-    return {
-      type: "message_update",
-      assistantMessageEvent: metadata ? { ...deltaEvent, ...metadata } : deltaEvent,
-    } as ClientMessageUpdateEvent;
+    const clientEvent: ClientAssistantMessageEvent = metadata ? { ...deltaEvent, ...metadata } : deltaEvent;
+    return { type: "message_update", assistantMessageEvent: clientEvent };
   }
 
   if (
@@ -244,7 +254,7 @@ export function toClientAgentEvent(
 }
 
 export function isEventIncludedInSnapshot(
-  event: AgentEventLike,
+  event: ServerAgentEvent,
   snapshot: unknown,
 ): boolean {
   return snapshot !== undefined

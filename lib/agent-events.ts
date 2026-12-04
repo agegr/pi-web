@@ -1,27 +1,62 @@
-import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { ClientMessageUpdateEvent } from "./agent-event-wire";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { TranscriptNotice } from "./transcript-notices";
 import type { AgentMessage, ExtensionUiRequest } from "./types";
 
-// What a session's event stream (`GET /api/agent/[id]/events`) carries, as one
-// discriminated union: pi's own session events as `toClientAgentEvent()` passes
-// them on, and the events pi-web adds. Types only, so client and server share it.
-// The browser parses the stream into `AgentWireEvent`; the server writes pi-web's
-// events as `PiWebAgentEvent` (the wrapper's `emitPiWeb()`, the stream's own
-// `write()` in agent-event-stream.ts), so both sides agree on each shape.
+// A session's events on both sides of its stream (`GET /api/agent/[id]/events`), as
+// discriminated unions. Types only, so client and server share them.
+//  - `ServerAgentEvent`: what the session's wrapper hands the server's listeners, which is
+//    pi's own session events (a few with a field pi-web adds) and pi-web's events.
+//  - `AgentWireEvent`: what the browser parses, which is what `toClientAgentEvent()` makes
+//    of a `ServerAgentEvent`.
+// Both start from the SDK's `AgentSessionEvent`, so a field pi renames or drops fails the
+// typecheck where pi-web reads it.
+
+type SdkEvent<T extends AgentSessionEvent["type"]> = Extract<AgentSessionEvent, { type: T }>;
+
+/** pi's events that never reach the browser. */
+export type OmittedSdkEventType = "turn_start" | "turn_end" | "entry_appended" | "bash_execution_update";
+
+/** One event as `AgentSessionWrapper.onEvent()` delivers it. */
+export type ServerAgentEvent =
+  | Exclude<AgentSessionEvent, { type: "message_end" | "agent_settled" | "tool_execution_start" }>
+  /** With the notices pi's TUI shows under the message (`notices.*`, #1265). */
+  | (SdkEvent<"message_end"> & { transcriptNotices?: TranscriptNotice[] })
+  /** `subagentsActive` while a subagent may still start a run here. */
+  | (SdkEvent<"agent_settled"> & { subagentsActive?: true })
+  /** A start replayed to a stream that opened mid-call says how long the call has run. */
+  | (SdkEvent<"tool_execution_start"> & { elapsedMs?: number })
+  | PiWebAgentEvent;
 
 /** pi's events that `toClientAgentEvent()` passes on unchanged. */
 type PassedSdkEvent = Exclude<
-  JsonAgentSessionEvent,
+  AgentSessionEvent,
   {
     type:
       // Rewritten below.
       | "message_start" | "message_update" | "message_end" | "agent_end" | "agent_settled"
       | "tool_execution_start" | "tool_execution_update" | "tool_execution_end"
-      // Never sent (`OMITTED_EVENT_TYPES`).
-      | "turn_start" | "turn_end" | "entry_appended" | "bash_execution_update";
+      | OmittedSdkEventType;
   }
 >;
+
+type SdkAssistantMessageEvent = SdkEvent<"message_update">["assistantMessageEvent"];
+
+/**
+ * One step of a streaming reply, without pi's cumulative `partial` snapshot: `message_start`
+ * gives the first message, the deltas build it and `message_end` is authoritative (as pi's own
+ * JSON/RPC protocol sends it). A tool call's start and deltas carry its id and name once the
+ * partial has them.
+ */
+export type ClientAssistantMessageEvent = SdkAssistantMessageEvent extends infer E
+  ? E extends { type: "toolcall_start" | "toolcall_delta" }
+    ? Omit<E, "partial"> & { id?: string; toolName?: string }
+    : E extends { partial: unknown } ? Omit<E, "partial"> : E
+  : never;
+
+export type ClientMessageUpdateEvent = {
+  type: "message_update";
+  assistantMessageEvent: ClientAssistantMessageEvent;
+};
 
 /** A message announced on the stream: a non-assistant `message_start` keeps only its role. */
 type AnnouncedMessage = AgentMessage | { role: AgentMessage["role"] };
@@ -59,6 +94,8 @@ export type ToolExecutionEndWireEvent = {
   isError?: boolean;
   /** A top-level call's result, which the card shows until the result message arrives. */
   result?: { content: unknown; details?: unknown; usage?: unknown };
+  /** pi's measured run time of a top-level call. */
+  durationMs?: number;
   parentToolCallId?: string;
 };
 
