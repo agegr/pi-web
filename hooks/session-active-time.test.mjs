@@ -1,52 +1,59 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { Script, createContext } from "node:vm";
-import ts from "typescript";
+import { renderSession, sessionRead } from "./__fixtures__/agent-session-harness.mjs";
 
-const source = ts.createSourceFile("useAgentSession.ts", await readFile(new URL("./useAgentSession.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
-const nodes = [];
-function visit(node) { nodes.push(node); ts.forEachChild(node, visit); }
-visit(source);
+// The stats panel's active time (sessionStats.totalActiveMs) has two readings: the
+// session read's snapshot (`totalActiveMs`) and the live state's, keyed to the
+// session it was read for. The rendered hook gets both on mount: the session read,
+// then its state read.
 
-function callback(name) {
-  const node = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === name);
-  assert.ok(node, `missing ${name}`);
-  return new Script(ts.transpileModule(`(${node.initializer.arguments[0].getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText);
-}
+const stats = {
+  userMessages: 1, assistantMessages: 0, toolCalls: 0, toolResults: 0, totalMessages: 1,
+  tokens: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 }, cost: 0,
+};
 
-function setup({ snapshotActiveMs, liveActiveMs, liveSessionId = "a", sessionId = "a" } = {}) {
-  const context = createContext({
-    sessionStatsOverride: null,
-    contextUsage: null,
-    messages: [],
-    session: { id: sessionId, name: "s" },
-    sessionIdRef: { current: sessionId },
-    liveTotalActiveMs: liveActiveMs === undefined ? null : { sessionId: liveSessionId, value: liveActiveMs },
-    data: { sessionId, filePath: "", totalActiveMs: snapshotActiveMs, stats: { tokens: { total: 1 } }, context: { messages: [] } },
-    mergeSessionStats: (fileStats) => ({ ...fileStats, tokens: { total: 1 } }),
+async function activeTime(t, { snapshotActiveMs, liveActiveMs }) {
+  const session = await renderSession(t, {
+    session: { id: "a", cwd: "/project", path: "/a.jsonl", name: "s" },
+    server: {
+      read: (sid) => sessionRead(sid, { totalActiveMs: snapshotActiveMs, stats }),
+      state: () => ({ running: true, state: { totalActiveMs: liveActiveMs } }),
+    },
   });
-  return callback("sessionStats").runInContext(context)();
+  return { ...session, totalActiveMs: () => session.hook.result.sessionStats.totalActiveMs };
 }
 
-test("a live reading ahead of the snapshot is shown while a run appends entries", () => {
-  const stats = setup({ snapshotActiveMs: 383_100_000, liveActiveMs: 406_500_000 });
-  assert.equal(stats.totalActiveMs, 406_500_000);
+test("a live reading ahead of the snapshot is shown while a run appends entries", async (t) => {
+  const { totalActiveMs } = await activeTime(t, { snapshotActiveMs: 383_100_000, liveActiveMs: 406_500_000 });
+  assert.equal(totalActiveMs(), 406_500_000);
 });
 
-test("a newer snapshot wins over an older live reading, as after a compaction", () => {
+test("a newer snapshot wins over an older live reading, as after a compaction", async (t) => {
   // Manual compaction appends its entry and only reloads the session, so the
   // snapshot advances without another state read.
-  const stats = setup({ snapshotActiveMs: 407_327_590, liveActiveMs: 406_500_000 });
-  assert.equal(stats.totalActiveMs, 407_327_590);
+  const { totalActiveMs } = await activeTime(t, { snapshotActiveMs: 407_327_590, liveActiveMs: 406_500_000 });
+  assert.equal(totalActiveMs(), 407_327_590);
 });
 
-test("a live reading from another session is ignored", () => {
-  const stats = setup({ snapshotActiveMs: 1000, liveActiveMs: 999_000, liveSessionId: "b" });
-  assert.equal(stats.totalActiveMs, 1000);
+test("a live reading from another session is ignored", async (t) => {
+  const session = await activeTime(t, { snapshotActiveMs: 1000, liveActiveMs: 999_000 });
+  assert.equal(session.totalActiveMs(), 999_000);
+  // A tool change rebuilds the session under a new id ("b"); the live reading is still a's.
+  session.server.commands.set_tools = () => ({ sessionId: "b" });
+  session.server.commands.get_state = () => ({});
+  await session.hook.result.handleToolPresetChange("default");
+  await session.step();
+  // b's own read (here, after a rename) is the snapshot the panel shows.
+  await session.hook.result.handleBuiltinSlashCommand("/name renamed");
+  await session.step();
+  assert.equal(session.hook.result.sessionStats.sessionId, "b");
+  assert.equal(session.totalActiveMs(), 1000);
 });
 
-test("without either reading the panel shows none", () => {
-  assert.equal(setup({}).totalActiveMs, undefined);
-  assert.equal(setup({ liveActiveMs: 5000 }).totalActiveMs, 5000);
+test("without either reading the panel shows none", async (t) => {
+  const none = await activeTime(t, {});
+  assert.equal(none.totalActiveMs(), undefined);
+  await none.teardown();
+  const live = await activeTime(t, { liveActiveMs: 5000 });
+  assert.equal(live.totalActiveMs(), 5000);
 });

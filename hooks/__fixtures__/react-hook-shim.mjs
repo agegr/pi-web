@@ -61,5 +61,13 @@ export function renderHook(hook, props) {
     rerender(next) { if (next) instance.props = next; render(); },
     flush() { if (instance.dirty) render(); },
     unmount() { for (const entry of instance.slots) if (entry?.effect) entry.cleanup?.(); },
+    // What React's StrictMode does on mount: every effect cleans up, then runs again,
+    // on the same state and refs.
+    remount() {
+      const effects = instance.slots.filter((entry) => entry?.effect);
+      for (const entry of effects) { entry.cleanup?.(); entry.cleanup = undefined; }
+      for (const entry of effects) entry.cleanup = entry.fn() ?? undefined;
+      if (instance.dirty) render();
+    },
   };
 }
