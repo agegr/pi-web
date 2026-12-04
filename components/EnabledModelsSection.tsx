@@ -13,7 +13,7 @@ import {
 } from "./enabled-models-helpers";
 import { ConfigButton, ConfigSwitch } from "./SettingsUi";
 import { ModelContextWindow, type ModelContextSettings } from "./ModelContextWindow";
-import { readJsonOrThrow } from "@/lib/fetch-json";
+import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 /**
@@ -125,7 +125,7 @@ export function useEnabledModels(cwd?: string | null): EnabledModelsController {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...body, ...(cwd ? { cwd } : {}) }),
         });
-        const data = await res.json() as EnabledModelsView & { error?: string; reason?: string };
+        const data = await readJsonBody<EnabledModelsView & { error?: string; reason?: string }>(res);
         if (!res.ok || data.error) {
           const messageKey = data.reason ? FAILURE_KEYS[data.reason] : undefined;
           setFailure(messageKey ? { messageKey } : { message: data.error ?? `HTTP ${res.status}` });
