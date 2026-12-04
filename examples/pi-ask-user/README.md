@@ -4,21 +4,31 @@ An `ask_user` tool for [pi](https://pi.dev): the model asks up to four
 multiple-choice questions at once, and waits for the answers. The person can
 always answer in their own words instead.
 
-It is also the example web plugin for Pi Web ([ADR
-0008](../../docs/adr/0008-web-plugins.md)). The pi CLI shows the questions as a
+It is also the example web plugin for [Pi Web](https://github.com/agegr/pi-web/blob/main/README.md) ([ADR
+0008](https://github.com/agegr/pi-web/blob/main/docs/adr/0008-web-plugins.md)). The pi CLI shows the questions as a
 TUI questionnaire. Pi Web draws them as a card in the chat, with the same
 extension, and falls back to that questionnaire if the card cannot load.
 
 ## Install
 
-From a checkout of this repository:
-
 ```bash
-pi install ./examples/pi-ask-user
+pi install npm:@agegr/pi-ask-user
 ```
 
-Or copy the folder into `~/.pi/agent/extensions/`. pi reads its `package.json`
-there too.
+Or in Pi Web: Settings › Plugins, add `npm:@agegr/pi-ask-user`. Then start a
+new session. The first one after install says what to try, once:
+
+```text
+/ask-user-demo
+```
+
+asks the agent to plan a small todo app, and to ask you three questions first
+(a language with code previews, storage, and features you can pick several of).
+Otherwise the model reaches for `ask_user` on its own when a request is
+ambiguous; nothing runs at session start.
+
+From a checkout of this repository, `pi install ./examples/pi-ask-user` loads
+the folder where it is, so an edit shows after `/reload`.
 
 ## Files
 
@@ -26,6 +36,7 @@ there too.
 |---|---|---|
 | `extension.ts` | pi | Registers `ask_user`, opens the questionnaire with `ctx.ui.custom`, and sends Pi Web's two messages |
 | `questionnaire.ts` | pi | The TUI questionnaire: the CLI's UI, and Pi Web's fallback |
+| `first-run.ts` | pi | The one-time hint, remembered by `pi-ask-user.json` in pi's agent dir |
 | `answers.ts` | pi | The question and answer shapes, the answer check, and the text the model reads |
 | `web/ask-user.ts` | Pi Web's card frame | The card. One self-contained module with no imports, so it copies the shapes it needs |
 
@@ -85,5 +96,5 @@ pi.events.emit("pi-web/v1/tool-card", { tool: "ask_user", entry: "./web/ask-user
 
 The pi CLI ignores both messages. In Pi Web, the card's `card.done(answers)` is
 the factory's `done`, so the extension gets its answer the same way in both.
-The [author's guide](../../docs/integrations.md#web-cards-for-extension-tools-and-commands)
+The [author's guide](https://github.com/agegr/pi-web/blob/main/docs/integrations.md#web-cards-for-extension-tools-and-commands)
 has the card's whole API.

@@ -20,6 +20,9 @@ export const WEB_CARD_THEME_VARIABLES = [
   "--accent-contrast",
   "--user-bg",
   "--tool-bg",
+  "--success",
+  "--warning",
+  "--danger",
   "--font-ui",
   "--font-mono",
 ] as const;

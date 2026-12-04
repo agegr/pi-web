@@ -8,6 +8,10 @@ export interface Game {
   board: Cell[];
   turn: Mark;
   winner: Mark | "draw" | null;
+  /** The three cells of the winning line, once someone has won. */
+  line: number[] | null;
+  /** The cell played last, 0–8. */
+  last: number | null;
 }
 
 const LINES = [
@@ -17,14 +21,11 @@ const LINES = [
 ];
 
 export function newGame(): Game {
-  return { board: Array<Cell>(9).fill(""), turn: "X", winner: null };
+  return { board: Array<Cell>(9).fill(""), turn: "X", winner: null, line: null, last: null };
 }
 
-function winnerOf(board: readonly Cell[]): Game["winner"] {
-  for (const [a, b, c] of LINES) {
-    if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a] as Mark;
-  }
-  return board.every((cell) => cell) ? "draw" : null;
+function winningLine(board: readonly Cell[]): number[] | null {
+  return LINES.find(([a, b, c]) => board[a] && board[a] === board[b] && board[a] === board[c]) ?? null;
 }
 
 /** Plays `mark` at cell 0–8. Returns why it cannot, or null once played. */
@@ -34,7 +35,9 @@ export function play(game: Game, cell: number, mark: Mark): string | null {
   if (!Number.isInteger(cell) || cell < 0 || cell > 8) return "Cells are numbered 1 to 9.";
   if (game.board[cell]) return `Cell ${cell + 1} is taken.`;
   game.board[cell] = mark;
-  game.winner = winnerOf(game.board);
+  game.last = cell;
+  game.line = winningLine(game.board);
+  game.winner = game.line ? mark : game.board.every((value) => value) ? "draw" : null;
   game.turn = mark === "X" ? "O" : "X";
   return null;
 }

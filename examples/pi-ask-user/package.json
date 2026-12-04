@@ -1,17 +1,30 @@
 {
-  "name": "pi-ask-user",
+  "name": "@agegr/pi-ask-user",
   "version": "0.1.0",
   "description": "An ask_user tool for pi: up to four multiple-choice questions, drawn as a card in Pi Web",
-  "private": true,
   "type": "module",
   "license": "MIT",
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi-web"
   ],
+  "homepage": "https://github.com/agegr/pi-web/tree/main/examples/pi-ask-user#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agegr/pi-web.git",
+    "directory": "examples/pi-ask-user"
+  },
+  "bugs": {
+    "url": "https://github.com/agegr/pi-web/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "extension.ts",
     "questionnaire.ts",
     "answers.ts",
+    "first-run.ts",
     "web"
   ],
   "pi": {

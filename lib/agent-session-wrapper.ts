@@ -1256,6 +1256,18 @@ export class AgentSessionWrapper {
       this.notifyIssue({ type: "error", message });
       return;
     }
+    // So is what an extension says with ctx.ui.notify() then: pi's TUI shows it as the session
+    // opens, while no page has subscribed yet here.
+    if (
+      event.type === "extension_ui_request"
+      && event.method === "notify"
+      && this.startupNotices
+      && !this.extensionsBound
+      && this.startupNotices.length < STARTUP_NOTICE_LIMIT
+      && !this.startupNotices.includes(event)
+    ) {
+      this.startupNotices.push(event);
+    }
     if (
       event.type === "extension_ui_request"
       && this.blockingUiWaiters.size > 0

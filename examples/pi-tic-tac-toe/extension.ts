@@ -5,20 +5,33 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { Board } from "./board";
-import { describe, type Game, newGame, outcome, play } from "./game";
+import { Board, type BoardState } from "./board";
+import { hintOnce } from "./first-run";
+import { describe, type Game, type Mark, newGame, outcome, play } from "./game";
 
 /** What the board's card sends back. */
-type CardMessage = { type: "play"; cell: number } | { type: "new" };
+type CardMessage = { type: "play"; cell: number } | { type: "new" } | { type: "nudge" };
 
 export default function ticTacToe(pi: ExtensionAPI) {
   let game: Game = newGame();
+  /** Games won by each side, and drawn, since the board opened. */
+  const score = { X: 0, O: 0, draw: 0 };
+  /** The agent's run ended on its turn without a move: the board offers to ask again. */
+  let stalled = false;
   /** The open board's redraw, or null while no board is open. */
   let redraw: (() => void) | null = null;
+  /** What both boards draw. */
+  const state = (): BoardState => ({ ...game, score: { ...score }, stalled });
 
-  // The person's move hands the turn to the agent, as a message that starts a run.
-  const personPlays = (cell: number) => {
-    if (play(game, cell, "X")) return;
+  const move = (cell: number, mark: Mark): string | null => {
+    const problem = play(game, cell, mark);
+    if (!problem && game.winner) score[game.winner] += 1;
+    return problem;
+  };
+
+  // Hands the turn to the agent, as a message that starts a run.
+  const askAgent = () => {
+    stalled = false;
     redraw?.();
     pi.sendMessage(
       {
@@ -29,8 +42,16 @@ export default function ticTacToe(pi: ExtensionAPI) {
       { triggerTurn: !game.winner },
     );
   };
+  const personPlays = (cell: number) => {
+    if (move(cell, "X")) return;
+    askAgent();
+  };
+  const nudge = () => {
+    if (stalled && game.turn === "O" && !game.winner) askAgent();
+  };
   const startOver = () => {
     game = newGame();
+    stalled = false;
     redraw?.();
   };
 
@@ -52,16 +73,24 @@ export default function ticTacToe(pi: ExtensionAPI) {
         pi.events.emit("pi-web/v1/claim-ui", {
           entry: "./web/board.ts",
           placement: "panel",
-          props: () => game,
+          props: state,
           onMessage: (message: CardMessage) => {
             if (message.type === "play") personPlays(message.cell);
             else if (message.type === "new") startOver();
+            else if (message.type === "nudge") nudge();
           },
         });
-        return new Board(() => game, theme, personPlays, startOver, () => done(), () => tui.requestRender());
+        return new Board(state, theme, personPlays, startOver, nudge, () => done(), () => tui.requestRender());
       });
       redraw = null;
     },
+  });
+
+  // A run that ends on the agent's turn without a move (stopped, or it answered in words).
+  pi.on("agent_settled", () => {
+    if (!redraw || game.winner || game.turn !== "O" || stalled) return;
+    stalled = true;
+    redraw();
   });
 
   pi.registerTool({
@@ -73,10 +102,12 @@ export default function ticTacToe(pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params) {
       if (!redraw) throw new Error("No board is open: the person opens one with /tic-tac-toe.");
-      const problem = play(game, params.cell - 1, "O");
+      const problem = move(params.cell - 1, "O");
       if (problem) throw new Error(problem);
       redraw();
       return { content: [{ type: "text", text: `${describe(game)}\n\n${outcome(game)}` }], details: { game } };
     },
   });
+
+  hintOnce(pi, "pi-tic-tac-toe", "pi-tic-tac-toe is installed: run /tic-tac-toe to play the agent.");
 }

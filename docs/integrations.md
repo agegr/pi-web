@@ -92,7 +92,7 @@ factory:
 export default function askUserCard(card) {
   // card.el        the card body's element
   // card.tool      { toolCallId, name, args, status: "running" | "done" | "error", result? }
-  // card.theme     the app theme's CSS variables (--bg, --text, --accent, …), already applied
+  // card.theme     the app theme's CSS variables (--bg, --text, --accent, --success, …), already applied
   // card.colorScheme, card.locale
   // card.waiting   true while a claimed request is open
   // card.done(v)   while waiting: the extension's done(v)

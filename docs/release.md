@@ -272,3 +272,21 @@ Expected:
 - `git ls-remote --tags origin` shows no tag you did not mean to publish.
 - `main` is aligned with `origin/main`.
 - `HEAD` points at the release commit and `v<version>` tag.
+
+## Example Packages
+
+The two web card examples are published to npm from their folders, so a user who installed Pi Web from npm can try them with one `pi install`: `@agegr/pi-ask-user` (`examples/pi-ask-user`) and `@agegr/pi-tic-tac-toe` (`examples/pi-tic-tac-toe`). They are not part of a Pi Web release and have their own versions. Publish one by hand, with npm's 2FA prompt, only when its folder changed since its last version.
+
+```bash
+cd examples/pi-ask-user          # or examples/pi-tic-tac-toe
+npm view @agegr/pi-ask-user version --registry https://registry.npmjs.org/   # the last published version (E404 before the first)
+npm version patch --no-git-tag-version                                         # not for the first publish, which is 0.1.0
+npm pack --dry-run                                                             # the files: extension, TUI, first-run hint, web card, README
+npm publish
+```
+
+Commit the version bump on `main` with the change it publishes. Check it from a scratch agent dir, which leaves your own pi setup alone:
+
+```bash
+PI_CODING_AGENT_DIR=$(mktemp -d) pi install npm:@agegr/pi-ask-user
+```

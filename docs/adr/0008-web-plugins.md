@@ -249,7 +249,10 @@ so a change to the messages or the module shape changes it in the same pull
 request, and pi-web's tests install it as pi installs a local package. The npm
 package ships none of `examples/`. The same folder also works copied into
 `~/.pi/agent/extensions/`, where pi reads its `package.json` manifest. It moves
-to a repository of its own once the contract settles.
+to a repository of its own once the contract settles. Until then both examples
+are published to npm from their folders (`@agegr/pi-ask-user`,
+`@agegr/pi-tic-tac-toe`, see `docs/release.md`), so they can be tried without a
+checkout; each says what to try once, in the first session after install.
 
 - **Schema**, after Claude Code's AskUserQuestion: 1 to 4 questions, each with a
   `question`, a short `header`, 2 to 4 options with `label` and `description`, and

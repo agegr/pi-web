@@ -1,17 +1,30 @@
 {
-  "name": "pi-tic-tac-toe",
+  "name": "@agegr/pi-tic-tac-toe",
   "version": "0.1.0",
   "description": "Tic-tac-toe against the agent for pi: a board a command keeps open, drawn as a card in a Pi Web tab",
-  "private": true,
   "type": "module",
   "license": "MIT",
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi-web"
   ],
+  "homepage": "https://github.com/agegr/pi-web/tree/main/examples/pi-tic-tac-toe#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agegr/pi-web.git",
+    "directory": "examples/pi-tic-tac-toe"
+  },
+  "bugs": {
+    "url": "https://github.com/agegr/pi-web/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "extension.ts",
     "board.ts",
     "game.ts",
+    "first-run.ts",
     "web"
   ],
   "pi": {
