@@ -3,6 +3,7 @@
 import type { AgentWireEvent } from "@/lib/agent-events";
 import { useExtensionUi, type ExtensionUiDialogRequest } from "./useExtensionUi";
 import { useNoticeQueue } from "./useNoticeQueue";
+import { useSessionEventStream, type EventStreamGraceCheck } from "./useSessionEventStream";
 import { useSessionModels, type NewSessionChoices, type SelectedModel, type ThinkingLevelOption } from "./useSessionModels";
 export type { NewSessionChoices, ThinkingLevelOption } from "./useSessionModels";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
@@ -39,18 +40,10 @@ import { userMessageKey } from "@/lib/prompt-recovery";
 import { carryMessageKeys, messageRenderKeys, withLiveUserEntryId, type DeliveredUserMessage } from "@/lib/message-keys";
 import { createIdleMessageReads, entriesAfter } from "@/lib/idle-message-read";
 import { isHiddenCustomMessage } from "@/lib/message-display";
-import {
-  AgentEventConnection,
-  canReleaseHiddenEventStream,
-  SESSION_LEASE_TIMEOUT_MS,
-  sessionLeaseShowsActivity,
-  type SessionLeaseReply,
-} from "@/lib/agent-event-connection";
-import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
-import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
-import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
+import type { DebugClientSession } from "@/lib/debug-types";
+import { peekPageId } from "@/lib/page-debug";
 import type { Translate } from "@/lib/i18n/types";
-import { AGENT_EVENT_HEARTBEAT_MS, isNestedToolExecutionEvent, isSystemMessageEvent, toolResultFromExecutionEnd } from "@/lib/agent-event-wire";
+import { isNestedToolExecutionEvent, isSystemMessageEvent, toolResultFromExecutionEnd } from "@/lib/agent-event-wire";
 import { runStatePhase } from "@/lib/chat-phase-label";
 import { getToolExecutionProgress } from "@/lib/tool-execution-progress";
 import { CODEMODE_TOOL_NAME, getCodemodeProgress } from "@/lib/codemode-view";
@@ -259,22 +252,10 @@ function setPendingHistoryEdit(sessionId: string, entryId: string | null): void 
 const PROMPT_SETTLE_INITIAL_DELAY_MS = 800;
 const PROMPT_SETTLE_POLL_MS = 600;
 const PROMPT_SETTLE_MAX_MS = 20_000;
-const EVENT_STREAM_IDLE_GRACE_MS = 30_000;
 const AGENT_STATE_RECONCILE_MS = 15_000;
 const BASH_STATE_RECONCILE_MS = 1_000;
-const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
-const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
-const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
-// A ready stream silent for two and a half heartbeats is dead (AgentEventConnection reconnects).
-const EVENT_STREAM_STALE_MS = AGENT_EVENT_HEARTBEAT_MS * 2.5;
-type SessionLeaseOutcome = SessionLeaseReply | "unanswered" | null;
 // This page's id, the `?holder=` of its event streams: lib/page-debug.ts.
 export { peekPageId };
-function sessionLeaseUrl(sid: string): string {
-  return `/api/agent/${encodeURIComponent(sid)}/lease`;
-}
-// A session's startup issues come with every stream it opens (lib/rpc-manager.ts): this page
-// shows each once, through reconnects and returns to the session.
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -393,28 +374,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [sessionStatsOverride, setSessionStatsOverride] = useState<SessionStatsInfo | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
 
-  const eventConnectionRef = useRef<AgentEventConnection | null>(null);
-  const eventStreamGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const eventStreamGraceGenerationRef = useRef(0);
-  const eventStreamGraceActiveRef = useRef(false);
-  // True while a hidden page has let go of the selected session's idle stream
-  // (HTTP/1.1 allows a browser six connections per origin, shared by its tabs).
-  const eventStreamReleasedRef = useRef(false);
-  // Moves on each time a released stream is opened again, so the release
-  // effect arms its grace anew for a page still hidden.
-  const [eventStreamReattachCount, setEventStreamReattachCount] = useState(0);
-  // The lease request in flight: the renewal tick and the release check share it.
-  const leaseRequestRef = useRef<{ sid: string; promise: Promise<SessionLeaseOutcome> } | null>(null);
-  const reattachEventStreamRef = useRef<(sid: string, reason: "visible" | "activity") => void>(() => {});
-  // What the debug panel reads (readDebugSnapshot below): written beside the
-  // timers and requests they describe, read by nothing that decides anything.
-  const leaseDebugRef = useRef<Pick<DebugClientLease, "renewStartedAt" | "inFlightSince" | "requests" | "unanswered" | "errors" | "last">>({
-    renewStartedAt: null, inFlightSince: null, requests: 0, unanswered: 0, errors: 0, last: null,
-  });
-  const releaseDebugRef = useRef<{ count: number; lastAt: number | null }>({ count: 0, lastAt: null });
-  const reattachDebugRef = useRef<DebugClientSession["reattached"]>({ count: 0, lastAt: null, lastReason: null });
-  const hiddenReleaseDueAtRef = useRef<number | null>(null);
-  const eventStreamGraceDueAtRef = useRef<number | null>(null);
   const isCompactingRef = useRef(false);
   const extensionUiCountRef = useRef(0);
   const sessionIdRef = useRef<string | null>(session?.id ?? null);
@@ -538,37 +497,49 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   isCompactingRef.current = isCompacting;
   extensionUiCountRef.current = openExtensionUiCount;
 
-  // Whether the page wants the stream of `sid` open: the connection asks it
-  // before each (re)connect, the debug reader to show it.
-  const wantsEventStream = useCallback((sid: string) => (
-    sessionHookMountedRef.current
-    && endedSessionRef.current !== sid
-    && sessionIdRef.current === sid
-    && (
-      agentRunningRef.current
-      || eventStreamGraceActiveRef.current
-      || (sessionPropIdRef.current === sid && !eventStreamReleasedRef.current)
-    )
-  ), []);
-
-  if (!eventConnectionRef.current) {
-    eventConnectionRef.current = new AgentEventConnection({
-      createSource: (sid) => trackEventSource(
-        "agent",
-        new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}`),
-        sid,
-      ),
-      // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
-      onEvent: (event) => handleAgentEventRef.current?.(event as AgentWireEvent),
-      shouldMaintain: wantsEventStream,
-      readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
-      reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
-      staleAfterMs: EVENT_STREAM_STALE_MS,
-      onUnexpectedError: (error) => {
-        console.error("Failed to maintain the agent event stream:", error);
-      },
-    });
-  }
+  // What the end of a left session's stream grace finds (useSessionEventStream):
+  // a run under way shows here and keeps the stream; a compaction checks again.
+  const checkGraceEnd = async (sid: string, isCurrent: () => boolean): Promise<EventStreamGraceCheck> => {
+    const res = await fetch(agentStatusUrl(sid));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json() as { running?: boolean; state?: AgentStateResponse };
+    if (!isCurrent()) return "keep";
+    const state = data.state;
+    syncLiveModel(state);
+    if (data.running && state && (state.isStreaming || state.isPromptRunning)) {
+      sdkAgentActiveRef.current = Boolean(state.isStreaming);
+      rpcPromptPendingRef.current = Boolean(state.isPromptRunning);
+      agentRunningRef.current = true;
+      setAgentRunning(true);
+      setAgentPhase((prev) => runStatePhase(prev, Boolean(state.isStreaming)));
+      return "keep";
+    }
+    if (data.running && state?.isCompacting) {
+      setIsCompacting(true);
+      return "poll";
+    }
+    return "close";
+  };
+  const readAfterReattachRef = useRef<(sid: string) => void>(() => {});
+  const {
+    ensureEventsConnected, maintainEventsConnected, closeEvents,
+    cancelEventStreamGrace, scheduleEventStreamClose, withSessionStartStream,
+  } = useSessionEventStream({
+    selectedSessionId: session?.id,
+    idle: !agentRunning && !bashRunning && !isCompacting && openExtensionUiCount === 0,
+    sessionIdRef,
+    sessionPropIdRef,
+    endedSessionRef,
+    sessionHookMountedRef,
+    agentRunningRef,
+    bashRunningRef,
+    isCompactingRef,
+    extensionUiCountRef,
+    onEvent: (event) => handleAgentEventRef.current?.(event),
+    checkGraceEnd,
+    onReattached: (sid) => readAfterReattachRef.current(sid),
+    onDebugSnapshotReaderChange,
+  });
 
   const setToolPresetState = opts.setToolPreset ?? setToolPreset;
   const existingSessionId = session?.id;
@@ -802,8 +773,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const readSnapshot = revisionUnchanged ? null : snapshotOfSessionRead(sid, d);
       if (readSnapshot) setSessionViewSnapshot(readSnapshot);
       if (d.wrapperRebuilt) {
-        eventConnectionRef.current?.close("rebuilt");
-        eventConnectionRef.current?.maintain(sid);
+        closeEvents("rebuilt");
+        maintainEventsConnected(sid);
       }
 
       messagesLoaded = true;
@@ -847,7 +818,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return flight;
-  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, setToolPresetState, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
@@ -1027,29 +998,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     replaceSlashCommands([]);
   }, [replaceSlashCommands]);
 
-  // An extension's session_start may wait on a dialog, which only the event stream shows (#1678),
-  // and get_commands waits for session_start. A fresh composer has no stream (a prompt and a `!`
-  // command open one themselves), so it holds one while the request is out, and lets go of it
-  // after, as before, unless something in the page still needs it. A selected session keeps its own.
-  const withSessionStartStream = useCallback(async <T,>(sid: string, request: () => Promise<T>): Promise<T> => {
-    const fresh = sessionPropIdRef.current === null && sessionHookMountedRef.current;
-    if (fresh) void eventConnectionRef.current?.ensureConnected(sid).catch(() => {});
-    try {
-      return await request();
-    } finally {
-      if (
-        fresh
-        && sessionPropIdRef.current === null
-        && sessionIdRef.current === sid
-        && extensionUiCountRef.current === 0
-        && !agentRunningRef.current
-        && !bashRunningRef.current
-      ) {
-        eventConnectionRef.current?.close("grace_end");
-      }
-    }
-  }, []);
-
   // Null when get_commands failed, which an empty list (a Chat-only session's) must not be mistaken for.
   const requestSlashCommands = useCallback((): Promise<SlashCommandInfo[] | null> => {
     const generation = ++slashCommandsGenerationRef.current;
@@ -1107,169 +1055,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const loaded = await (pending ?? requestSlashCommands()).catch(() => null);
     return loaded ?? (known.length > 0 ? known : null);
   }, [requestSlashCommands]);
-
-  const cancelEventStreamGrace = useCallback(() => {
-    eventStreamGraceGenerationRef.current += 1;
-    eventStreamGraceActiveRef.current = false;
-    eventStreamGraceDueAtRef.current = null;
-    if (eventStreamGraceTimerRef.current) {
-      clearTimeout(eventStreamGraceTimerRef.current);
-      eventStreamGraceTimerRef.current = null;
-    }
-  }, []);
-
-  // `reason` only labels the close for the debug panel.
-  const closeEvents = useCallback((reason?: DebugStreamCloseReason) => {
-    eventConnectionRef.current?.close(reason);
-  }, []);
-
-  const ensureEventsConnected = useCallback((sid: string) => (
-    eventConnectionRef.current!.ensureConnected(sid)
-  ), []);
-
-  const maintainEventsConnected = useCallback((sid: string) => {
-    eventConnectionRef.current!.maintain(sid);
-  }, []);
-
-  // Keep the selected session's stream open even while its agent is idle. The
-  // session itself stays alive on the page's lease renewals (below), which stop
-  // if the browser disappears.
-  useEffect(() => {
-    const sid = session?.id;
-    if (!sid) return;
-    // React Strict Mode re-runs every effect after a simulated unmount, in
-    // declaration order. The mount-only effect below flips this ref to false
-    // in its cleanup and only restores it when it re-runs *after* this one,
-    // so without re-asserting it here shouldMaintain() refuses the connection
-    // and the selected session never opens its event stream.
-    sessionHookMountedRef.current = true;
-    eventStreamReleasedRef.current = false;
-    maintainEventsConnected(sid);
-    return () => {
-      if (sessionIdRef.current === sid) eventConnectionRef.current?.close("deselected");
-    };
-  }, [maintainEventsConnected, session?.id]);
-
-  // One lease request: it resets the session's idle countdown (renewIdleTimer())
-  // and reports what is under way there (SessionLeaseReply). A reply that does
-  // not come within SESSION_LEASE_TIMEOUT_MS, or no network, is "unanswered";
-  // an error reply is null.
-  const requestLease = useCallback((sid: string): Promise<SessionLeaseOutcome> => {
-    const pending = leaseRequestRef.current;
-    if (pending?.sid === sid) return pending.promise;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), SESSION_LEASE_TIMEOUT_MS);
-    const request: { sid: string; promise: Promise<SessionLeaseOutcome> } = { sid, promise: Promise.resolve(null) };
-    request.promise = (async (): Promise<SessionLeaseOutcome> => {
-      let httpStatus: number | null = null;
-      let result: SessionLeaseOutcome = null;
-      const startedAt = Date.now();
-      leaseDebugRef.current.inFlightSince = startedAt;
-      leaseDebugRef.current.requests += 1;
-      try {
-        const response = await fetch(sessionLeaseUrl(sid), { method: "POST", cache: "no-store", signal: controller.signal });
-        httpStatus = response.status;
-        result = response.ok ? await response.json() as SessionLeaseReply : null;
-        return result;
-      } catch (error) {
-        // Timed out (queued behind open streams) or no network. A body that is no
-        // JSON counts as an error reply.
-        result = controller.signal.aborted || error instanceof TypeError ? "unanswered" : null;
-        return result;
-      } finally {
-        clearTimeout(timeout);
-        if (leaseRequestRef.current === request) leaseRequestRef.current = null;
-        // The debug panel's record of it; whatever the reply holds, it cannot throw from here.
-        try {
-          const lease = leaseDebugRef.current;
-          const at = Date.now();
-          const outcome = result === "unanswered" ? "unanswered" : result === null ? "error" : "reply";
-          if (outcome === "unanswered") lease.unanswered += 1;
-          if (outcome === "error") lease.errors += 1;
-          const reply = typeof result === "object" && result !== null ? result : null;
-          lease.inFlightSince = null;
-          lease.last = {
-            at,
-            durationMs: Math.max(0, at - startedAt),
-            outcome,
-            httpStatus,
-            reply: reply && {
-              running: reply.running === true,
-              awaitingInput: reply.awaitingInput === true,
-              subagentsActive: reply.subagentsActive === true,
-            },
-          };
-        } catch {}
-      }
-    })();
-    leaseRequestRef.current = request;
-    return request.promise;
-  }, []);
-
-  // A page hidden for HIDDEN_PAGE_GRACE_MS lets go of the selected session's
-  // stream while nothing needs it (#1283): each one holds a browser connection,
-  // and over HTTP/1.1 a few background tabs exhaust the six per origin, so every
-  // other request (Settings, message sync) queues in the browser until a tab
-  // closes. A run, a `!` command, a compaction or an open extension dialog in the
-  // page keeps it without asking. Otherwise the grace ends with a lease request,
-  // and the stream closes only if its reply shows nothing under way
-  // (canReleaseHiddenEventStream(): a run another tab started, an extension
-  // dialog, a subagent whose end starts a turn here); the check repeats each
-  // grace while hidden. A run that settles while hidden starts the grace again,
-  // which also covers extension follow-ups right after prompt_done.
-  const eventStreamIdle = !agentRunning && !bashRunning && !isCompacting
-    && openExtensionUiCount === 0;
-  useEffect(() => {
-    const sid = session?.id;
-    if (!sid || !eventStreamIdle) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const releasable = () => (
-      !disposed
-      && document.visibilityState === "hidden"
-      && !eventStreamReleasedRef.current
-      && sessionIdRef.current === sid
-      && sessionPropIdRef.current === sid
-      && !agentRunningRef.current
-      && !bashRunningRef.current
-    );
-    const check = async () => {
-      timer = null;
-      hiddenReleaseDueAtRef.current = null;
-      if (!releasable()) return;
-      const reply = await requestLease(sid);
-      if (!releasable()) return;
-      if (!canReleaseHiddenEventStream(reply)) {
-        arm();
-        return;
-      }
-      eventStreamReleasedRef.current = true;
-      releaseDebugRef.current = { count: releaseDebugRef.current.count + 1, lastAt: Date.now() };
-      closeEvents("released");
-    };
-    const arm = () => {
-      if (timer !== null) return;
-      timer = setTimeout(() => void check(), HIDDEN_PAGE_GRACE_MS);
-      hiddenReleaseDueAtRef.current = Date.now() + HIDDEN_PAGE_GRACE_MS;
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        arm();
-      } else if (timer) {
-        clearTimeout(timer);
-        timer = null;
-        hiddenReleaseDueAtRef.current = null;
-      }
-    };
-    if (document.visibilityState === "hidden") arm();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      disposed = true;
-      if (timer) clearTimeout(timer);
-      hiddenReleaseDueAtRef.current = null;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [closeEvents, eventStreamIdle, eventStreamReattachCount, requestLease, session?.id]);
 
   const respondToExtensionUi = useCallback(async (
     request: ExtensionUiDialogRequest,
@@ -1402,74 +1187,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onAgentEnd?.({ aborted, ...(subagentsActive ? { subagentsActive } : {}) });
     return true;
   }, [onAgentEnd]);
-
-  const scheduleEventStreamClose = useCallback((sid: string) => {
-    if (sessionPropIdRef.current === sid) {
-      cancelEventStreamGrace();
-      return;
-    }
-    cancelEventStreamGrace();
-    eventStreamGraceActiveRef.current = true;
-    const generation = eventStreamGraceGenerationRef.current;
-
-    const checkServerIdle = async () => {
-      if (
-        generation !== eventStreamGraceGenerationRef.current
-        || sessionIdRef.current !== sid
-        || !eventStreamGraceActiveRef.current
-      ) return;
-
-      try {
-        const res = await fetch(agentStatusUrl(sid));
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json() as { running?: boolean; state?: AgentStateResponse };
-        if (
-          generation !== eventStreamGraceGenerationRef.current
-          || sessionIdRef.current !== sid
-          || !eventStreamGraceActiveRef.current
-        ) return;
-
-        const state = data.state;
-        syncLiveModel(state);
-        const promptActive = Boolean(data.running && state && (state.isStreaming || state.isPromptRunning));
-        if (promptActive) {
-          eventStreamGraceActiveRef.current = false;
-          eventStreamGraceTimerRef.current = null;
-          eventStreamGraceDueAtRef.current = null;
-          sdkAgentActiveRef.current = Boolean(state?.isStreaming);
-          rpcPromptPendingRef.current = Boolean(state?.isPromptRunning);
-          agentRunningRef.current = true;
-          setAgentRunning(true);
-          setAgentPhase((prev) => runStatePhase(prev, Boolean(state?.isStreaming)));
-          return;
-        }
-
-        if (data.running && state?.isCompacting) {
-          setIsCompacting(true);
-          eventStreamGraceTimerRef.current = setTimeout(() => void checkServerIdle(), PROMPT_SETTLE_POLL_MS);
-          eventStreamGraceDueAtRef.current = Date.now() + PROMPT_SETTLE_POLL_MS;
-          return;
-        }
-
-        eventStreamGraceActiveRef.current = false;
-        eventStreamGraceTimerRef.current = null;
-        eventStreamGraceDueAtRef.current = null;
-        closeEvents("grace_end");
-      } catch {
-        // Keep the stream alive while state cannot be verified.
-        if (
-          generation !== eventStreamGraceGenerationRef.current
-          || sessionIdRef.current !== sid
-          || !eventStreamGraceActiveRef.current
-        ) return;
-        eventStreamGraceTimerRef.current = setTimeout(() => void checkServerIdle(), PROMPT_SETTLE_POLL_MS);
-        eventStreamGraceDueAtRef.current = Date.now() + PROMPT_SETTLE_POLL_MS;
-      }
-    };
-
-    eventStreamGraceTimerRef.current = setTimeout(() => void checkServerIdle(), EVENT_STREAM_IDLE_GRACE_MS);
-    eventStreamGraceDueAtRef.current = Date.now() + EVENT_STREAM_IDLE_GRACE_MS;
-  }, [cancelEventStreamGrace, closeEvents, syncLiveModel]);
 
   const finishPromptWithoutStream = useCallback(async (sid: string | null = sessionIdRef.current, runId = promptRunIdRef.current) => {
     // Bail out before loadSession too: a stale finish for a previous run
@@ -1702,7 +1419,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // unmounts; until then nothing reconnects, which would start the runtime again.
         endedSessionRef.current = sid;
         cancelEventStreamGrace();
-        eventConnectionRef.current?.close();
+        closeEvents();
         deleteSessionViewSnapshot(sid);
         onSessionEnded?.(sid);
         return;
@@ -2060,7 +1777,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         removeExtensionDialog(event.id);
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, opts.chatInputRef, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, opts.chatInputRef, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2854,59 +2571,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [applyExtensionDisplays, dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
 
-  // Open a released stream again and read what it missed (a run another tab, a
-  // device or an extension started or finished, statuses), shown as the mount
-  // shows it. `connected` resumes a streaming run and replays pending extension
-  // dialogs, so their completion and attention notifications reach the page as
-  // if it had never let go. Nothing is resent.
-  reattachEventStreamRef.current = (sid: string, reason: "visible" | "activity") => {
-    if (!eventStreamReleasedRef.current || endedSessionRef.current === sid) return;
-    eventStreamReleasedRef.current = false;
-    reattachDebugRef.current = { count: reattachDebugRef.current.count + 1, lastAt: Date.now(), lastReason: reason };
-    setEventStreamReattachCount((count) => count + 1);
-    if (!sessionHookMountedRef.current || sessionIdRef.current !== sid || sessionPropIdRef.current !== sid) return;
-    maintainEventsConnected(sid);
+  // A released stream opened again (useSessionEventStream): read what it missed,
+  // shown as the mount shows it.
+  readAfterReattachRef.current = (sid: string) => {
     void loadSession(sid, false, true).then((loadedAgentState) => {
       if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
       applyLoadedAgentState(sid, loadedAgentState);
     });
   };
-
-  // The page keeps its selected session alive with a lease renewal every
-  // SESSION_LEASE_RENEW_INTERVAL_MS, each one resetting the session's idle
-  // countdown, whether or not it holds the event stream: a hidden page lets go
-  // of the stream (#1283), not of the session, so the idle wrapper and an
-  // extension's timer in it live on. A released page
-  // reads each reply and opens the stream again as soon as something is under
-  // way (sessionLeaseShowsActivity()); one that comes back opens it at once. A
-  // dead stream is the connection's heartbeat watchdog's to notice.
-  useEffect(() => {
-    const sid = session?.id;
-    if (!sid) return;
-    let disposed = false;
-    const leaseDebug = leaseDebugRef.current;
-    const renew = async () => {
-      const reply = await requestLease(sid);
-      if (disposed || document.visibilityState !== "hidden") return;
-      if (sessionLeaseShowsActivity(reply)) reattachEventStreamRef.current(sid, "activity");
-    };
-    void renew();
-    const interval = setInterval(() => void renew(), SESSION_LEASE_RENEW_INTERVAL_MS);
-    leaseDebug.renewStartedAt = Date.now();
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== "visible") return;
-      reattachEventStreamRef.current(sid, "visible");
-      // A frozen background page renewed nothing; coming back renews at once.
-      void renew();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      disposed = true;
-      clearInterval(interval);
-      leaseDebug.renewStartedAt = null;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [requestLease, session?.id]);
 
   // A cached view is restored before the first paint. In a layout effect: a
   // passive one runs after the browser painted the "Loading session..." frame
@@ -3028,54 +2700,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     onSystemInfoLoaderChange?.(loadSystemInfo);
     return () => onSystemInfoLoaderChange?.(null);
   }, [loadSystemInfo, onSystemInfoLoaderChange]);
-
-  // The debug panel's view of this page's stream and lease, read on its own
-  // clock. Refs and plain copies only: it requests, opens, arms and renders nothing.
-  const readDebugSnapshot = useCallback((): DebugClientSession => {
-    let connection: DebugEventConnectionSnapshot | null = null;
-    try {
-      // A connection built before a hot reload may lack snapshot().
-      connection = eventConnectionRef.current?.snapshot?.() ?? null;
-    } catch {
-      connection = null;
-    }
-    const sid = sessionIdRef.current;
-    const lease = leaseDebugRef.current;
-    const reattached = reattachDebugRef.current;
-    return {
-      pageId: peekPageId(),
-      sessionId: sid,
-      selectedSessionId: sessionPropIdRef.current,
-      mounted: sessionHookMountedRef.current,
-      wantsStream: sid !== null && wantsEventStream(sid),
-      connection,
-      released: { active: eventStreamReleasedRef.current, ...releaseDebugRef.current },
-      reattached: { ...reattached },
-      hiddenReleaseDueAt: hiddenReleaseDueAtRef.current,
-      hiddenGraceMs: HIDDEN_PAGE_GRACE_MS,
-      graceDueAt: eventStreamGraceDueAtRef.current,
-      run: {
-        agentRunning: agentRunningRef.current,
-        bashRunning: bashRunningRef.current,
-        compacting: isCompactingRef.current,
-        dialogs: extensionUiCountRef.current,
-      },
-      lease: {
-        renewIntervalMs: SESSION_LEASE_RENEW_INTERVAL_MS,
-        renewStartedAt: lease.renewStartedAt,
-        inFlightSince: lease.inFlightSince,
-        requests: lease.requests,
-        unanswered: lease.unanswered,
-        errors: lease.errors,
-        last: lease.last && { ...lease.last, reply: lease.last.reply && { ...lease.last.reply } },
-      },
-    };
-  }, [wantsEventStream]);
-
-  useEffect(() => {
-    onDebugSnapshotReaderChange?.(readDebugSnapshot);
-    return () => onDebugSnapshotReaderChange?.(null);
-  }, [readDebugSnapshot, onDebugSnapshotReaderChange]);
 
   const branchSwitchLocked = agentRunning || bashRunning || isCompacting;
   useEffect(() => {
