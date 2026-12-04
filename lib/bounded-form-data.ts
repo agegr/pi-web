@@ -12,19 +12,19 @@ function declaredContentLength(request: Request): number | null {
 }
 
 /**
- * Parse multipart data only after constraining the complete wire body. This
- * bounds chunked requests too, where Content-Length is unavailable or false.
+ * The complete wire body, refused once it passes `maxBytes`. This bounds
+ * chunked requests too, where Content-Length is unavailable or false.
  */
-export async function parseFormDataWithinLimit(request: Request, maxBytes: number): Promise<FormData> {
+export async function readBodyWithinLimit(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   const declared = declaredContentLength(request);
   if (declared !== null && declared > maxBytes) {
     throw new RequestBodyTooLargeError();
   }
 
   const reader = request.body?.getReader();
-  if (!reader) return request.formData();
+  if (!reader) return new Uint8Array(await request.arrayBuffer());
 
-  const chunks: BlobPart[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   try {
     while (true) {
@@ -43,7 +43,19 @@ export async function parseFormDataWithinLimit(request: Request, maxBytes: numbe
     reader.releaseLock();
   }
 
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+/** Parse multipart data only after constraining the complete wire body. */
+export async function parseFormDataWithinLimit(request: Request, maxBytes: number): Promise<FormData> {
+  const body = await readBodyWithinLimit(request, maxBytes);
   const contentType = request.headers.get("content-type");
   const headers = contentType ? { "content-type": contentType } : undefined;
-  return new Response(new Blob(chunks), { headers }).formData();
+  return new Response(body, { headers }).formData();
 }

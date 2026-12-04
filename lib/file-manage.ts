@@ -68,12 +68,17 @@ export function resolveManagedDirectory(directory: string, allowedRoots: Set<str
   return realDirectory;
 }
 
-interface ManagedEntry {
+export interface ManagedEntry {
   path: string;
   stat: fs.Stats;
 }
 
-function resolveManagedEntry(entryPath: string, allowedRoots: Set<string>): ManagedEntry {
+/**
+ * An entry inside the allowed roots, named inside its real parent: the path
+ * is that entry, a link itself rather than its target, and `stat` is its
+ * `lstat`. The file viewer's save checks its file the same way.
+ */
+export function resolveManagedEntry(entryPath: string, allowedRoots: Set<string>): ManagedEntry {
   const name = path.basename(entryPath);
   if (isGitName(name)) throw new FileManageError(403, "Cannot change .git");
   if (

@@ -88,9 +88,9 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   assert.match(diffView, /padding: "0 6px",[\s\S]{0,160}flexShrink: 0/);
   assert.match(source, /<MemoizedDiffView[\s\S]{0,200}patch=\{gitDiff\.patch!\}[\s\S]{0,200}wrapLines=\{wrapLines\}[\s\S]{0,200}language=\{language\}[\s\S]{0,200}prismReady=\{prismReady\}[\s\S]{0,200}isDark=\{isDark\}[\s\S]{0,200}\/>/);
 
-  // The wrap control is offered for the diff as well as the source, never for a
-  // rendered preview (markdown, HTML, table), where there are no lines to wrap.
-  assert.match(source, /\(effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
+  // The wrap control is offered for the diff, the source and the editor, never
+  // for a rendered preview (markdown, HTML, table), where there are no lines to wrap.
+  assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
 });
 
 test("a highlighted diff line keeps the row's line box, wrap and background", () => {

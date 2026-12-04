@@ -160,8 +160,14 @@ export function prepareUploadDestination(directory: string, uploadPath: string):
   return path.join(current, segments[segments.length - 1]);
 }
 
-/** Keep the old entry intact until its complete replacement can be renamed over it. */
-export async function replaceUploadFile(destination: string, bytes: Buffer): Promise<void> {
+/**
+ * Keep the old entry intact until its complete replacement can be renamed over
+ * it. Uploads and the file viewer's save (`lib/text-edit-write.ts`) both write
+ * through here. `beforeRename` runs synchronously just before the rename and
+ * may throw to leave the file as it is: the save's last check that nobody
+ * wrote the file meanwhile.
+ */
+export async function replaceFileContents(destination: string, bytes: Buffer, beforeRename?: () => void): Promise<void> {
   const stat = await fs.promises.lstat(destination);
   if (!stat.isFile() || stat.isSymbolicLink()) {
     throw new Error("Cannot replace a directory or symbolic link");
@@ -180,6 +186,7 @@ export async function replaceUploadFile(destination: string, bytes: Buffer): Pro
     if (!current.isFile() || current.isSymbolicLink()) {
       throw new Error("Cannot replace a directory or symbolic link");
     }
+    beforeRename?.();
     fs.renameSync(stagingFile, destination);
   } finally {
     await fs.promises.rm(stagingDirectory, { recursive: true, force: true });

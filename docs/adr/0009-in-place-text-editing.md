@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed. Draft for discussion; nothing is implemented. Accepting it changes
-the "IDE or Git client features" item of CONTRIBUTING.md's Out of scope list.
+Accepted. Implemented; it changed the "IDE or Git client features" item of
+CONTRIBUTING.md's Out of scope list.
 
 ## Context
 
@@ -34,7 +34,7 @@ The two answers the rule gives cover the desk, not the rest:
 Two facts make a narrow editor cheap to admit:
 
 - `/api/files` already writes file contents: an upload may replace an
-  existing file (`replaceUploadFile()` in `lib/file-upload.ts`, a staged write
+  existing file (`replaceFileContents()` in `lib/file-upload.ts`, a staged write
   renamed into place, refusing links and folders). Saving an edit is the same
   kind of write through the same checks, so the security boundary does not
   move.
@@ -64,8 +64,11 @@ closed list. This ADR draws the same kind of list for contents.
    quirks of its own, and every feature request an IDE gets. On a phone a
    textarea is the input the system keyboard, selection handles and dictation
    are built for. Cmd/Ctrl+S saves; Save and Cancel are the only keys, in
-   the viewer's existing toolbar. After a save the viewer returns to the view
-   it came from (highlighted source, or the Markdown preview).
+   the viewer's existing toolbar, where they take the place of the view modes.
+   After a save the viewer returns to the view it came from (highlighted
+   source, or the Markdown preview); Save with nothing changed just ends
+   editing, writing nothing. A file that cannot be edited shows the Edit key
+   unavailable, its title saying why.
    - **Tab indents.** A file where indentation matters (YAML, Python, a
      Makefile) is the common case for a one-line fix, and a textarea that gives
      Tab away makes the user count spaces. Tab inserts the file's indent unit
@@ -78,23 +81,31 @@ closed list. This ADR draws the same kind of list for contents.
      and inside a textarea it never stops the agent (`handleGlobalEscape()`
      already leaves a textarea's Esc to it).
 
-3. **One write: `POST /api/files/<path>?type=write`, `{ content, base }`.**
-   It goes through `isApiRequestAllowed()` and the same folder check as the
-   other writes (`resolveManagedDirectory()`, `.git` and NTFS stream forms
-   refused), and it only replaces: a missing path, a folder or a symbolic link
-   is refused, so it cannot create a file or write through a link. The bytes
-   are staged beside the file and renamed into place keeping its mode, as
-   `replaceUploadFile()` does; that helper is shared rather than copied. The
-   write is limited to `TEXT_PREVIEW_MAX_BYTES` plus a margin, since nothing
-   larger was editable to begin with.
+3. **One write: `POST /api/files/<path>?type=write`, `{ text, base }`.**
+   It goes through `isApiRequestAllowed()` and the explorer's entry check
+   (`resolveManagedEntry()`: inside the roots, named in its real parent,
+   `.git` and NTFS stream forms refused), and it only replaces: a missing
+   path, a folder or a symbolic link is refused, so it cannot create a file or
+   write through a link. The bytes are staged beside the file and renamed into
+   place keeping its mode by `replaceFileContents()`, the helper uploads use.
+   The body is limited to `MAX_TEXT_EDIT_REQUEST_BYTES` (4 MiB of JSON), room
+   for a 256 KiB file grown by editing and escaped, never a bulk upload. A
+   whole-file read runs the same entry check, so a file shown only because a
+   session referenced it, or through a link, reads as not editable
+   (`reason: "access"`) instead of failing on save.
 
 4. **Conflicts are refused, never merged.** A whole-file `type=read` also
-   returns `sha256`, the hash of the bytes it read. Saving sends it as
-   `base`. Inside `withFileMutationQueue(<absolute path>)` the server hashes
-   the file as it is now; if it differs, the reply is a 409 and nothing is
-   written. The viewer keeps the draft and offers Reload (dropping the draft)
-   or Copy (the draft to the clipboard); there is no merge view, which would
-   be the second diff view CONTRIBUTING.md excludes.
+   returns `edit: { editable: true, sha256 }`, the hash of the bytes it read.
+   Saving sends it as `base`. Inside `withFileMutationQueue(<absolute path>)`
+   the server hashes the file as it is now, and once more synchronously just
+   before the rename; if either differs, the reply is a 409 and nothing is
+   written. The viewer keeps the draft and offers Reload (the file as it is
+   now, dropping the draft after asking) or Copy text (the draft to the
+   clipboard); there is no merge view, which would be the second diff view
+   CONTRIBUTING.md excludes. While the file is known to have changed, Save
+   is unavailable (Cmd/Ctrl+S too): it could only be refused again, and a key
+   that seems to do nothing hides the way on. There is no Overwrite: keeping
+   one's own text over the agent's is Copy text, Reload, paste, Save.
    - A hash, not `fileVersion()` (size and mtime): an agent's one-character
      edit keeps the size, and two writes in one mtime tick look identical.
      `fileVersion()` keeps its job of deciding whether a reconnecting watch
@@ -109,11 +120,11 @@ closed list. This ADR draws the same kind of list for contents.
      file is running. The queue and the hash already keep either write from
      overwriting the other unseen, so greying the key out would add per-session
      tracking of which paths are being written and protect nothing more.
-   - A save refreshes nothing by itself. The file's watch sees the rename (it
-     watches the folder and compares the inode, so a file replaced by rename
-     counts as changed) and sends `change`, which reloads the view and reads the git diff again, the
-     same path an agent's write takes; there is no second refresh path to keep
-     in step with it.
+   - A save reads the file once more, so the view shows it even while no
+     watch is open, and leaves the git diff to the watch: it sees the rename
+     (it watches the folder and compares the inode, so a file replaced by
+     rename counts as changed) and sends `change`, which reads the diff again,
+     the same path an agent's write takes.
 
 5. **Bytes round-trip exactly, or the file is not editable.** The server
    decides, and the whole-file read reports `editable` with the reason when it
@@ -134,11 +145,15 @@ closed list. This ADR draws the same kind of list for contents.
    and the model reads the file again. Telling the model would change what pi
    writes to sessions, which belongs upstream.
 
-7. **A draft lives in the open viewer and is not lost silently.** It is
-   component state, kept while the file's tab stays mounted. A tab with an
-   unsaved draft is never the one `updateKeptFileTabIds()` drops, and closing
-   it, opening another file in its place, or leaving the page asks first.
-   Drafts are not persisted across reloads.
+7. **A draft is not lost silently.** It lives in a page-wide store keyed by
+   the file's path (`lib/file-drafts.ts`), not in the viewer, so a viewer that
+   remounts finds it again: a tab the kept-tabs limit unmounted, a workspace
+   switched away and back, a link that reopened the tab. The textarea is
+   uncontrolled and the store writes its text in place, so typing re-renders
+   nothing. Closing the tab, Cancel and Reload ask first while the draft holds
+   changes, and so does leaving or reloading the page. The explorer's move and
+   rename carry drafts along, and its delete drops them. Drafts are not
+   persisted across reloads.
 
 ### Still out of scope
 
@@ -174,5 +189,5 @@ becomes: "an editor beyond in-place text editing (ADR 0009)".
 - Contributors whose editing PRs were declined will see a narrower version
   land. Their issues can be pointed here.
 - New UI strings (Edit, Save, Cancel, the conflict notice, the not-editable
-  reasons) in `en`, `zh-CN` and `zh-TW`.
+  reasons) in `en`, `zh-CN`, `zh-TW` and `ko`.
 - The demo (`demo/`) is frozen and does not get the editor.

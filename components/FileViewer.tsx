@@ -33,6 +33,21 @@ import { isPlantUmlLang } from "@/lib/plantuml";
 import { DelimitedTable } from "./DelimitedTable";
 import { isDelimitedTablePath } from "@/lib/delimited-table";
 import { FrontmatterCard } from "./FrontmatterCard";
+import { FileTextEditor } from "./FileTextEditor";
+import { copyText } from "@/lib/clipboard";
+import {
+  endFileDraft,
+  getFileDraft,
+  isFileDraftDirty,
+  markFileDraftConflict,
+  rebaseFileDraft,
+  startFileDraft,
+  useFileDraft,
+} from "@/lib/file-drafts";
+import { saveTextFile } from "@/lib/file-manage-client";
+import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
+import type { MessageKey } from "@/lib/i18n/types";
+import { editableText } from "@/lib/text-editor";
 import { MentionIcon } from "./SidebarIcons";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
@@ -73,7 +88,16 @@ interface FileData {
   truncated: boolean;
   // A NUL in the first bytes (lib/text-preview.ts): no text view, only the download.
   binary?: boolean;
+  // A first chunk's answer to whether the file can be edited here (ADR 0009).
+  edit?: TextEditInfo;
 }
+
+const NOT_EDITABLE_KEYS: Record<TextEditBlockReason, MessageKey> = {
+  size: "files.notEditableSize",
+  encoding: "files.notEditableEncoding",
+  lineEndings: "files.notEditableLineEndings",
+  access: "files.notEditableAccess",
+};
 
 const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
 const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
@@ -1278,6 +1302,115 @@ function TextFileViewer({
     }
   }, [cwd]);
 
+  // In-place editing (ADR 0009). The draft lives in a page-wide store, so a
+  // remount (an evicted tab, a workspace switched back) finds it again.
+  const draft = useFileDraft(filePath);
+  const editing = draft !== undefined;
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftCopied, setDraftCopied] = useState(false);
+  const [focusEditor, setFocusEditor] = useState(false);
+
+  useEffect(() => {
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+  }, [filePath]);
+
+  const startEditing = useCallback(() => {
+    if (!data?.edit?.editable) return;
+    setSaveError(null);
+    setFocusEditor(true);
+    startFileDraft(filePath, {
+      text: editableText(data.content),
+      base: data.edit.sha256,
+      returnMode: displayMode,
+    });
+  }, [data, displayMode, filePath]);
+
+  const finishEditing = useCallback(() => {
+    const current = getFileDraft(filePath);
+    endFileDraft(filePath);
+    setSaveError(null);
+    setDraftCopied(false);
+    setFocusEditor(false);
+    if (current) updateDisplayMode(current.returnMode);
+  }, [filePath, updateDisplayMode]);
+
+  const confirmDiscard = useCallback(() => {
+    return !isFileDraftDirty(getFileDraft(filePath))
+      || window.confirm(t("files.discardEdit", { file: getFileName(filePath) }));
+  }, [filePath, t]);
+
+  const cancelEditing = useCallback(() => {
+    if (confirmDiscard()) finishEditing();
+  }, [confirmDiscard, finishEditing]);
+
+  const saveDraft = useCallback(async () => {
+    const current = getFileDraft(filePath);
+    if (!current || savingRef.current) return;
+    // Nothing changed: Save is Done, with nothing written.
+    if (!isFileDraftDirty(current) && !current.conflict) {
+      finishEditing();
+      return;
+    }
+    const text = current.text;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const result = await saveTextFile(filePath, text, current.base);
+      if (!result.ok) {
+        if (result.conflict) markFileDraftConflict(filePath);
+        else setSaveError(result.error);
+        return;
+      }
+      // Typing during the save goes on from the saved text.
+      const typedSince = getFileDraft(filePath)?.text !== text;
+      if (!typedSince) finishEditing();
+      // The view shows the saved file even without a watch; the watch's own
+      // change event reads the git diff again, as after an agent's write.
+      await fetchContent(filePath);
+      // Rebased after the read, so the new read and the new base land together.
+      if (typedSince) rebaseFileDraft(filePath, text, result.sha256);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }, [fetchContent, filePath, finishEditing]);
+
+  // Back to the file as it is on disk, dropping the draft (after asking).
+  const reloadDraft = useCallback(async () => {
+    if (!confirmDiscard()) return;
+    const fresh = await fetchContent(filePath);
+    const current = getFileDraft(filePath);
+    if (!current) return;
+    setSaveError(null);
+    if (fresh?.edit?.editable) {
+      startFileDraft(filePath, {
+        text: editableText(fresh.content),
+        base: fresh.edit.sha256,
+        returnMode: current.returnMode,
+      });
+    } else {
+      finishEditing();
+    }
+  }, [confirmDiscard, fetchContent, filePath, finishEditing]);
+
+  const copyDraft = useCallback(() => {
+    const current = getFileDraft(filePath);
+    if (!current) return;
+    copyText(current.text).then(() => setDraftCopied(true), () => setDraftCopied(false));
+  }, [filePath]);
+
+  // The file on disk is no longer the one the draft started from: the last
+  // save said so, or the watch brought a newer read.
+  const changedOnDisk = editing && (
+    draft.conflict
+    || (data?.edit !== undefined && (!data.edit.editable || data.edit.sha256 !== draft.base))
+  );
+
   // Reset and load the file itself when its identity changes. Live watching is
   // managed separately so pausing it never clears the displayed content.
   useEffect(() => {
@@ -1709,7 +1842,7 @@ function TextFileViewer({
     );
   }
 
-  if (error && !isDeletedDiff) {
+  if (error && !isDeletedDiff && !editing) {
     return (
       <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--danger)", fontSize: 13 }}>
         {error}
@@ -1717,7 +1850,7 @@ function TextFileViewer({
     );
   }
 
-  if (!data && !isDeletedDiff) return null;
+  if (!data && !isDeletedDiff && !editing) return null;
 
   const content = viewerContent;
   const lines = sourceLines;
@@ -1730,9 +1863,12 @@ function TextFileViewer({
       ];
   const metadata = isDeletedDiff
     ? t("files.deleted")
-    : isBinary
-      ? `${t("files.binary")} · ${formatSize(data!.size)}`
-      : `${language} · ${lines.length} lines · ${formatSize(data!.size)}`;
+    : !data
+      ? language
+      : isBinary
+        ? `${t("files.binary")} · ${formatSize(data.size)}`
+        : `${language} · ${lines.length} lines · ${formatSize(data.size)}`;
+  const draftDirty = isFileDraftDirty(draft);
 
   return (
     <div className="file-viewer-shell" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
@@ -1768,7 +1904,35 @@ function TextFileViewer({
         )}
 
         <div className="file-viewer-controls">
-          {displayModes.length > 1 && (
+          {editing && (
+            <div className="file-viewer-mode-switch">
+              <button
+                type="button"
+                onClick={cancelEditing}
+                className="file-viewer-mode-button"
+                style={{ background: "transparent", color: "var(--text-muted)" }}
+              >
+                {t("files.cancelEdit")}
+              </button>
+              {/* A save over a file that changed on disk is refused anyway: the
+                  way on is the notice's Reload or Copy text. */}
+              <button
+                type="button"
+                onClick={() => void saveDraft()}
+                disabled={saving || changedOnDisk}
+                title={changedOnDisk ? t("files.changedOnDisk") : undefined}
+                className="file-viewer-mode-button"
+                style={{
+                  background: draftDirty && !changedOnDisk ? "var(--accent)" : "transparent",
+                  color: changedOnDisk ? "var(--text-dim)" : draftDirty ? "var(--accent-contrast)" : "var(--text-muted)",
+                  cursor: changedOnDisk ? "not-allowed" : undefined,
+                }}
+              >
+                {saving ? t("files.saving") : t("files.save")}
+              </button>
+            </div>
+          )}
+          {displayModes.length > 1 && !editing && (
             <div className="file-viewer-mode-switch" aria-label={t("i18n.fileViewMode")}>
               {displayModes.map((mode) => {
                 const active = effectiveDisplayMode === mode;
@@ -1793,7 +1957,22 @@ function TextFileViewer({
           )}
 
           <div className="file-viewer-actions">
-            {(onAtMention || onMentionLines) && (
+            {!editing && !isBinary && !isDeletedDiff && data?.edit && (
+              <button
+                type="button"
+                onClick={startEditing}
+                aria-disabled={!data.edit.editable}
+                title={data.edit.editable ? t("files.edit") : t(NOT_EDITABLE_KEYS[data.edit.reason])}
+                aria-label={t("files.edit")}
+                className="file-viewer-icon-button"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {(onAtMention || onMentionLines) && !editing && (
               <button
                 type="button"
                 onPointerDown={(event) => event.preventDefault()}
@@ -1820,7 +1999,7 @@ function TextFileViewer({
               </button>
             )}
             {/* A split diff always wraps (see SplitDiffView): no wrap choice to offer there. */}
-            {(effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
+            {(editing || effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
               <>
                 <button
                   type="button"
@@ -1887,9 +2066,37 @@ function TextFileViewer({
           viewerStateRef.current.scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollLeft = event.currentTarget.scrollLeft;
         }}
-        style={{ flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
+        style={editing
+          ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--bg)" }
+          : { flex: 1, overflow: "auto", background: "var(--bg)", paddingBottom: showLoadMore ? 48 : undefined }}
       >
-        {effectiveDisplayMode === "diff" && hasGitDiff ? (
+        {editing ? (
+          <>
+            {(changedOnDisk || saveError) && (
+              <div className="file-editor-notice" role="status">
+                <span>{changedOnDisk ? t("files.changedOnDisk") : t("files.saveFailed", { error: saveError ?? "" })}</span>
+                {changedOnDisk && (
+                  <div className="file-viewer-mode-switch">
+                    <button type="button" className="file-viewer-mode-button" onClick={() => void reloadDraft()}>
+                      {t("files.reloadFromDisk")}
+                    </button>
+                    <button type="button" className="file-viewer-mode-button" onClick={copyDraft}>
+                      {draftCopied ? t("files.copied") : t("files.copyText")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <FileTextEditor
+              filePath={filePath}
+              draft={draft}
+              label={getFileName(filePath)}
+              wrapLines={wrapLines}
+              focusOnMount={focusEditor}
+              onSave={() => { if (!changedOnDisk) void saveDraft(); }}
+            />
+          </>
+        ) : effectiveDisplayMode === "diff" && hasGitDiff ? (
           <MemoizedDiffView
             patch={gitDiff.patch!}
             wrapLines={wrapLines}

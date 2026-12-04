@@ -15,7 +15,8 @@ import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
-import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
+import { dropDeletedFileTabs, movedFilePath, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, updateKeptFileTabIds, type ParkedFileWorkspace } from "./file-tab-state";
+import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
@@ -1434,6 +1435,7 @@ export function AppShell() {
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
+    moveFileDrafts((filePath) => movedFilePath(filePath, from, to));
     setFileTabs((prev) => retargetFileTabs(prev, from, to));
     setKeptFileTabIds((ids) => ids.map((id) => retargetFileTabId(id, from, to)));
     setActiveFileTabId((id) => (id ? retargetFileTabId(id, from, to) : id));
@@ -1448,6 +1450,7 @@ export function AppShell() {
   }, []);
 
   const handleFileEntryDeleted = useCallback((deleted: string) => {
+    dropFileDrafts((filePath) => movedFilePath(filePath, deleted, deleted) !== null);
     const remaining = dropDeletedFileTabs(fileTabs, deleted);
     if (remaining !== fileTabs) {
       const closing = fileTabs.filter((tab) => !remaining.includes(tab)).map((tab) => tab.id);
@@ -1611,6 +1614,15 @@ export function AppShell() {
       setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
       return;
     }
+    // A file with unsaved edits asks first; closing its tab ends the edit.
+    const fileTab = tabId.startsWith("file:") ? fileTabs.find((tab) => tab.id === tabId) : undefined;
+    if (fileTab?.filePath) {
+      if (
+        hasUnsavedFileDraft(fileTab.filePath)
+        && !window.confirm(translate("files.discardEdit", { file: fileTab.label }))
+      ) return;
+      endFileDraft(fileTab.filePath);
+    }
     const next = panelTabAfterClosing(panelStripIds, [tabId]);
     if (tabId.startsWith("agent:")) {
       setAgentTabs((tabs) => tabs.filter((tab) => `agent:${tab.sessionId}` !== tabId));
@@ -1619,7 +1631,7 @@ export function AppShell() {
     }
     setActiveFileTabId((cur) => (cur === tabId ? next : cur));
     if (!next) setRightPanelOpen(false);
-  }, [terminalTabs, longLivedUiFeed, panelStripIds]);
+  }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).

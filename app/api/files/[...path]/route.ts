@@ -26,10 +26,10 @@ import {
   inspectUploadTargets,
   parseUploadConflictStrategy,
   prepareUploadDestination,
-  replaceUploadFile,
+  replaceFileContents,
   validateUploadPaths,
 } from "@/lib/file-upload";
-import { parseFormDataWithinLimit, RequestBodyTooLargeError } from "@/lib/bounded-form-data";
+import { parseFormDataWithinLimit, readBodyWithinLimit, RequestBodyTooLargeError } from "@/lib/bounded-form-data";
 import { filePathFromApiSegments, samePath } from "@/lib/paths";
 import { hasParentDirectorySegment } from "@/lib/path-security";
 import { readTextPreviewChunk } from "@/lib/text-preview";
@@ -40,6 +40,8 @@ import { contentDisposition } from "@/lib/content-disposition";
 import { frameAncestorsDirective } from "@/lib/frame-ancestors";
 import { errorMessage } from "@/lib/errors";
 import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManagedDirectory } from "@/lib/file-manage";
+import { MAX_TEXT_EDIT_REQUEST_BYTES, TextEditError } from "@/lib/text-edit";
+import { resolveEditableFile, writeEditedTextFile } from "@/lib/text-edit-write";
 
 const FILE_REQUEST_TYPES = ["list", "read", "download", "meta", "preview", "watch"] as const;
 type FileRequestType = typeof FILE_REQUEST_TYPES[number];
@@ -162,6 +164,38 @@ async function manageEntry(request: NextRequest, segments: string[], type: strin
   }
 }
 
+// The file viewer's save (ADR 0009): the path is an existing file, the body
+// { text, base } its new text and the hash of the bytes the editor started from.
+async function writeTextFile(request: NextRequest, segments: string[]): Promise<NextResponse> {
+  if (!hasJsonContentType(request)) {
+    return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
+  }
+  let body: { text?: unknown; base?: unknown } | null;
+  try {
+    const bytes = await readBodyWithinLimit(request, MAX_TEXT_EDIT_REQUEST_BYTES);
+    body = JSON.parse(new TextDecoder().decode(bytes)) as { text?: unknown; base?: unknown } | null;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return NextResponse.json({ error: "File too large to edit here" }, { status: 413 });
+    }
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  try {
+    const result = await writeEditedTextFile(
+      filePathFromApiSegments(segments),
+      body?.text,
+      body?.base,
+      await getAllowedFileRoots(),
+    );
+    return NextResponse.json(result);
+  } catch (error) {
+    if (error instanceof FileManageError || error instanceof TextEditError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
+  }
+}
+
 function parseUploadPaths(value: unknown): string[] | null {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
   return value;
@@ -180,6 +214,7 @@ export async function POST(
     const type = request.nextUrl.searchParams.get("type") ?? "upload";
     if (type === "allow-link") return await allowLinkedDirectory(request, segments);
     if (MANAGE_TYPES.has(type)) return await manageEntry(request, segments, type);
+    if (type === "write") return await writeTextFile(request, segments);
 
     const uploadDirectory = await getUploadDirectory(segments);
     if ("response" in uploadDirectory) return uploadDirectory.response;
@@ -273,7 +308,7 @@ export async function POST(
         // stream and request this process serves until the disk catches up.
         // `wx` refuses whatever appeared there since, a link included.
         if (conflictSet.has(uploadPath)) {
-          await replaceUploadFile(destination, bytes);
+          await replaceFileContents(destination, bytes);
         } else {
           await fs.promises.writeFile(destination, bytes, { flag: "wx" });
         }
@@ -471,6 +506,15 @@ ${bodyHtml}
 </html>`;
 }
 
+function isEditableFile(filePath: string, allowedRoots: Set<string>): boolean {
+  try {
+    resolveEditableFile(filePath, allowedRoots);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
@@ -554,6 +598,11 @@ export async function GET(
       }
       const chunk = readTextPreviewChunk(filePath, stat.size, offset);
       const language = getLanguage(filePath);
+      // Editing goes through the explorer's write checks: a file only a
+      // session referenced, a link, or one inside .git is shown but not edited.
+      if (chunk.edit?.editable && !isEditableFile(filePath, allowedRoots)) {
+        chunk.edit = { editable: false, reason: "access" };
+      }
       return NextResponse.json({ ...chunk, language, size: stat.size, mtime: stat.mtime.toISOString() });
     }
 
