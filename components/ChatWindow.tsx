@@ -65,6 +65,7 @@ import { PluginUiCard, showsPluginUiCard } from "./PluginUiCard";
 import { useI18n } from "@/hooks/useI18n";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices } from "@/hooks/useAgentSession";
+import { useTranscriptScroll, type TranscriptScroll } from "@/hooks/useTranscriptScroll";
 import type { NoticeItem } from "@/lib/notice-queue";
 import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
 import type { StreamingStore } from "@/lib/streaming-message";
@@ -342,6 +343,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return position && !position.atBottom ? position : null;
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
+  // The session hook runs before the transcript's scroll (which reads its messages), so it
+  // reaches the scroll through this ref: both calls come from events, after the first commit.
+  const transcriptScrollRef = useRef<TranscriptScroll | null>(null);
+  const anchorSentPrompt = useCallback(() => transcriptScrollRef.current?.anchorPrompt(), []);
+  const followStreamOutput = useCallback(() => transcriptScrollRef.current?.followLiveOutput(), []);
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
@@ -358,21 +364,34 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentPhase,
     isNew,
     editEntryId,
-    showScrollToBottom,
-    sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, promptAnchorActive,
+    sessionIdRef, agentRunningRef,
     handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
-    loadContext, activeLeafId, scrollToBottom, scrollToMessage,
+    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
+    loadContext, activeLeafId,
   } = useAgentSession({
     session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange, t,
+    onPromptSent: anchorSentPrompt,
+    onStreamOutput: followStreamOutput,
+  });
+  const transcriptScroll = useTranscriptScroll({
+    messageCount: messages.length,
+    loading,
+    agentRunning,
+    agentRunningRef,
     deferInitialScroll: Boolean(pendingScrollRestore),
+  });
+  const {
+    scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive,
+    scrollToBottom, scrollToMessage, scrollUserMsgToTop,
+  } = transcriptScroll;
+  useLayoutEffect(() => {
+    transcriptScrollRef.current = transcriptScroll;
   });
   // Only whether a reply is streaming and has content yet: the chunks themselves
   // re-render StreamingReply alone.
