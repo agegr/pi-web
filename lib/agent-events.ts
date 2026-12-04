@@ -7,7 +7,8 @@ import type { AgentMessage, ExtensionUiRequest } from "./types";
 // discriminated union: pi's own session events as `toClientAgentEvent()` passes
 // them on, and the events pi-web adds. Types only, so client and server share it.
 // The browser parses the stream into `AgentWireEvent`; the server writes pi-web's
-// events through `satisfies PiWebAgentEvent`, so both sides agree on each shape.
+// events as `PiWebAgentEvent` (the wrapper's `emitPiWeb()`, the stream's own
+// `write()` in agent-event-stream.ts), so both sides agree on each shape.
 
 /** pi's events that `toClientAgentEvent()` passes on unchanged. */
 type PassedSdkEvent = Exclude<
@@ -66,6 +67,8 @@ export type PiWebAgentEvent =
   /** The stream's first event; the server then replays what the session still holds. */
   | { type: "connected"; sessionId: string; isStreaming: boolean; pendingExtensionUiIds: string[] }
   | { type: "heartbeat" }
+  /** The session could not start: the stream's last event, and the page stops reconnecting. */
+  | { type: "startup_error"; errorMessage: string }
   /** The session's runtime is gone: its owner shut it down, deleted it or the server stops. */
   | { type: "session_ended"; sessionId: string }
   | { type: "session_shutdown" }
