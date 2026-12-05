@@ -68,7 +68,7 @@ test("the menu waits for the client before portaling, so server markup is empty"
 
 test("desktop menu markup: menu roles, check marks, shortcuts, notes and disabled reasons", () => {
   const html = surface();
-  assert.match(html, /^<div class="sidebar-menu" role="menu" aria-label="Session actions" style="width:208px">/);
+  assert.match(html, /^<div class="sidebar-menu" role="menu" aria-label="Session actions" tabindex="-1" style="width:208px">/);
   assert.match(html, /<div class="sidebar-menu-header" role="presentation">New session in which worktree\?<\/div>/);
   assert.match(html, /<div class="sidebar-menu-separator" role="separator"><\/div>/);
 
@@ -103,7 +103,7 @@ test("desktop menu markup: menu roles, check marks, shortcuts, notes and disable
 
 test("desktop width is configurable and a custom body is a dialog, not a menu", () => {
   const html = surface({ width: 240, children: h("form", null, h("input", { placeholder: "Branch name" })) });
-  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" style="width:240px">/);
+  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" tabindex="-1" style="width:240px">/);
   assert.match(html, /<form><input placeholder="Branch name"\/><\/form>/);
   assert.doesNotMatch(html, /role="menuitem"/);
 });
@@ -308,7 +308,7 @@ test("a classic menu: main's dropdown look, paths cut at their left, a footer an
 test("filter markup: a field above the list, the empty label, focus only on a desktop", () => {
   // A menu holds only items: the field and the empty label stand before it, in a dialog.
   const html = surface({ items: projectMenu, filter, filterQuery: "" });
-  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" style="width:208px"><div class="sidebar-menu-filter"><input class="sidebar-menu-filter-input" placeholder="Filter projects…" aria-label="Filter projects…" [^>]*data-sidebar-menu-filter="" data-sidebar-menu-autofocus="" value=""\/><\/div><div role="status"><\/div><div role="menu" aria-label="Session actions"><button/);
+  assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" tabindex="-1" style="width:208px"><div class="sidebar-menu-filter"><input class="sidebar-menu-filter-input" placeholder="Filter projects…" aria-label="Filter projects…" [^>]*data-sidebar-menu-filter="" data-sidebar-menu-autofocus="" value=""\/><\/div><div role="status"><\/div><div role="menu" aria-label="Session actions"><button/);
   assert.equal((html.match(/role="menu"/g) ?? []).length, 1);
   assert.equal((html.match(/role="menuitemradio"/g) ?? []).length, 8);
   const narrowed = surface({ items: projectMenu, filter, filterQuery: "pi-web" });

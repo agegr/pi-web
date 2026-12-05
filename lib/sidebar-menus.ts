@@ -46,6 +46,7 @@ export type SidebarMenuEntry =
       id: string;
       label: string;
       icon: SidebarMenuIcon;
+      note?: string;
       shortcut?: string;
       danger?: boolean;
       disabled?: boolean;
@@ -299,18 +300,20 @@ export interface ArchiveMenuInput {
   /** The archive's projects, and how many of them are folded. */
   groupCount: number;
   foldedCount: number;
+  /** Live families that the 7-day rule would archive across all projects. */
+  archivableCount: number;
   /** Archived families, and those archived over 30 days ago. */
   allCount: number;
   oldCount: number;
 }
 
-/** The archive bar's ⋯: fold or unfold every project, Restore all, the two deletes. */
+/** The archive bar's ⋯: fold, archive across projects, Restore all, and delete. */
 export function archiveMenuItems(
   input: ArchiveMenuInput,
-  actions: { setAllExpanded(expanded: boolean): void; restoreAll(): void; askDelete(scope: ArchiveDeleteScope): void },
+  actions: { setAllExpanded(expanded: boolean): void; archiveOlder(): void; restoreAll(): void; askDelete(scope: ArchiveDeleteScope): void },
   t: Translate,
 ): SidebarMenuEntry[] {
-  const { groupCount, foldedCount, allCount, oldCount } = input;
+  const { groupCount, foldedCount, archivableCount, allCount, oldCount } = input;
   return [
     {
       type: "item",
@@ -331,12 +334,22 @@ export function archiveMenuItems(
     { type: "separator", id: "separator-sessions" },
     {
       type: "item",
+      id: "archive-older",
+      label: t("sidebar.archiveOlderAcrossProjects"),
+      icon: "archive",
+      note: `· ${archivableCount}`,
+      disabled: archivableCount === 0,
+      onSelect: () => actions.archiveOlder(),
+    },
+    {
+      type: "item",
       id: "restore-all",
       label: t("sidebar.restoreAllArchived", { count: allCount }),
       icon: "restore",
       disabled: allCount === 0,
       onSelect: () => actions.restoreAll(),
     },
+    { type: "separator", id: "separator-delete" },
     {
       type: "item",
       id: "delete-old",

@@ -647,6 +647,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.newSessionInProject": "在 {name} 新增工作階段",
     "sidebar.projectActions": "{name} 的操作",
     "sidebar.archiveOlderThanWeek": "封存 7 天前的工作階段 · {count}",
+    "sidebar.archiveOlderAcrossProjects": "跨專案封存：超過 7 天未活動",
     "sidebar.openInFilesTab": "在檔案中開啟",
     "sidebar.viewArchived": "檢視已封存 · {count}",
     "sidebar.archiveActions": "封存操作",

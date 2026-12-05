@@ -541,6 +541,7 @@ export function SidebarMenuSurface({
         className={classic ? "sidebar-menu is-classic" : "sidebar-menu"}
         role={menuRole ?? "dialog"}
         aria-label={ariaLabel}
+        tabIndex={-1}
         style={{ width }}
         {...isolateEvents}
       >
@@ -672,7 +673,8 @@ export function SidebarMenu({
     }
     const opening = !openedRef.current;
     openedRef.current = true;
-    (opening ? initialFocusTarget(surface) : menuBodyFocusTarget(surface))?.focus({ preventScroll: true });
+    const target = opening ? initialFocusTarget(surface) : menuBodyFocusTarget(surface);
+    (target ?? surface).focus({ preventScroll: true });
   }, [visible, sheet, custom, focusKey]);
 
   // On close, focus returns to the opener unless the user put it elsewhere.

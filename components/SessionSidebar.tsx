@@ -330,7 +330,7 @@ type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
   | { kind: "group"; project: SidebarProject; olderCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
-  | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
+  | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; openedAt: number; askDelete?: ArchiveDeleteScope }
   /** The files' Upload key: files, or a folder with its subfolders. */
   | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
 
@@ -2079,12 +2079,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId]);
 
   const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
-    const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now()).length;
+    const olderCount = familiesToArchive(treeSelectionInput, ARCHIVE_OLDER_THAN_MS, Date.now(), project.key).length;
     setMenu({ kind: "group", project, olderCount, anchor: buttonAnchor(opener, "end"), opener });
   }, [treeSelectionInput]);
 
   const archiveOlderSessions = useCallback((project: SidebarProject) => {
-    const ids = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now());
+    const ids = familiesToArchive(treeSelectionInput, ARCHIVE_OLDER_THAN_MS, Date.now(), project.key);
     archiveFamilies(ids.flatMap((id) => {
       const family = familyByRootId.get(id);
       return family ? [family] : [];
@@ -2157,7 +2157,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   }, []);
 
   const openArchiveMenu = useCallback((opener: HTMLElement) => {
-    setMenu((current) => (current?.kind === "archive" ? null : { kind: "archive", anchor: buttonAnchor(opener, "end"), opener }));
+    const openedAt = Date.now();
+    setMenu((current) => (current?.kind === "archive" ? null : { kind: "archive", anchor: buttonAnchor(opener, "end"), opener, openedAt }));
   }, []);
 
   const askArchiveDelete = useCallback((askDelete: ArchiveDeleteScope | undefined) => {
@@ -2456,15 +2457,21 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   } else if (menu?.kind === "archive") {
     const all = archiveDeleteIds("all");
     const old = archiveDeleteIds("old");
+    // A first-paint summary may still have file mtimes instead of message times.
+    const archivable = sessionDetailsLoaded && uiStateSynced && !error
+      ? familiesToArchive(treeSelectionInput, ARCHIVE_OLDER_THAN_MS, menu.openedAt)
+      : [];
     menuTitle = t("sidebar.archived");
     menuLabel = t("sidebar.archiveActions");
     menuEntries = archiveMenuItems({
       groupCount: archiveGroups.length,
       foldedCount: archiveGroups.filter((row) => !row.expanded).length,
+      archivableCount: archivable.length,
       allCount: all.length,
       oldCount: old.length,
     }, {
       setAllExpanded: setAllArchiveGroupsExpanded,
+      archiveOlder: () => archiveFamilies(familiesOf(archivable)),
       restoreAll: () => restoreFamilies(familiesOf(all)),
       askDelete: askArchiveDelete,
     }, t);
@@ -2863,7 +2870,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
                     aria-label={t("sidebar.archiveActions")}
                     aria-haspopup="menu"
                     aria-expanded={menu?.kind === "archive"}
-                    disabled={archiveGroups.length === 0}
                     onClick={(event) => openArchiveMenu(event.currentTarget)}
                   >
                     <MoreIcon size={13} />

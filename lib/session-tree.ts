@@ -597,7 +597,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     const shown = pushRecentRows(rows, otherFamilies, input, input.recent, (family) => resolver.get(familyProjectKey(family)));
     if (shown) rows.push({ kind: "spacer", key: "footer-spacer" });
     rows.push({ kind: "footer-open", key: "footer-open" });
-    if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
+    rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
     return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
   }
 
@@ -626,7 +626,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   // section from them.
   if (orderedProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
   rows.push({ kind: "footer-open", key: "footer-open" });
-  if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
+  rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
 
   return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
 }
@@ -751,19 +751,19 @@ export function buildArchiveRows(
 
 /**
  * Root ids of live, non-pinned, non-running, non-unread, non-selected
- * families of `projectKey` whose latestModified is older than
- * now - olderThanMs. Transient families have no file and are never archived.
+ * families whose latestModified is older than now - olderThanMs, optionally
+ * narrowed to one project. Transient families have no file and are never archived.
  */
 export function familiesToArchive(
   input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "unreadIds" | "selectedSessionId">,
-  projectKey: string,
   olderThanMs: number,
   now: number,
+  projectKey?: string,
 ): string[] {
   const cutoff = now - olderThanMs;
   const ids: string[] = [];
   for (const family of listSessionFamilies(input.sessions)) {
-    if (familyProjectKey(family) !== projectKey) continue;
+    if (projectKey !== undefined && familyProjectKey(family) !== projectKey) continue;
     if (isFamilyArchived(family, input.uiState, input.runningIds)) continue;
     if (isFamilyPinned(family, input.uiState, input.runningIds)) continue;
     const status = familyStatus(family, input);
