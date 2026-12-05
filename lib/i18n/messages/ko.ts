@@ -654,6 +654,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.newSessionInProject": "{name}에서 새 세션",
     "sidebar.projectActions": "{name} 프로젝트 메뉴",
     "sidebar.archiveOlderThanWeek": "7일 지난 세션 보관 · {count}",
+    "sidebar.archiveAllSessions": "모든 세션 보관 · {count}",
     "sidebar.openInFilesTab": "파일 탭에서 열기",
     "sidebar.viewArchived": "보관함 보기 · {count}",
     "sidebar.archiveActions": "보관함 메뉴",

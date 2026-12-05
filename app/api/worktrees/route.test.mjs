@@ -25,8 +25,8 @@ test.after(() => {
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() }, interopDefault: true, moduleCache: false,
 });
-const { GET } = await jiti.import("./route.ts");
-const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
+const { DELETE, GET, POST } = await jiti.import("./route.ts");
+const { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed } = await jiti.import("../../../lib/file-access.ts");
 
 function git(cwd, ...args) {
   return execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: "pipe" });
@@ -37,6 +37,20 @@ async function listing(cwd) {
   url.searchParams.set("cwd", cwd);
   const response = await GET(new Request(url));
   return { status: response.status, body: await response.json() };
+}
+
+async function mutate(handler, method, body) {
+  const response = await handler(new Request("http://localhost/api/worktrees", {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  return { status: response.status, body: await response.json() };
+}
+
+function resetAllowedRoots() {
+  delete globalThis.__piAllowedRootsCache;
+  delete globalThis.__piAdditionalAllowedRoots;
 }
 
 test("a removed worktree's folder is answered as missing, not as outside the roots (#1875)", async () => {
@@ -112,4 +126,114 @@ test("a removed worktree's folder still on disk is answered as removed, not as a
   const outside = await listing(plain);
   assert.equal(outside.body.isGit, false);
   assert.equal("removedWorktree" in outside.body, false);
+});
+
+test("a repository subdirectory does not expose or allow the enclosing repo and its worktrees", async () => {
+  resetAllowedRoots();
+  const repo = path.join(base, "monorepo");
+  const subdir = path.join(repo, "packages", "public");
+  const siblingSecret = path.join(repo, "packages", "secret");
+  fs.mkdirSync(subdir, { recursive: true });
+  fs.mkdirSync(siblingSecret, { recursive: true });
+  git(repo, "init", "--quiet", "-b", "main");
+  git(repo, "commit", "--quiet", "--allow-empty", "-m", "base");
+  const linked = path.join(base, "monorepo-worktrees", "other");
+  git(repo, "worktree", "add", "--quiet", "-b", "other", linked);
+  const linkedSubdir = path.join(linked, "packages", "public");
+  fs.mkdirSync(linkedSubdir, { recursive: true });
+
+  // Only the subdirectory was opened as a workspace; the enclosing repo and its worktrees were not.
+  allowFileRoot(subdir);
+
+  const subListing = await listing(subdir);
+  assert.equal(subListing.status, 200);
+  assert.equal(subListing.body.isGit, true);
+  assert.equal(subListing.body.isTopLevel, false);
+  assert.equal(subListing.body.projectRoot, subdir);
+  assert.equal(subListing.body.currentWorktreePath, null);
+  assert.deepEqual(subListing.body.worktrees, []);
+
+  // Neither the enclosing repository, sibling folders, nor linked worktrees became allowed.
+  let roots = await getAllowedFileRoots();
+  assert.equal(isExistingFilePathAllowed(subdir, roots), true);
+  assert.equal(isExistingFilePathAllowed(repo, roots), false);
+  assert.equal(isExistingFilePathAllowed(siblingSecret, roots), false);
+  assert.equal(isExistingFilePathAllowed(linked, roots), false);
+
+  // POST / DELETE must also refuse a subdirectory rather than creating/allowing or removing repo worktrees.
+  const created = await mutate(POST, "POST", { cwd: subdir, branch: "escape" });
+  assert.equal(created.status, 403);
+  const escapedPath = path.join(base, "monorepo-worktrees", "escape");
+  assert.equal(fs.existsSync(escapedPath), false);
+  roots = await getAllowedFileRoots();
+  assert.equal(isExistingFilePathAllowed(repo, roots), false);
+
+  const deleted = await mutate(DELETE, "DELETE", { cwd: subdir, path: linked, force: true });
+  assert.equal(deleted.status, 403);
+  assert.equal(fs.existsSync(linked), true);
+
+  // Same boundary for a subdirectory inside a linked worktree.
+  resetAllowedRoots();
+  allowFileRoot(linkedSubdir);
+  const linkedSubListing = await listing(linkedSubdir);
+  assert.equal(linkedSubListing.status, 200);
+  assert.equal(linkedSubListing.body.isGit, true);
+  assert.equal(linkedSubListing.body.isTopLevel, false);
+  assert.equal(linkedSubListing.body.currentWorktreePath, null);
+  assert.deepEqual(linkedSubListing.body.worktrees, []);
+  roots = await getAllowedFileRoots();
+  assert.equal(isExistingFilePathAllowed(repo, roots), false);
+  assert.equal(isExistingFilePathAllowed(linked, roots), false);
+  assert.equal((await mutate(POST, "POST", { cwd: linkedSubdir, branch: "escape2" })).status, 403);
+
+  // Opening the repository root itself still lists and allows its worktrees.
+  resetAllowedRoots();
+  allowFileRoot(repo);
+  const rootListing = await listing(repo);
+  assert.equal(rootListing.status, 200);
+  assert.equal(rootListing.body.isGit, true);
+  assert.equal(rootListing.body.isTopLevel, true);
+  assert.equal(rootListing.body.currentWorktreePath, repo);
+  assert.equal(rootListing.body.worktrees.length, 2);
+  roots = await getAllowedFileRoots();
+  assert.equal(isExistingFilePathAllowed(linked, roots), true);
+});
+
+test("POST and DELETE still manage worktrees from bare and .bare roots and keep 400 on non-git folders", async () => {
+  resetAllowedRoots();
+  const source = path.join(base, "bare-source");
+  fs.mkdirSync(source);
+  git(source, "init", "--quiet", "-b", "main");
+  git(source, "commit", "--quiet", "--allow-empty", "-m", "base");
+
+  // Bare clone root (SessionSidebar sends project.root = bare clone path for worktree mutations).
+  const bare = path.join(base, "bare.git");
+  git(base, "clone", "--quiet", "--bare", source, bare);
+  allowFileRoot(bare);
+  const bareCreated = await mutate(POST, "POST", { cwd: bare, branch: "bare-feat" });
+  assert.equal(bareCreated.status, 200);
+  assert.equal(fs.existsSync(bareCreated.body.path), true);
+  const bareRemoved = await mutate(DELETE, "DELETE", { cwd: bare, path: bareCreated.body.path });
+  assert.equal(bareRemoved.status, 200);
+  assert.equal(fs.existsSync(bareCreated.body.path), false);
+
+  // `.bare` layout project root (`project/.git` points at `project/.bare`).
+  const dotBareProject = path.join(base, "dotbare-project");
+  fs.mkdirSync(dotBareProject);
+  git(base, "clone", "--quiet", "--bare", source, path.join(dotBareProject, ".bare"));
+  fs.writeFileSync(path.join(dotBareProject, ".git"), "gitdir: ./.bare\n");
+  allowFileRoot(dotBareProject);
+  const dotBareCreated = await mutate(POST, "POST", { cwd: dotBareProject, branch: "dotbare-feat" });
+  assert.equal(dotBareCreated.status, 200);
+  assert.equal(fs.existsSync(dotBareCreated.body.path), true);
+  const dotBareRemoved = await mutate(DELETE, "DELETE", { cwd: dotBareProject, path: dotBareCreated.body.path });
+  assert.equal(dotBareRemoved.status, 200);
+  assert.equal(fs.existsSync(dotBareCreated.body.path), false);
+
+  // A non-git folder still answers 400 (git error), not 403.
+  const plainDir = path.join(base, "plain-post");
+  fs.mkdirSync(plainDir);
+  allowFileRoot(plainDir);
+  const nonGit = await mutate(POST, "POST", { cwd: plainDir, branch: "feat" });
+  assert.equal(nonGit.status, 400);
 });

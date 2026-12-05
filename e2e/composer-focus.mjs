@@ -4,6 +4,13 @@ export async function checkComposerFocus(page, { base, sessionId }) {
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
   const input = page.locator(".chat-input-textarea");
   await input.waitFor();
+  // A page load puts the caret in the composer on a desktop, never on a phone (#1973).
+  if (page.viewportSize().width > 640) {
+    await page.waitForFunction(() => document.activeElement?.classList.contains("chat-input-textarea"));
+  } else {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await input.evaluate(el => document.activeElement === el), false, "A phone's composer must not take focus on load");
+  }
   const agentUrl = `${base}/api/agent/${encodeURIComponent(sessionId)}`;
   let finishCompaction;
   const compactResult = new Promise(resolve => { finishCompaction = resolve; });
