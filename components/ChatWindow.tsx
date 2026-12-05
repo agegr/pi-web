@@ -301,10 +301,28 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   );
 }
 
+/** Whether this page has already put the caret in the main composer once (#1973). */
+let composerFocusedOnPageLoad = false;
+
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
+
+  // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
+  // the keys from the start (#1973). Once per page: a session opened later from the sidebar
+  // leaves focus where it was, and a new session focuses its own composer (#1313). Not on a
+  // phone or tablet, whose keyboard would cover the page, nor over focus already moved.
+  useEffect(() => {
+    if (panel || composerFocusedOnPageLoad || !chatInputRef?.current) return;
+    composerFocusedOnPageLoad = true;
+    if (isMobile || window.matchMedia?.("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      chatInputRef.current?.focus();
+    });
+  });
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
