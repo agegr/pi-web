@@ -2224,8 +2224,17 @@ function ExtensionCustomPanel({
               </svg>
             </button>
             <button
-              // A card closes as its own cancel() would; a TUI component gets Ctrl+C, as before.
-              onClick={() => card ? card.onAnswer(request.id, undefined) : onInput(request, "\x03")}
+              // A card closes as its own cancel() would. A TUI component gets Esc: pi's cancel key,
+              // the one extensions listen for (pi-system-prompt closes on Esc or q, not Ctrl+C).
+              // One that ignores it stays open, so its keys go back to it.
+              onClick={() => {
+                if (card) {
+                  card.onAnswer(request.id, undefined);
+                  return;
+                }
+                onInput(request, "\x1b");
+                inputRef.current?.focus();
+              }}
               style={{
                 padding: "5px 9px",
                 borderRadius: 6,
