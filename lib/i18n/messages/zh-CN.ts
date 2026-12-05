@@ -740,6 +740,7 @@ export const zhCNLocale: LocalePlugin = {
     "files.changeStats": "{count} 个变更文件，新增 {additions} 行，删除 {deletions} 行",
     "files.viewAsTree": "树状视图",
     "files.viewAsList": "列表视图",
+    "files.conflictSummaryOne": "已有 1 个文件：{files}",
     "files.conflictSummary": "已有 {count} 个文件：{files}",
     "files.cannotReplace": "无法替换：{files}",
     "files.folderEmpty": "{names} 中没有可上传的文件",
