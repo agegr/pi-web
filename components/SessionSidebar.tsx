@@ -328,7 +328,7 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
   /** The files' Upload key: files, or a folder with its subfolders. */
@@ -2079,17 +2079,28 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId]);
 
   const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
-    const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now()).length;
-    setMenu({ kind: "group", project, olderCount, anchor: buttonAnchor(opener, "end"), opener });
+    const now = Date.now();
+    const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, now).length;
+    const allCount = familiesToArchive(treeSelectionInput, project.key, "all", now).length;
+    setMenu({ kind: "group", project, olderCount, allCount, anchor: buttonAnchor(opener, "end"), opener });
   }, [treeSelectionInput]);
 
-  const archiveOlderSessions = useCallback((project: SidebarProject) => {
-    const ids = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now());
+  // A group menu's two archive items: the same families, by age or all of them.
+  const archiveProjectSessions = useCallback((project: SidebarProject, olderThanMs: number | "all") => {
+    const ids = familiesToArchive(treeSelectionInput, project.key, olderThanMs, Date.now());
     archiveFamilies(ids.flatMap((id) => {
       const family = familyByRootId.get(id);
       return family ? [family] : [];
     }));
   }, [archiveFamilies, familyByRootId, treeSelectionInput]);
+
+  const archiveOlderSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, ARCHIVE_OLDER_THAN_MS);
+  }, [archiveProjectSessions]);
+
+  const archiveAllSessions = useCallback((project: SidebarProject) => {
+    archiveProjectSessions(project, "all");
+  }, [archiveProjectSessions]);
 
   // A project's "Delete all sessions…" (and the archive's deletes): the menu
   // turns into its question, focus on Cancel (the sheet's on a phone), so
@@ -2399,6 +2410,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       projects: model.projects,
       groupExpansion: shownGroupExpansion,
       olderCount: menu.olderCount,
+      allCount: menu.allCount,
       archivedCount: archiveIndex.countByProject.get(project.key) ?? 0,
       deletableCount: deletable.ids.length,
       fileManagerLabel: fileManagerPlatformName === null ? null : fileManagerLabel,
@@ -2416,6 +2428,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       move: (anchorKey, position) => moveProject(project.key, anchorKey, position),
       setAllExpanded: setAllGroupsExpanded,
       archiveOlder: () => archiveOlderSessions(project),
+      archiveAll: () => archiveAllSessions(project),
       viewArchived: () => openArchiveView(project.key),
       askDelete: () => askProjectDelete(project.key, true),
     }, t);
