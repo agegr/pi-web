@@ -2,7 +2,7 @@
 
 import { createContext, forwardRef, useContext, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
-import { DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
+import { DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import {
   encodeFilePathForApi,
@@ -651,7 +651,7 @@ export function TreeNode({
             {onAtMention && !manage?.mobile && (
               <button
                 type="button"
-                className="file-tree-action file-tree-quick-action"
+                className="file-tree-action file-tree-wide-action file-tree-quick-action"
                 onClick={(e) => {
                   e.stopPropagation();
                   onAtMention(getRelativeFilePath(node.fullPath, cwd), node.isDir);
@@ -659,7 +659,7 @@ export function TreeNode({
                 title={t("files.insertPath")}
                 aria-label={t("files.insertPath")}
               >
-                <MentionIcon size={13} />
+                <MentionPathIcon />
               </button>
             )}
             {manage && (
@@ -858,7 +858,7 @@ function ChangeRow({
         <button
           type="button"
           // Its only action: shown without hover too, where there is none.
-          className="file-tree-action file-tree-change-mention"
+          className="file-tree-action file-tree-wide-action file-tree-change-mention"
           onClick={(e) => {
             e.stopPropagation();
             onAtMention(rel, false);
@@ -866,7 +866,7 @@ function ChangeRow({
           title={t("files.insertPath")}
           aria-label={t("files.insertPath")}
         >
-          <MentionIcon size={13} />
+          <MentionPathIcon />
         </button>
       )}
     </div>
