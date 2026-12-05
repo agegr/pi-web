@@ -29,7 +29,8 @@ export const extensionSource = `export default function (pi) {
       } else if (mode === "panel") {
         result = await ctx.ui.custom((tui, theme, keybindings, done) => ({
           render: (width) => ["E2E panel", "x".repeat(width)],
-          handleInput: (data) => { if (data === "\\x03") done("closed"); },
+          // As pi-system-prompt: Esc closes it, Ctrl+C does nothing (#1974).
+          handleInput: (data) => { if (data === "\\x1b") done("closed"); },
           invalidate() {},
         }), { overlay: true, overlayOptions: { width: 140 } });
       } else if (mode === "card") {
