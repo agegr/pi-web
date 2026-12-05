@@ -172,7 +172,8 @@ const DELETE_TITLE_MAX = 22;
  */
 export function sessionRowTitle(session: SessionInfo): string {
   const displayFirstMessage = skillExpansionToCommand(session.firstMessage) ?? session.firstMessage;
-  return session.name || displayFirstMessage.slice(0, 50) || session.id.slice(0, 12);
+  // 50 code points: a cut through an emoji would end the title with half of it.
+  return session.name || Array.from(displayFirstMessage).slice(0, 50).join("") || session.id.slice(0, 12);
 }
 
 function isImeKey(event: ReactKeyboardEvent): boolean {
@@ -568,7 +569,9 @@ const SessionRowView = memo(function SessionRowView({
   ].filter(Boolean).join(" ");
 
   if (confirming) {
-    const shortTitle = title.slice(0, DELETE_TITLE_MAX) + (title.length > DELETE_TITLE_MAX ? "…" : "");
+    // Cut by code points, so an emoji at the cut is never shown in half.
+    const titlePoints = Array.from(title);
+    const shortTitle = titlePoints.length > DELETE_TITLE_MAX ? `${titlePoints.slice(0, DELETE_TITLE_MAX).join("")}…` : title;
     return (
       <div
         className={className}
