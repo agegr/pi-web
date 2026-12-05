@@ -39,12 +39,14 @@ export const MAX_READ_AT_ENTRIES = 2000;
 export interface SessionUiFamilyState { pinnedAt?: number; archivedAt?: number }
 /** Keyed by projectKey (`workspaceKeyOf`). */
 export interface SessionUiProjectState { pinnedAt: number; root: string }
+export interface ArchivedProjectState { root: string; archivedAt: number }
 export interface SessionUiState {
   version: 1;
   /** Monotonic, bumped by the server on every changing write. */
   revision: number;
   sessions: Record<string, SessionUiFamilyState>;
   projects: Record<string, SessionUiProjectState>;
+  archivedProjects?: Record<string, ArchivedProjectState>;
   /**
    * projectKeys of the sidebar's groups, top first, pinned and other projects
    * in one list (each band keeps the relative order of its own keys). Keys of
@@ -77,6 +79,7 @@ export type SessionUiStateRequest =
   /** Undo: writes back exact prior values (null = absent). */
   | { action: "restore"; entries: SessionUiFlagsSnapshot[] }
   | { action: "pin-project"; projectKey: string; root: string; pinned: boolean }
+  | { action: "archive-project"; projectKey: string; root: string; archived: boolean }
   /** New projects, top first: the ones `projectOrder` lacks go in front of it. Never pushes a key out. */
   | { action: "add-projects"; keys: string[] }
   /**
@@ -209,6 +212,19 @@ function normalizeProject(value: unknown): SessionUiProjectState | null {
   return { pinnedAt: value.pinnedAt, root: value.root };
 }
 
+function archivedProjectsFit(projects: Record<string, ArchivedProjectState>): boolean {
+  return Object.keys(projects).length <= MAX_PROJECT_ORDER_KEYS
+    && utf8.encode(JSON.stringify(projects)).length <= PROJECT_ORDER_MAX_BYTES;
+}
+
+function archivedProjectEntryBytes(key: string, project: ArchivedProjectState): number {
+  return utf8.encode(JSON.stringify(key)).length + utf8.encode(JSON.stringify(project)).length + 2;
+}
+
+export function isProjectArchived(state: SessionUiState, key: string): boolean {
+  return state.archivedProjects !== undefined && hasOwn(state.archivedProjects, key);
+}
+
 /** Tolerant: returns a clean state from unknown JSON, dropping malformed entries; null if the root shape is unusable. */
 export function normalizeSessionUiState(value: unknown): SessionUiState | null {
   if (!isPlainObject(value)) return null;
@@ -228,6 +244,21 @@ export function normalizeSessionUiState(value: unknown): SessionUiState | null {
     if (!isProjectString(key)) continue;
     const project = normalizeProject(entry);
     if (project) state.projects[key] = project;
+  }
+  if (isPlainObject(value.archivedProjects)) {
+    const archived: Record<string, ArchivedProjectState> = {};
+    let bytes = 1;
+    let count = 0;
+    for (const [key, entry] of Object.entries(value.archivedProjects)) {
+      if (!isProjectString(key) || !isPlainObject(entry) || !isProjectString(entry.root) || !isTimestamp(entry.archivedAt)) continue;
+      const project = { root: entry.root, archivedAt: entry.archivedAt };
+      const size = archivedProjectEntryBytes(key, project);
+      if (count >= MAX_PROJECT_ORDER_KEYS || bytes + size > PROJECT_ORDER_MAX_BYTES) continue;
+      archived[key] = project;
+      bytes += size;
+      count++;
+    }
+    if (Object.keys(archived).length > 0) state.archivedProjects = archived;
   }
   // Anything but an array reads as no order: it is cheap to rebuild, and no
   // reason to set pins and archive aside with a file taken for corrupt.
@@ -372,6 +403,13 @@ export function parseSessionUiStateRequest(body: unknown): ParseResult {
       if (typeof body.pinned !== "boolean") return { ok: false, error: "pinned must be a boolean" };
       return { ok: true, request: { action: "pin-project", projectKey: body.projectKey, root: body.root, pinned: body.pinned } };
     }
+    case "archive-project": {
+      if (!isProjectString(body.projectKey) || !isProjectString(body.root)) {
+        return { ok: false, error: `projectKey and root must be non-empty strings of at most ${MAX_PROJECT_STRING_LENGTH} characters` };
+      }
+      if (typeof body.archived !== "boolean") return { ok: false, error: "archived must be a boolean" };
+      return { ok: true, request: { action: "archive-project", projectKey: body.projectKey, root: body.root, archived: body.archived } };
+    }
     case "add-projects": {
       const keys = parseProjectKeys(body.keys, "keys", false);
       if (!keys.ok) return keys;
@@ -404,7 +442,7 @@ export function parseSessionUiStateRequest(body: unknown): ParseResult {
       return { ok: true, request: { action: "read", ids: ids.ids } };
     }
     default:
-      return { ok: false, error: "action must be \"set\", \"restore\", \"pin-project\", \"add-projects\", \"move-project\", \"rename-project\" or \"read\"" };
+      return { ok: false, error: "action must be \"set\", \"restore\", \"pin-project\", \"archive-project\", \"add-projects\", \"move-project\", \"rename-project\" or \"read\"" };
   }
 }
 
@@ -461,6 +499,7 @@ function copyState(state: SessionUiState): SessionUiState {
   // Only when present: an explicit undefined would not equal an absent field.
   if (state.projectOrder) copy.projectOrder = [...state.projectOrder];
   if (state.projectNames) copy.projectNames = { ...state.projectNames };
+  if (state.archivedProjects) copy.archivedProjects = { ...state.archivedProjects };
   if (state.readAt) copy.readAt = { ...state.readAt };
   return copy;
 }
@@ -631,6 +670,24 @@ export function applySessionUiStateRequest(
       if (rebanded && next.projectOrder) {
         const order = withProjectRebanded(next.projectOrder, projectKey, next.projects, request.pinned);
         if (orderFits(order.length, orderBytes(order)) && writeProjectOrder(next, order)) changed = true;
+      }
+      break;
+    }
+    case "archive-project": {
+      const projects = { ...next.archivedProjects };
+      if (request.archived) {
+        if (!hasOwn(projects, request.projectKey)) {
+          projects[request.projectKey] = { root: request.root, archivedAt: now };
+          if (archivedProjectsFit(projects)) {
+            next.archivedProjects = projects;
+            changed = true;
+          }
+        }
+      } else if (hasOwn(projects, request.projectKey)) {
+        delete projects[request.projectKey];
+        if (Object.keys(projects).length) next.archivedProjects = projects;
+        else delete next.archivedProjects;
+        changed = true;
       }
       break;
     }

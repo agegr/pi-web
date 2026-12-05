@@ -450,6 +450,9 @@ test("show more, empty groups, footer links and archive groups", () => {
   assert.match(rowMarkup(html, "archive:/work/old"), /aria-expanded="false" title="\/work\/old"><svg[^>]*class="session-tree-chevron"/);
   assert.match(rowMarkup(html, "footer-open"), /<button type="button" class="session-tree-footer-button"><svg[^>]*>[\s\S]*?<\/svg><span class="session-tree-footer-label">Open another project…<\/span><\/button>/);
   assert.match(rowMarkup(html, "footer-archived"), /<span class="session-tree-footer-label">Archived · 4<\/span><svg[^>]*class="session-tree-footer-chevron"/);
+  const archivedProject = render({ rows: [{ kind: "archive-group", key: "archive:/work/app", project, count: 0, expanded: true, projectArchived: true }] });
+  assert.match(rowMarkup(archivedProject, "archive:/work/app"), /Archived project<\/span><span class="session-tree-archive-group-count">· 0/);
+  assert.match(rowMarkup(archivedProject, "archive:/work/app"), /aria-label="app actions"/);
 });
 
 test("loading replaces the rows; the empty label shows only without session, group or archive-group rows", () => {

@@ -93,6 +93,7 @@ import {
 } from "@/lib/new-session-context";
 import {
   chunkForSessionUiRequests,
+  isProjectArchived,
   MAX_PROJECT_ORDER_KEYS,
   MAX_SESSION_UI_IDS_PER_REQUEST,
   type ProjectMovePosition,
@@ -1292,25 +1293,31 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   );
 
   // Every session id of an archived family (search tags them), and how many
-  // families each project has in the archive.
+  // individually archived families each project has in the archive.
   const archiveIndex = useMemo(() => {
     const ids = new Set<string>();
+    const individuallyArchivedIds = new Set<string>();
     const countByProject = new Map<string, number>();
     for (const family of sessionFamilies) {
-      if (!isFamilyArchived(family, uiState, runningSessionIds)) continue;
-      for (const id of familyIds(family)) ids.add(id);
       const key = workspaceKeyOf(family.root);
-      countByProject.set(key, (countByProject.get(key) ?? 0) + 1);
+      const individuallyArchived = isFamilyArchived(family, uiState, runningSessionIds);
+      if (!individuallyArchived && !isProjectArchived(uiState, key)) continue;
+      for (const id of familyIds(family)) {
+        ids.add(id);
+        if (individuallyArchived) individuallyArchivedIds.add(id);
+      }
+      if (individuallyArchived) countByProject.set(key, (countByProject.get(key) ?? 0) + 1);
     }
-    return { ids, countByProject };
+    return { ids, individuallyArchivedIds, countByProject };
   }, [sessionFamilies, uiState, runningSessionIds]);
 
   // Per-project activity counts (running / unread) for the files tab's project menu.
   // Uses the same stable server key as the project list and filtering. An
-  // archived family is out of sight, so it does not count as activity.
+  // Individually archived families do not count as activity; an archived
+  // project's running and unread sessions still do.
   const projectActivity = useMemo(
     () => getProjectActivity(
-      archiveIndex.ids.size === 0 ? allSessions : allSessions.filter((session) => !archiveIndex.ids.has(session.id)),
+      archiveIndex.individuallyArchivedIds.size === 0 ? allSessions : allSessions.filter((session) => !archiveIndex.individuallyArchivedIds.has(session.id)),
       runningSessionIds,
       unreadSessionIds,
     ),
@@ -2094,6 +2101,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     }));
   }, [archiveFamilies, familyByRootId, treeSelectionInput]);
 
+  const setProjectArchived = useCallback((project: SidebarProject, archived: boolean) => {
+    focusAfterCommit(() => archived ? selectedTabButton() : archiveBackRef.current);
+    void applyUiState({ action: "archive-project", projectKey: project.key, root: project.root, archived }).then((ok) => {
+      if (!ok) return;
+      showToast(t(archived ? "sidebar.projectArchivedToast" : "sidebar.projectRestoredToast", { name: project.name }), archived ? [
+        { id: "undo", label: t("sidebar.undo"), onClick: () => {
+          void applyUiState({ action: "archive-project", projectKey: project.key, root: project.root, archived: false });
+          focusAfterCommit(() => groupHeaderButton(project.key));
+        } },
+        { id: "view", label: t("sidebar.viewArchive"), onClick: () => openArchiveView(project.key) },
+      ] : []);
+    });
+  }, [applyUiState, focusAfterCommit, groupHeaderButton, openArchiveView, selectedTabButton, showToast, t]);
+
   const archiveOlderSessions = useCallback((project: SidebarProject) => {
     archiveProjectSessions(project, ARCHIVE_OLDER_THAN_MS);
   }, [archiveProjectSessions]);
@@ -2416,6 +2437,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       fileManagerLabel: fileManagerPlatformName === null ? null : fileManagerLabel,
     }, {
       setPinned: (pinned) => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned }); },
+      archiveProject: () => setProjectArchived(project, true),
       rename: () => startProjectRename(project),
       resetName: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
       openInFiles: () => openProjectInFiles(project),
@@ -2449,6 +2471,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     menuEntries = archiveGroupMenuItems(ids.length, {
       restoreAll: () => restoreFamilies(familiesOf(ids)),
       askDelete: () => askArchiveDelete("all"),
+      ...(isProjectArchived(uiState, project.key) ? { restoreProject: () => setProjectArchived(project, false) } : {}),
     }, t);
     if (menu.askDelete) {
       menuBody = deleteQuestionBody(
@@ -2476,6 +2499,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       foldedCount: archiveGroups.filter((row) => !row.expanded).length,
       allCount: all.length,
       oldCount: old.length,
+      hasArchivedProjects: Object.keys(uiState.archivedProjects ?? {}).length > 0,
     }, {
       setAllExpanded: setAllArchiveGroupsExpanded,
       restoreAll: () => restoreFamilies(familiesOf(all)),

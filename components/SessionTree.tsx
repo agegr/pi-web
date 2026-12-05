@@ -1202,14 +1202,15 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
       >
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
         <span className="session-tree-group-name">{project.name}</span>
+        {row.projectArchived && <span className="session-tree-archive-group-count">{t("sidebar.archivedProject")}</span>}
         <span className="session-tree-archive-group-count">· {row.count}</span>
       </button>
       <span className="session-tree-group-actions">
         <button
           type="button"
           className={`session-tree-group-action${menuOpen ? " is-active" : ""}`}
-          aria-label={t("sidebar.archivedProjectActions", { name: project.name })}
-          title={t("sidebar.archivedProjectActions", { name: project.name })}
+          aria-label={t(row.projectArchived ? "sidebar.projectActions" : "sidebar.archivedProjectActions", { name: project.name })}
+          title={t(row.projectArchived ? "sidebar.projectActions" : "sidebar.archivedProjectActions", { name: project.name })}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(event) => {

@@ -25,7 +25,7 @@ import { errorMessage } from "./errors";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 // `__proto__` is never copied: assigning it would set the object's prototype instead.
-const KNOWN_KEYS = new Set(["version", "revision", "sessions", "projects", "projectOrder", "projectNames", "readAt", "__proto__"]);
+const KNOWN_KEYS = new Set(["version", "revision", "sessions", "projects", "archivedProjects", "projectOrder", "projectNames", "readAt", "__proto__"]);
 
 // Route handlers are bundled separately and hot reload re-evaluates modules; globalThis keeps one queue per process.
 const QUEUE_KEY: symbol = Symbol.for("pi-web:session-ui-state-write-queue");
@@ -222,6 +222,7 @@ function editState(
         revision: next.revision,
         sessions: next.sessions,
         projects: next.projects,
+        ...(next.archivedProjects && Object.keys(next.archivedProjects).length > 0 ? { archivedProjects: next.archivedProjects } : {}),
         ...(next.projectOrder?.length ? { projectOrder: next.projectOrder } : {}),
         ...(next.projectNames && Object.keys(next.projectNames).length > 0 ? { projectNames: next.projectNames } : {}),
         ...(next.readAt && Object.keys(next.readAt).length > 0 ? { readAt: next.readAt } : {}),
