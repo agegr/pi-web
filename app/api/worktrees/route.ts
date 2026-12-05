@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
-import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
+import { addWorktree, findCurrentWorktreePath, isWorktreeRoot, listWorktrees, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
@@ -12,6 +12,21 @@ async function checkCwdAllowed(cwd: string): Promise<NextResponse | null> {
   const allowedRoots = await getAllowedFileRoots();
   if (!isFilePathAllowed(cwd, allowedRoots) || !isExistingFilePathAllowed(cwd, allowedRoots)) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
+  }
+  return null;
+}
+
+/**
+ * Worktree mutations belong to a repository or worktree root, not a
+ * subdirectory inside a repository: otherwise a subdirectory workspace could
+ * create (and auto-allow) or delete worktrees of its enclosing repository.
+ */
+async function checkWorktreeRootAllowed(cwd: string): Promise<NextResponse | null> {
+  if (await isWorktreeRoot(cwd) === false) {
+    return NextResponse.json(
+      { error: "Worktrees can only be managed from a repository or worktree root" },
+      { status: 403 },
+    );
   }
   return null;
 }
@@ -58,10 +73,18 @@ export async function GET(req: Request) {
       // can say so: a live worktree fails here too (a timeout, ownership).
       removedWorktree = project.isWorktree && await isRemovedFrom(project.projectRoot, cwd);
     }
-    // Every listed path is a git-verified worktree of this project; allow the
-    // file explorer to browse them even before they have any session (the
-    // in-memory allowlist from addWorktree does not survive server restarts).
-    for (const w of worktrees) allowFileRoot(w.path);
+    if (project.isTopLevel && currentWorktreePath !== null) {
+      // Every listed path is a git-verified worktree of this project; allow the
+      // file explorer to browse them even before they have any session (the
+      // in-memory allowlist from addWorktree does not survive server restarts).
+      for (const w of worktrees) allowFileRoot(w.path);
+    } else {
+      // A subdirectory keeps its own project root and file allow-list boundary:
+      // keep `isGit` for the sidebar's disabled "Open repo root" guide, but do
+      // not expose or grant file access to the enclosing repo or its worktrees.
+      worktrees = [];
+      currentWorktreePath = null;
+    }
     return NextResponse.json({
       projectRoot: project.projectRoot,
       projectKey: projectIdentityKey(project.projectRoot),
@@ -93,6 +116,8 @@ export async function POST(req: Request) {
     if (!existsSync(body.cwd)) {
       return NextResponse.json({ error: `Directory does not exist: ${body.cwd}` }, { status: 400 });
     }
+    const rootDenied = await checkWorktreeRootAllowed(body.cwd);
+    if (rootDenied) return rootDenied;
 
     const result = await addWorktree(body.cwd, body.branch);
     return NextResponse.json(result);
@@ -125,6 +150,8 @@ export async function DELETE(req: Request) {
     }
     const denied = await checkCwdAllowed(body.cwd);
     if (denied) return denied;
+    const rootDenied = await checkWorktreeRootAllowed(body.cwd);
+    if (rootDenied) return rootDenied;
 
     await removeWorktree(body.cwd, body.path, body.force === true);
     return NextResponse.json({ success: true });
