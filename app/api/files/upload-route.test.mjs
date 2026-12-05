@@ -274,6 +274,7 @@ const dir = process.env.PI_WEB_FAKE_SSH_DIR;
 fs.appendFileSync(dir + "/ssh.log", process.argv.slice(2).join("\\n") + "\\n---\\n");
 const plan = fs.existsSync(dir + "/plan.json") ? JSON.parse(fs.readFileSync(dir + "/plan.json", "utf8")) : {};
 if (plan.stdout) process.stdout.write(plan.stdout);
+if (plan.stderr) process.stderr.write(plan.stderr);
 let bytes = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => { bytes += chunk; });
@@ -387,6 +388,22 @@ test("what is already in the remote folder is the far folder's conflict", async 
       remote: { endpoint: "testuser@example.invalid:22", directory: "/remote/work" },
     });
     assert.equal(session.received(), "", "nothing was sent for a refused upload");
+
+    // An endpoint that is down is said so, not answered with an empty folder:
+    // a check that failed must not read as "nothing is there, go ahead".
+    session.setPlan({ exit: 255, stderr: "ssh: connect to host example.invalid port 22: Connection refused\n" });
+    const encodedDown = encodeFilePathForApi(session.directory);
+    const down = await POST(new NextRequest(`http://localhost/api/files/${encodedDown}?type=upload-check&sessionId=${session.sessionId}`, {
+      method: "POST", headers: { host: "localhost" }, body: JSON.stringify({ paths: ["a file.txt"] }),
+    }), { params: Promise.resolve({ path: encodedDown.split("/").map(decodeURIComponent) }) });
+    assert.equal(down.status, 422);
+    assert.match((await down.json()).error, /could not be checked/);
+
+    // And an upload of the same session does not write locally either.
+    const refusedUpload = await upload(session.directory, "skip", ["a file.txt"], "payload", ["a file.txt"], session.sessionId);
+    assert.equal(refusedUpload.status, 207);
+    assert.match((await refusedUpload.json()).errors[0].error, /Connection refused|ssh exited/);
+    assert.equal(fs.existsSync(path.join(session.directory, "a file.txt")), false);
   } finally {
     session.cleanup();
   }
