@@ -9,6 +9,7 @@ import {
   MAX_PROJECT_NAMES,
   PROJECT_NAMES_MAX_BYTES,
   parseSessionUiStateRequest,
+  isProjectArchived,
   storedProjectName,
   type SessionUiStateErrorResponse,
   type SessionUiStateRefusalReason,
@@ -63,6 +64,9 @@ export async function POST(req: Request) {
     // rather than answer with a state that quietly lacks it.
     if (request.action === "rename-project" && request.name !== null && storedProjectName(state, request.projectKey) !== request.name) {
       return refusal(409, "full", `No room for another project name (at most ${MAX_PROJECT_NAMES}, ${PROJECT_NAMES_MAX_BYTES / 1024} KiB in all)`);
+    }
+    if (request.action === "archive-project" && request.archived && !isProjectArchived(state, request.projectKey)) {
+      return refusal(409, "full", "No room for another archived project");
     }
     return NextResponse.json({ state } satisfies SessionUiStateResponse, { headers: NO_STORE });
   } catch (error) {

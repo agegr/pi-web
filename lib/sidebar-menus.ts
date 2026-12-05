@@ -130,6 +130,7 @@ export interface GroupMenuInput {
 /** What a group menu's items do, each for the menu's project. */
 export interface GroupMenuActions {
   setPinned(pinned: boolean): void;
+  archiveProject(): void;
   rename(): void;
   resetName(): void;
   openInFiles(): void;
@@ -174,6 +175,13 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
       label: t(project.pinned ? "sidebar.unpinProject" : "sidebar.pinProject"),
       icon: project.pinned ? "pin-off" : "pin",
       onSelect: () => actions.setPinned(!project.pinned),
+    },
+    {
+      type: "item",
+      id: "archive-project",
+      label: t("sidebar.archiveProject"),
+      icon: "archive",
+      onSelect: () => actions.archiveProject(),
     },
     ...nameItems,
     {
@@ -267,14 +275,21 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
 /** An archive project header's ⋯: Restore all, Delete all… (`count` archived families). */
 export function archiveGroupMenuItems(
   count: number,
-  actions: { restoreAll(): void; askDelete(): void },
+  actions: { restoreAll(): void; askDelete(): void; restoreProject?: () => void },
   t: Translate,
 ): SidebarMenuEntry[] {
   return [
+    ...(actions.restoreProject ? [{
+      type: "item" as const,
+      id: "restore-project",
+      label: t("sidebar.restoreProject"),
+      icon: "restore" as const,
+      onSelect: () => actions.restoreProject?.(),
+    }] : []),
     {
       type: "item",
       id: "restore-all",
-      label: t("sidebar.restoreAllArchived", { count }),
+      label: t(actions.restoreProject ? "sidebar.restoreAllArchivedSessions" : "sidebar.restoreAllArchived", { count }),
       icon: "restore",
       disabled: count === 0,
       onSelect: () => actions.restoreAll(),
@@ -283,7 +298,7 @@ export function archiveGroupMenuItems(
     {
       type: "item",
       id: "delete-all",
-      label: t("sidebar.deleteAllArchived", { count }),
+      label: t(actions.restoreProject ? "sidebar.deleteAllArchivedSessions" : "sidebar.deleteAllArchived", { count }),
       icon: "trash",
       danger: true,
       disabled: count === 0,
@@ -302,6 +317,7 @@ export interface ArchiveMenuInput {
   /** Archived families, and those archived over 30 days ago. */
   allCount: number;
   oldCount: number;
+  hasArchivedProjects?: boolean;
 }
 
 /** The archive bar's ⋯: fold or unfold every project, Restore all, the two deletes. */
@@ -332,7 +348,7 @@ export function archiveMenuItems(
     {
       type: "item",
       id: "restore-all",
-      label: t("sidebar.restoreAllArchived", { count: allCount }),
+      label: t(input.hasArchivedProjects ? "sidebar.restoreAllArchivedSessions" : "sidebar.restoreAllArchived", { count: allCount }),
       icon: "restore",
       disabled: allCount === 0,
       onSelect: () => actions.restoreAll(),
@@ -352,7 +368,7 @@ export function archiveMenuItems(
     {
       type: "item",
       id: "delete-all",
-      label: t("sidebar.deleteAllArchived", { count: allCount }),
+      label: t(input.hasArchivedProjects ? "sidebar.deleteAllArchivedSessions" : "sidebar.deleteAllArchived", { count: allCount }),
       icon: "trash",
       danger: true,
       disabled: allCount === 0,

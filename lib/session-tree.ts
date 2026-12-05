@@ -22,7 +22,7 @@
  */
 
 import { getSessionFamily, listSessionFamilies, type SessionFamily } from "./session-family";
-import { storedProjectName, type ProjectMovePosition, type SessionUiFamilyState, type SessionUiState } from "./session-ui-state-shared";
+import { isProjectArchived, storedProjectName, type ProjectMovePosition, type SessionUiFamilyState, type SessionUiState } from "./session-ui-state-shared";
 import type { SessionInfo } from "./types";
 import { workspaceKeyOf } from "./workspace-memory";
 
@@ -90,7 +90,7 @@ export type SidebarRow =
   | { kind: "spacer"; key: "top-spacer" | "pinned-spacer" | "footer-spacer" | `group-spacer:${string}` | `recent-spacer:${RecentSection}` }
   | { kind: "footer-open"; key: "footer-open" }
   | { kind: "footer-archived"; key: "footer-archived"; count: number }
-  | { kind: "archive-group"; key: string; project: SidebarProject; count: number; expanded: boolean };
+  | { kind: "archive-group"; key: string; project: SidebarProject; count: number; expanded: boolean; projectArchived: boolean };
 
 export interface SessionTreeInput {
   /** The full catalog (allSessions), subagents included. */
@@ -132,7 +132,7 @@ export interface SessionTreeModel {
   rows: SidebarRow[];
   /** Projects in group order. */
   projects: SidebarProject[];
-  /** Archived families across all projects. */
+  /** Archived projects, plus individually archived families outside them. */
   archivedCount: number;
   /**
    * Shown projects without a place in `projectOrder`, per band, top to
@@ -335,6 +335,7 @@ function createProjectResolver(
       const root = roots.get(key)
         ?? (current ? currentProject.root : undefined)
         ?? pinnedEntry?.root
+        ?? uiState.archivedProjects?.[key]?.root
         ?? key;
       const customName = storedProjectName(uiState, key) ?? null;
       const project: SidebarProject = {
@@ -491,7 +492,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const families = listSessionFamilies(input.sessions);
   const resolver = createProjectResolver(uiState, currentProject);
 
-  let archivedCount = 0;
+  let archivedCount = Object.keys(uiState.archivedProjects ?? {}).length;
   const pinnedFamilies: SessionFamily[] = [];
   // Live families outside the pinned section, newest first: the recent list's.
   const otherFamilies: SessionFamily[] = [];
@@ -502,6 +503,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const savedKeys = new Set<string>();
 
   for (const family of families) {
+    if (isProjectArchived(uiState, familyProjectKey(family))) continue;
     if (isFamilyArchived(family, uiState, runningIds)) {
       archivedCount++;
       continue;
@@ -548,7 +550,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   const projectKeys: string[] = [...projectFamilies.keys()];
   const seen = new Set(projectKeys);
   const addKey = (key: string) => {
-    if (seen.has(key)) return;
+    if (seen.has(key) || isProjectArchived(uiState, key)) return;
     seen.add(key);
     projectKeys.push(key);
   };
@@ -715,12 +717,18 @@ export function buildArchiveRows(
   const flags: FamilyFlagsInput = input;
   const resolver = createProjectResolver(uiState, input.currentProject);
   const groups = new Map<string, { newest: number; families: { family: SessionFamily; archivedAt: number }[] }>();
+  for (const [key, project] of Object.entries(uiState.archivedProjects ?? {})) {
+    groups.set(key, { newest: project.archivedAt, families: [] });
+  }
 
   for (const family of listSessionFamilies(input.sessions)) {
-    if (!isFamilyArchived(family, uiState, runningIds)) continue;
-    resolver.noteFamily(family);
-    const archivedAt = finiteNumber(familyEntry(uiState, family.root.id)?.archivedAt) ?? 0;
     const key = familyProjectKey(family);
+    const projectArchived = isProjectArchived(uiState, key);
+    if (!projectArchived && !isFamilyArchived(family, uiState, runningIds)) continue;
+    resolver.noteFamily(family);
+    const archivedAt = projectArchived
+      ? uiState.archivedProjects![key].archivedAt
+      : finiteNumber(familyEntry(uiState, family.root.id)?.archivedAt) ?? 0;
     const group = groups.get(key);
     if (group) {
       group.families.push({ family, archivedAt });
@@ -737,13 +745,16 @@ export function buildArchiveRows(
   for (const { key, group } of ordered) {
     const project = resolver.get(key);
     const expanded = !input.collapsed?.has(key);
-    rows.push({ kind: "archive-group", key: `archive:${key}`, project, count: group.families.length, expanded });
+    rows.push({ kind: "archive-group", key: `archive:${key}`, project, count: group.families.length, expanded, projectArchived: isProjectArchived(uiState, key) });
     if (!expanded) continue;
     const families = group.families
       .map((entry, index) => ({ ...entry, index }))
       .sort((a, b) => compareDesc(a.archivedAt, b.archivedAt) || a.index - b.index);
     for (const { family } of families) {
-      rows.push(sessionRow(family, "archive", project, flags));
+      const context = isFamilyArchived(family, uiState, runningIds)
+        ? "archive"
+        : isFamilyPinned(family, uiState, runningIds) ? "pinned" : "group";
+      rows.push(sessionRow(family, context, project, flags));
     }
   }
   return rows;
@@ -1105,6 +1116,7 @@ export function locateSessionRow(
   const family = getSessionFamily(input.sessions, sessionId);
   if (!family || isFamilyArchived(family, input.uiState, input.runningIds)) return null;
   const projectKey = familyProjectKey(family);
+  if (isProjectArchived(input.uiState, projectKey)) return null;
   if (isFamilyPinned(family, input.uiState, input.runningIds)) {
     return { rowKey: `session:pinned:${family.root.id}`, projectKey, unfoldPinned: input.pinnedCollapsed, unfoldGroup: false, unfoldRecent: null };
   }

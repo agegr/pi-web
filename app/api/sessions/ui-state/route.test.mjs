@@ -107,6 +107,24 @@ test("pin-project pins and unpins a project with its root", async () => {
   assert.equal(unpinned.revision, pinned.revision + 1);
 });
 
+test("archive-project persists, restores, and reports a full archive", async () => {
+  await reset();
+  const request = { action: "archive-project", projectKey: "/repo", root: "/repo", archived: true };
+  const archived = await okState(await post(request));
+  assert.equal(archived.archivedProjects["/repo"].root, "/repo");
+  assert.deepEqual((await okState(await GET())).archivedProjects, archived.archivedProjects);
+  const restored = await okState(await post({ ...request, archived: false }));
+  assert.equal(restored.archivedProjects, undefined);
+  const archivedProjects = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`/p${i}`, { root: "/p", archivedAt: 1 }]));
+  await writeFile(statePath, JSON.stringify({ version: 1, revision: 5, sessions: {}, projects: {}, archivedProjects }));
+  resetSessionUiStateCacheForTests();
+  const before = await readFile(statePath, "utf8");
+  const response = await post(request);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).reason, "full");
+  assert.equal(await readFile(statePath, "utf8"), before);
+});
+
 test("add-projects and move-project keep the project order, and GET reads it back", async () => {
   await reset();
   const added = await okState(await post({ action: "add-projects", keys: ["/b", "/a", "/b"] }));
