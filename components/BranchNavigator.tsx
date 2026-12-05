@@ -97,7 +97,9 @@ function getLabel(entry: SessionEntry): string {
         .map((b) => b.text)
         .join(" ");
     }
-    if (text.length > 40) text = text.slice(0, 40) + "…";
+    // Cut by code points: a cut through an emoji would show half of it.
+    const points = Array.from(text);
+    if (points.length > 40) text = points.slice(0, 40).join("") + "…";
     if (text) return text;
     if (msg.role === "assistant") return "[assistant]";
   }
