@@ -371,6 +371,28 @@ export function findCurrentWorktreePath(worktrees: readonly WorktreeInfo[], cwd:
   return findWorktreeByPath(worktrees, realPathOrSelf(cwd))?.path ?? null;
 }
 
+/**
+ * Whether `cwd` is a repository root (main checkout, bare clone, or `.bare`
+ * project root) or a linked worktree's top-level directory, rather than a
+ * subdirectory inside a repository. Returns `null` when `cwd` is outside a
+ * Git repository (or Git refuses it).
+ */
+export async function isWorktreeRoot(cwd: string): Promise<boolean | null> {
+  let repoRoot: string;
+  try {
+    repoRoot = await getRepoRoot(cwd);
+  } catch {
+    return null;
+  }
+  const realCwd = await realPathOrSelfAsync(cwd);
+  if (samePath(repoRoot, realCwd)) return true;
+  try {
+    return findCurrentWorktreePath(await listWorktrees(cwd), realCwd) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function sanitizeBranchForDir(branch: string): string {
   return branch.replace(/[\/\\:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "");
 }
