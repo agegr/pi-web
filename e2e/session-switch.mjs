@@ -48,11 +48,18 @@ export async function checkSessionSwitch({ browser, base }) {
   await page.waitForFunction((from) => location.href !== from, beforeUp);
   assert.equal(await current(), first, "Alt+ArrowUp opens the previous row");
 
-  // Wrap-around: the last row's ArrowDown lands on the first.
-  const ids = await order();
-  const last = ids.at(-1);
-  await page.locator(`a.session-tree-main[href*="session=${last}"]`).first().click();
-  await page.waitForFunction((from) => new URLSearchParams(location.search).get("session") !== from, last);
+  // Wrap-around: choose the last row from the current order, then read the
+  // order again after selecting it before asserting the shortcut's destination.
+  let ids = await order();
+  let last = ids.at(-1);
+  const selected = await current();
+  if (selected !== last) {
+    await page.locator(`a.session-tree-main[href*="session=${last}"]`).first().click();
+    await page.waitForFunction((from) => new URLSearchParams(location.search).get("session") !== from, selected);
+  }
+  ids = await order();
+  last = await current();
+  assert.equal(last, ids.at(-1), "the chosen session is the last visible row");
   await focusComposer();
   const beforeWrap = page.url();
   await page.keyboard.press("Alt+ArrowDown");
@@ -63,6 +70,7 @@ export async function checkSessionSwitch({ browser, base }) {
   // and the menu is still open after the key.
   await focusComposer();
   await page.keyboard.type("/");
+  await page.getByText(/Slash commands ·/).waitFor();
   await page.locator(".chat-input-textarea").first().press("Alt+ArrowDown");
   assert.equal(await current(), ids[0], "an open slash menu keeps Alt+ArrowDown from switching");
   assert.equal(await inputHasSlashMenu(page), true, "the slash menu survives the Alt+ArrowDown");
@@ -72,18 +80,5 @@ export async function checkSessionSwitch({ browser, base }) {
 }
 
 async function inputHasSlashMenu(page) {
-  // The menu renders next to the composer; its first entries are pi's built-in
-  // commands, whose names no other surface shows near the input.
-  return page.evaluate(() => {
-    const ta = document.querySelector(".chat-input-textarea");
-    if (!ta) return false;
-    const box = ta.getBoundingClientRect();
-    return [...document.querySelectorAll("div")].some((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.height > 40 && rect.width > 120
-        && rect.top >= box.bottom - 20 && rect.top <= box.bottom + 300
-        && /^\/[a-z]/.test(el.textContent.trim().slice(0, 1) + el.textContent.trim().slice(1, 200))
-        && el.textContent.includes("/compact");
-    });
-  });
+  return page.getByText(/Slash commands ·/).isVisible().catch(() => false);
 }
