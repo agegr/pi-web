@@ -110,10 +110,12 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     return { type: "dismissArgumentCompletion" };
   }
 
-  // Alt+↑/↓ 切换会话（docs/session-switch-shortcut.md）：只在焦点位于输入框时接管。
+  // Alt+↑/↓ 切换会话（docs/agents/client-platform.md）：只在焦点位于输入框时接管。
   // 必须放在菜单分支之前：菜单的方向键匹配只看 event.key 不看修饰键，后插会被菜单吃掉。
   // 只认 Alt——Ctrl/Shift/Meta 的方向键保持原行为（浏览器选文本、历史等）。
-  // 扩展对话框是模态，开着时方向键留给它，不切。
+  // extensionUiWaiting 与 extensionUiOpen 都要让路：等待中的 web 卡片不计入
+  // extensionUiOpen，若这里切走，ChatWindow 重挂载会把等待用户的卡片丢掉，
+  // 且事件已被 preventDefault，全局监听的守卫再也拦不住。
   const noMenuOpen = state.argumentCompletions.items.length === 0
     && !state.history.open
     && !state.slash.open
@@ -121,7 +123,7 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     && !state.hash.open;
   if ((key === "ArrowUp" || key === "ArrowDown")
     && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-    && !isComposing && !state.extensionUiOpen && noMenuOpen) {
+    && !isComposing && !state.extensionUiOpen && !state.extensionUiWaiting && noMenuOpen) {
     return { type: "switchSession", direction: key === "ArrowUp" ? "up" : "down" };
   }
 
