@@ -865,7 +865,7 @@ export const koLocale: LocalePlugin = {
     "chat.indexTruncated": " · 일부만 인덱싱됨",
     "chat.steerPlaceholder": "작업 중 끼워넣기(Enter) 또는 대기열에 추가...",
     "chat.agentPlaceholder": "에이전트 작업 중…",
-    "chat.messagePlaceholder": "메시지 입력… (/ 명령어, @ 파일, # 세션 참조)",
+    "chat.messagePlaceholder": "메시지 입력… (/ 명령어, @ 파일, Alt+↑↓ 세션 전환)",
     "chat.sideChat": "사이드 채팅",
     "chat.sideChatHint": "진행 중인 작업은 방해하지 않고 사이드 채팅을 열어 질문합니다.",
     "chat.steer": "끼워넣기",

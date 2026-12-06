@@ -865,7 +865,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.indexTruncated": " · 索引已截斷",
     "chat.steerPlaceholder": "立即引導 / 將後續訊息排入佇列...",
     "chat.agentPlaceholder": "Agent 執行中…",
-    "chat.messagePlaceholder": "訊息…輸入 / 使用命令，輸入 @ 搜尋檔案",
+    "chat.messagePlaceholder": "訊息…/ 命令，@ 檔案，Alt+↑↓ 切換會話",
     "chat.sideChat": "側聊",
     "chat.sideChatHint": "在側聊裡問，不影響正在執行的任務",
     "chat.steer": "引導",
