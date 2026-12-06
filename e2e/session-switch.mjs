@@ -20,13 +20,6 @@ export async function checkSessionSwitch({ browser, base }) {
   const order = () => page.evaluate(() =>
     [...document.querySelectorAll("a.session-tree-main")].map((a) => new URL(a.href).searchParams.get("session")));
   const current = () => page.evaluate(() => new URLSearchParams(location.search).get("session"));
-  const waitSwitch = async (fromUrl) => {
-    await page.waitForFunction((from) => location.href !== from, fromUrl);
-    // The ChatWindow remount lands over several commits; let it settle before
-    // reading the focus.
-    await page.waitForTimeout(300);
-    return page.evaluate(() => document.activeElement?.classList.contains("chat-input-textarea") ?? false);
-  };
   const focusComposer = async () => {
     await page.locator(".chat-input-textarea").first().click();
     // After a switch the composer remounts; give the click's focus change a
@@ -40,17 +33,19 @@ export async function checkSessionSwitch({ browser, base }) {
   const first = await current();
   const ord = await order();
   await focusComposer();
+  const beforeDown = page.url();
   await page.keyboard.press("Alt+ArrowDown");
+  await page.waitForFunction((from) => location.href !== from, beforeDown);
   const second = await current();
   assert.equal(second, ord[1], "Alt+ArrowDown opens the next row in the sidebar's order");
-  assert.equal(await waitSwitch(page.url()) || true, true);
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("chat-input-textarea") ?? false),
     true, "the caret returns to the composer after the switch's remount");
 
   // Up from there: straight back to the first row.
-  const ordAfterSwitch = await order();
+  const beforeUp = page.url();
   await focusComposer();
   await page.keyboard.press("Alt+ArrowUp");
+  await page.waitForFunction((from) => location.href !== from, beforeUp);
   assert.equal(await current(), first, "Alt+ArrowUp opens the previous row");
 
   // Wrap-around: the last row's ArrowDown lands on the first.
@@ -59,7 +54,9 @@ export async function checkSessionSwitch({ browser, base }) {
   await page.locator(`a.session-tree-main[href*="session=${last}"]`).first().click();
   await page.waitForFunction((from) => new URLSearchParams(location.search).get("session") !== from, last);
   await focusComposer();
+  const beforeWrap = page.url();
   await page.keyboard.press("Alt+ArrowDown");
+  await page.waitForFunction((from) => location.href !== from, beforeWrap);
   assert.equal(await current(), ids[0], "the last row wraps to the first");
 
   // The composer's open slash menu keeps the arrows for itself: no switch,
