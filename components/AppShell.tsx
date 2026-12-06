@@ -1063,6 +1063,9 @@ export function AppShell() {
   const handleSwitchSession = useCallback((direction: "up" | "down") => {
     const target = sidebarControlRef.current?.switchSession(direction);
     if (!target) return;
+    // 记下按键时的焦点：轮询期间它还在原位不算「用户移焦」，焦点变成
+    // 其他元素才是用户主动动了。
+    const from = document.activeElement;
     handleSelectSession(target);
     // 切换后 ChatWindow 重挂载、会话数据分多次 commit 加载，输入框的
     // ref.current 在旧组件卸载到新组件挂载之间为 null、就绪后仍会因
@@ -1072,14 +1075,15 @@ export function AppShell() {
     const timer = setInterval(() => {
       tries++;
       const active = document.activeElement;
-      // 用户已把焦点移到别的控件（不是重挂载空档的 body，也不是目标输入框）：
-      // 尊重用户的选择，停止抢焦点。
-      if (active && active !== document.body && !active.classList.contains("chat-input-textarea")) {
+      // body = 旧输入框卸载后的空档，继续；from = 按键时的焦点还在原地
+      // （如侧边栏行，不会随切换卸载），继续 focus 把焦点从那里拿走；
+      // 其他元素 = focus 已落进主输入框，或用户主动移了焦，都停。
+      if (active && active !== document.body && active !== from) {
         clearInterval(timer);
         return;
       }
       chatInputRef.current?.focus();
-      if (document.activeElement?.classList.contains("chat-input-textarea") || tries >= 30) clearInterval(timer);
+      if (tries >= 30) clearInterval(timer);
     }, 100);
   }, [handleSelectSession]);
 
