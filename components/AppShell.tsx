@@ -1139,6 +1139,7 @@ export function AppShell() {
     onNewSession: (cwd: string) => {
       if (!sidebarControlRef.current?.startNewSession()) handleNewSession(`kb-${Date.now()}`, cwd);
     },
+    onSwitchSession: handleSwitchSession,
     activeCwd,
   });
 

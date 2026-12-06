@@ -1,6 +1,6 @@
 "use client";
 import type { Translate } from "@/lib/i18n/types";
-import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
+import { registerAbortHandler, registerSwitchGuard } from "@/hooks/useKeyboardShortcuts";
 import { isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -519,6 +519,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     if (!panel) registerAbortHandler(sessionBusy && !extensionUiWaiting ? handleAbort : null);
   }, [panel, sessionBusy, extensionUiWaiting, handleAbort]);
+
+  // 全局 Alt+↑/↓ 切换会话的守卫：任何等待用户的扩展 UI（对话框、自定义 UI、
+  // web 卡片，与 extensionUiWaiting 同口径）开着时不切，否则 ChatWindow 重挂载
+  // 会把这份等待用户的扩展 UI 丢掉。仅主聊天注册，也仅由它清理：panel 模式的
+  // 侧边对话从未注册，卸载时若也置空会把主聊天的守卫误清。
+  useEffect(() => {
+    if (panel) return;
+    registerSwitchGuard(() => Boolean(extensionDialog || extensionCustomUi) || webCardWaits.size > 0);
+    return () => registerSwitchGuard(null);
+  }, [panel, extensionDialog, extensionCustomUi, webCardWaits.size]);
 
   // --- Lazy-load historical messages ---
   // Only render the last N messages initially. When the user scrolls to the

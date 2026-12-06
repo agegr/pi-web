@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, handleGlobalSwitchSession, isNewSessionShortcut, registerAbortHandler, registerSwitchGuard } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -90,4 +90,35 @@ test("a KeyboardEvent without a code still matches by key", () => {
   assert.equal(isNewSessionShortcut({ key: "Dead", code: null, ctrlKey: true, altKey: true }), false);
   assert.equal(shortcut({ key: "n", code: "" }), true);
   assert.equal(shortcut({ key: "Dead", code: "" }), false);
+});
+
+test("global Alt+arrow switches sessions outside text fields", () => {
+  const switched = [];
+  const fire = (overrides = {}) => handleGlobalSwitchSession({
+    key: "ArrowDown", altKey: true, ctrlKey: false, metaKey: false, shiftKey: false,
+    target: { tagName: "BODY" }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; },
+    ...overrides,
+  }, (direction) => switched.push(direction));
+
+  assert.equal(fire(), true);
+  assert.equal(fire({ key: "ArrowUp" }), true);
+  assert.deepEqual(switched, ["down", "up"]);
+  // 只认 Alt：其余修饰键组合与别的键都不切。
+  assert.equal(fire({ ctrlKey: true }), false);
+  assert.equal(fire({ shiftKey: true }), false);
+  assert.equal(fire({ metaKey: true }), false);
+  assert.equal(fire({ key: "ArrowLeft" }), false);
+  assert.deepEqual(switched, ["down", "up"]);
+  // 文本输入区各有自己的语义：文件编辑器、搜索框、终端的隐藏 textarea。
+  assert.equal(fire({ target: { tagName: "TEXTAREA" } }), false);
+  assert.equal(fire({ target: { tagName: "INPUT" } }), false);
+  assert.equal(fire({ target: { isContentEditable: true, tagName: "DIV" } }), false);
+  // 聊天输入框已经处理过（菜单优先、切会话都会 preventDefault），全局不再补刀。
+  assert.equal(fire({ defaultPrevented: true }), false);
+  // 扩展对话框/等待卡片开着时不切，否则重挂载会把等待用户的扩展 UI 丢掉。
+  registerSwitchGuard(() => true);
+  assert.equal(fire(), false);
+  registerSwitchGuard(null);
+  assert.equal(fire(), true);
+  assert.deepEqual(switched, ["down", "up", "down"]);
 });

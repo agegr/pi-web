@@ -16,6 +16,19 @@ export function registerAbortHandler(handler: (() => void) | null): void {
   globalAbortHandler = handler;
 }
 
+// ---------------------------------------------------------------------------
+// Module-level guard — ChatWindow registers whether an extension's dialog or
+// custom UI is open, so the global Alt+arrow switch can stand down while a
+// piece of extension UI waits on the person (switching would remount the
+// chat and drop that UI).
+// ---------------------------------------------------------------------------
+let globalSwitchGuard: (() => boolean) | null = null;
+
+/** Register (or clear) the "extension UI open" guard for the switch shortcut. */
+export function registerSwitchGuard(guard: (() => boolean) | null): void {
+  globalSwitchGuard = guard;
+}
+
 /**
  * The global Esc shortcut: stops the running agent, unless the key belongs to
  * something else. Typed into a textarea or input, it is that field's (ChatInput
@@ -61,6 +74,58 @@ export function isNewSessionShortcut(event: {
   return event.key === "Dead" && event.code === "KeyN";
 }
 
+/**
+ * Whether a keydown is the Alt+ArrowUp/ArrowDown session-switch shortcut.
+ * Only Alt alone: Ctrl/Shift/Meta variants keep their native meanings (text
+ * selection, word jumps); the composer's own branch (composer-keys.ts) has
+ * the same shape, so a switch never double-fires across the two listeners.
+ */
+export function isSwitchSessionShortcut(event: {
+  key: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}): boolean {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+  return event.key === "ArrowUp" || event.key === "ArrowDown";
+}
+
+/**
+ * The global Alt+arrow switch: works wherever the focus is not a text field.
+ * Order matters:
+ * 1. `defaultPrevented` — the composer (or anything nearer) already handled
+ *    it, including the composer's own menu-first Alt behavior.
+ * 2. Text fields (input/textarea/contentEditable) keep their keys: the file
+ *    editor, search fields, and the terminal's hidden textarea (xterm feeds
+ *    Alt+arrows to the shell) are none of the switch's business.
+ * 3. The extension-UI guard stands down while a dialog or waiting card is
+ *    open, since switching remounts the chat and would drop that UI.
+ * Returns whether the switch fired.
+ */
+export function handleGlobalSwitchSession(
+  event: {
+    key: string;
+    altKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    target: EventTarget | null;
+    defaultPrevented: boolean;
+    preventDefault(): void;
+  },
+  onSwitch: ((direction: "up" | "down") => void) | undefined,
+): boolean {
+  if (!onSwitch || event.defaultPrevented) return false;
+  if (!isSwitchSessionShortcut(event)) return false;
+  const target = event.target as HTMLElement | null;
+  if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT" || target?.isContentEditable) return false;
+  if (globalSwitchGuard?.()) return false;
+  event.preventDefault();
+  onSwitch(event.key === "ArrowUp" ? "up" : "down");
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Hook: global keyboard shortcuts
 // ---------------------------------------------------------------------------
@@ -68,6 +133,8 @@ export function isNewSessionShortcut(event: {
 interface UseGlobalKeyboardShortcutsOptions {
   /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
   onNewSession?: (cwd: string) => void;
+  /** Called on Alt+ArrowUp/Down outside text fields: switch to the previous/next session. */
+  onSwitchSession?: (direction: "up" | "down") => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -79,6 +146,8 @@ interface UseGlobalKeyboardShortcutsOptions {
  *   Esc          – stop the running agent (via module-level abort handler)
  *   Ctrl+Alt+N   – create a new session in the active project directory
  *                  (see `isNewSessionShortcut()` for macOS and AltGr)
+ *   Alt+↑/↓      – switch to the previous/next session (see
+ *                  `handleGlobalSwitchSession()` for what it leaves alone)
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -89,7 +158,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, activeCwd } = options;
+  const { onNewSession, onSwitchSession, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -98,6 +167,9 @@ export function useGlobalKeyboardShortcuts(
         handleGlobalEscape(e);
         return;
       }
+
+      // ---- Alt+ArrowUp/Down: switch session ----
+      if (handleGlobalSwitchSession(e, onSwitchSession)) return;
 
       // ---- Ctrl+Alt+N: new session ----
       if (isNewSessionShortcut(e)) {
@@ -109,5 +181,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession]);
+  }, [activeCwd, onNewSession, onSwitchSession]);
 }
