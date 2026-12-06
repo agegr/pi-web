@@ -96,6 +96,8 @@ interface Props {
   /** Sends the draft to a new side chat instead of the running agent. */
   onSideChat?: (message: string) => void;
   onFollowUp?: (message: string, images?: AttachedImage[]) => void;
+  /** Alt+↑/↓ in the composer switches to the previous/next session in the sidebar; unset means the shortcut does nothing. */
+  onSwitchSession?: (direction: "up" | "down") => void;
   onPromptWithStreamingBehavior?: (message: string, behavior: "steer" | "followUp", images?: AttachedImage[]) => void;
   isStreaming: boolean;
   /** Text-only composer without the session controls or outer spacing. */
@@ -448,7 +450,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onSideChat, onFollowUp, onSwitchSession, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1595,6 +1597,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         case "abort":
           onAbort?.();
           return;
+        case "switchSession":
+          // Alt+↑/↓：切到侧边栏的上一个/下一个会话；未接 prop（如侧边对话输入框）时静默。
+          onSwitchSession?.(action.direction);
+          return;
         case "queue":
           sendQueued(action.mode);
           return;
@@ -1603,7 +1609,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onSwitchSession, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {

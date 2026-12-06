@@ -79,6 +79,7 @@ export type ComposerKeyAction =
   | { type: "closeHash" }
   | { type: "applyHash"; index: number }
   | { type: "abort" }
+  | { type: "switchSession"; direction: "up" | "down" }
   | { type: "send" }
   | { type: "queue"; mode: "steer" | "followup" };
 
@@ -107,6 +108,21 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
 
   if (key === "Escape" && !isComposing && !state.extensionUiOpen && state.argumentCompletionOwnsEscape()) {
     return { type: "dismissArgumentCompletion" };
+  }
+
+  // Alt+↑/↓ 切换会话（docs/session-switch-shortcut.md）：只在焦点位于输入框时接管。
+  // 必须放在菜单分支之前：菜单的方向键匹配只看 event.key 不看修饰键，后插会被菜单吃掉。
+  // 只认 Alt——Ctrl/Shift/Meta 的方向键保持原行为（浏览器选文本、历史等）。
+  // 扩展对话框是模态，开着时方向键留给它，不切。
+  const noMenuOpen = state.argumentCompletions.items.length === 0
+    && !state.history.open
+    && !state.slash.open
+    && !state.at.open
+    && !state.hash.open;
+  if ((key === "ArrowUp" || key === "ArrowDown")
+    && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    && !isComposing && !state.extensionUiOpen && noMenuOpen) {
+    return { type: "switchSession", direction: key === "ArrowUp" ? "up" : "down" };
   }
 
   const menusTakeKeys = !state.extensionUiOpen && !isComposing;

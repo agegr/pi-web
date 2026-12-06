@@ -1100,6 +1100,34 @@ export interface SessionRowLocation {
  * under its date section, which may be folded. Null when the main tree has
  * no row for it: not in the list (a fresh session not saved yet) or archived.
  */
+/**
+ * The session to land on for the Alt+↑/↓ switch shortcut: the visible session
+ * row next to the current one, in the sidebar's own order, wrapping around the
+ * ends. Archive rows are not stops (they live under a folded archive group);
+ * side chats and subagents never became rows (HiddenRelationKind). When the
+ * current session has no row (a side chat, a folded group, just deleted) the
+ * walk starts from the first row, so up wraps to the last and down lands one
+ * past it; with nothing to switch to at all, null keeps the shortcut silent.
+ */
+export function switchTargetSession(
+  rows: readonly SidebarRow[],
+  currentSessionId: string | null,
+  direction: "up" | "down",
+): SessionInfo | null {
+  // 归档行在折叠的归档分组下，不是循环的一站；其余 kind 的行（分组头、占位等）不是会话。
+  const stops = rows.filter((row): row is Extract<SidebarRow, { kind: "session" }> => row.kind === "session" && row.context !== "archive");
+  if (stops.length === 0) return null;
+  const current = stops.findIndex((row) => row.family.root.id === currentSessionId);
+  // 单会话列表：当前会话已在列表里，up/down 都没有别的目标，返回 null 保持静默；
+  // 当前不在列表（侧边对话/折叠分组里）时仍切入这个唯一目标，否则快捷键永远进不去。
+  if (stops.length === 1) return current === -1 ? stops[0].family.root : null;
+  // 当前会话不在范围时把它当列表第一项：down 落第二项，up 环绕到末项。
+  const base = current === -1 ? 0 : current;
+  const delta = direction === "down" ? 1 : -1;
+  const next = stops[(base + delta + stops.length) % stops.length];
+  return next.family.root;
+}
+
 export function locateSessionRow(
   input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "groupExpansion" | "pinnedCollapsed" | "listMode" | "recent">,
   sessionId: string,

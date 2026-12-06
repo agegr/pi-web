@@ -1059,6 +1059,30 @@ export function AppShell() {
     }
   }, [activeCwd, changeFileWorkspace, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, selectedSession]);
 
+  // Alt+↑/↓：侧边栏顺序上的上一个/下一个会话；无可切时静默。
+  const handleSwitchSession = useCallback((direction: "up" | "down") => {
+    const target = sidebarControlRef.current?.switchSession(direction);
+    if (!target) return;
+    handleSelectSession(target);
+    // 切换后 ChatWindow 重挂载、会话数据分多次 commit 加载，输入框的
+    // ref.current 在旧组件卸载到新组件挂载之间为 null、就绪后仍会因
+    // useImperativeHandle 依赖重建而短暂变动；effect 和单次 rAF 都会
+    // 落在空档，所以轮询到焦点真落在新输入框为止，3 秒上限。
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      const active = document.activeElement;
+      // 用户已把焦点移到别的控件（不是重挂载空档的 body，也不是目标输入框）：
+      // 尊重用户的选择，停止抢焦点。
+      if (active && active !== document.body && !active.classList.contains("chat-input-textarea")) {
+        clearInterval(timer);
+        return;
+      }
+      chatInputRef.current?.focus();
+      if (document.activeElement?.classList.contains("chat-input-textarea") || tries >= 30) clearInterval(timer);
+    }, 100);
+  }, [handleSelectSession]);
+
   const handleNewSession = useCallback((sessionId: string, cwd: string, projectKey?: string | null, options?: NewSessionOptions) => {
     noteSessionNavigation();
     invalidateWorkspaceRestore();
@@ -2933,6 +2957,7 @@ export function AppShell() {
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
               onSideSession={handleSideSession}
+              onSwitchSession={handleSwitchSession}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onToolbarFeed={handleToolbarFeed}

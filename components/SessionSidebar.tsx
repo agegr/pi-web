@@ -29,6 +29,7 @@ import {
   showLessFamilies,
   showMoreFamilies,
   startOfLocalDay,
+  switchTargetSession,
   type RecentListInput,
   type RecentSection,
   type SidebarListMode,
@@ -312,6 +313,10 @@ export interface SessionSidebarControl {
   /** Opens a listed session as picking it from the list does (a side chat as
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
+  /** Alt+↑/↓ in the composer: the visible session row next to the selected one,
+   *  in the sidebar's own order, wrapping around the ends; null when there is
+   *  nothing to switch to (the shortcut stays silent). */
+  switchSession(direction: "up" | "down"): SessionInfo | null;
 }
 
 interface ProjectSelection {
@@ -1250,6 +1255,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   };
 
   const startNewSessionRef = useRef<() => boolean>(() => false);
+  // switchSession 走 ref：model 定义在 useImperativeHandle 之后，直接引用会拿到未初始化的值。
+  const switchSessionRef = useRef<(direction: "up" | "down") => SessionInfo | null>(() => null);
 
   useImperativeHandle(controlRef, () => ({
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
@@ -1259,6 +1266,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     openDefaultDirectoryForNewSession,
     refreshWorktrees: reloadWorktrees,
     createWorktree,
+    switchSession: (direction) => switchSessionRef.current(direction),
   }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
@@ -1379,6 +1387,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     listMode,
     recent: recentList,
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList]);
+  // Alt+↑/↓ 的取数：每次 model 或选中会话变化时刷新，control 永远读到最新的一对。
+  switchSessionRef.current = (direction) => switchTargetSession(model.rows, selectedSessionId, direction);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;
