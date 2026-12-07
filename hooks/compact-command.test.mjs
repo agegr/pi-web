@@ -76,6 +76,20 @@ test("/compact passes its instructions to the detached compaction", async (t) =>
   await step();
 });
 
+test("a compaction drops instructions that are not a string", async (t) => {
+  const { hook, step, compacts, compaction, reads } = await setup(t);
+  // A button bound straight to the handler passed the React click event as the
+  // compaction's instructions. The event is not JSON-serializable, so the POST
+  // failed with "Converting circular structure to JSON" instead of compacting.
+  void hook.result.handleCompact({ target: { tagName: "BUTTON" } });
+  await step();
+  assert.equal(compacts()[0].customInstructions, undefined);
+  compaction.resolve({});
+  await step();
+  for (const read of reads) read.resolve();
+  await step();
+});
+
 test("/compact gives its instructions back when the compaction fails", async (t) => {
   const { hook, step, restored, compaction } = await setup(t);
   await hook.result.handleBuiltinSlashCommand("/compact keep the tests");
