@@ -726,6 +726,18 @@ test("renders a complete SDK skill expansion as a collapsed skill block, as pi's
   assert.doesNotMatch(html, /&lt;skill/);
 });
 
+test("inline skill mentions stay with the user's text and quoted examples stay literal", () => {
+  const quote = "> 引文里也有 /skill:review";
+  for (const line of ["/skill:review 测试文本", "测试文本 /skill:review"]) {
+    const html = renderMessage({ role: "user", content: quote + "\n\n" + line });
+    assert.match(html, /引文里也有 \/skill:review/);
+    assert.equal((html.match(/class="skill-mention"/g) ?? []).length, 1);
+    assert.match(html, line.startsWith("/") ? />review<\/span> 测试文本/ : /测试文本 <span/);
+  }
+  const html = renderMessage({ role: "user", content: "示例 \u0060/skill:review\u0060" });
+  assert.doesNotMatch(html, /class="skill-mention"/);
+});
+
 test("a session quoted in a skill's arguments shows as its own block", () => {
   const html = renderMessage({
     role: "user",

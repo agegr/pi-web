@@ -1625,6 +1625,14 @@ pre, code {
     opacity: 1;
   }
 }
+.markdown-user-message .skill-mention {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 5px;
+  padding: 0 0.35em;
+}
+
 .markdown-user-message p {
   white-space: pre-wrap;
 }

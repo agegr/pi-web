@@ -33,6 +33,55 @@ export const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommand[] = [
   { name: "side", description: "chat.commandSide", source: "builtin", availableWhileStreaming: true },
 ];
 
+/** The `/` token at the caret. `query` is the text after `/` up to the caret, not lowercased. */
+export interface SlashToken {
+  query: string;
+  /** Index of `/`. */
+  start: number;
+  /** Caret. The replaced range ends here, before one trailing space is swallowed. */
+  end: number;
+}
+
+function clampCaret(text: string, caret: number): number {
+  if (!Number.isFinite(caret)) return text.length;
+  return Math.max(0, Math.min(text.length, Math.floor(caret)));
+}
+
+/** A second `/` or `\\` anywhere in the caret's word is a path, even when it sits past the caret. */
+function isSlashPathWord(text: string, wordStart: number, caret: number): boolean {
+  let wordEnd = caret;
+  while (wordEnd < text.length && !/\s/.test(text[wordEnd] ?? "")) wordEnd += 1;
+  return /[/\\]/.test(text.slice(wordStart + 1, wordEnd));
+}
+
+/**
+ * The slash command being typed at the caret, or null when the caret's word is not one.
+ * The `/` starts the whitespace-delimited word. A path (`/src/a.ts`, `/src\\a`) is not a command.
+ */
+export function extractSlashToken(text: string, caret: number): SlashToken | null {
+  const cursor = clampCaret(text, caret);
+  let tokenStart = cursor;
+  while (tokenStart > 0 && !/\s/.test(text[tokenStart - 1] ?? "")) tokenStart -= 1;
+  if (text[tokenStart] !== "/") return null;
+  // selectionStart at the slash is the caret before it. The command starts once the caret passes it.
+  if (cursor === tokenStart) return null;
+  if (isSlashPathWord(text, tokenStart, cursor)) return null;
+  return { query: text.slice(tokenStart + 1, cursor), start: tokenStart, end: cursor };
+}
+
+export function completeSlashToken(
+  text: string,
+  token: SlashToken,
+  name: string,
+): { text: string; caret: number } {
+  const replacement = `/${name} `;
+  const end = text[token.end] === " " ? token.end + 1 : token.end;
+  return {
+    text: text.slice(0, token.start) + replacement + text.slice(end),
+    caret: token.start + replacement.length,
+  };
+}
+
 export function getBuiltinSlashCommand(message: string): BuiltinSlashCommand | undefined {
   const match = message.trim().match(/^\/([^\s]+)(?:\s|$)/);
   if (!match) return undefined;

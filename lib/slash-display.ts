@@ -1,3 +1,6 @@
+/** Identifies SDK arguments that carry the original draft with its inline mention. */
+export const INLINE_SKILL_SOURCE = "<!-- pi-web:inline-skill-v1 -->\n";
+
 /**
  * Display-only restoration for the exact envelope emitted by pi's
  * `_expandSkillCommand`. The expanded text remains the stored session input.
@@ -14,11 +17,10 @@ const SKILL_EXPANSION_RE = /^<skill name="([^"\n]+)" location="([^"\n]+)">\nRefe
  * when a skill body contains an example `</skill>` tag.
  */
 export function skillExpansionToCommand(text: string): string | null {
-  const match = text.match(SKILL_EXPANSION_RE);
-  if (!match) return null;
-
-  const [, name, , , args] = match;
-  return args ? `/skill:${name} ${args}` : `/skill:${name}`;
+  const skill = parseSkillExpansion(text);
+  if (!skill) return null;
+  if (skill.inline) return skill.args;
+  return skill.args ? `/skill:${skill.name} ${skill.args}` : `/skill:${skill.name}`;
 }
 
 /** A complete SDK skill expansion read apart, as pi's TUI shows it: the
@@ -29,9 +31,23 @@ export interface SkillExpansion {
   name: string;
   content: string;
   args: string;
+  inline?: true;
 }
 
 export function parseSkillExpansion(text: string): SkillExpansion | null {
+  if (!text.startsWith("<skill ")) return null;
+  const inlineBoundary = `\n</skill>\n\n${INLINE_SKILL_SOURCE}`;
+  const sourceAt = text.indexOf(inlineBoundary);
+  if (sourceAt >= 0) {
+    const envelope = text.slice(0, sourceAt + "\n</skill>".length);
+    const match = envelope.match(SKILL_EXPANSION_RE);
+    if (match) return {
+      name: match[1],
+      content: envelope.slice(envelope.indexOf("\n") + 1, sourceAt),
+      args: text.slice(sourceAt + inlineBoundary.length),
+      inline: true,
+    };
+  }
   const match = text.match(SKILL_EXPANSION_RE);
   if (!match) return null;
   const args = match[4];

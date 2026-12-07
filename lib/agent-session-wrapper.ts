@@ -26,6 +26,7 @@ import {
   readLatestSessionEntryId,
   resolveSessionPath,
 } from "./session-reader";
+import { inlineSkillPrompt } from "./inline-skill-prompt";
 import { expandSessionReferences, resolveSessionReferenceForSend } from "./session-reference";
 import { computeLiveSessionTotalActiveMs } from "./session-timing";
 import { getProjectTrustStatus } from "./project-trust";
@@ -1643,13 +1644,13 @@ export class AgentSessionWrapper {
 
       case "steer": {
         const steerImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.steer(command.message as string, steerImages?.length ? steerImages : undefined);
+        await this.inner.steer(this.resolveSkillPrompt(command.message as string), steerImages?.length ? steerImages : undefined);
         return null;
       }
 
       case "follow_up": {
         const followImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.followUp(command.message as string, followImages?.length ? followImages : undefined);
+        await this.inner.followUp(this.resolveSkillPrompt(command.message as string), followImages?.length ? followImages : undefined);
         return null;
       }
 
@@ -1772,6 +1773,10 @@ export class AgentSessionWrapper {
     }
   }
 
+  private resolveSkillPrompt(message: string): string {
+    return inlineSkillPrompt(message, (name) => this.inner.resourceLoader.getSkills().skills.some((skill) => skill.name === name));
+  }
+
   /** `prompt`: admits the submission, expands its session references, parks it behind a manual compaction, and either starts a run or joins the one streaming. */
   private async runPrompt(command: Record<string, unknown>, promptCounted: () => void): Promise<unknown> {
     // Serialize only admission. Once the preceding prompt has either
@@ -1786,7 +1791,7 @@ export class AgentSessionWrapper {
       // whose referenced file is still being read is never overtaken by one
       // sent after it; inside the try, so a failed read releases admission.
       const promptMessage = await expandSessionReferences(
-        command.message as string,
+        this.resolveSkillPrompt(command.message as string),
         (id, maxChars) => resolveSessionReferenceForSend(
           id,
           {

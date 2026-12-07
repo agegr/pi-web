@@ -288,7 +288,7 @@ test("a plain-text paste the browser dropped is inserted from the event's own te
       preventDefault() { nativeEvent.defaultPrevented = true; },
     }, {
       compact: false, processImageFiles() {}, pendingPasteRef,
-      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {},
+      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {}, updateSlashCaret() {},
     });
     if (inputFollows) pendingPasteRef.current = null;
     // Runs only timers of 0 ms.

@@ -26,6 +26,7 @@ import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thin
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
 import type { FileLinkTarget } from "@/lib/file-links";
+import { LoadedSkillContext } from "./SkillMention";
 import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
@@ -443,6 +444,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   // An invoked skill shows as its own collapsed block, as pi's TUI shows it;
   // the arguments after it are the user's own text.
   const skill = useMemo(() => parseSkillExpansion(content), [content]);
+  const [expandedSkill, setExpandedSkill] = useState(false);
   // Copy and edit take it back as the command the user typed.
   const commandText = skill ? skillExpansionToCommand(content) : null;
   // A message that quoted other sessions carries their transcripts as
@@ -505,7 +507,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
             {imageBlocksNode}
-            {skill && (
+            {skill && !skill.inline && (
               <ExpandableBlock
                 label={t("chat.skillBlock")}
                 title={<span style={{ ...EXPANDABLE_TITLE_STYLE, color: "var(--text)" }}>{skill.name}</span>}
@@ -513,11 +515,16 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                 <MarkdownBody className="markdown-user-message" keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{skill.content}</MarkdownBody>
               </ExpandableBlock>
             )}
-            {segments.map((segment, index) => (
-              segment.kind === "reference"
-                ? <SessionReferenceBlock key={`reference-${index}`} reference={segment} />
-                : <SafeMarkdownBody key={`text-${index}`} className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{segment.text}</SafeMarkdownBody>
-            ))}
+            <LoadedSkillContext.Provider value={skill?.inline ? { name: skill.name, expanded: expandedSkill, toggle: () => setExpandedSkill(open => !open) } : null}>
+              {segments.map((segment, index) => (
+                segment.kind === "reference"
+                  ? <SessionReferenceBlock key={`reference-${index}`} reference={segment} />
+                  : <SafeMarkdownBody showSkillMentions key={`text-${index}`} className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{segment.text}</SafeMarkdownBody>
+              ))}
+            </LoadedSkillContext.Provider>
+            {skill?.inline && expandedSkill && (
+              <SafeMarkdownBody className="markdown-user-message" maxHeight={USER_TEXT_MAX_HEIGHT} keepLineBreaks cwd={cwd} onOpenFile={onOpenFile}>{skill.content}</SafeMarkdownBody>
+            )}
           </div>
         </div>
 

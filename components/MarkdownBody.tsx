@@ -11,6 +11,8 @@ import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
 import { isPlantUmlLang } from "@/lib/plantuml";
+import { inlineSkillMentions } from "@/lib/inline-skill-prompt";
+import { SkillMention } from "./SkillMention";
 import { ImagePreview } from "./ImagePreview";
 import { MermaidBlock, CodeBlock } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
@@ -28,6 +30,7 @@ interface MarkdownBodyProps {
   onNavigateLink?: (href: string) => void;
   /** Text the user typed: every line ending is a line break and raw HTML shows as text, as in pi's TUI. */
   keepLineBreaks?: boolean;
+  showSkillMentions?: boolean;
   /** An extension's custom message: keepLineBreaks, plus each paragraph line's indent, as in pi's TUI. */
   keepTextLayout?: boolean;
 }
@@ -124,6 +127,21 @@ function isBareUrlLink({ tagName, children }: Element): boolean {
   return label.type === "text" && /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+$/i.test(label.value);
 }
 
+// A generated link carries the mention through Markdown's normal rendering pipeline.
+// Only links at the recorded source offsets get the interactive skill component.
+function decorateSkillMentions(markdown: string) {
+  let source = "";
+  let end = 0;
+  const skills = new Map<number, string>();
+  for (const mention of inlineSkillMentions(markdown)) {
+    source += markdown.slice(end, mention.start);
+    skills.set(source.length, mention.name);
+    source += "[" + markdown.slice(mention.start, mention.end) + "](#)";
+    end = mention.end;
+  }
+  return { markdown: source + markdown.slice(end), skills };
+}
+
 const markdownBidiRehypePlugins = [...(markdownRehypePlugins ?? []), markdownDirectionPlugin];
 const markdownBidiDocumentRehypePlugins = [...(markdownDocumentRehypePlugins ?? []), markdownDirectionPlugin];
 
@@ -157,14 +175,17 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 
-export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(children), [children]);
+export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout, showSkillMentions }: MarkdownBodyProps) {
+  const { markdown: normalizedMarkdown, skills } = useMemo(() => {
+    const markdown = normalizeDisplayMath(children);
+    return showSkillMentions ? decorateSkillMentions(markdown) : { markdown, skills: undefined };
+  }, [children, showSkillMentions]);
   // A streaming reply grows by a few characters per chunk; parsing all of it
   // each time made a long reply quadratic. Its finished blocks keep their
   // parse and only the last is parsed again. A finished message is one block.
   const blocks = useMemo(
-    () => (isStreaming ? splitMarkdownBlocks(normalizedMarkdown) : [normalizedMarkdown]),
-    [isStreaming, normalizedMarkdown],
+    () => (isStreaming && !skills ? splitMarkdownBlocks(normalizedMarkdown) : [normalizedMarkdown]),
+    [isStreaming, normalizedMarkdown, skills],
   );
   // Stable renderer identities keep stateful blocks mounted across message hover updates.
   const components = useMemo<Components>(() => ({
@@ -187,6 +208,9 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
       return <>{children}</>;
     },
     a({ href, children, ...props }) {
+      const offset = props.node?.position?.start.offset;
+      const skill = href === "#" && offset != null ? skills?.get(offset) : undefined;
+      if (skill) return <SkillMention name={skill} />;
       // `node` is react-markdown metadata, not a DOM attribute.
       delete props.node;
       if (onNavigateLink && href && !isExternalMarkdownHref(href)) {
@@ -263,7 +287,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         </div>
       );
     },
-  }), [cwd, isStreaming, onOpenFile, onNavigateLink]);
+  }), [cwd, isStreaming, onOpenFile, onNavigateLink, skills]);
 
   return (
     <div className={["markdown-body", "markdown-bidi", className].filter(Boolean).join(" ")}>

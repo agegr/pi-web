@@ -15,11 +15,14 @@ export interface ComposerPasteTarget {
   setHistoryMenuOpen: (open: boolean) => void;
   updateAtQuery: (text: string, cursor: number | null) => void;
   updateHashQuery: (text: string, cursor: number | null) => void;
+  /** Where the caret lands, so a slash in the pasted text opens or closes the command menu. */
+  updateSlashCaret: (caret: number | null) => void;
 }
 
 export function pasteIntoComposer(e: ClipboardEvent<HTMLTextAreaElement>, target: ComposerPasteTarget): void {
   const {
     compact, processImageFiles, pendingPasteRef, valueRef, setValue, setHistoryMenuOpen, updateAtQuery, updateHashQuery,
+    updateSlashCaret,
   } = target;
   const items = Array.from(e.clipboardData?.items ?? []);
   const imageItems = items.filter((item) => item.type.startsWith("image/"));
@@ -73,6 +76,7 @@ export function pasteIntoComposer(e: ClipboardEvent<HTMLTextAreaElement>, target
   setHistoryMenuOpen(false);
   updateAtQuery(nextValue, start + markdown.length);
   updateHashQuery(nextValue, start + markdown.length);
+  updateSlashCaret(start + markdown.length);
   requestAnimationFrame(() => {
     ta.focus();
     ta.setSelectionRange(start + markdown.length, start + markdown.length);
