@@ -8,7 +8,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { setTerminalTheme, useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { readFontWeight } from "@/lib/font-preferences";
-import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
+import { createTerminalWriter, terminalRequest, TerminalRequestError } from "@/lib/terminal-client";
 import { pageId, trackEventSource } from "@/lib/page-debug";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import type { TerminalEvent } from "@/lib/terminal-manager";
@@ -22,6 +22,8 @@ interface Props {
   onRestart: () => void;
   onClosed: () => void;
   onCloseError: () => void;
+  /** A taken-in terminal (`tab.takenIn`) was gone by the time it attached: remove its tab. */
+  onGone: () => void;
 }
 
 function shouldAutofocusTerminal() {
@@ -30,15 +32,15 @@ function shouldAutofocusTerminal() {
   return window.matchMedia("(pointer: fine)").matches;
 }
 
-export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }: Props) {
+export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError, onGone }: Props) {
   const { t } = useI18n();
-  const { id, cwd, restored } = tab;
+  const { id, cwd, restored, takenIn } = tab;
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const startRef = useRef<Promise<void>>(Promise.resolve());
   const writerRef = useRef<ReturnType<typeof createTerminalWriter> | null>(null);
-  const callbacksRef = useRef({ onClosed, onCloseError });
-  callbacksRef.current = { onClosed, onCloseError };
+  const callbacksRef = useRef({ onClosed, onCloseError, onGone });
+  callbacksRef.current = { onClosed, onCloseError, onGone };
   const [status, setStatus] = useState<"connecting" | "ready" | "exited" | "error">("connecting");
   const [error, setError] = useState<string | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
@@ -180,7 +182,10 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
         terminal.options.disableStdin = false;
         setStatus("ready");
         fitAndResize();
-        writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
+        // Only a panel on the page sizes the shell. A hidden one (a terminal taken in while the
+        // panel is shut) still has xterm's default 80x24: resizing to it would make the shell
+        // redraw its prompt over the output already there. It sends its size once shown.
+        if (container.offsetWidth && container.offsetHeight) writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
         if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
       };
       events.onerror = () => {
@@ -195,7 +200,16 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
       fitAndResize();
       if (restored || reconnectKey > 0) {
         // Restoring a tab must never silently launch a replacement shell.
-        await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`);
+        try {
+          await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`);
+        } catch (reason) {
+          // A terminal taken in from the list that closed meanwhile: its tab goes, nothing shown.
+          if (takenIn && reconnectKey === 0 && reason instanceof TerminalRequestError && reason.status === 404) {
+            if (!disposed) callbacksRef.current.onGone();
+            return;
+          }
+          throw reason;
+        }
       } else {
         await terminalRequest("/api/terminal", {
           method: "POST",
@@ -237,7 +251,7 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
       terminalRef.current = null;
       refitRef.current = () => {};
     };
-  }, [id, cwd, restored, reconnectKey, consumeModifiers]);
+  }, [id, cwd, restored, takenIn, reconnectKey, consumeModifiers]);
 
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = TERMINAL_XTERM_THEMES[theme];

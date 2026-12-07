@@ -508,6 +508,7 @@ export const zhCNLocale: LocalePlugin = {
     "files.expandPanel": "全宽展示文件面板",
     "files.restorePanelWidth": "还原文件面板宽度",
     "files.showPanel": "显示文件面板",
+    "files.showPanelTerminals": "显示文件面板：来自其他标签页的终端",
     "files.noneOpen": "没有打开的文件",
     "layout.resizeSidebar": "调整侧边栏宽度",
     "layout.resizeFilePanel": "调整文件面板宽度",

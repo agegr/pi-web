@@ -12,6 +12,15 @@ export type TerminalEvent =
 
 type TerminalListener = (event: TerminalEvent) => void;
 
+/** One terminal as `GET /api/terminal` lists it. */
+export interface TerminalListEntry {
+  id: string;
+  cwd: string;
+  /** How many streams are open to it now: 0 when no page is connected. */
+  attached: number;
+  exited: boolean;
+}
+
 interface TerminalRecord {
   pty: IPty;
   cwd: string;
@@ -26,6 +35,8 @@ interface TerminalRecord {
    * (a stream is attached). A record created before a hot reload has none.
    */
   cleanupAt?: number | null;
+  /** Whether a stream has ever attached: until then the terminal belongs to the page creating it. */
+  everAttached?: boolean;
 }
 
 declare global {
@@ -170,6 +181,20 @@ export function getTerminalCwd(id: string): string | undefined {
 }
 
 /**
+ * Every terminal, in the order they were created (the registry's own order): a new tab takes in
+ * the ones no page is connected to. A terminal no stream has attached to yet is left out: the
+ * page that is creating it connects in a moment, and another tab must not take it meanwhile.
+ */
+export function listTerminals(): TerminalListEntry[] {
+  const entries: TerminalListEntry[] = [];
+  for (const [id, record] of registry()) {
+    if (!record.everAttached) continue;
+    entries.push({ id, cwd: record.cwd, attached: record.listeners.size, exited: record.exited });
+  }
+  return entries;
+}
+
+/**
  * Counts for the debug panel. Reads the map as it is: `registry()` would create it and install
  * the process handlers, and nothing here touches a timer or a stream. A record from before a hot
  * reload has no `cleanupAt` and adds no deadline.
@@ -201,6 +226,7 @@ export function subscribeTerminal(
   const record = registry().get(id);
   if (!record) return null;
   record.listeners.add(listener);
+  record.everAttached = true;
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupTimer = null;
   record.cleanupAt = null;

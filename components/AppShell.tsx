@@ -28,7 +28,9 @@ import { AgentSessionPanel } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { TerminalPanel } from "./TerminalPanel";
-import { newTerminalTab, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
+import { newTerminalTab, planTerminalTakeIn, restoreTerminalTabs, takeInTerminals, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
+import { fetchTerminalList } from "@/lib/terminal-client";
+import type { TerminalListEntry } from "@/lib/terminal-manager";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
@@ -513,6 +515,9 @@ export function AppShell() {
       setActiveTopPanel(null);
       setMobileToolbarMoreOpen(false);
     }
+    // Terminals taken in while the panel was shut (the button's dot): opening it shows the newest.
+    const waiting = waitingTerminalsRef.current.filter((id) => terminalTabsRef.current.some((tab) => tab.id === id));
+    if (!rightPanelOpenRef.current && waiting.length) setActiveFileTabId(waiting.at(-1)!);
     setRightPanelOpen((open) => !open);
   }, [isMobile]);
 
@@ -604,6 +609,14 @@ export function AppShell() {
   const fileWorkspaceGenerationRef = useRef(0);
   const [terminalTabs, setTerminalTabs] = useState<TerminalTab[]>([]);
   const [terminalsRestored, setTerminalsRestored] = useState(false);
+  // Terminals taken in from the server's list and not yet selected: the panel button's dot while
+  // the panel is shut.
+  const [waitingTerminals, setWaitingTerminals] = useState<string[]>([]);
+  const waitingTerminalsRef = useRef(waitingTerminals);
+  waitingTerminalsRef.current = waitingTerminals;
+  // Set once the page has opened the panel by itself on terminals it took in as it loaded: the
+  // side tabs' restore then leaves the panel and the selection alone.
+  const terminalsShownOnLoadRef = useRef(false);
   // Subagent tabs remain open within a project; side tabs follow their main session.
   const [agentTabs, setAgentTabs] = useState<{ sessionId: string; label: string; side?: boolean }[]>([]);
   const sideTabOwnerRef = useRef<string | null>(null);
@@ -679,6 +692,77 @@ export function AppShell() {
     } catch { /* storage is optional */ }
   }, [terminalTabs, activeFileTabId, rightPanelOpen, terminalsRestored]);
 
+  // Terminals no page is connected to (a tab closed, or another device's tab gone) come into this
+  // one. sessionStorage holds only this browser tab's own terminals, so a new tab or window would
+  // otherwise have no way to reach them. The answer is applied against the page as it is when it
+  // arrives, so these refs follow the state.
+  const terminalTabsRef = useRef(terminalTabs);
+  terminalTabsRef.current = terminalTabs;
+  const rightPanelOpenRef = useRef(rightPanelOpen);
+  rightPanelOpenRef.current = rightPanelOpen;
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
+  const activeFileTabIdRef = useRef(activeFileTabId);
+  activeFileTabIdRef.current = activeFileTabId;
+  const applyTerminalList = useCallback((list: TerminalListEntry[], when: "load" | "later") => {
+    const plan = planTerminalTakeIn({
+      tabs: terminalTabsRef.current,
+      list,
+      when,
+      panelOpen: rightPanelOpenRef.current,
+      mobile: isMobileRef.current,
+    });
+    if (!plan) return;
+    setTerminalTabs((tabs) => takeInTerminals(tabs, list).tabs);
+    if (plan.waiting.length) setWaitingTerminals((ids) => [...ids, ...plan.waiting]);
+    if (plan.select) {
+      // At once, for a workspace switch that runs before the next render (changeFileWorkspace()).
+      activeFileTabIdRef.current = plan.select;
+      setActiveFileTabId(plan.select);
+    }
+    if (plan.panelOpen) {
+      // A desktop page that has just loaded shows them at once: the side tabs' restore keeps that.
+      terminalsShownOnLoadRef.current = true;
+      setRightPanelOpen(true);
+    }
+  }, []);
+
+  // Asked once after the saved tabs are restored and once more 5 seconds later (a tab closed a
+  // moment ago still counts as connected until its stream ends), and when the browser tab is
+  // shown again. No other polling.
+  useEffect(() => {
+    if (!terminalsRestored) return;
+    let cancelled = false;
+    const ask = async (when: "load" | "later") => {
+      const list = await fetchTerminalList();
+      if (!cancelled && list) applyTerminalList(list, when);
+    };
+    void ask("load");
+    const again = window.setTimeout(() => void ask("load"), 5000);
+    let hidden = document.visibilityState === "hidden";
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hidden = true;
+        return;
+      }
+      if (!hidden) return;
+      hidden = false;
+      void ask("later");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(again);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [terminalsRestored, applyTerminalList]);
+
+  // A taken-in terminal stops waiting once it is selected with the panel open.
+  useEffect(() => {
+    if (!rightPanelOpen || !activeFileTabId) return;
+    setWaitingTerminals((ids) => ids.includes(activeFileTabId) ? ids.filter((id) => id !== activeFileTabId) : ids);
+  }, [rightPanelOpen, activeFileTabId]);
+
   const rememberSideTabs = useCallback((key: string) => {
     try {
       const tabs = agentTabs.filter((tab) => tab.side);
@@ -726,8 +810,10 @@ export function AppShell() {
       rememberSideTabs(sideTabOwnerRef.current);
       sideTabsSavedOnWorkspaceSwitchRef.current = true;
     }
-    // Terminal tabs span workspaces and keep control of the panel while active.
-    if (!activeFileTabId || activeFileId || activeFileTabId.startsWith("agent:")) {
+    // Terminal tabs span workspaces and keep control of the panel while active. Read from the ref:
+    // a terminal the page took in as it loaded may be selected after this callback was made.
+    const activeNow = activeFileTabIdRef.current;
+    if (!activeNow || activeNow.startsWith("file:") || activeNow.startsWith("agent:")) {
       setActiveFileTabId(next.activeTabId);
       setRightPanelOpen(next.open);
     }
@@ -791,8 +877,11 @@ export function AppShell() {
       setAgentTabs((tabs) => [...tabs.filter((tab) => !tab.side), ...restored.tabs]);
       const nextId = restored.activeId === `agent:${selectedSession?.id}` ? null : restored.activeId;
       if (nextId || activeFileTabId?.startsWith("agent:") || !activeFileTabId) {
-        setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? null);
-        setRightPanelOpen(nextId ? restored.open : Boolean(fileTabs.length || terminalTabs.length) && rightPanelOpen);
+        // Terminals the page took in and showed as it loaded keep the panel and its selection.
+        if (!terminalsShownOnLoadRef.current) {
+          setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? null);
+          setRightPanelOpen(nextId ? restored.open : Boolean(fileTabs.length || terminalTabs.length) && rightPanelOpen);
+        }
       }
       return;
     }
@@ -1508,6 +1597,17 @@ export function AppShell() {
   useEffect(() => {
     if (runningSideTabs) setRefreshKey((key) => key + 1);
   }, [runningSideTabs]);
+
+  // A taken-in terminal gone by the time its tab attached: its tab goes, with no ended terminal shown.
+  const handleTerminalGone = (tab: TerminalTab) => {
+    const next = panelTabAfterClosing(panelStripIds, [tab.id]);
+    setTerminalTabs((tabs) => tabs.filter((item) => item.id !== tab.id));
+    setWaitingTerminals((ids) => ids.filter((id) => id !== tab.id));
+    if (activeFileTabId === tab.id) {
+      setActiveFileTabId(next);
+      if (!next) setRightPanelOpen(false);
+    }
+  };
 
   const handleTerminalClosed = (tab: TerminalTab) => {
     const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd) : null;
@@ -2422,6 +2522,9 @@ export function AppShell() {
 
   const renderMainFileToggle = (mobile: boolean) => {
     const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
+    // Terminals taken in while the panel is shut: a dot, and the label says so.
+    const terminalsWaiting = !rightPanelOpen && waitingTerminals.some((id) => terminalTabs.some((tab) => tab.id === id));
+    const toggleLabel = rightPanelOpen ? translate("files.hidePanel") : translate(terminalsWaiting ? "files.showPanelTerminals" : "files.showPanel");
     return (
       <button
         type="button"
@@ -2431,12 +2534,13 @@ export function AppShell() {
         aria-controls="file-panel"
         aria-expanded={rightPanelOpen}
         aria-hidden={covered ? true : undefined}
-        title={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
-        aria-label={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
+        title={toggleLabel}
+        aria-label={toggleLabel}
         data-mobile-toolbar-file={mobile ? "true" : undefined}
         style={{
           // With a chat the Debug button is right-aligned instead (renderDebugButton).
           marginLeft: !mobile && !showChat ? "auto" : 0,
+          position: "relative",
           display: "flex", alignItems: "center", justifyContent: "center",
           width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
           visibility: covered ? "hidden" : "visible",
@@ -2452,6 +2556,7 @@ export function AppShell() {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
         </svg>
+        {terminalsWaiting && <span className="file-panel-toggle-dot" aria-hidden="true" />}
       </button>
     );
   };
@@ -3157,6 +3262,7 @@ export function AppShell() {
                 onRestart={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: "restart" } : item))}
                 onClosed={() => handleTerminalClosed(tab)}
                 onCloseError={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: undefined } : item))}
+                onGone={() => handleTerminalGone(tab)}
               />
             </div>
           ))}

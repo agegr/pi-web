@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createTerminalWriter, terminalRequest } from "../lib/terminal-client.ts";
+import { createTerminalWriter, terminalRequest, TerminalRequestError } from "../lib/terminal-client.ts";
 
 test("terminal errors preserve server diagnostics and explain non-JSON responses", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");
@@ -84,4 +84,9 @@ test("failed or stopped delivery discards queued input without retrying commands
   writer.write("third");
   await setImmediate();
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("a gone terminal's request error carries its 404, so a taken-in tab can go quietly", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: "Terminal expired or closed" }, { status: 404 }));
+  await assert.rejects(terminalRequest("/api/terminal/x"), (error) => error instanceof TerminalRequestError && error.status === 404);
 });

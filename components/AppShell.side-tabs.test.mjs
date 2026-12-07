@@ -27,6 +27,7 @@ test("switching main sessions swaps their side tabs without removing subagent ta
     sideTabOwnerRef: { current: "main-a" },
     sideTabsReadyRef: { current: true },
     sideTabsSavedOnWorkspaceSwitchRef: { current: false },
+    terminalsShownOnLoadRef: { current: false },
     agentTabs: [
       { sessionId: "side-a", label: "A", side: true },
       { sessionId: "child-a", label: "Plan" },
@@ -89,6 +90,7 @@ test("a project switch still drops subagent tabs but saves the current side tabs
   const context = vm.createContext({
     useCallback: (callback) => callback,
     activeFileTabId: "agent:side-a",
+    activeFileTabIdRef: { current: "agent:side-a" },
     agentTabs: [
       { sessionId: "side-a", label: "A", side: true },
       { sessionId: "child-a", label: "Plan" },
@@ -110,4 +112,61 @@ test("a project switch still drops subagent tabs but saves the current side tabs
   assert.deepEqual(Array.from(context.agentTabs, (tab) => tab.sessionId), ["side-a"]);
   assert.deepEqual(Array.from(store.get("main-a"), (tab) => tab.sessionId), ["side-a"]);
   assert.equal(context.sideTabsSavedOnWorkspaceSwitchRef.current, true);
+});
+
+test("the side tabs' restore leaves alone the panel a page opened on terminals it took in as it loaded", () => {
+  const store = new Map([[sideTabsKey("main-b"), JSON.stringify({ tabs: [{ sessionId: "side-b", label: "B", side: true }], activeId: "agent:side-b", open: false })]]);
+  const context = vm.createContext({
+    activeSessionFamily: { root: { id: "main-b" } },
+    selectedSession: { id: "main-b" },
+    sideTabOwnerRef: { current: null },
+    sideTabsReadyRef: { current: false },
+    sideTabsSavedOnWorkspaceSwitchRef: { current: false },
+    terminalsShownOnLoadRef: { current: true },
+    agentTabs: [],
+    activeFileTabId: "a".repeat(32),
+    rightPanelOpen: true,
+    catalogLoaded: true,
+    initialSessionRestored: true,
+    fileTabs: [], terminalTabs: [{ id: "a".repeat(32), cwd: "/repo" }], sessionCatalog: sessions,
+    restoreSideTabs, sideTabsKey,
+    window: { sessionStorage: { getItem: (key) => store.get(key) ?? null } },
+    rememberSideTabs() {},
+    setAgentTabs(value) { context.agentTabs = typeof value === "function" ? value(context.agentTabs) : value; },
+    setActiveFileTabId(value) { context.activeFileTabId = value; },
+    setRightPanelOpen(value) { context.rightPanelOpen = value; },
+    useEffect(callback) { callback(); },
+  });
+  vm.runInContext(`{ ${effect} }`, context);
+  assert.deepEqual(Array.from(context.agentTabs, (tab) => tab.sessionId), ["side-b"], "the side tab is restored");
+  assert.equal(context.activeFileTabId, "a".repeat(32));
+  assert.equal(context.rightPanelOpen, true);
+});
+
+test("a project switch keeps a terminal selected since the callback was made, and its panel", () => {
+  const start = source.indexOf("  const changeFileWorkspace = useCallback(");
+  const end = source.indexOf("  // Same @mention format", start);
+  const terminal = "a".repeat(32);
+  const context = vm.createContext({
+    useCallback: (callback) => callback,
+    // The callback's render had nothing selected; the page has since selected a taken-in terminal.
+    activeFileTabId: null,
+    activeFileTabIdRef: { current: terminal },
+    agentTabs: [], fileTabs: [], rightPanelOpen: true,
+    fileWorkspaceStatesRef: { current: new Map() },
+    fileWorkspaceGenerationRef: { current: 0 },
+    sideTabsReadyRef: { current: false },
+    sideTabOwnerRef: { current: null },
+    sideTabsSavedOnWorkspaceSwitchRef: { current: false },
+    switchFileWorkspace: () => ({ tabs: [], activeTabId: null, open: false }),
+    rememberSideTabs() {},
+    setFileWorkspaceGeneration() {}, setFileTabs() {}, setKeptFileTabIds() {},
+    setAgentTabs(update) { context.agentTabs = update(context.agentTabs); },
+    setActiveFileTabId(value) { context.selected.push(value); },
+    setRightPanelOpen(value) { context.rightPanelOpen = value; },
+    selected: [],
+  });
+  vm.runInContext(`${stripTypeScriptTypes(source.slice(start, end))}\nchangeFileWorkspace("/a", "/b")`, context);
+  assert.deepEqual(Array.from(context.selected), [], "the selection is left alone");
+  assert.equal(context.rightPanelOpen, true);
 });

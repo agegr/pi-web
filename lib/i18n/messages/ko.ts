@@ -508,6 +508,7 @@ export const koLocale: LocalePlugin = {
     "files.expandPanel": "파일 패널 넓히기",
     "files.restorePanelWidth": "파일 패널 너비 원래대로",
     "files.showPanel": "파일 패널 열기",
+    "files.showPanelTerminals": "파일 패널 열기: 다른 탭의 터미널",
     "files.noneOpen": "열린 파일 없음",
     "layout.resizeSidebar": "사이드바 너비 조절",
     "layout.resizeFilePanel": "파일 패널 너비 조절",

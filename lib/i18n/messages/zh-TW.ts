@@ -508,6 +508,7 @@ export const zhTWLocale: LocalePlugin = {
     "files.expandPanel": "全寬顯示檔案面板",
     "files.restorePanelWidth": "還原檔案面板寬度",
     "files.showPanel": "顯示檔案面板",
+    "files.showPanelTerminals": "顯示檔案面板：來自其他分頁的終端機",
     "files.noneOpen": "沒有開啟的檔案",
     "layout.resizeSidebar": "調整側邊欄寬度",
     "layout.resizeFilePanel": "調整檔案面板寬度",

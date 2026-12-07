@@ -34,3 +34,24 @@ test("a deleted folder is refused with the typed cwd-missing body, not a 500 nam
     cwd: gone,
   });
 });
+
+test("GET lists each terminal in creation order with its open streams and exit; a terminated one, or one no page has attached to yet, is not listed", async (t) => {
+  const { GET } = await jiti.import("./route.ts");
+  const manager = await jiti.import("../../../lib/terminal-manager.ts");
+  const before = new Set(manager.listTerminals().map((entry) => entry.id));
+  const first = manager.createTerminal(process.cwd(), 80, 24);
+  const second = manager.createTerminal(os.tmpdir(), 80, 24);
+  t.after(() => { manager.killTerminal(first, true); manager.killTerminal(second, true); });
+  const creating = manager.createTerminal(process.cwd(), 80, 24);
+  t.after(() => manager.killTerminal(creating, true));
+  manager.subscribeTerminal(first, () => {}).unsubscribe();
+  const stream = manager.subscribeTerminal(second, () => {});
+  t.after(() => stream.unsubscribe());
+  const list = async () => (await (await GET()).json()).terminals.filter((entry) => !before.has(entry.id));
+  assert.deepEqual(await list(), [
+    { id: first, cwd: process.cwd(), attached: 0, exited: false },
+    { id: second, cwd: os.tmpdir(), attached: 1, exited: false },
+  ]);
+  manager.killTerminal(first, true);
+  assert.deepEqual((await list()).map((entry) => entry.id), [second]);
+});

@@ -58,7 +58,9 @@ try {
     await delay(500);
   }
   browser = await chromium.launch();
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  // E2E_ONLY=basic,any-tab picks the parts to run.
+  const only = process.env.E2E_ONLY?.split(",");
+  for (const viewport of only && !only.includes("basic") ? [] : [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport, locale: "en-US" });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -114,7 +116,9 @@ try {
       // A font change refits an existing xterm without restarting its shell or SSE.
       const fontConnections = [];
       const trackFontConnections = (request) => {
-        if (/\/api\/terminal(?:$|\/[^/]+\/events)/.test(new URL(request.url()).pathname)) fontConnections.push(request.url());
+        // A new shell (POST /api/terminal) or a new stream; the page's list of terminals (GET) is neither.
+        const path = new URL(request.url()).pathname;
+        if ((path === "/api/terminal" && request.method() === "POST") || /^\/api\/terminal\/[^/]+\/events$/.test(path)) fontConnections.push(request.url());
       };
       page.on("request", trackFontConnections);
       await hidePanel();
@@ -295,9 +299,122 @@ try {
       await context.close();
     }
   }
+  if (!only || only.includes("any-tab")) await findTerminalsFromAnyTab(browser);
 } finally {
   await browser?.close();
   server.kill("SIGTERM");
   await serverExit;
   log.end();
+}
+
+// --- A new tab finds the terminals no page is connected to ---
+
+async function listTerminals() {
+  return (await (await fetch(`${base}/api/terminal`)).json()).terminals;
+}
+
+async function closeAllTerminals() {
+  for (const { id } of await listTerminals()) await fetch(`${base}/api/terminal/${id}`, { method: "DELETE" });
+}
+
+/** A page in its own context (its own sessionStorage, as a new browser tab or window has). */
+async function openPage(browser, viewport, session) {
+  const context = await browser.newContext({ viewport, locale: "en-US" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${base}/?session=${session}`);
+  await page.getByText(session === "terminal-b1" ? "Other workspace session message" : "Terminal session one message", { exact: true }).waitFor();
+  const helpers = {
+    context, page, errors,
+    async openTerminal() {
+      const button = page.getByRole("button", { name: "Show sidebar", exact: true });
+      if (await button.count() && await button.isVisible()) await button.click();
+      await showSidebarFiles(page);
+      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await page.locator(".terminal-panel:visible .is-ready").waitFor();
+    },
+    async run(command) {
+      await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
+      await page.keyboard.type(command);
+      await page.keyboard.press("Enter");
+    },
+    waitOutput(pattern) {
+      return page.waitForFunction((source) => {
+        const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+        return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
+      }, pattern);
+    },
+    savedTabs: () => page.evaluate(() => JSON.parse(sessionStorage.getItem("pi-web:terminal-tabs") ?? "{\"tabs\":[]}").tabs),
+  };
+  return helpers;
+}
+
+async function findTerminalsFromAnyTab(browser) {
+  const desktop = { width: 1440, height: 900 };
+  const phone = { width: 390, height: 844 };
+  const opened = [];
+  try {
+    await closeAllTerminals();
+
+    // A tab closed while its program runs: a new desktop tab in another folder opens the panel on
+    // the terminal by itself, with the program's output.
+    const first = await openPage(browser, desktop, "terminal-a1");
+    opened.push(first);
+    await first.openTerminal();
+    await first.run("date +DATE1-%s; sleep 3; date +DATE2-%s");
+    await first.waitOutput("DATE1-[0-9]+");
+    const [terminal] = await first.savedTabs();
+    await first.context.close();
+    await delay(6000);
+    const second = await openPage(browser, desktop, "terminal-b1");
+    opened.push(second);
+    await second.page.locator("#file-panel.right-panel-open").waitFor();
+    await second.page.getByRole("tab", { name: "Terminal: workspace-a", exact: true, selected: true }).waitFor();
+    await second.waitOutput("DATE1-[0-9]+[\\s\\S]*DATE2-[0-9]+");
+    assert.equal((await listTerminals()).find((entry) => entry.id === terminal.id)?.attached, 1);
+    console.log("PASS any tab: a new desktop tab opens the panel on a closed tab's terminal");
+    await second.context.close();
+    await closeAllTerminals();
+
+    // On a phone the panel stays shut, its button shows a dot, and one tap shows the terminal.
+    const third = await openPage(browser, phone, "terminal-a1");
+    opened.push(third);
+    await third.openTerminal();
+    await third.run("printf '\\nPHONE:%s\\n' ok");
+    await third.waitOutput("PHONE:ok");
+    await third.context.close();
+    await delay(2000);
+    const fourth = await openPage(browser, phone, "terminal-b1");
+    opened.push(fourth);
+    const button = fourth.page.getByRole("button", { name: "Show file panel: terminals from another tab", exact: true });
+    await button.waitFor();
+    assert.equal(await fourth.page.locator("#file-panel.right-panel-closed").count(), 1, "the panel stays shut on a phone");
+    assert.equal(await button.locator(".file-panel-toggle-dot").count(), 1);
+    await button.click();
+    await fourth.waitOutput("PHONE:ok");
+    console.log("PASS any tab: on a phone the panel stays shut, its button shows a dot, and one tap shows the terminal");
+    await fourth.context.close();
+    await closeAllTerminals();
+
+    // Two pages in use each keep their own terminal.
+    const left = await openPage(browser, desktop, "terminal-a1");
+    const right = await openPage(browser, desktop, "terminal-b1");
+    opened.push(left, right);
+    await left.openTerminal();
+    await right.openTerminal();
+    // Past the second request, 5 s after loading.
+    await delay(7000);
+    const leftTabs = await left.savedTabs();
+    const rightTabs = await right.savedTabs();
+    assert.equal(leftTabs.length, 1);
+    assert.equal(rightTabs.length, 1);
+    assert.notEqual(leftTabs[0].id, rightTabs[0].id);
+    for (const helpers of opened) assert.deepEqual(helpers.errors, []);
+    console.log("PASS any tab: two pages in use each keep their own terminal");
+  } finally {
+    for (const helpers of opened) await helpers.context.close().catch(() => {});
+    await closeAllTerminals().catch(() => {});
+  }
 }

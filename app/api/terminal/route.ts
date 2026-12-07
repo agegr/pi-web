@@ -3,11 +3,19 @@ import { resolve } from "path";
 import { NextResponse } from "next/server";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { cwdMissingBody } from "@/lib/missing-cwd";
-import { createTerminal } from "@/lib/terminal-manager";
+import { createTerminal, listTerminals } from "@/lib/terminal-manager";
 import { errorMessage } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+/**
+ * Every terminal on the server, in the order they were created, with how many streams are open
+ * to each: a new tab takes in the ones no page is connected to.
+ */
+export async function GET() {
+  return NextResponse.json({ terminals: listTerminals() });
+}
 
 export async function POST(req: Request) {
   try {

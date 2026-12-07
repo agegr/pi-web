@@ -508,6 +508,7 @@ export const enMessages = {
   "files.expandPanel": "Expand file panel",
   "files.restorePanelWidth": "Restore file panel width",
   "files.showPanel": "Show file panel",
+  "files.showPanelTerminals": "Show file panel: terminals from another tab",
   "files.noneOpen": "No file open",
   "layout.resizeSidebar": "Resize sidebar",
   "layout.resizeFilePanel": "Resize file panel",

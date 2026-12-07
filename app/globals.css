@@ -3177,6 +3177,17 @@ span.token.table {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
 }
+/* The top bar's panel button while terminals taken in from another tab wait to be seen. */
+.file-panel-toggle-dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
 
 /* Mobile sidebar: slide in/out as overlay */
 @media (max-width: 640px) {

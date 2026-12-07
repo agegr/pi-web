@@ -24,6 +24,25 @@ mounted behind inactive tabs, hidden panels, and session or project switches.
   the browser. Unobserved server records expire after the same grace period.
 - Explicit termination and expiry signal the shell, escalating to SIGKILL after
   two seconds if it ignores SIGHUP. Server shutdown force-kills shells immediately.
+- `sessionStorage` belongs to one browser tab, so a new tab or window would
+  have no way to reach a terminal whose tab was closed. `GET /api/terminal`
+  lists every terminal in creation order with `id`, `cwd`, `attached` (open
+  streams) and `exited`; a terminal no stream has attached to yet belongs to
+  the page creating it and is left out. A page asks once after restoring its
+  saved tabs, once more 5 seconds later (the server learns that a tab closed
+  only when its stream ends) and when the browser tab is shown again. It takes
+  in each terminal with `attached: 0` whose folder has no terminal tab yet, as
+  a restored tab (it reattaches and never starts a shell). Its stream opens at
+  once, which keeps another new tab from taking the same terminal. A desktop
+  page that has just loaded with its panel shut opens the panel on the newest
+  one; a phone, or a later answer, leaves the panel alone and puts a dot on
+  the top bar's panel button until one is selected. A taken-in terminal that
+  is gone by the time it attaches (404) loses its tab instead of showing as
+  ended. A hidden panel does not resize the shell: xterm's default 80x24 would
+  make the shell redraw its prompt over the output already there.
+- This reaches a terminal only within the grace period after its tab closed.
+  Two pages can show the same shell in two rare races (a page reloading as
+  another asks for the list, two new tabs loading at once).
 
 ## Transport
 
