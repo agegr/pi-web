@@ -1,6 +1,6 @@
 # Running Pi Web in Docker
 
-This project ships a production image and a Compose example. The image runs as the unprivileged `node` user, listens on port `30141` inside the container, and includes `bash` and `git` for Pi Web's terminal, shell, and Git features. The application itself does not require a Docker-specific environment variable to start; the image supplies its container bind address and port. The Compose example requires a password so the high-privilege UI is not accidentally exposed without authentication.
+This project ships a production image and a Compose example. The image runs as the unprivileged `node` user, listens on port `30141` inside the container, and includes `bash`, `git` and `openssh-client` for Pi Web's terminal, shell, and Git features. The application itself does not require a Docker-specific environment variable to start; the image supplies its container bind address and port. The Compose example requires a password so the high-privilege UI is not accidentally exposed without authentication.
 
 ## Start with Compose
 
@@ -36,6 +36,7 @@ That bind mount is read/write because Pi Web updates settings, credentials, sess
 Other useful optional mounts, depending on your setup:
 
 - `~/.agents/skills` to `/home/node/.agents/skills` (read-only if skills are only consumed; read/write if you install/manage global skills in the container).
+- `~/.ssh` to `/home/node/.ssh` when the agent should clone private repositories over SSH.
 - A host project folder to the same absolute path inside the container.
 - Additional project directories to their corresponding container paths if sessions/worktrees use them.
 
@@ -53,6 +54,29 @@ WORKSPACE_CONTAINER_DIR=/home/alice/src/project
 The paths that existed on the host when the sessions were created must be mounted into the container. Paths are not rewritten when sessions are imported.
 
 For Podman on SELinux hosts, bind mounts may need a `:Z` label suffix. Rootless Podman/Docker bind mounts also need permissions that let UID 1000 (the image's `node` user) access the files; adjust host ownership or use your engine's user-namespace mapping as appropriate.
+
+### Cloning over SSH
+
+The image ships `ssh`, `ssh-keygen`, `ssh-keyscan` and `ssh-add`, so `git clone git@…` works once the container has a key and the server's host key. To use a key you already have, mount its directory — read-only is enough, but then add the host keys on the host first, because ssh cannot write `known_hosts` there:
+
+```yaml
+      - ${HOME}/.ssh:/home/node/.ssh:ro
+```
+
+To create one in the container instead, use the terminal; a writable `~/.ssh` is needed, so mount it read/write or generate the key in a mounted folder and point `GIT_SSH_COMMAND` at it:
+
+```sh
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N '' -C 'pi-web'
+```
+
+Add the public key to the Git host, and record its host key so the first clone does not stop at an interactive confirmation the agent cannot answer:
+
+```sh
+ssh-keyscan github.com >> ~/.ssh/known_hosts
+```
+
+SSH refuses a key that other users can read, so a bind-mounted `~/.ssh` must be owned by UID 1000 (the image's `node` user) with mode `700` on the directory and `600` on the private key. Never bake a private key into the image.
 
 ## Environment variables
 
