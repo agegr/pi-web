@@ -269,9 +269,9 @@ try {
       await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).waitFor();
       await ready();
       assert.equal(created.size, createdBeforeSecond + 1);
-      await run("printf '\\nSECOND:%s:%s:%s\\n' \"${PR695_WORKSPACE:-none}\" \"$$\" \"$PWD\"");
-      await waitOutput("SECOND:none:[0-9]+:");
-      assert.equal((await text()).match(/SECOND:none:\d+:(\S+)/)[1], workspace);
+      // The shell compares its folder itself: a long temp path wraps in xterm's text, so it cannot be read back whole.
+      await run(`printf '\\nSECOND:%s:%s:%s\\n' "\${PR695_WORKSPACE:-none}" "$$" "$([ "$PWD" = ${JSON.stringify(workspace)} ] && echo same-folder || echo other-folder)"`);
+      await waitOutput("SECOND:none:[0-9]+:same-folder");
       const secondPid = (await text()).match(/SECOND:none:(\d+)/)[1];
       await page.reload();
       await ready();
