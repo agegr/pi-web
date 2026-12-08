@@ -22,14 +22,17 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     if (notify) viewport.dispatchEvent(new Event("resize"));
   }, { next, notify });
   const assertVisibleAndFocused = async () => {
-    await page.waitForFunction(() => {
+    await page.waitForFunction((checkWidth) => {
       const panel = document.querySelector('[role="listbox"]');
       const input = panel?.querySelector("input");
       if (!input?.getClientRects().length || document.activeElement !== input || input !== window.__modelFilter) return false;
       const p = panel.getBoundingClientRect();
       const v = window.visualViewport;
-      return p.top >= v.offsetTop && p.bottom <= v.offsetTop + v.height;
-    }, null, { timeout: 5000 });
+      // A phone panel spans the visible width; a zoomed page may pan past the
+      // layout viewport, and a panel placed at its left edge would half show.
+      const inWidth = !checkWidth || (p.left >= v.offsetLeft - 0.5 && p.right <= v.offsetLeft + v.width + 0.5);
+      return inWidth && p.top >= v.offsetTop && p.bottom <= v.offsetTop + v.height;
+    }, mobile, { timeout: 5000 });
     assert.equal(await filter.inputValue(), "Model 1");
   };
 
@@ -53,6 +56,11 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       await filter.dispatchEvent("compositionupdate", { data: "x" });
       await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--app-viewport-height") === "280px");
       await assertVisibleAndFocused();
+      // A pinch zoom (or iOS focusing a small field) pans the visual viewport
+      // sideways too; the panel follows the visible part.
+      await setViewport({ width: 300, offsetLeft: 90 });
+      await assertVisibleAndFocused();
+      await setViewport({ width: 390, offsetLeft: 0 });
       if (artifacts) await page.screenshot({ path: join(artifacts, "model-selector-keyboard-390.png") });
     }
     await page.keyboard.press("Escape");
@@ -94,7 +102,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     console.log(`PASS: ${page.viewportSize().width}px model picker switches to all models outside enabledModels`);
   } finally {
     await page.evaluate(() => {
-      for (const key of ["height", "offsetTop"]) delete window.visualViewport[key];
+      for (const key of ["height", "offsetTop", "width", "offsetLeft"]) delete window.visualViewport[key];
       window.visualViewport.dispatchEvent(new Event("resize"));
     }).catch(() => {});
     await page.unroute(modelRoute);
