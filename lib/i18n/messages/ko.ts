@@ -740,6 +740,7 @@ export const koLocale: LocalePlugin = {
     "files.changeStats": "변경된 파일 {count}개 · +{additions}줄 · -{deletions}줄",
     "files.viewAsTree": "트리로 보기",
     "files.viewAsList": "목록으로 보기",
+    "files.conflictSummaryOne": "이미 같은 이름의 파일 1개가 있습니다: {files}",
     "files.conflictSummary": "이미 같은 이름의 파일 {count}개가 있습니다: {files}",
     "files.cannotReplace": "덮어쓸 수 없음: {files}",
     "files.folderEmpty": "{names} 안에 업로드할 파일이 없습니다",

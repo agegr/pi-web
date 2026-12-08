@@ -1244,7 +1244,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   askConflictRef.current = ({ directory, items, conflicts, nonReplaceable, notes }) => {
     const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
     const message = [
-      t("files.conflictSummary", { count: conflicts.length, countSuffix: conflicts.length === 1 ? "" : "s", files: names(conflicts) }),
+      conflicts.length === 1
+        ? t("files.conflictSummaryOne", { files: names(conflicts) })
+        : t("files.conflictSummary", { count: conflicts.length, files: names(conflicts) }),
       ...(nonReplaceable.length > 0 ? [t("files.cannotReplace", { files: names(nonReplaceable) })] : []),
     ].join(" · ");
     notify({
