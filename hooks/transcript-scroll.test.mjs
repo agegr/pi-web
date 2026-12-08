@@ -4,8 +4,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 
 // useTranscriptScroll against a stand-in scroll container: the first jump to the newest
-// message, the sent prompt anchored at the top, and the live follow that stops once the
-// reader scrolls up. The browser check of the real transcript compared these with main.
+// message, the sent prompt anchored at the top, the turn's question put at the top when a run
+// ends or a session opens, and the live follow that stops once the reader scrolls up. The
+// browser check of the real transcript compared these with main.
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
@@ -32,13 +33,13 @@ function fakeContainer({ scrollHeight = 5000, clientHeight = 800 } = {}) {
   return container;
 }
 
-function setup(t, { deferInitialScroll = false } = {}) {
+function setup(t, { deferInitialScroll = false, openOnQuestion = false } = {}) {
   const frames = [];
   globalThis.requestAnimationFrame = (callback) => frames.push(callback);
   globalThis.cancelAnimationFrame = (id) => { frames[id - 1] = null; };
   t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
   const agentRunningRef = { current: false };
-  const props = { messageCount: 0, loading: true, agentRunning: false, agentRunningRef, deferInitialScroll };
+  const props = { messageCount: 0, loading: true, agentRunning: false, agentRunningRef, deferInitialScroll, openOnQuestion };
   const hook = renderHook(useTranscriptScroll, props);
   const container = fakeContainer();
   hook.result.scrollContainerRef.current = container;
@@ -121,4 +122,75 @@ test("\"scroll to latest\" mid-run follows the reply, though it grew while the s
   hook.result.followLiveOutput();
   runFrames();
   assert.deepEqual(container.calls, [{ top: 6200, behavior: "auto" }]);
+});
+
+test("a session opened on its question puts it at the top, not the tail", (t) => {
+  const { hook, container, render } = setup(t, { openOnQuestion: true });
+  // The view starts at 4200, the question's row 200 px above it.
+  container.scrollTop = 4200;
+  const question = { top: -200 };
+  hook.result.lastUserMsgRef.current = { getBoundingClientRect: () => question };
+  render({ loading: false, messageCount: 20 });
+  // Its top (4200 - 200) less 16 px.
+  assert.deepEqual(container.calls, [{ top: 3984, behavior: "auto" }]);
+
+  // The read after the mount drops rows above it (200 px): the next commit puts it back.
+  container.calls.length = 0;
+  question.top = -400;
+  render({ messageCount: 21 });
+  assert.deepEqual(container.calls, [{ top: 3568, behavior: "auto" }]);
+
+  // Then the place is the reader's: no scroll of its own.
+  container.calls.length = 0;
+  render({ messageCount: 22 });
+  assert.deepEqual(container.calls, []);
+
+  // Its question is not on the first page: the transcript opens at the tail, as before.
+  const elsewhere = setup(t, { openOnQuestion: true });
+  elsewhere.render({ loading: false, messageCount: 20 });
+  assert.deepEqual(elsewhere.container.calls, [{ top: 5000, behavior: "instant" }]);
+});
+
+test("a finished turn is read from its question, after the read that follows it", (t) => {
+  const { hook, container, render, agentRunningRef } = setup(t);
+  render({ loading: false, messageCount: 20 });
+  const question = { top: -1000 };
+  hook.result.lastUserMsgRef.current = { getBoundingClientRect: () => question };
+  agentRunningRef.current = true;
+  render({ agentRunning: true });
+  container.calls.length = 0;
+
+  // The reader followed the run to its end: the turn folds.
+  hook.result.showTurnQuestion();
+  agentRunningRef.current = false;
+  render({ agentRunning: false });
+  // Its top (4200 - 1000) less 16 px.
+  assert.deepEqual(container.calls, [{ top: 3184, behavior: "auto" }]);
+
+  // The read after the run drops rows above the question: it is put back in place.
+  container.calls.length = 0;
+  question.top = -600;
+  render({ messageCount: 21 });
+  assert.deepEqual(container.calls, [{ top: 2568, behavior: "auto" }]);
+
+  // Both shots are spent: a later message leaves the reader at the question.
+  container.calls.length = 0;
+  render({ messageCount: 22 });
+  assert.deepEqual(container.calls, []);
+});
+
+test("a reader who scrolled away from the run keeps their place", (t) => {
+  const { hook, container, render, agentRunningRef } = setup(t);
+  render({ loading: false, messageCount: 20 });
+  hook.result.lastUserMsgRef.current = { getBoundingClientRect: () => ({ top: -1000 }) };
+  agentRunningRef.current = true;
+  render({ agentRunning: true });
+  container.userScrollTo(1000);
+  hook.flush();
+  container.calls.length = 0;
+
+  hook.result.showTurnQuestion();
+  agentRunningRef.current = false;
+  render({ agentRunning: false, messageCount: 21 });
+  assert.deepEqual(container.calls, []);
 });

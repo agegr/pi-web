@@ -340,6 +340,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       const sid = sessionIdRef.current ?? session?.id;
       if (!sid || claimDoneChime([sid], Date.now() - DONE_CHIME_SAME_EVENT_MS)) playDoneSoundRef.current();
     }
+    // The turn is over and about to fold into its process details: read it from its question.
+    transcriptScrollRef.current?.showTurnQuestion();
     onAgentEnd?.(end);
   // sessionIdRef is useAgentSession's ref, declared below: a dependency would read it before then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -351,6 +353,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return position && !position.atBottom ? position : null;
   });
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
+  // A session opens on its last question, the answer starting under it, rather than at the tail:
+  // unless a search target names the place, a reading position is restored, or the session runs
+  // already, which is read as it streams.
+  const [openOnQuestion] = useState(() => Boolean(session) && !searchTarget && !pendingScrollRestore && !sessionRunning);
   // The session hook runs before the transcript's scroll (which reads its messages), so it
   // reaches the scroll through this ref: both calls come from events, after the first commit.
   const transcriptScrollRef = useRef<TranscriptScroll | null>(null);
@@ -411,6 +417,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentRunning,
     agentRunningRef,
     deferInitialScroll: Boolean(pendingScrollRestore),
+    openOnQuestion,
   });
   const {
     scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive,

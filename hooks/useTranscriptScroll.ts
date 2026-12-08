@@ -10,9 +10,10 @@ import {
 
 // The chat transcript's scroll: the initial jump to the newest message, the live follow of a
 // streaming reply while the reader is at the tail, the sent prompt anchored at the top while
-// its reply streams, and the "scroll to latest" button. The session hook tells it when a prompt
-// was sent (`anchorPrompt`) and when streamed output arrived (`followLiveOutput`); the rest it
-// reads from the transcript's own scroll container.
+// its reply streams, the turn's question scrolled to the top when the run ends, and the "scroll
+// to latest" button. The session hook tells it when a prompt was sent (`anchorPrompt`), when
+// streamed output arrived (`followLiveOutput`) and when a run ended (`showTurnQuestion`); the
+// rest it reads from the transcript's own scroll container.
 
 export interface UseTranscriptScrollOptions {
   /** How many messages the transcript holds: a change scrolls (to the prompt, or the tail). */
@@ -27,6 +28,8 @@ export interface UseTranscriptScrollOptions {
   agentRunningRef: RefObject<boolean>;
   /** A saved scroll position will be restored: skip the first jump to the newest message. */
   deferInitialScroll: boolean;
+  /** Open on the last question, at the top of the view, instead of at the tail. */
+  openOnQuestion?: boolean;
 }
 
 export interface TranscriptScroll {
@@ -45,6 +48,11 @@ export interface TranscriptScroll {
   anchorPrompt: () => void;
   /** Streamed output arrived: follow it if the reader is at the tail. */
   followLiveOutput: () => void;
+  /**
+   * A run ended: the reader followed it to the end, so the turn's question is scrolled to the
+   * top, its answer read from there. One who scrolled away from the run keeps their place.
+   */
+  showTurnQuestion: () => void;
 }
 
 export function useTranscriptScroll({
@@ -53,6 +61,7 @@ export function useTranscriptScroll({
   agentRunning,
   agentRunningRef,
   deferInitialScroll,
+  openOnQuestion = false,
 }: UseTranscriptScrollOptions): TranscriptScroll {
   const [promptAnchorActive, setPromptAnchorActive] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -63,6 +72,9 @@ export function useTranscriptScroll({
   const previousScrollTopRef = useRef(0);
   const liveFollowFrameRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  // Scrolls still owed to a run that just ended: the turn folds on screen, then the read after
+  // it replaces the rows around the question.
+  const pendingQuestionScrollsRef = useRef(0);
 
   const cancelLiveFollow = useCallback(() => {
     if (liveFollowFrameRef.current !== null) {
@@ -127,19 +139,29 @@ export function useTranscriptScroll({
     previousScrollTopRef.current = container.scrollTop;
   }, [cancelLiveFollow]);
 
-  const scrollUserMsgToTop = useCallback(() => {
+  /** The last user message's row at the top of the view; false when it is not rendered. */
+  const scrollUserMsgToTop = useCallback((): boolean => {
     const container = scrollContainerRef.current;
     const el = lastUserMsgRef.current;
-    if (!container || !el) return;
+    if (!container || !el) return false;
     const elAbsTop = el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
     const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
     const targetTop = Math.min(Math.max(0, elAbsTop - 16), maxScrollTop);
 
     cancelLiveFollow();
-    isNearBottomRef.current = true;
-    previousScrollTopRef.current = targetTop;
     container.scrollTo({ top: targetTop, behavior: "auto" });
+    previousScrollTopRef.current = container.scrollTop;
+    // The prompt's reply streams below it from here, so the live follow stays attached.
+    isNearBottomRef.current = true;
+    return true;
   }, [cancelLiveFollow]);
+
+  const showTurnQuestion = useCallback(() => {
+    // Only a reader who followed the run to its end is moved: one who scrolled away from it is
+    // reading somewhere else and keeps that place.
+    if (!isNearBottomRef.current) return;
+    pendingQuestionScrollsRef.current = 2;
+  }, []);
 
   const handleScrollPositionChange = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -181,6 +203,8 @@ export function useTranscriptScroll({
 
   useEffect(() => {
     if (!agentRunning) setPromptAnchorActive(false);
+    // A run of its own takes the transcript back: what it streams is read at the tail.
+    if (agentRunning) pendingQuestionScrollsRef.current = 0;
   }, [agentRunning]);
 
   useLayoutEffect(() => {
@@ -191,12 +215,23 @@ export function useTranscriptScroll({
         scrollUserMsgToTop();
       } else if (!initialScrollDoneRef.current) {
         initialScrollDoneRef.current = true;
-        scrollToBottom("instant");
+        // Opening on the question, whose row comes with the first page; at the tail otherwise.
+        if (openOnQuestion && scrollUserMsgToTop()) {
+          isNearBottomRef.current = false;
+          pendingQuestionScrollsRef.current = 1;
+        } else {
+          scrollToBottom("instant");
+        }
+      } else if (pendingQuestionScrollsRef.current > 0) {
+        pendingQuestionScrollsRef.current -= 1;
+        // The reader is at the question now, not at the tail: a later message does not drag
+        // them back down.
+        if (scrollUserMsgToTop()) isNearBottomRef.current = false;
       } else if (!agentRunningRef.current && isNearBottomRef.current) {
         scrollToBottom("auto");
       }
     }
-  }, [messageCount, agentRunning, agentRunningRef, scrollToBottom, scrollUserMsgToTop]);
+  }, [messageCount, agentRunning, agentRunningRef, openOnQuestion, scrollToBottom, scrollUserMsgToTop]);
 
   // A follow still waiting for its frame when the chat closes.
   useEffect(() => cancelLiveFollow, [cancelLiveFollow]);
@@ -212,5 +247,6 @@ export function useTranscriptScroll({
     scrollUserMsgToTop,
     anchorPrompt,
     followLiveOutput,
+    showTurnQuestion,
   };
 }

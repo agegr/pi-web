@@ -369,6 +369,14 @@ try {
     });
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.locator("strong").filter({ hasText: "E2E markdown" }).waitFor();
+    // A session opens on its last question, whose row begins at the view's top.
+    await page.waitForFunction(() => {
+      const row = document.querySelector("[data-entry-id='user']");
+      const scroll = row?.closest(".overflow-y-auto");
+      if (!row || !scroll) return false;
+      const offset = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      return offset >= 0 && offset <= 24;
+    });
     await page.locator("pre").filter({ hasText: "console.log('E2E code');" }).waitFor();
     await page.getByText("E2E final answer", { exact: true }).waitFor();
     const processDetails = page.getByRole("button", { name: /^Process details/ });
