@@ -39,25 +39,31 @@ const MAX_BACKLOG = 128 * 1024;
 export const TERMINAL_RECONNECT_MS = 120_000;
 
 /**
- * Whether the shell has started something that is still running: a foreground command, a
- * background job or a stopped one. Linux lists a process's children in /proc; macOS has `pgrep`.
+ * Whether the shell is running a program in the foreground: a pty's foreground process group
+ * (tpgid) is the shell's own at a prompt, and the command's while one runs. The shell's children
+ * are no measure of that: a prompt theme may keep a helper running beside an idle prompt
+ * (powerlevel10k's gitstatusd, zsh-async workers), and such a shell would never be closed. So a
+ * background or stopped job does not count either. Linux has tpgid in /proc; macOS has `ps`.
  * Windows has neither, and there the answer is always no, so a terminal closes as before.
  */
-async function hasRunningProcesses(shellPid: number): Promise<boolean> {
+async function runsForegroundProgram(shellPid: number): Promise<boolean> {
   if (process.platform === "win32") return false;
+  // A pty's shell leads its session, so its process group has its pid.
+  const foreign = (tpgid: number) => tpgid > 0 && tpgid !== shellPid;
   try {
-    return (await readFile(`/proc/${shellPid}/task/${shellPid}/children`, "utf8")).trim() !== "";
+    // "pid (comm) state ppid pgrp session tty_nr tpgid …", and comm may hold spaces and brackets.
+    const stat = await readFile(`/proc/${shellPid}/stat`, "utf8");
+    return foreign(Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[5]));
   } catch {
-    // Not Linux, or a kernel without that file.
+    // Not Linux.
   }
   return new Promise((resolve) => {
-    // pgrep exits with 1 when it finds none.
-    execFile("pgrep", ["-P", String(shellPid)], { timeout: 5000 }, (error, stdout) => resolve(!error && stdout.trim() !== ""));
+    execFile("ps", ["-o", "tpgid=", "-p", String(shellPid)], { timeout: 5000 }, (error, stdout) => resolve(!error && foreign(Number(stdout.trim()))));
   });
 }
 
 /** Replaceable in tests. */
-export const terminalChecks = { hasRunningProcesses };
+export const terminalChecks = { runsForegroundProgram };
 
 function registry(): Map<string, TerminalRecord> {
   if (!globalThis.__piWebTerminals) {
@@ -120,13 +126,13 @@ function scheduleCleanup(id: string, record: TerminalRecord): void {
 }
 
 /**
- * No stream for TERMINAL_RECONNECT_MS. A shell with nothing running in it is closed; one still
- * running a program (a dev server, a build) is kept, and looked at again after the same time.
+ * No stream for TERMINAL_RECONNECT_MS. A shell at its prompt is closed; one still running a
+ * program in the foreground (a dev server, a build) is kept, and looked at again after the same time.
  */
 async function expire(id: string, record: TerminalRecord): Promise<void> {
   record.cleanupTimer = null;
   record.cleanupAt = null;
-  const busy = !record.exited && await terminalChecks.hasRunningProcesses(record.pty.pid);
+  const busy = !record.exited && await terminalChecks.runsForegroundProgram(record.pty.pid);
   // A stream may have come back, or the terminal been closed, while the check ran.
   if (record.listeners.size || record.cleanupTimer || registry().get(id) !== record) return;
   if (busy) scheduleCleanup(id, record);
