@@ -140,7 +140,10 @@ export function serializeParentContext(parentMessages: ParentMessages, limit: nu
     return `[Parent context truncated: ${older(messages.length - kept.length)} omitted]\n[${kept.reverse().join(",")}]`;
   }
   const newest = JSON.stringify(messages[messages.length - 1]) ?? "null";
-  return `[Parent context truncated: ${older(messages.length - 1)} omitted, and the start of the latest one]\n…${newest.slice(newest.length - limit)}`;
+  // Never start on the second half of a surrogate pair (an emoji cut in two).
+  let start = newest.length - limit;
+  if (/[\uDC00-\uDFFF]/.test(newest[start] ?? "")) start += 1;
+  return `[Parent context truncated: ${older(messages.length - 1)} omitted, and the start of the latest one]\n…${newest.slice(start)}`;
 }
 
 /**
