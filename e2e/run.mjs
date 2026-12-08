@@ -278,6 +278,15 @@ try {
       if (url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before")) olderResponses.push(response);
     });
     const stateReady = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`);
+    // A session opens on its last question: its row begins at the view's top, no further down
+    // than the transcript's own top padding.
+    const expectOpensOnQuestion = (entryId) => page.waitForFunction((id) => {
+      const row = document.querySelector(`[data-entry-id='${id}']`);
+      const scroll = row?.closest(".overflow-y-auto");
+      if (!row || !scroll) return false;
+      const offset = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      return offset >= 0 && offset <= 24;
+    }, entryId);
     await page.goto(`${base}/?session=${LONG}`, { waitUntil: "domcontentloaded" });
     assert.equal((await stateReady).status(), 200);
     await page.getByText(text(4999), { exact: true }).waitFor();
@@ -369,6 +378,7 @@ try {
     });
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.locator("strong").filter({ hasText: "E2E markdown" }).waitFor();
+    await expectOpensOnQuestion("user");
     await page.locator("pre").filter({ hasText: "console.log('E2E code');" }).waitFor();
     await page.getByText("E2E final answer", { exact: true }).waitFor();
     const processDetails = page.getByRole("button", { name: /^Process details/ });
@@ -424,6 +434,9 @@ try {
     await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
     const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });
     await heading.waitFor({ state: "attached" });
+    // The question sits outside the first page: older history pages in until the chat can
+    // open on it, and it is hidden meanwhile.
+    await expectOpensOnQuestion("user");
     if (viewport.width > 600) {
       const node = page.locator("[data-minimap-node-index='0']");
       await node.waitFor();
