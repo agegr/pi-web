@@ -234,3 +234,35 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
   const started = await setup(t, async () => Response.json(catalog), { initialChoices: { model: { provider: "other", modelId: "gone" }, thinkingLevel: null }, sessionId: "live" });
   assert.deepEqual(started.result().newSessionModelOverrideRef.current, { provider: "other", modelId: "gone" });
 });
+
+test("a fresh composer shows the reasoning level a model will start on, not one it does not offer (#1986)", async (t) => {
+  // models.json maps medium (and minimal) to null: pi starts the model on the next level up.
+  const state = await setup(t, async () => Response.json({
+    models: { "local:plain": "Plain", "local:qwen": "Qwen" },
+    modelList: [{ provider: "local", id: "plain", name: "Plain" }, { provider: "local", id: "qwen", name: "Qwen" }],
+    defaultModel: { provider: "local", modelId: "qwen" },
+    defaultThinkingLevel: "medium",
+    thinkingLevels: {
+      "local:plain": ["off", "minimal", "low", "medium", "high"],
+      "local:qwen": ["off", "low", "high", "xhigh"],
+    },
+  }));
+  assert.equal(state.result().displayThinkingLevel, "high", "the default model");
+
+  await state.result().handleModelChange("local", "plain");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "medium");
+  await state.result().handleModelChange("local", "qwen");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "high", "a model switched to");
+
+  // A level picked on another model is sent as picked; pi moves it the same way.
+  await state.result().handleModelChange("local", "plain");
+  await state.result().handleThinkingLevelChange("minimal");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "minimal");
+  await state.result().handleModelChange("local", "qwen");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "low");
+  assert.equal(state.result().thinkingLevelOverrideRef.current, "minimal");
+});
