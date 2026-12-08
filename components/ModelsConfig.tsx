@@ -10,6 +10,8 @@ import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowO
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
 import { checkProviderEntries, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
+import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
+import { isRecord } from "@/lib/is-record";
 import type { ModelContextSettings } from "./ModelContextWindow";
 import {
   getLastSettingsSelection,
@@ -128,6 +130,9 @@ interface ModelEntry {
   contextWindow?: number;
   maxTokens?: number;
   cost?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; tiers?: unknown };
+  /** An object, or the typed text while it is not one (Save refuses it). */
+  samplingParams?: unknown;
+  samplingParamsByThinkingLevel?: unknown;
   headers?: Record<string, string>;
   compat?: Record<string, unknown>;
 }
@@ -724,6 +729,66 @@ function ThinkingLevelMapEditor({
   );
 }
 
+// ── Sampling params editor ────────────────────────────────────────────────────
+
+// JSON text for `samplingParams` / `samplingParamsByThinkingLevel`. The text
+// stays local while it parses to the stored object, so typing is never
+// reformatted; a change from outside (Clear, catalog undo) replaces it.
+function SamplingParamsEditor({ field, label, placeholder, value, onChange }: {
+  field: SamplingParamsField;
+  label: string;
+  placeholder: string;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const [text, setText] = useState(() => samplingParamsText(value));
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    setShown(value);
+    setText(syncSamplingParamsText(text, value));
+  }
+  const invalid = !validSamplingParams(field, value);
+
+  return (
+    <div className="config-field">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <label htmlFor={id} className="config-field-label">{label}</label>
+        {value !== undefined && (
+          <button
+            type="button"
+            onClick={() => onChange(undefined)}
+            style={{ fontSize: 10, padding: "2px 5px", background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer" }}
+          >
+            {t("models.clearAll")}
+          </button>
+        )}
+      </div>
+      <textarea
+        id={id}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseSamplingParamsText(e.target.value));
+        }}
+        placeholder={placeholder}
+        spellCheck={false}
+        rows={Math.min(10, Math.max(3, text.split("\n").length))}
+        aria-invalid={invalid || undefined}
+        style={{
+          ...inputStyle,
+          fontFamily: "var(--font-mono)",
+          fontSize: 11,
+          resize: "vertical",
+          ...(invalid ? { borderColor: "var(--danger)" } : {}),
+        }}
+      />
+      <code style={{ fontSize: 10, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>{field}</code>
+    </div>
+  );
+}
+
 // ── Model detail ──────────────────────────────────────────────────────────────
 
 const DEEPSEEK_COMPAT = {
@@ -1079,7 +1144,17 @@ function ModelDetail({
     parsedImageLimit !== undefined
       ? t("models.imageMaxBytesSummary", { size: formatImageBytes(parsedImageLimit) })
       : null,
+    isRecord(model.samplingParams) && Object.keys(model.samplingParams).length
+      ? t("models.samplingSummary", { count: Object.keys(model.samplingParams).length })
+      : null,
+    isRecord(model.samplingParamsByThinkingLevel) && Object.keys(model.samplingParamsByThinkingLevel).length
+      ? t("models.samplingByLevelSummary", { count: Object.keys(model.samplingParamsByThinkingLevel).length })
+      : null,
   ].filter((part): part is string => Boolean(part));
+  // pi sends sampling params only on OpenAI-compatible APIs; a value already set stays editable.
+  // The per-level overrides show only once models.json sets them, so the section keeps one field.
+  const showSampling = samplingParamsApply(model.api ?? provider.api) || model.samplingParams !== undefined;
+  const showSamplingByLevel = model.samplingParamsByThinkingLevel !== undefined;
   const advancedSummary = advancedSummaryParts.length
     ? advancedSummaryParts.join(" · ")
     : t("models.providerDefaults");
@@ -1374,6 +1449,25 @@ function ModelDetail({
                   />
                 </div>
               </div>
+            )}
+
+            {showSampling && (
+              <SamplingParamsEditor
+                field="samplingParams"
+                label={t("models.samplingParams")}
+                placeholder={'{ "temperature": 0.7, "top_p": 0.8 }'}
+                value={model.samplingParams}
+                onChange={(v) => set("samplingParams", v)}
+              />
+            )}
+            {showSamplingByLevel && (
+              <SamplingParamsEditor
+                field="samplingParamsByThinkingLevel"
+                label={t("models.samplingByLevel")}
+                placeholder={'{ "off": { "temperature": 0.7 }, "high": { "top_k": 20 } }'}
+                value={model.samplingParamsByThinkingLevel}
+                onChange={(v) => set("samplingParamsByThinkingLevel", v)}
+              />
             )}
           </div>
         )}
@@ -2360,6 +2454,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
       draft = normalizeContextWindowOverrides(draft);
       checkProviderEntries(draft);
       checkImageMaxBytes(draft);
+      checkSamplingParams(draft);
       const res = await fetch("/api/models-config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -2388,7 +2483,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
         // pi would not load the entry: show it, to be filled in or deleted.
         setSelection({ type: "provider", name: e.provider });
       } else if (e instanceof ContextWindowError) setSaveError(t("models.contextInvalid", { model: e.model }));
-      else setSaveError(e instanceof ImageMaxBytesError ? t("models.imageMaxBytesInvalid", { model: e.model }) : errorMessage(e));
+      else if (e instanceof SamplingParamsError) {
+        setSaveError(t(e.field === "samplingParams" ? "models.samplingParamsInvalid" : "models.samplingByLevelInvalid", { model: e.model }));
+      } else setSaveError(e instanceof ImageMaxBytesError ? t("models.imageMaxBytesInvalid", { model: e.model }) : errorMessage(e));
     } finally {
       setSaving(false);
     }

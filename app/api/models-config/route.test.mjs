@@ -146,6 +146,53 @@ test("a provider entry pi would not load is refused, and deleting it lets Save t
   assert.deepEqual(await (await GET()).json(), edited);
 });
 
+test("a model's sampling params round-trip through Save into pi's model, keeping its other fields (#2007)", async () => {
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const options = { authPath: join(testAgentDir, "auth.json"), modelsPath, modelsStorePath: join(testAgentDir, "models-store.json"), refreshOnCreate: false };
+  const config = { providers: { relay: {
+    baseUrl: "https://synthetic.invalid/v1", api: "openai-completions", apiKey: "synthetic-not-a-key",
+    models: [{
+      id: "qwen-thinking", reasoning: true, contextWindow: 262144, headers: { "x-example": "keep" },
+      thinkingLevelMap: { high: "high" },
+      samplingParams: { temperature: 1, top_p: 0.95, min_p: 0, repetition_penalty: 1.05 },
+      samplingParamsByThinkingLevel: { off: { temperature: 0.7, top_p: 0.8 }, high: { top_k: 20 } },
+    }],
+  } } };
+  assert.equal((await PUT(put(config))).status, 200);
+  assert.deepEqual(await (await GET()).json(), config);
+  const runtime = await ModelRuntime.create(options);
+  assert.equal(runtime.getError(), undefined);
+  const model = runtime.getModel("relay", "qwen-thinking");
+  assert.deepEqual(model.samplingParams, config.providers.relay.models[0].samplingParams);
+  assert.deepEqual(model.samplingParamsByThinkingLevel, config.providers.relay.models[0].samplingParamsByThinkingLevel);
+  assert.equal(model.contextWindow, 262144);
+
+  delete config.providers.relay.models[0].samplingParams;
+  assert.equal((await PUT(put(config))).status, 200);
+  assert.deepEqual(await (await GET()).json(), config);
+});
+
+test("sampling params pi would refuse are refused without changing the file, as pi's loader does (#2007)", async () => {
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const saved = { providers: { relay: { baseUrl: "https://synthetic.invalid/v1", api: "openai-completions", apiKey: "synthetic-not-a-key", models: [{ id: "qwen" }] } } };
+  const original = JSON.stringify(saved);
+  for (const [field, value] of [["samplingParams", '{ "temperature": '], ["samplingParams", [1]], ["samplingParamsByThinkingLevel", { off: 0.7 }]]) {
+    const edited = structuredClone(saved);
+    edited.providers.relay.models[0][field] = value;
+    // pi drops the whole models.json on these.
+    const rejectedPath = join(testAgentDir, "models-rejected.json");
+    await writeFile(rejectedPath, JSON.stringify(edited));
+    const rejected = await ModelRuntime.create({ authPath: join(testAgentDir, "auth.json"), modelsPath: rejectedPath, modelsStorePath: join(testAgentDir, "models-store.json"), refreshOnCreate: false });
+    assert.ok(rejected.getError(), `pi refuses ${field}: ${JSON.stringify(value)}`);
+
+    await writeFile(modelsPath, original);
+    const response = await PUT(put(edited));
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, new RegExp(`${field} of relay/qwen`));
+    assert.equal(await readFile(modelsPath, "utf8"), original);
+  }
+});
+
 test("a symlinked models.json keeps its link: Save writes through it to its target", async () => {
   const targetPath = join(testAgentDir, "models-target.json");
   await writeFile(targetPath, JSON.stringify({ providers: { relay: { models: [{ id: "a" }] } } }));
