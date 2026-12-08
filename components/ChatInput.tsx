@@ -35,6 +35,7 @@ import {
   type FileIndexEntry,
 } from "@/lib/file-fuzzy";
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
+import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
@@ -509,8 +510,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const builtinCommandFocusRef = useRef<HTMLTextAreaElement | null>(null);
   const [fileIndex, setFileIndex] = useState<{ cwd: string; entries: FileIndexEntry[]; truncated: boolean } | null>(null);
   const [fileIndexLoading, setFileIndexLoading] = useState(false);
-  const [atServerResult, setAtServerResult] = useState<{ cwd: string; query: string; matches: FileIndexEntry[] } | null>(null);
-  const [atPathListing, setAtPathListing] = useState<{ cwd: string; query: string; entries: FileIndexEntry[] } | null>(null);
   const [skillDormancyState, setSkillDormancyState] = useState<{
     cwd: string;
     values: Record<string, boolean>;
@@ -1103,63 +1102,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // and are replaced when the (debounced) server result for the current
   // query arrives; stale responses are ignored via the query/cwd tag.
   const needsServerSearch = Boolean(atPathQuery === null && atQueryText && fileIndex?.truncated && fileIndex.cwd === cwd);
-  useEffect(() => {
-    if (!needsServerSearch || !cwd || !atQueryText) return;
-    const fetchCwd = cwd;
-    const query = atQueryText;
-    const timer = setTimeout(() => {
-      fetch(`/api/file-index?cwd=${encodeURIComponent(fetchCwd)}&q=${encodeURIComponent(query)}`)
-        .then((res) => {
-          if (!res.ok) throw new Error(`file search failed: ${res.status}`);
-          return res.json() as Promise<{ matches?: FileIndexEntry[] }>;
-        })
-        .then((data) => setAtServerResult({ cwd: fetchCwd, query, matches: data.matches ?? [] }))
-        .catch(() => {
-          // Keep showing local matches; the next keystroke retries.
-        });
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [needsServerSearch, atQueryText, cwd]);
+  // A failed search leaves the local matches up; the next keystroke retries.
+  const indexSearch = useDebouncedQuery<{ matches?: FileIndexEntry[] }>(
+    needsServerSearch && cwd && atQueryText
+      ? `/api/file-index?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(atQueryText)}`
+      : null,
+  );
+  const serverResultInUse = indexSearch.data !== null;
 
-  const serverResultInUse = needsServerSearch
-    && atServerResult !== null
-    && atServerResult.cwd === cwd
-    && atServerResult.query === atQueryText;
+  // Debounced like the index search: one request per paused prefix, under the
+  // prefix as typed.
+  const pathListing = useDebouncedQuery<{ entries?: FileIndexEntry[] }>(
+    atPathQuery !== null && cwd
+      ? `/api/file-index/browse?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(atPathQuery)}`
+      : null,
+  );
 
-  // Debounced like the index search above: one request per paused prefix,
-  // tagged with the query and cwd it answered.
-  useEffect(() => {
-    if (atPathQuery === null || !cwd) return;
-    const fetchCwd = cwd;
-    const query = atPathQuery;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      fetch(`/api/file-index/browse?cwd=${encodeURIComponent(fetchCwd)}&path=${encodeURIComponent(query)}`, { signal: controller.signal })
-        .then((res) => {
-          if (!res.ok) throw new Error(`path listing failed: ${res.status}`);
-          return res.json() as Promise<{ entries?: FileIndexEntry[] }>;
-        })
-        .then((data) => setAtPathListing({ cwd: fetchCwd, query, entries: data.entries ?? [] }))
-        .catch(() => {
-          // Nothing to list (yet), or a request the next keystroke replaced:
-          // settle on no entries instead of staying on "loading".
-          if (!controller.signal.aborted) setAtPathListing({ cwd: fetchCwd, query, entries: [] });
-        });
-    }, 150);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [atPathQuery, cwd]);
-
-  const pathListingInUse = atPathQuery !== null
-    && atPathListing !== null
-    && atPathListing.cwd === cwd
-    && atPathListing.query === atPathQuery;
   const atMatches: FileIndexEntry[] = React.useMemo(() => {
-    if (atPathQuery !== null) return pathListingInUse && atPathListing ? atPathListing.entries : [];
-    return serverResultInUse && atServerResult ? atServerResult.matches : atLocalMatches;
-  }, [atPathQuery, pathListingInUse, atPathListing, serverResultInUse, atServerResult, atLocalMatches]);
+    if (atPathQuery !== null) return pathListing.data?.entries ?? [];
+    return serverResultInUse && indexSearch.data ? indexSearch.data.matches ?? [] : atLocalMatches;
+  }, [atPathQuery, pathListing.data, serverResultInUse, indexSearch.data, atLocalMatches]);
 
   // Open/reset the menu whenever the @token appears or changes (as the slash
   // menu does: Escape closes it, the next keystroke re-opens it).
@@ -2273,7 +2235,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           )}
           {atMenuOpen && atQuery !== null && !extensionUiOpen && (() => {
             const indexLoading = atPathQuery !== null
-              ? !pathListingInUse
+              ? pathListing.loading && !pathListing.failed
               : fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
              const matchCountLabel = atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
             // With a truncated index, local results are provisional — the
