@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { homedir } from "os";
 import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
+import { isHostCredentialVariable } from "./host-credentials";
 import { samePath } from "./paths";
 import type { DebugServerGlobal } from "./debug-types";
 
@@ -49,16 +50,14 @@ function registry(): Map<string, TerminalRecord> {
   return globalThis.__piWebTerminals;
 }
 
-/** A new terminal's environment: the server's own, without the web login password, as a UTF-8 color terminal. */
+/** A new terminal's environment: the server's own, without Pi Web credentials, as a UTF-8 color terminal. */
 export function shellEnvironment(
   processEnv: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(processEnv)) {
-    // The browser login password guards this server, not the shells it starts.
-    const comparableKey = platform === "win32" ? key.toUpperCase() : key;
-    if (value !== undefined && comparableKey !== "PI_WEB_PASSWORD") env[key] = value;
+    if (value !== undefined && !isHostCredentialVariable(key, platform)) env[key] = value;
   }
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";

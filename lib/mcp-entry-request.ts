@@ -6,7 +6,7 @@ import type { McpErrorResponse, McpRefusalReason, McpScope } from "./api-types";
 import { isMcpDisabledByOperator, MCP_DISABLE_VARIABLE } from "./builtin-extensions";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "./file-access";
 import { readMcpServerDefinition, readMcpServerEntry } from "./mcp-config-read";
-import { findWebPasswordField } from "./mcp-transport";
+import { findThinkingTranslationCredentialError, findWebPasswordField } from "./mcp-transport";
 import { loadPiSdkInternals, type PiSdkInternals } from "./pi-sdk-internals";
 import { getProjectTrustStatus } from "./project-trust";
 import { hasJsonContentType, isApiRequestAllowed } from "./request-security";
@@ -19,7 +19,7 @@ import { isRecord } from "./is-record";
 // run a `!command` value, so each re-checks everything a session's start
 // would: the request is Pi Web's own, MCP is not off, the entry is read from
 // its file (never a config from the browser) and valid, it does not reference
-// PI_WEB_PASSWORD, and a project entry's folder is allowed and trusted.
+// Pi Web's credentials, and a project entry's folder is allowed and trusted.
 
 export interface McpEntryRefusal {
   status: number;
@@ -182,7 +182,8 @@ export function mcpProjectTrustRefusal(
  * cannot load; `-builtin:mcp` does not count, an explicit action still
  * works), the project's trust, then the entry: its file's problems, missing
  * (`server-missing`), not an object, refused by the SDK's validator
- * (`server-invalid`), or referencing PI_WEB_PASSWORD (`web-password`).
+ * (`server-invalid`), or referencing protected credentials (`web-password`
+ * for PI_WEB_PASSWORD, `server-invalid` for translation credentials).
  */
 export async function readConnectableMcpEntry(req: Request): Promise<McpConnectableEntry | McpEntryRefusal> {
   if (!isApiRequestAllowed(req)) return mcpEntryRefusal(403, "request-denied", "Untrusted API request");
@@ -233,6 +234,8 @@ export async function readConnectableMcpEntry(req: Request): Promise<McpConnecta
     if (findWebPasswordField(config, internals)) {
       return mcpEntryRefusal(409, "web-password", `"${name}" references PI_WEB_PASSWORD, so Pi Web does not connect it`, { name });
     }
+    const credentialError = findThinkingTranslationCredentialError(name, config, internals);
+    if (credentialError) return mcpEntryRefusal(409, "server-invalid", credentialError, { name });
     return {
       scope,
       name,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useState, useRef, useEffect, useId, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SessionReferenceBlock } from "./SessionReferenceBlock";
@@ -11,6 +11,7 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { THINKING_PREVIEW_ROOT_MARGIN, useThinkingTranslation } from "@/hooks/useThinkingTranslation";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
@@ -842,7 +843,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} thinkingFinished={!isStreaming || originalIndex < blockItems.at(-1)!.originalIndex} replyIdentity={rateKey} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -938,12 +939,12 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, thinkingFinished, replyIdentity, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; thinkingFinished: boolean; replyIdentity: string | null; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} finished={thinkingFinished} replyIdentity={replyIdentity} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
@@ -975,15 +976,20 @@ function ThinkingText({ text: rawText }: { text: string }) {
   return pieces.map((piece, index) => <div key={index}>{piece.text}</div>);
 }
 
-export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
+export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex, finished = true, replyIdentity, initialExpanded }: {
   block: ThinkingContent;
   duration?: number;
   sessionId?: string;
   entryId?: string;
   blockIndex: number;
+  finished?: boolean;
+  replyIdentity?: string | null;
+  /** Test-only override of the saved default. */
+  initialExpanded?: boolean;
 }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(isThinkingExpandedByDefault);
+  const translationPrivacyId = useId();
+  const [expanded, setExpanded] = useState(initialExpanded ?? isThinkingExpandedByDefault);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1000,6 +1006,30 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   const tRef = useRef(t);
   tRef.current = t;
   const preview = getThinkingPreview(block.thinking);
+  const original = block.deferred ? (loadedKey === loadKey ? content : null) : block.thinking;
+  const replyKey = replyIdentity == null ? null : JSON.stringify([sessionId, "reply", replyIdentity, blockIndex]);
+  const identity = entryId ? JSON.stringify([sessionId, "entry", entryId, blockIndex])
+    : replyKey ?? JSON.stringify([sessionId, "block", blockIndex]);
+  const translation = useThinkingTranslation(expanded, identity, original, finished,
+    !!sessionId && (!!entryId || replyKey !== null), sessionId && entryId ? replyKey : null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Collapsed previews may schedule only near the viewport; an expanded block needs no gate.
+  const [nearViewport, setNearViewport] = useState(false);
+  const near = expanded || nearViewport;
+  useEffect(() => {
+    const element = cardRef.current;
+    if (expanded || !translation.showPreview || !element || typeof IntersectionObserver !== "function") return;
+    const observer = new IntersectionObserver(([record]) => setNearViewport(record.isIntersecting), { rootMargin: THINKING_PREVIEW_ROOT_MARGIN });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded, translation.showPreview]);
+  const { showPreview, setPreview } = translation;
+  useEffect(() => {
+    setPreview(near && showPreview);
+  }, [near, showPreview, setPreview]);
+  const translationStatus = translation.status === "loading" ? t("chat.thinkingTranslationLoading")
+    : translation.status === "not-configured" ? t("chat.thinkingTranslationUnavailable")
+    : translation.status === "error" ? t("chat.thinkingTranslationError") : null;
 
   // Keep already-mounted blocks in sync when the preference changes.
   useEffect(() => {
@@ -1008,12 +1038,13 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
     return () => window.removeEventListener(THINKING_EXPANDED_EVENT, onChange);
   }, []);
 
-  // Load deferred history content whenever the block is expanded.
-  // loadThinkingContent() memoizes in-flight promises and drops failed ones
-  // from its cache, so re-running this effect is cheap and a failed load can
-  // be retried by collapsing and expanding the block again.
+  // Load deferred history content when the block is expanded, or when an opted-in
+  // collapsed preview is near the viewport: a truncated preview is never translated
+  // as if it were the source. loadThinkingContent() memoizes in-flight promises and
+  // drops failed ones, so a failed load is retried by collapsing and expanding again.
+  const loadDeferred = expanded || (near && translation.showPreview);
   useEffect(() => {
-    if (!expanded || !block.deferred || content !== null) return;
+    if (!loadDeferred || !block.deferred || content !== null) return;
     if (!sessionId || !entryId) {
       setError(tRef.current("i18n.thinkingUnavailable"));
       return;
@@ -1037,11 +1068,13 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
     return () => {
       cancelled = true;
     };
-  }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
+  }, [loadDeferred, block.deferred, content, sessionId, entryId, blockIndex]);
 
+  const collapsedPreview = !expanded && block.deferred && !original ? preview : translation.collapsedText ?? preview;
   return (
-    <div style={{
-      display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
+    <div ref={cardRef} style={{
+      display: "grid", alignItems: "start", columnGap: 6, rowGap: 4, minWidth: 0,
+      gridTemplateColumns: `${expanded ? "14px " : ""}minmax(0, 1fr)${duration === undefined ? "" : " auto"}`,
       border: "1px solid var(--border)",
       borderRadius: 7,
       padding: "6px 10px",
@@ -1061,7 +1094,6 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
           alignItems: "center",
           gap: 6,
           width: expanded ? 14 : "100%",
-          flexShrink: expanded ? 0 : 1,
           minWidth: 0,
           minHeight: "1.5em",
           padding: 0,
@@ -1076,25 +1108,33 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
         <ThinkingIcon active={expanded} />
         {!expanded && (
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {preview ? <ReactMarkdown allowedElements={[]} unwrapDisallowed skipHtml>{preview}</ReactMarkdown> : "..."}
+            {collapsedPreview ? <ReactMarkdown allowedElements={[]} unwrapDisallowed skipHtml>{collapsedPreview}</ReactMarkdown> : "..."}
           </span>
         )}
       </button>
       {expanded && (
-        <div
-          style={{
-            flex: 1,
+        <>
+          <div style={{ gridColumn: 2, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 8px", color: "var(--text-muted)", overflowWrap: "anywhere", userSelect: "none" }}>
+            <label style={{ cursor: "pointer" }}>
+              <input type="checkbox" checked={translation.enabled} aria-describedby={translationPrivacyId} onChange={(event) => translation.setEnabled(event.target.checked)} />{" "}
+              {t("chat.thinkingTranslation")}
+            </label>
+            {translationStatus && <span role="status">{translationStatus}</span>}
+            <span id={translationPrivacyId} style={{ flexBasis: "100%" }}>{t("chat.thinkingTranslationPrivacy")}</span>
+          </div>
+          <div style={{
+            gridColumn: 2,
             minWidth: 0,
             color: error ? "var(--danger)" : "var(--text-muted)",
             whiteSpace: "pre-wrap",
             overflowWrap: "anywhere",
-          }}
-        >
-           {loading ? t("i18n.loadingThinking") : error ?? <ThinkingText text={(block.deferred ? content : block.thinking) ?? ""} />}
-        </div>
+          }}>
+            {loading ? t("i18n.loadingThinking") : error ?? <ThinkingText text={translation.text ?? ""} />}
+          </div>
+        </>
       )}
       {duration !== undefined && (
-        <span style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span style={{ gridColumn: expanded ? 3 : 2, gridRow: 1, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );

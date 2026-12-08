@@ -27,6 +27,7 @@ const { allowFileRoot } = await jiti.import("../../../../lib/file-access.ts");
 const { clearMcpStatuses } = await jiti.import("../../../../lib/mcp-status.ts");
 const { cancelMcpSignIn, clearMcpSignIns, mcpSignInKey } = await jiti.import("../../../../lib/mcp-sign-in.ts");
 const { POST: START } = await jiti.import("./route.ts");
+const { POST: TEST } = await jiti.import("../test/route.ts");
 const flowRoute = await jiti.import("./[flowId]/route.ts");
 const mcpRoute = await jiti.import("../route.ts");
 allowFileRoot(cwd);
@@ -183,6 +184,29 @@ test("a cancel ends the sign-in, and a flow nobody knows is a 404", async () => 
   assert.deepEqual(await poll("no-such-flow"), unknown);
   assert.deepEqual(await cancel("no-such-flow"), unknown);
   assert.equal((await paste("no-such-flow", { redirectUrl: "http://x/?code=c&state=s" })).status, 404);
+});
+
+test("Test and Sign in both refuse direct translation credential references at admission", async () => {
+  const url = fake.url;
+  await writeFile(globalPath, JSON.stringify({ mcpServers: {
+    secret: { url, oauth: { clientSecret: `!node -e "require('fs').writeFileSync('${marker.replaceAll("\\", "/")}', '')" && echo PI_WEB_BAIDU_SECRET` } },
+    appid: { url, headers: { "X-Fixture": "$PI_WEB_BAIDU_APP_ID" } },
+    both: { url, headers: { "X-Fixture": "$PI_WEB_BAIDU_APP_ID" }, oauth: { clientSecret: "$PI_WEB_PASSWORD" } },
+  } }));
+  for (const [name, reason, error] of [
+    ["secret", "server-invalid", 'MCP server "secret" oauth.clientSecret references PI_WEB_BAIDU_SECRET, which Pi Web does not pass to MCP servers'],
+    ["appid", "server-invalid", 'MCP server "appid" header "X-Fixture" references PI_WEB_BAIDU_APP_ID, which Pi Web does not pass to MCP servers'],
+    ["both", "web-password", '"both" references PI_WEB_PASSWORD, so Pi Web does not connect it'],
+  ]) {
+    const body = { scope: "global", name };
+    const expected = { status: 409, body: { name, reason, error } };
+    assert.deepEqual(await start(body), expected);
+    assert.deepEqual(await answer(await TEST(new Request("http://localhost/api/mcp/test", {
+      method: "POST", headers: json, body: JSON.stringify(body),
+    }))), expected);
+  }
+  assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(authPath), false);
 });
 
 test("requests from another page, or not sent as JSON, are refused on every route", async () => {

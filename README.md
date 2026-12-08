@@ -77,6 +77,14 @@ pi-web --help
 pi-web -p 8080 -H 0.0.0.0 --no-open
 ```
 
+### Optional thinking translation
+
+Thinking translation is off by default. To make it available, configure browser password login (`PI_WEB_PASSWORD`) and set `PI_WEB_BAIDU_APP_ID` and `PI_WEB_BAIDU_SECRET` in the server environment to your Baidu Translate credentials. Keep these values on the server.
+
+Opting in from an expanded thinking block sends eligible English prose to Baidu for Simplified Chinese translation. After opt-in, later visible folded blocks can also send their opening prose without being expanded. Translation only changes the display, not the saved transcript or model context. Turn it off to show the original again.
+
+Upstream concurrency and rolling budgets are bounded per Pi Web process, not shared across instances. Pi Web omits the host values of `PI_WEB_BAIDU_APP_ID` and `PI_WEB_BAIDU_SECRET` from the environments inherited by project commands, terminals, and MCP stdio servers, and rejects direct named references in MCP connection settings before resolving them. This is not a sandbox: indirect reads by MCP shell commands are outside this guarantee. Plugin installation is also outside it: package lifecycle scripts may inherit the server environment before an extension is enabled, even when browser translation is off. Treat those scripts and loaded extensions as trusted host code.
+
 ### Remote Access
 
 Binding to a non-loopback address exposes an agent that can execute high-privilege actions. On a trusted LAN, require a long random password:

@@ -14,6 +14,7 @@ import type { McpHostInactiveInfo, McpScope, McpSessionState, McpSessionStatus }
 import type { DebugMcpHost } from "./debug-types";
 import { isBuiltinMcpCommand, isMcpExtensionCommand } from "./mcp-command";
 import { canonicalJson, mcpConfigKey, mcpEntryConfigKey } from "./mcp-config-key";
+import { configValueEnvVarNames } from "./mcp-import-core";
 import { scrubMcpLoadError } from "./mcp-json-error";
 import { isMcpOverrideEntry, mcpOverrideRefusal } from "./mcp-override";
 import {
@@ -28,6 +29,7 @@ import {
   type McpStatusEntry,
 } from "./mcp-status";
 import { aborted, createTestRedactor, maskStatusError, maskStatusStderr } from "./mcp-test";
+import { findMcpRegistrationCredentialError } from "./mcp-transport";
 import { hasParentDirectorySegment, isPathWithinRoots, resolveRealRoots } from "./path-security";
 import type { McpTransport, PiSdkInternals } from "./pi-sdk-internals";
 import { mayReadProjectConfigNow } from "./project-trust";
@@ -1062,12 +1064,21 @@ class HostInstance {
       // Each entry is keyed in its own try: one the host cannot key never stops the others,
       // global servers included, from connecting.
       try {
-        desired.set(entry.name, {
-          config: withReachableExposure(entry.config, this.options.codemodeAvailable()),
-          scope,
-          // The validator's copy of the entry (aliases resolved), which Settings keys it by too.
-          target: { scope, sourcePath: override ?? entry.source, name: entry.name, configKey: mcpConfigKey(entry.config) },
+        // The validator's copy of the entry (aliases resolved), which Settings keys it by too.
+        const target = { scope, sourcePath: override ?? entry.source, name: entry.name, configKey: mcpConfigKey(entry.config) } as const;
+        const error = findMcpRegistrationCredentialError(entry.name, entry.config, {
+          isCommandConfigValue: this.isCommandValue,
+          getConfigValueEnvVarNames: this.options.internals.getConfigValueEnvVarNames ?? configValueEnvVarNames,
         });
+        if (error) {
+          this.problems.set(`${scope}\0${entry.name}`, {
+            status: { name: entry.name, scope, state: "not-registered", error },
+            target,
+            report: { state: "failed", error },
+          });
+          continue;
+        }
+        desired.set(entry.name, { config: withReachableExposure(entry.config, this.options.codemodeAvailable()), scope, target });
       } catch (error) {
         logConfigErrorOnce(`${entry.source}: server "${entry.name}" is not connected: ${errorMessage(error)}`);
       }
@@ -1194,11 +1205,11 @@ class HostInstance {
 export interface McpHostOptions {
   agentDir: string;
   /**
-   * `loadMcpConfig`; the SDK's `!command` test for masking what servers say
-   * (else a leading `!`, as the SDK decides); and its validator, which keys an
+   * `loadMcpConfig`; the SDK's value parsers for masking and credential checks
+   * (with equivalent local fallbacks); and its validator, which keys an
    * untrusted project's entries as Settings does (else as written).
    */
-  internals: Pick<PiSdkInternals, "loadMcpConfig"> & Partial<Pick<PiSdkInternals, "isCommandConfigValue" | "validateMcpServerConfig">>;
+  internals: Pick<PiSdkInternals, "loadMcpConfig"> & Partial<Pick<PiSdkInternals, "isCommandConfigValue" | "getConfigValueEnvVarNames" | "validateMcpServerConfig">>;
   /** Whether codemode can run scripts; servers it cannot reach become `deferred`. */
   codemodeAvailable: () => boolean;
   /**

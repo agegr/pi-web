@@ -1,6 +1,6 @@
 import type { McpServerConfig, McpTransportFactory } from "@earendil-works/pi-coding-agent";
 import type { McpConfigFieldRef } from "./api-types";
-import { findWebPasswordField, resolvedConfigValues, WEB_PASSWORD_VARIABLE, type McpResolvedConfigValue } from "./mcp-config-values";
+import { findThinkingTranslationCredentialReference, findWebPasswordField, resolvedConfigValues, WEB_PASSWORD_VARIABLE, type McpResolvedConfigValue } from "./mcp-config-values";
 import type { PiSdkInternals } from "./pi-sdk-internals";
 import { sanitizeProjectCommandEnvironment } from "./project-command-env";
 
@@ -40,6 +40,26 @@ export function findWebPasswordReference(
   return field && describeConfigField(field);
 }
 
+function credentialError(name: string, field: string, variable: string): string {
+  return `MCP server "${name}" ${field} references ${variable}, which Pi Web does not pass to MCP servers`;
+}
+
+export function findThinkingTranslationCredentialError(name: string, config: McpServerConfig, internals: ConfigValueInternals): string | undefined {
+  const reference = findThinkingTranslationCredentialReference(config, internals);
+  return reference && credentialError(name, describeConfigField(reference.field), reference.variable);
+}
+
+/** The SDK's `/mcp login` can resolve a client secret without opening a transport. */
+export function findMcpRegistrationCredentialError(name: string, config: McpServerConfig, internals: ConfigValueInternals): string | undefined {
+  const translationError = findThinkingTranslationCredentialError(name, config, internals);
+  // Leave password-only env/header entries to the existing transport guard.
+  const bypassesTransport = "url" in config && config.oauth?.clientSecret !== undefined
+    && findWebPasswordField({ url: config.url, oauth: config.oauth }, internals);
+  if (!translationError && !bypassesTransport) return undefined;
+  const passwordField = findWebPasswordReference(config, internals);
+  return passwordField ? credentialError(name, passwordField, WEB_PASSWORD_VARIABLE) : translationError;
+}
+
 /** The sanitized environment with the server's own `env` on top; a Windows name replaces any casing of itself. */
 function serverEnvironment(
   baseEnvironment: NodeJS.ProcessEnv,
@@ -77,8 +97,10 @@ export function createPiWebMcpTransportFactory(
   return (entry, cwd, authProvider) => {
     const field = findWebPasswordReference(entry.config, internals);
     if (field) {
-      throw new Error(`MCP server "${entry.name}" ${field} references ${WEB_PASSWORD_VARIABLE}, which Pi Web does not pass to MCP servers`);
+      throw new Error(credentialError(entry.name, field, WEB_PASSWORD_VARIABLE));
     }
+    const translationError = findThinkingTranslationCredentialError(entry.name, entry.config, internals);
+    if (translationError) throw new Error(translationError);
     const transport = internals.createDefaultTransport(entry, cwd, authProvider);
     if ("url" in entry.config) return transport;
     if (!(transport instanceof internals.StdioTransport)) {

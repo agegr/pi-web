@@ -14,7 +14,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { McpHost, type McpHostOptions } from "./mcp-host";
-import { createPiWebMcpTransportFactory } from "./mcp-transport";
+import { createPiWebMcpTransportFactory, findMcpRegistrationCredentialError } from "./mcp-transport";
 import { loadPiSdkInternals, type PiSdkInternals, type PiSdkInternalsResult } from "./pi-sdk-internals";
 import { mayReadProjectConfigNow } from "./project-trust";
 import { PROJECT_SETTINGS_MAX_BYTES, readRegularFileText } from "./regular-file";
@@ -410,23 +410,27 @@ function createMcpBuiltins(
         codemodeAvailable: options.codemodeAvailable,
       })
     : undefined;
+  let mcpFactory = unavailableExtension;
+  if (mcp.available && mcpHost) {
+    const setup = createMcpExtension({
+      loadConfig: createMcpExtensionConfigLoader(mcp.internals, options.agentDir),
+      createTransport: mcpHost.wrapTransportFactory(createPiWebMcpTransportFactory(mcp.internals)),
+      // The host already waited, and Stop ends its wait. The extension's own wait for
+      // servers with `direct` tools, at a session's first prompt, ignores Stop.
+      startupWaitMs: 0,
+      // `/mcp login` already shows the address in the chat; a browser
+      // opened on the server host is one a remote user never sees.
+      openUrl: () => {},
+    });
+    mcpFactory = (pi) => setup({
+      ...pi,
+      // Extensions may register servers without going through the host.
+      getMcpServers: () => pi.getMcpServers().filter(({ name, config }) => !findMcpRegistrationCredentialError(name, config, mcp.internals)),
+    });
+  }
   const extensions = [
     builtin("tool-search", gate("tool-search", createToolSearchExtension())),
-    builtin("mcp", gate(
-      "mcp",
-      mcp.available && mcpHost
-        ? createMcpExtension({
-            loadConfig: createMcpExtensionConfigLoader(mcp.internals, options.agentDir),
-            createTransport: mcpHost.wrapTransportFactory(createPiWebMcpTransportFactory(mcp.internals)),
-            // The host already waited, and Stop ends its wait. The extension's own wait for
-            // servers with `direct` tools, at a session's first prompt, ignores Stop.
-            startupWaitMs: 0,
-            // `/mcp login` already shows the address in the chat; a browser
-            // opened on the server host is one a remote user never sees.
-            openUrl: () => {},
-          })
-        : unavailableExtension,
-    )),
+    builtin("mcp", gate("mcp", mcpFactory)),
   ];
   if (mcpHost) extensions.push(mcpHost.extension());
   return { extensions, mcpHost };
