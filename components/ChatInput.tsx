@@ -31,10 +31,10 @@ import {
   buildAtInsertText,
   extractAtQuery,
   filterFileEntries,
-  isOutsideCwdPathQuery,
   type AtQueryMatch,
   type FileIndexEntry,
 } from "@/lib/file-fuzzy";
+import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
@@ -1087,8 +1087,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, []);
 
   const atQueryText = atQuery?.query ?? null;
-  // A path outside the project index: the menu lists that directory on demand
-  // (app/api/file-index/browse) instead of filtering the index.
+  // A token naming a directory as the filesystem has it (`../`, `./`, `~/`,
+  // absolute) lists that directory on demand (app/api/file-index/browse)
+  // instead of filtering the project index.
   const atPathQuery = atQueryText !== null && isOutsideCwdPathQuery(atQueryText) ? atQueryText : null;
   const atLocalMatches: FileIndexEntry[] = React.useMemo(() => (
     atQueryText !== null && atPathQuery === null && fileIndex && fileIndex.cwd === cwd
@@ -2330,7 +2331,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   ) : (
                     atMatches.map((entry, index) => {
                       const active = index === atActiveIndex;
-                      const name = entry.path.split("/").pop() ?? entry.path;
+                      const name = entry.path.slice(lastPathSeparator(entry.path) + 1) || entry.path;
                       const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
                       return (
                         <button

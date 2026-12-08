@@ -12,7 +12,12 @@ export interface AtQueryMatch {
 }
 
 export interface FileIndexEntry {
-  /** Path relative to the session cwd, "/"-separated, no trailing slash */
+  /**
+   * The text inserted after the `@`. An index entry's is relative to the
+   * session cwd, "/"-separated, no trailing slash; a listed directory's is
+   * under the prefix as typed (`../`, `~/`, `/abs`, `C:\Users\`), separators
+   * included as typed.
+   */
   path: string;
   isDir: boolean;
 }
@@ -41,18 +46,6 @@ export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
     };
   }
   return null;
-}
-
-/**
- * True for an @ token naming a location the project index cannot hold: a
- * path from the filesystem root, home, or a `.`/`..` segment. Those list
- * their directory on demand instead of filtering the index.
- */
-export function isOutsideCwdPathQuery(query: string): boolean {
-  if (query === "~" || query.startsWith("~/")) return true;
-  if (query.startsWith("/") || query.startsWith("\\\\")) return true;
-  if (/^[a-zA-Z]:[\\/]/.test(query)) return true;
-  return /(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(query);
 }
 
 function pathDepth(p: string): number {
@@ -106,7 +99,10 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * the query "src/" prefix-matches every entry inside src/ (and excludes the
  * src directory itself, since "src" does not start with "src/"). They get no
  * subsequence fallback: a path query names a location, and its letters
- * scattered across unrelated paths (".." inside "[...path]") are not a match.
+ * scattered across unrelated paths (".." inside "[...path]") are not a
+ * match. The cost is that a query skipping a segment (`api/files/route` for
+ * `app/api/files/[...path]/route.ts`) finds nothing; the TUI, which lists the
+ * named directory and matches names by prefix, does not find it either.
  */
 function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
   const lowerPath = entry.path.toLowerCase();

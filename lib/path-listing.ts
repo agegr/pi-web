@@ -1,6 +1,7 @@
 import { readdir } from "fs/promises";
 import { homedir } from "os";
 import path from "path";
+import { splitAtPath, type AtPathPrefix } from "./at-path";
 import { resolveDirentIsDirectory } from "./file-dirent";
 import { isAlwaysHiddenEntry } from "./file-tree-visibility";
 import type { FileIndexEntry } from "./file-fuzzy";
@@ -8,42 +9,25 @@ import type { FileIndexEntry } from "./file-fuzzy";
 /** Entries one completion lists; a large directory narrows as more is typed. */
 export const PATH_LISTING_LIMIT = 200;
 
-const WINDOWS_ABSOLUTE_RE = /^[a-zA-Z]:[\\/]/;
-const UNC_RE = /^\\\\/;
-
-function isWindowsPath(value: string): boolean {
-  return WINDOWS_ABSOLUTE_RE.test(value) || UNC_RE.test(value);
-}
-
-/** A backslash separates only inside a Windows-style path. */
-function lastSeparator(value: string): number {
-  const slash = value.lastIndexOf("/");
-  return isWindowsPath(value) ? Math.max(slash, value.lastIndexOf("\\")) : slash;
-}
-
-export interface AtPath {
-  /** Prefix every entry is displayed under, separator included. */
-  displayBase: string;
+export interface AtPath extends AtPathPrefix {
   /** The directory whose entries are listed. */
   directory: string;
-  /** The part of the last segment already typed. */
-  namePrefix: string;
 }
 
 /**
  * Splits a typed @ path into the directory to list and the part of its last
  * segment already typed: "~/Dev/ap" lists ~/Dev for entries starting with
- * "ap". "~", "." and ".." name a directory of their own.
+ * "ap". "~", "." and ".." name a directory of their own. Null for a token
+ * without a directory part.
+ *
+ * A Windows-looking prefix is absolute on Windows only; elsewhere it names a
+ * child of the cwd, which is what it is there.
  */
 export function parseAtPath(cwd: string, raw: string): AtPath | null {
-  if (raw === "~") return { displayBase: "~/", directory: homedir(), namePrefix: "" };
-  if (raw === ".") return { displayBase: "./", directory: cwd, namePrefix: "" };
-  if (raw === "..") return { displayBase: "../", directory: path.dirname(cwd), namePrefix: "" };
+  const prefix = splitAtPath(raw);
+  if (!prefix) return null;
 
-  const separator = lastSeparator(raw);
-  if (separator < 0) return null;
-  const displayBase = raw.slice(0, separator + 1);
-  const namePrefix = raw.slice(separator + 1);
+  const { displayBase, namePrefix } = prefix;
   const directory = displayBase.startsWith("~/")
     ? path.resolve(homedir(), displayBase.slice(2))
     : path.resolve(cwd, displayBase);
@@ -51,8 +35,10 @@ export function parseAtPath(cwd: string, raw: string): AtPath | null {
 }
 
 /**
- * One directory's entries for the @ menu, displayed under the typed prefix.
- * Names only: a listed file is still read through /api/files and its roots.
+ * One directory's entries for the @ menu, displayed under the typed prefix,
+ * folders first. Names only: a listed file is still read through /api/files
+ * and its roots. `.git` and `.DS_Store` stay out; nothing else does, since
+ * the user named the directory and the TUI lists it the same way.
  */
 export async function listAtPath(cwd: string, raw: string): Promise<FileIndexEntry[]> {
   const atPath = parseAtPath(cwd, raw);
@@ -65,6 +51,7 @@ export async function listAtPath(cwd: string, raw: string): Promise<FileIndexEnt
   for (const dirent of dirents) {
     if (isAlwaysHiddenEntry(dirent.name)) continue;
     if (prefix && !dirent.name.toLowerCase().startsWith(prefix)) continue;
+    // A symlink to a directory lists as one; a broken one as neither.
     const isDir = resolveDirentIsDirectory(dirent, path.join(directory, dirent.name));
     if (isDir === null) continue;
     entries.push({ path: `${displayBase}${dirent.name}`, isDir });
