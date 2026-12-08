@@ -410,8 +410,10 @@ function createTempSessionId(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** `title` cut to `max` code points and an ellipsis: an emoji is never cut in half. */
 function shortTitle(title: string, max: number): string {
-  return title.length > max ? `${title.slice(0, max)}…` : title;
+  const points = Array.from(title);
+  return points.length > max ? `${points.slice(0, max).join("")}…` : title;
 }
 
 /** The element that has focus, for the folder picker to give it back to (Ctrl+Alt+N's composer). */
