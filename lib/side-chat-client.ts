@@ -32,8 +32,8 @@ export async function createSideChat(
   };
 }
 
-/** Delete one side chat. Answers the failure to show, or null. */
-export async function deleteSideChat(sessionId: string): Promise<{ error: string } | null> {
+/** Delete one side chat or subagent session. Answers the failure to show, or null. */
+export async function deleteFamilyMember(sessionId: string): Promise<{ error: string } | null> {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
     cache: "no-store",
