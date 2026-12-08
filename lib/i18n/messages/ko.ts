@@ -849,6 +849,7 @@ export const koLocale: LocalePlugin = {
     "chat.noCommands": "일치하는 익스텐션, 프롬프트, 스킬 명령어가 없습니다",
     "chat.match": "1개 일치",
     "chat.matches": "{count}개 일치",
+    "chat.manyMatches": "{count}개 이상 일치",
     "chat.command": "명령어 1개",
     "chat.commands": "명령어 {count}개",
     "chat.loadingFiles": "파일 불러오는 중...",

@@ -3,10 +3,10 @@ import { homedir } from "os";
 import path from "path";
 import { splitAtPath, type AtPathPrefix } from "./at-path";
 import { resolveDirentIsDirectory } from "./file-dirent";
+import type { FileIndexEntry, PathListingResponse } from "./file-fuzzy";
 import { isAlwaysHiddenEntry } from "./file-tree-visibility";
-import type { FileIndexEntry } from "./file-fuzzy";
 
-/** Entries one completion lists; a large directory narrows as more is typed. */
+/** Entries one completion lists; a larger directory narrows as more is typed. */
 export const PATH_LISTING_LIMIT = 200;
 
 export interface AtPath extends AtPathPrefix {
@@ -40,9 +40,9 @@ export function parseAtPath(cwd: string, raw: string): AtPath | null {
  * and its roots. `.git` and `.DS_Store` stay out; nothing else does, since
  * the user named the directory and the TUI lists it the same way.
  */
-export async function listAtPath(cwd: string, raw: string): Promise<FileIndexEntry[]> {
+export async function listAtPath(cwd: string, raw: string): Promise<PathListingResponse> {
   const atPath = parseAtPath(cwd, raw);
-  if (!atPath) return [];
+  if (!atPath) return { entries: [], truncated: false };
 
   const { displayBase, directory, namePrefix } = atPath;
   const dirents = await readdir(directory, { withFileTypes: true });
@@ -59,5 +59,7 @@ export async function listAtPath(cwd: string, raw: string): Promise<FileIndexEnt
   entries.sort((left, right) => (
     left.isDir === right.isDir ? left.path.localeCompare(right.path) : left.isDir ? -1 : 1
   ));
-  return entries.slice(0, PATH_LISTING_LIMIT);
+  return entries.length > PATH_LISTING_LIMIT
+    ? { entries: entries.slice(0, PATH_LISTING_LIMIT), truncated: true }
+    : { entries, truncated: false };
 }

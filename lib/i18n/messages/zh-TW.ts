@@ -849,6 +849,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.noCommands": "找不到擴充功能、提示詞或技能命令",
     "chat.match": "1 個相符項目",
     "chat.matches": "{count} 個相符項目",
+    "chat.manyMatches": "{count}+ 個相符項目",
     "chat.command": "1 個命令",
     "chat.commands": "{count} 個命令",
     "chat.loadingFiles": "正在載入檔案...",

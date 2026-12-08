@@ -27,6 +27,7 @@ import {
 } from "@/lib/draft-store";
 import { MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES } from "@/lib/image-attachments";
 import {
+  AT_RESULT_LIMIT,
   buildEntriesFromFiles,
   buildAtInsertText,
   extractAtQuery,
@@ -1127,12 +1128,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (pathListingData && atPathQuery !== null) lastPathListing.current = { query: atPathQuery, data: pathListingData };
   }, [pathListingData, atPathQuery]);
 
+  // The menu shows AT_RESULT_LIMIT rows like the index does; a listing with
+  // more keeps its count for the label.
   const atMatches: FileIndexEntry[] = React.useMemo(() => {
     if (atPathQuery !== null) {
-      return pathListingData?.entries ?? narrowPathListing(atPathQuery, lastPathListing.current);
+      const entries = pathListingData?.entries ?? narrowPathListing(atPathQuery, lastPathListing.current);
+      return entries.slice(0, AT_RESULT_LIMIT);
     }
     return serverResultInUse && indexSearch.data ? indexSearch.data.matches ?? [] : atLocalMatches;
   }, [atPathQuery, pathListingData, serverResultInUse, indexSearch.data, atLocalMatches]);
+  const atMatchCount = atPathQuery !== null && pathListingData ? pathListingData.entries?.length ?? 0 : atMatches.length;
+  // The label counts past what is shown: rows the menu leaves out, or entries
+  // the server capped.
+  const atMatchesLeftOut = atMatchCount > atMatches.length || Boolean(atPathQuery !== null && pathListingData?.truncated);
 
   // Open/reset the menu whenever the @token appears or changes (as the slash
   // menu does: Escape closes it, the next keystroke re-opens it).
@@ -2250,7 +2258,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             const indexLoading = atPathQuery !== null
               ? pathListing.loading && !pathListing.failed && atMatches.length === 0
               : fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
-             const matchCountLabel = atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
+             const matchCountLabel = atMatchesLeftOut
+               ? t("chat.manyMatches", { count: atMatchCount })
+               : atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
             // With a truncated index, local results are provisional — the
             // debounced server search over the full listing replaces them.
             const truncatedHint = atPathQuery === null && fileIndex?.truncated && !serverResultInUse

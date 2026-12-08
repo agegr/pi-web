@@ -849,6 +849,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.noCommands": "未找到扩展、提示词或技能命令",
     "chat.match": "1 个匹配项",
     "chat.matches": "{count} 个匹配项",
+    "chat.manyMatches": "{count}+ 个匹配项",
     "chat.command": "1 个命令",
     "chat.commands": "{count} 个命令",
     "chat.loadingFiles": "正在加载文件...",

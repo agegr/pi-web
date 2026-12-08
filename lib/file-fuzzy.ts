@@ -27,6 +27,8 @@ export interface FileIndexEntry {
 /** What `/api/file-index/browse` answers: one directory's entries under the typed prefix. */
 export interface PathListingResponse {
   entries?: FileIndexEntry[];
+  /** True when the directory had more entries than the server lists. */
+  truncated?: boolean;
 }
 
 /**

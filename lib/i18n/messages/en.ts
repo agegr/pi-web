@@ -849,6 +849,7 @@ export const enMessages = {
   "chat.noCommands": "No extension, prompt, or skill commands found",
   "chat.match": "1 match",
   "chat.matches": "{count} matches",
+  "chat.manyMatches": "{count}+ matches",
   "chat.command": "1 command",
   "chat.commands": "{count} commands",
   "chat.loadingFiles": "Loading files...",

@@ -77,7 +77,7 @@ app/api/
   open-in-explorer/route.ts        GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
   files/[...path]/route.ts         GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete|write
   file-index/route.ts              GET file list for @-mentions
-  file-index/browse/route.ts       GET ?cwd=&path= one directory's entries for the @ menu outside the project
+  file-index/browse/route.ts       GET ?cwd=&path= one directory's file and folder names for the @ menu, under the typed prefix | reply { entries, truncated }
   git/status/route.ts              GET changed files for a cwd
   git/diff/route.ts                GET diff of one changed file
   worktrees/route.ts               GET/POST/DELETE git worktrees

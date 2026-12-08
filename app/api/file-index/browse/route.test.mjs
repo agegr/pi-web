@@ -51,6 +51,7 @@ test("suggests the directory a typed segment names, folders first", async () => 
 test("lists files and folders without an allow-list, .git and .DS_Store out", async () => {
   const { status, body } = await browse(project, "../sibling/");
   assert.equal(status, 200);
+  assert.equal(body.truncated, false);
   assert.deepEqual(body.entries, [
     { path: "../sibling/sub", isDir: true },
     { path: "../sibling/.hidden", isDir: false },
@@ -68,15 +69,18 @@ test("an absolute path lists as absolute", async () => {
   assert.equal(body.entries.length, 4);
 });
 
-test("a prefix that names nothing yet lists no entries", async () => {
-  assert.deepEqual(await browse(project, "../missing"), { status: 200, body: { entries: [] } });
-  assert.deepEqual(await browse(project, "../sibling/note.md/"), { status: 200, body: { entries: [] } });
-  assert.deepEqual(await browse(project, "src"), { status: 200, body: { entries: [] } });
+test("a prefix that names nothing yet lists no entries, not an error", async () => {
+  const empty = { status: 200, body: { entries: [], truncated: false } };
+  // A missing directory, a path through a file, and a token without a directory part.
+  assert.deepEqual(await browse(project, "../missing"), empty);
+  assert.deepEqual(await browse(project, "../sibling/note.md/"), empty);
+  assert.deepEqual(await browse(project, "src"), empty);
 });
 
-test("caps a large directory", async () => {
+test("caps a large directory and says so", async () => {
   const { body } = await browse(project, "../big/");
   assert.equal(body.entries.length, 200);
+  assert.equal(body.truncated, true);
   assert.deepEqual(body.entries[0], { path: "../big/file-000.txt", isDir: false });
 });
 
