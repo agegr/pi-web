@@ -340,6 +340,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       const sid = sessionIdRef.current ?? session?.id;
       if (!sid || claimDoneChime([sid], Date.now() - DONE_CHIME_SAME_EVENT_MS)) playDoneSoundRef.current();
     }
+    // The turn is over and about to fold into its process details: read it from its question.
+    transcriptScrollRef.current?.requestQuestionAtTop();
     onAgentEnd?.(end);
   // sessionIdRef is useAgentSession's ref, declared below: a dependency would read it before then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,6 +352,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const position = initialScrollPositionRef.current;
     return position && !position.atBottom ? position : null;
   });
+  // A session opens on its last question, its answer under it, rather than at the tail: what the
+  // reader asked last, unless they left mid-answer, a search target named the place, or the
+  // session is running, which is read as it streams.
+  const [openOnQuestion] = useState(() => Boolean(session) && !searchTarget && !pendingScrollRestore && !sessionRunning);
   const [restoreAnchorReady, setRestoreAnchorReady] = useState(false);
   // The session hook runs before the transcript's scroll (which reads its messages), so it
   // reaches the scroll through this ref: both calls come from events, after the first commit.
@@ -411,10 +417,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentRunning,
     agentRunningRef,
     deferInitialScroll: Boolean(pendingScrollRestore),
+    openOnQuestion,
   });
   const {
-    scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive,
-    scrollToBottom, scrollToLatest, scrollToMessage, scrollUserMsgToTop,
+    scrollContainerRef, lastUserMsgRef, showScrollToBottom, promptAnchorActive, questionAtTop,
+    scrollToBottom, scrollToLatest, scrollToMessage, scrollUserMsgToTop, releaseQuestionAtTop,
   } = transcriptScroll;
   useLayoutEffect(() => {
     transcriptScrollRef.current = transcriptScroll;
@@ -554,6 +561,59 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     forgetRequestedCursor(requestedCursorRef, historyCursor);
   }, [historyCursor]);
 
+  // The transcript holds its last question at the top (useTranscriptScroll). A turn longer than
+  // the loaded window leaves that question above it, so older pages come in until it is loaded,
+  // as the saved-position restore pages to its anchor.
+  const lastUserIdx = useMemo(() => messages.findLastIndex((message) => message.role === "user"), [messages]);
+  // A session with nothing to read yet (an empty draft's, a session before its first prompt) has
+  // no question to find: it shows what it has.
+  const questionPending = questionAtTop && lastUserIdx === -1 && (messages.length > 0 || hasEarlierMessages);
+  const locateQuestionAbortRef = useRef<AbortController | null>(null);
+  const locateQuestion = useCallback(() => {
+    const sid = session?.id;
+    // A page the sentinel asked for is landing: this runs again with its cursor.
+    if (!sid || locateQuestionAbortRef.current || loadingOlderRef.current) return;
+    const controller = new AbortController();
+    locateQuestionAbortRef.current = controller;
+    loadingOlderRef.current = true;
+    const giveUp = () => {
+      // No question on the branch, or none that could be read: the tail will do.
+      releaseQuestionAtTop();
+      scrollToBottom("instant");
+    };
+    const locate = async () => {
+      try {
+        let { historyCursor: before, hasEarlierMessages: hasMore } = searchHistoryRef.current;
+        while (before && hasMore && !controller.signal.aborted) {
+          const context = await loadOlderPage(sid, before, { signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (!context) return giveUp();
+          setVisibleCount((current) => current + context.messages.length);
+          if (context.messages.some((message) => message.role === "user")) return;
+          if (context.oldestEntryId === before) return giveUp();
+          before = context.oldestEntryId;
+          hasMore = context.hasMore;
+        }
+        if (!controller.signal.aborted) giveUp();
+      } finally {
+        if (locateQuestionAbortRef.current === controller) {
+          locateQuestionAbortRef.current = null;
+          loadingOlderRef.current = false;
+        }
+      }
+    };
+    void locate();
+  }, [loadOlderPage, releaseQuestionAtTop, scrollToBottom, session?.id]);
+  useEffect(() => {
+    if (!questionAtTop) {
+      locateQuestionAbortRef.current?.abort();
+      return;
+    }
+    if (loading || lastUserIdx !== -1) return;
+    locateQuestion();
+  }, [questionAtTop, loading, lastUserIdx, historyCursor, hasEarlierMessages, locateQuestion]);
+  useEffect(() => () => locateQuestionAbortRef.current?.abort(), []);
+
   useLayoutEffect(() => {
     const sessionId = session?.id;
     const container = scrollContainerRef.current;
@@ -582,8 +642,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [loading, onScrollPositionChange, scrollContainerRef, session?.id]);
 
   useEffect(() => {
-    if (searchTarget) setPendingScrollRestore(null);
-  }, [searchTarget]);
+    if (!searchTarget) return;
+    setPendingScrollRestore(null);
+    releaseQuestionAtTop();
+  }, [releaseQuestionAtTop, searchTarget]);
 
   useEffect(() => {
     const position = pendingScrollRestore;
@@ -734,9 +796,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
-    container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
+    const savedDistance = prevScrollDistanceRef.current;
     prevScrollDistanceRef.current = null;
-  }, [visibleCount, scrollContainerRef]);
+    // The held question keeps its own place, and its alignment is what counts as this
+    // scroll: the reader did not move, so it must not let the question go.
+    if (questionAtTop) return;
+    container.scrollTop = restoreScrollTop(container.scrollHeight, savedDistance);
+  }, [questionAtTop, visibleCount, scrollContainerRef]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -827,6 +893,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     return history.reverse();
   }, [messages]);
   const messageRefs = useMessageRefs(turnRefCount);
+  // Rows from the end that reach the held question, which the window keeps while it is held and
+  // after: letting go must not take the question's own row away from under the reader.
+  const questionWindowRef = useRef(0);
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length * 2));
   }, [messages.length]);
@@ -1109,15 +1178,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           // A stable gutter keeps the centred column from shifting when a short
           // session grows past one screen.
           className="scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-gutter:stable]"
-          style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
+          // Hidden while the place it opens on is still being located: a saved position, or the
+          // last question when the window does not hold it yet.
+          style={{ visibility: pendingScrollRestore || questionPending ? "hidden" : undefined }}
         >
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={messageContentRef} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {(() => {
-              let lastUserIdx = -1;
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === "user") { lastUserIdx = i; break; }
-              }
               // Anchor for live-tail detection. A compaction summary or subagent
               // completion can sit after the last user message and own the
               // still-streaming segment. lastUserIdx stays the scroll target.
@@ -1206,6 +1273,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               };
 
               const rendered: ReactNode[] = [];
+              // Where the held question's row sits, once the loop reaches it.
+              let questionRowIndex = -1;
               for (let idx = 0; idx < messages.length;) {
                 const hasAnchor = turnAnchors[idx];
                 if (!hasAnchor && idx !== 0) {
@@ -1226,6 +1295,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
                 if (finalAssistantIdx === -1) {
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
+                    if (renderIdx === lastUserIdx) questionRowIndex = rendered.length;
                     rendered.push(renderMessage(renderIdx));
                   }
                   idx = endIdx;
@@ -1235,13 +1305,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (isLiveTail) {
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
+                    if (renderIdx === lastUserIdx) questionRowIndex = rendered.length;
                     rendered.push(renderMessage(renderIdx));
                   }
                   idx = endIdx;
                   continue;
                 }
 
-                if (hasAnchor) rendered.push(renderMessage(userIdx));
+                if (hasAnchor) {
+                  if (userIdx === lastUserIdx) questionRowIndex = rendered.length;
+                  rendered.push(renderMessage(userIdx));
+                }
 
                 // A leading segment without its anchor has no start time, and neither has the bubble a
                 // send shows at once: it carries the browser's clock, not pi's, until the reload after
@@ -1340,7 +1414,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 }
                 idx = endIdx;
               }
-              const { startIndex } = getVisibleRenderWindow(rendered.length, visibleCount);
+              if (questionAtTop && questionRowIndex !== -1) {
+                questionWindowRef.current = Math.max(questionWindowRef.current, rendered.length - questionRowIndex);
+              }
+              const { startIndex } = getVisibleRenderWindow(rendered.length, Math.max(visibleCount, questionWindowRef.current));
               const hasMore = startIndex > 0 || hasEarlierMessages;
               return (
                 <>
