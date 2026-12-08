@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Regenerates nix/npm-deps-hash from package-lock.json. Run it after any
+# change to package-lock.json (npm install, dependency bump), then commit.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+hash=$(nix run nixpkgs#prefetch-npm-deps -- package-lock.json | tail -1)
+printf '%s\n' "$hash" > nix/npm-deps-hash
+echo "nix/npm-deps-hash → $hash"

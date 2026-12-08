@@ -1,0 +1,57 @@
+name: Nix
+
+# Keeps flake.nix's npmDepsHash in step with package-lock.json:
+# prefetch-npm-deps recomputes the offline dependency tree and, when it no
+# longer matches nix/npm-deps-hash, the workflow commits the fresh hash.
+# (Pushes from fork pull requests are not possible; there the job only
+# warns and the push to main fixes it after merge.)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "nix/**"
+      - "package-lock.json"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    paths:
+      - "flake.nix"
+      - "nix/**"
+      - "package-lock.json"
+      - ".github/workflows/nix.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nix-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm-deps-hash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Update nix/npm-deps-hash
+        run: |
+          expected="$(cat nix/npm-deps-hash)"
+          actual="$(nix run nixpkgs#prefetch-npm-deps -- package-lock.json | tail -1)"
+          if [ "$actual" = "$expected" ]; then
+            echo "nix/npm-deps-hash already matches package-lock.json ($actual)"
+            exit 0
+          fi
+          echo "$actual" > nix/npm-deps-hash
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add nix/npm-deps-hash
+            git commit -m "nix: refresh npm-deps-hash for package-lock.json"
+            git push
+          else
+            # Fork pull requests cannot be pushed to; the same workflow runs
+            # on the push to main after the merge and fixes it there.
+            echo "::warning file=nix/npm-deps-hash::stale ($expected, lockfile wants $actual); fork pull requests cannot be pushed, the push to main will refresh it after merge"
+          fi

@@ -48,6 +48,35 @@ pi-web update [--check] # グローバル npm インストールを更新
 
 更新時は `pi-web stop` を実行してから `pi-web update` を実行します（同じインストールコマンドの再実行でも構いません）。アンインストールするには `npm uninstall -g @agegr/pi-web` を実行します。
 
+### Nix でビルド
+
+このリポジトリは [Nix flake](../flake.nix) でもあり、Pi Web をソースからパッケージします（Linux、x86_64 と aarch64）。何も追加せずに試すには:
+
+```bash
+nix run github:agegr/pi-web
+```
+
+自分の設定で使うには、flake の input に追加します:
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    pi-web.url = "github:agegr/pi-web";
+  };
+}
+```
+
+次に、パッケージを使います:
+
+```nix
+# configuration.nix
+environment.systemPackages = [ inputs.pi-web.packages.${system}.default ];
+```
+
+home-manager を使う場合は `home.packages = [ inputs.pi-web.packages.${system}.default ];` を追加します。
+
 ## 設定
 
 ポートとホスト名では、コマンドラインオプションが対応する環境変数より優先されます。`--no-open` と `PI_WEB_NO_OPEN=1` は、どちらを指定してもブラウザーの自動起動が無効になります。`pi-web --help`（または `-h`）で起動オプションを表示して終了します。未知のオプションはエラーで終了します。

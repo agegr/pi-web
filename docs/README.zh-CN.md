@@ -50,6 +50,35 @@ pi-web update [--check] # 更新全局 npm 安装
 
 更新时先运行 `pi-web stop`，再运行 `pi-web update`（也可以再次执行同一条安装命令）。卸载时运行 `npm uninstall -g @agegr/pi-web`。
 
+### 使用 Nix 构建
+
+本仓库同时也是一个 [Nix flake](../flake.nix)，可从源码打包 Pi Web（Linux，x86_64 和 aarch64）。无需添加任何配置即可快速测试：
+
+```bash
+nix run github:agegr/pi-web
+```
+
+要在自己的配置中使用，请将它添加为 flake 的 input：
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    pi-web.url = "github:agegr/pi-web";
+  };
+}
+```
+
+然后使用该包：
+
+```nix
+# configuration.nix
+environment.systemPackages = [ inputs.pi-web.packages.${system}.default ];
+```
+
+使用 home-manager 时，也可以写入 `home.packages = [ inputs.pi-web.packages.${system}.default ];`。
+
 ## 配置
 
 端口和主机名以命令行参数为准，优先于对应的环境变量。`--no-open` 与 `PI_WEB_NO_OPEN=1` 中任意一个都会关闭自动打开浏览器。运行 `pi-web --help`（或 `-h`）可打印启动选项并以退出码 0 结束，不会启动服务；未知参数会报错并以退出码 1 结束。

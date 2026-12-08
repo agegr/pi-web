@@ -48,6 +48,35 @@ pi-web update [--check] # обновить глобальную установк
 
 Для обновления выполните `pi-web stop`, затем `pi-web update` (или повторите ту же команду установки). Для удаления выполните `npm uninstall -g @agegr/pi-web`.
 
+### Сборка с Nix
+
+Этот репозиторий — также [Nix flake](../flake.nix), который собирает Pi Web из исходников (Linux, x86_64 и aarch64). Для быстрой проверки без каких-либо правок:
+
+```bash
+nix run github:agegr/pi-web
+```
+
+Чтобы использовать его в своей конфигурации, добавьте его как input своего flake:
+
+```nix
+# flake.nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    pi-web.url = "github:agegr/pi-web";
+  };
+}
+```
+
+затем используйте пакет:
+
+```nix
+# configuration.nix
+environment.systemPackages = [ inputs.pi-web.packages.${system}.default ];
+```
+
+или, с home-manager, добавьте `home.packages = [ inputs.pi-web.packages.${system}.default ];`.
+
 ## Настройка
 
 Для порта и имени хоста параметры командной строки имеют приоритет над соответствующими переменными окружения. И `--no-open`, и `PI_WEB_NO_OPEN=1` отключают автоматическое открытие браузера независимо друг от друга. `pi-web --help` (или `-h`) выводит параметры запуска и завершает работу без старта сервера. Неизвестные параметры завершают процесс с ошибкой.
