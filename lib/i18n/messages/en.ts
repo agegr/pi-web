@@ -97,6 +97,7 @@ export const enMessages = {
   "skills.groupSwitchOff": "Show every skill in {group} in the model prompt",
   "skills.groupSwitchOn": "Hide every skill in {group} from the model prompt. They stay manually invocable.",
   "skills.bulkFailed": "Could not change {count} of {total} skills:",
+  "skills.readOnly": "The skill's file is read-only",
   "skills.instructions": "Instructions",
   "skills.noInstructions": "This skill has no instructions.",
   "skills.documentBack": "Back",

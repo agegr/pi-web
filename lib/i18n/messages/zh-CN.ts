@@ -97,6 +97,7 @@ export const zhCNLocale: LocalePlugin = {
     "skills.groupSwitchOff": "在模型提示词中显示「{group}」中的所有技能",
     "skills.groupSwitchOn": "在模型提示词中隐藏「{group}」中的所有技能，仍可手动调用。",
     "skills.bulkFailed": "{total} 个技能中有 {count} 个未能更改：",
+    "skills.readOnly": "该技能的文件是只读的",
     "skills.instructions": "说明",
     "skills.noInstructions": "此技能没有说明。",
     "skills.documentBack": "返回",
