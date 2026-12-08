@@ -2131,14 +2131,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setCompactError(null);
     setCompactResult(null);
     try {
-      // Only a string is an instruction. A button bound straight to this
-      // handler passed the React click event instead, and the event is not
-      // JSON-serializable: the POST failed with "Converting circular structure
-      // to JSON" and nothing was compacted.
-      const instructions = typeof customInstructions === "string" ? customInstructions : undefined;
       const result = await sendAgentCommand<CompactCommandResult>(sid, {
         type: "compact",
-        ...(instructions ? { customInstructions: instructions } : {}),
+        ...(customInstructions ? { customInstructions } : {}),
       });
       setCompactResult(readCompactResult(result, "manual"));
       // Keep the composer mounted: a loading screen would discard its focus
