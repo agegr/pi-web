@@ -34,7 +34,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import type { DebugParentNotification, DebugSubagentRun } from "./debug-types";
-import { buildSubagentPromptPlan, subagentPromptLoaderOptions } from "./subagent-prompt";
+import { buildSubagentPromptPlan, serializeParentContext, subagentPromptLoaderOptions } from "./subagent-prompt";
 import { createSubagentSkillsBinding } from "./subagent-skills";
 import { appendSubagentInputFiles, loadSubagentInputFiles, subagentInputLimits } from "./subagent-input";
 import { getProjectTrustStatus } from "./project-trust";
@@ -547,10 +547,7 @@ function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentCont
 }
 
 function parentContextText(parent: HostSession): string {
-  const messages = parent.inner.sessionManager.buildSessionContext().messages;
-  const serialized = JSON.stringify(messages);
-  if (serialized.length <= SUBAGENT_CONTEXT_LIMIT) return serialized;
-  return `${serialized.slice(0, SUBAGENT_CONTEXT_LIMIT)}\n[Parent context truncated]`;
+  return serializeParentContext(parent.inner.sessionManager.buildSessionContext().messages, SUBAGENT_CONTEXT_LIMIT);
 }
 
 /**
