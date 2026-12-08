@@ -30,7 +30,9 @@ export interface ComposerListMenu {
 export interface ComposerKeyState {
   now: number;
   lastCompositionEndAt: number;
+  /** A phone keyboard: its Enter breaks lines, so menus take only the send shortcut. */
   isMobile: boolean;
+  /** The send shortcut in effect (`useEnterSendMode`: a phone without a choice uses Ctrl/Cmd+Enter). */
   enterSendMode: "enter" | "ctrlEnter";
   isStreaming: boolean;
   /** An extension's dialog is open: it hides the menus, which must not take keys then. */
@@ -92,12 +94,12 @@ const SLASH_ARROWS: Readonly<Record<string, SlashDirection>> = {
 export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeyState): ComposerKeyAction {
   const { key, isComposing } = event;
   const enterKey = key === "Enter" && !event.shiftKey;
-  const sendShortcut = state.isMobile || state.enterSendMode === "ctrlEnter"
+  const sendShortcut = state.enterSendMode === "ctrlEnter"
     ? enterKey && (event.ctrlKey || event.metaKey)
     : enterKey;
   // Popup menus and the IME guard take plain Enter in either send mode on a
-  // desktop keyboard. Mobile keyboards insert a line break on Enter, so they
-  // keep using the send shortcut there.
+  // desktop keyboard. On a phone they take the send shortcut: plain Enter
+  // breaks the line there unless Enter is the one that sends.
   const acceptShortcut = state.isMobile ? sendShortcut : enterKey;
   const recentlyComposed = state.now - state.lastCompositionEndAt < COMPOSITION_END_ENTER_GRACE_MS;
 
