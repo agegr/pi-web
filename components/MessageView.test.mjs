@@ -641,6 +641,30 @@ test("offers compaction on an unanswered truncation and keeps its error with the
   assert.equal(compacted, 0);
 });
 
+test("the Compact context button does not hand its click event to the compaction", () => {
+  // onClick={onCompact} passed the React click event as the compaction's
+  // instructions. The event is not JSON-serializable, so the POST failed with
+  // "Converting circular structure to JSON" and nothing was compacted.
+  const source = ts.createSourceFile("MessageView.tsx", readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const buttons = [];
+  (function visit(node) {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === "button"
+      && node.getText(source).includes("chat.compactContext")) {
+      buttons.push(node);
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  assert.equal(buttons.length, 1, "the truncation notice keeps one Compact context button");
+  const onClick = buttons[0].openingElement.attributes.properties
+    .filter(ts.isJsxAttribute)
+    .find((attribute) => attribute.name.getText(source) === "onClick");
+  assert.ok(
+    onClick?.initializer && ts.isJsxExpression(onClick.initializer)
+      && onClick.initializer.expression && ts.isArrowFunction(onClick.initializer.expression),
+    "the Compact context button must call the compaction without its click event",
+  );
+});
+
 test("renders partial assistant content before the provider error", () => {
   const html = renderMessage({
     role: "assistant",
