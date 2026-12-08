@@ -48,6 +48,19 @@ test("suggests the directory a typed segment names, folders first", async () => 
   ]);
 });
 
+test("matches a name by substring or letters in order, as the scoped TUI search does", async () => {
+  assert.deepEqual((await browse(project, "../sibling/ote")).body.entries, [
+    { path: "../sibling/note.md", isDir: false },
+  ]);
+  assert.deepEqual((await browse(project, "../sibling/sub/nner")).body.entries, [
+    { path: "../sibling/sub/inner.ts", isDir: false },
+  ]);
+  // "nt" appears in order in "note.md" but not in any other entry.
+  assert.deepEqual((await browse(project, "../sibling/nt")).body.entries, [
+    { path: "../sibling/note.md", isDir: false },
+  ]);
+});
+
 test("lists files and folders without an allow-list, .git and .DS_Store out", async () => {
   const { status, body } = await browse(project, "../sibling/");
   assert.equal(status, 200);

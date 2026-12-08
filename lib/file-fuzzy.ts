@@ -27,7 +27,7 @@ export interface FileIndexEntry {
 /** What `/api/file-index/browse` answers: one directory's entries under the typed prefix. */
 export interface PathListingResponse {
   entries?: FileIndexEntry[];
-  /** True when the directory had more entries than the server lists. */
+  /** True when more entries matched than the server lists. */
   truncated?: boolean;
 }
 
@@ -60,8 +60,10 @@ export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
 /**
  * The entries of an earlier listing that a query naming the same directory
  * still matches, for while that query's own listing is in flight: the
- * segment begun narrows them by prefix, as the server would. Another
- * directory, or no earlier listing, gives nothing to show.
+ * segment begun narrows them the way the server matches, so typing on inside
+ * a directory never blanks the menu. Another directory, or no earlier
+ * listing, gives nothing to show. A listing the server capped can lack a row
+ * the longer segment still matches; its own answer brings it.
  */
 export function narrowPathListing(
   query: string,
@@ -70,10 +72,7 @@ export function narrowPathListing(
   const begun = splitAtPath(query);
   const listed = last && splitAtPath(last.query);
   if (!begun || !listed || !last || listed.displayBase !== begun.displayBase) return [];
-  const prefix = begun.namePrefix.toLowerCase();
-  return (last.data.entries ?? []).filter((entry) => (
-    entry.path.slice(begun.displayBase.length).toLowerCase().startsWith(prefix)
-  ));
+  return filterPathEntries(last.data.entries ?? [], begun.displayBase, begun.namePrefix);
 }
 
 function pathDepth(p: string): number {
@@ -129,8 +128,9 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * subsequence fallback: a path query names a location, and its letters
  * scattered across unrelated paths (".." inside "[...path]") are not a
  * match. The cost is that a query skipping a segment (`api/files/route` for
- * `app/api/files/[...path]/route.ts`) finds nothing; the TUI, which lists the
- * named directory and matches names by prefix, does not find it either.
+ * `app/api/files/[...path]/route.ts`) finds nothing in the index; a `./` or
+ * `../` token names the directory to list instead, where the segment begun
+ * matches that directory's names.
  */
 function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
   const lowerPath = entry.path.toLowerCase();
@@ -172,6 +172,32 @@ export function filterFileEntries(
     || pathDepth(a.entry.path) - pathDepth(b.entry.path)
     || a.entry.path.localeCompare(b.entry.path));
   return scored.slice(0, limit).map((s) => s.entry);
+}
+
+/**
+ * One directory's listing filtered and ordered for the @ menu: folders first,
+ * then the better name match, then alphabetically. A listed entry's path
+ * starts with the prefix as typed, so the segment begun is matched against
+ * the name alone — exact, prefix, substring, or the letters in order, the
+ * same ladder the index uses for a name query, without the scattered-path
+ * matches a typed path must not collect.
+ */
+export function filterPathEntries(
+  entries: readonly FileIndexEntry[],
+  displayBase: string,
+  segment: string,
+): FileIndexEntry[] {
+  const lowerQuery = segment.toLowerCase();
+  const scored: Array<{ entry: FileIndexEntry; score: number }> = [];
+  for (const entry of entries) {
+    const score = scoreEntry({ path: entry.path.slice(displayBase.length), isDir: false }, lowerQuery);
+    if (score > 0) scored.push({ entry, score });
+  }
+  scored.sort((a, b) =>
+    Number(b.entry.isDir) - Number(a.entry.isDir)
+    || b.score - a.score
+    || a.entry.path.localeCompare(b.entry.path));
+  return scored.map((s) => s.entry);
 }
 
 export interface AtInsertion {

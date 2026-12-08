@@ -1138,9 +1138,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return serverResultInUse && indexSearch.data ? indexSearch.data.matches ?? [] : atLocalMatches;
   }, [atPathQuery, pathListingData, serverResultInUse, indexSearch.data, atLocalMatches]);
   const atMatchCount = atPathQuery !== null && pathListingData ? pathListingData.entries?.length ?? 0 : atMatches.length;
-  // The label counts past what is shown: rows the menu leaves out, or entries
-  // the server capped.
-  const atMatchesLeftOut = atMatchCount > atMatches.length || Boolean(atPathQuery !== null && pathListingData?.truncated);
+  // A listing's own answer counts every match, not just the rows the menu
+  // shows; only the server's cap makes that count a lower bound.
+  const atMatchCountCapped = atPathQuery !== null && Boolean(pathListingData?.truncated);
 
   // Open/reset the menu whenever the @token appears or changes (as the slash
   // menu does: Escape closes it, the next keystroke re-opens it).
@@ -2258,9 +2258,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             const indexLoading = atPathQuery !== null
               ? pathListing.loading && !pathListing.failed && atMatches.length === 0
               : fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
-             const matchCountLabel = atMatchesLeftOut
+             const matchCountLabel = atMatchCountCapped
                ? t("chat.manyMatches", { count: atMatchCount })
-               : atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
+               : atMatchCount === 1 ? t("chat.match") : t("chat.matches", { count: atMatchCount });
             // With a truncated index, local results are provisional — the
             // debounced server search over the full listing replaces them.
             const truncatedHint = atPathQuery === null && fileIndex?.truncated && !serverResultInUse
