@@ -14,6 +14,7 @@ import type {
 } from "@/lib/api-types";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import { parseFrontmatter } from "@/lib/frontmatter";
+import { scrollIntoNearestContainer } from "@/lib/scroll-container";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
@@ -187,8 +188,8 @@ function SkillDetail({
     const root = instructionsRef.current;
     if (anchor === null || (instructions === null && !instructionsError) || !root) return;
     pendingAnchor.current = null;
-    const heading = anchor ? root.querySelector(`[data-heading-anchor="${CSS.escape(anchor)}"]`) : null;
-    (heading ?? root).scrollIntoView({ block: "start" });
+    const heading = anchor ? root.querySelector<HTMLElement>(`[data-heading-anchor="${CSS.escape(anchor)}"]`) : null;
+    scrollIntoNearestContainer(heading ?? root);
   }, [instructions, instructionsError, anchorRequest]);
 
   useEffect(() => {

@@ -469,6 +469,11 @@ html.theme-switching *::after {
   }
 }
 
+/* The document itself must stay pannable. Safari pans a pinch-zoomed page at
+   the visual-viewport level, and an overflow lock on the root blocks that pan.
+   Every pane scrolls itself, and the app shell clips its own box, so the
+   document has no scroll range at 100%; `contain` keeps a horizontal overscroll
+   from becoming a back/forward navigation without disabling that pan. */
 html, body {
   width: 100%;
   height: 100vh;
@@ -476,18 +481,34 @@ html, body {
   height: var(--app-viewport-height, 100dvh);
   margin: 0;
   padding: 0;
-  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
   font-weight: var(--font-ui-weight);
   font-size: 14px;
-  overscroll-behavior: none;
+  overscroll-behavior: contain;
+}
+
+/* While a page is zoomed, the root must not hold the pan back either. */
+html[data-zoomed],
+html[data-zoomed] body {
+  overscroll-behavior: auto;
 }
 
 body {
   display: flex;
   flex-direction: column;
+}
+
+/* Panes own their overscroll at 100%: a boundary stays in its pane instead of
+   moving the app shell or starting the browser's pull-to-refresh. A zoomed
+   page is the exception: the chain may reach the document, which is how a
+   two-finger pan moves the visual viewport. */
+:where(.chat-transcript, .session-tree-scroll, .sidebar-files-scroll, .config-sidebar-list, .config-detail, .file-viewer-content, .terminal-xterm .xterm-viewport) {
+  overscroll-behavior: contain;
+}
+html[data-zoomed] :where(.chat-transcript, .session-tree-scroll, .sidebar-files-scroll, .config-sidebar-list, .config-detail, .file-viewer-content, .terminal-xterm .xterm-viewport) {
+  overscroll-behavior: auto;
 }
 
 /* Light text on a dark background renders heavier with subpixel smoothing

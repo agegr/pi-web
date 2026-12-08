@@ -63,6 +63,12 @@ Coverage:
   (visual viewport shrink, pan, a late height with no event) keeps the same
   filter focused and the list in the visible viewport. Native phone keyboards
   still need real-device verification.
+- The document stays pannable for a pinch-zoomed page (`viewport-scroll.mjs`,
+  desktop and phone widths): no root overflow, `overscroll-behavior: contain`,
+  no document overflow at 100%, and a test-only overflow fixture keeps its
+  scroll position through viewport updates, editor focus and a simulated
+  keyboard. At 100% the transcript and sidebar contain their own overscroll;
+  while `html[data-zoomed]`, their edges may chain into the document.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts

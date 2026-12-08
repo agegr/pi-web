@@ -53,7 +53,11 @@ const SETTLE_DELAYS_MS = [48, 120, 240, 420, 720];
 /**
  * Keep the app height aligned with the visual viewport while a mobile keyboard
  * is open. iOS standalone PWAs can leave 100dvh at the layout viewport height,
- * which puts the composer behind the keyboard and may scroll the page itself.
+ * which puts the composer behind the keyboard. The document keeps its native
+ * scroll position: a browser may pan a zoomed page, and this hook only sizes
+ * the shell around the keyboard. A stale keyboard shift cannot survive the
+ * restored height: the shell is exactly the document height, so there is no
+ * range left to keep it scrolled.
  */
 export function useViewportHeight(): void {
   useEffect(() => {
@@ -83,11 +87,12 @@ export function useViewportHeight(): void {
         delete root.dataset.keyboardOpen;
       }
 
-      const pageWasShifted = window.scrollX !== 0 || window.scrollY !== 0;
-      const isUnscaled = Math.abs(viewport.scale - 1) < 0.01;
-      if (pageWasShifted && isUnscaled) {
-        window.scrollTo(0, 0);
-      }
+      // A zoomed page may pan by chaining a pane's scroll into the document.
+      // At 100% the panes keep their overscroll, so a boundary cannot move
+      // the app shell or start the browser's pull-to-refresh.
+      const isZoomed = viewport.scale > 0 && Math.abs(viewport.scale - 1) >= 0.01;
+      if (isZoomed) root.dataset.zoomed = "true";
+      else delete root.dataset.zoomed;
     };
 
     // WebKit can dispatch the resize event before visualViewport.height has
@@ -162,6 +167,7 @@ export function useViewportHeight(): void {
       settleTimers.clear();
       root.style.removeProperty("--app-viewport-height");
       delete root.dataset.keyboardOpen;
+      delete root.dataset.zoomed;
     };
   }, []);
 }

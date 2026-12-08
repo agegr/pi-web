@@ -34,6 +34,7 @@ import {
   type AtQueryMatch,
   type FileIndexEntry,
 } from "@/lib/file-fuzzy";
+import { scrollIntoNearestContainer } from "@/lib/scroll-container";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
@@ -1231,7 +1232,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!hashMenuOpen || extensionUiOpen) return;
-    hashItemRefs.current[hashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const item = hashItemRefs.current[hashActiveIndex];
+    if (item) scrollIntoNearestContainer(item, "nearest");
   }, [hashActiveIndex, hashMenuOpen, extensionUiOpen]);
 
   useLayoutEffect(() => {
@@ -1277,12 +1279,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [argumentCompletionVisible, extensionUiOpen]);
 
   useEffect(() => {
-    if (argumentCompletionVisible) argumentCompletionItemRefs.current[argumentCompletionIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (argumentCompletionVisible) {
+      const item = argumentCompletionItemRefs.current[argumentCompletionIndex];
+      if (item) scrollIntoNearestContainer(item, "nearest");
+    }
   }, [argumentCompletionIndex, argumentCompletionVisible]);
 
   useEffect(() => {
     if (!atMenuOpen) return;
-    atItemRefs.current[atActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const item = atItemRefs.current[atActiveIndex];
+    if (item) scrollIntoNearestContainer(item, "nearest");
   }, [atActiveIndex, atMenuOpen]);
 
   useEffect(() => {
@@ -1297,7 +1303,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!historyMenuOpen || extensionUiOpen) return;
-    historyItemRefs.current[historyActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const item = historyItemRefs.current[historyActiveIndex];
+    if (item) scrollIntoNearestContainer(item, "nearest");
   }, [historyActiveIndex, historyMenuOpen, extensionUiOpen]);
 
   const invalidateArgumentCompletion = useCallback(() => {
@@ -1670,7 +1677,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!slashMenuOpen || extensionUiOpen) return;
-    slashItemRefs.current[slashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const item = slashItemRefs.current[slashActiveIndex];
+    if (item) scrollIntoNearestContainer(item, "nearest");
   }, [slashActiveIndex, slashMenuOpen, extensionUiOpen]);
 
   // extensionUiOpen too: the menu mounts again once an extension's dialog closes.

@@ -20,6 +20,7 @@ import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
+import { checkViewportScroll } from "./viewport-scroll.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
@@ -263,6 +264,28 @@ try {
   }
 
   browser = await chromium.launch();
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const mobile = viewport.width <= 640;
+    const scrollContext = await browser.newContext({
+      viewport,
+      locale: "en-US",
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+    try {
+      const scrollPage = await scrollContext.newPage();
+      const scrollErrors = [];
+      scrollPage.on("pageerror", (error) => scrollErrors.push(error.message));
+      scrollPage.on("console", (event) => { if (event.type() === "error") scrollErrors.push(event.text()); });
+      scrollPage.on("response", (response) => {
+        if (response.url().startsWith(base) && response.status() >= 500) scrollErrors.push(`${response.status()} ${response.url()}`);
+      });
+      await checkViewportScroll(scrollPage, { base, project });
+      assert.deepEqual(scrollErrors, [], `Browser errors at width ${viewport.width}`);
+    } finally {
+      await scrollContext.close();
+    }
+  }
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     context = await browser.newContext({ viewport, locale: "en-US" });
     await context.tracing.start({ screenshots: true, snapshots: true });
