@@ -262,6 +262,37 @@ try {
       await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
       await ready();
       await run("export PR695_WORKSPACE=retained");
+
+      // A second terminal in the same folder: its own shell, its own numbered tab, both kept by a reload.
+      const createdBeforeSecond = created.size;
+      await page.getByRole("button", { name: "New terminal in this folder", exact: true }).click();
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).waitFor();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1);
+      await run("printf '\\nSECOND:%s:%s:%s\\n' \"${PR695_WORKSPACE:-none}\" \"$$\" \"$PWD\"");
+      await waitOutput("SECOND:none:[0-9]+:");
+      assert.equal((await text()).match(/SECOND:none:\d+:(\S+)/)[1], workspace);
+      const secondPid = (await text()).match(/SECOND:none:(\d+)/)[1];
+      await page.reload();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1, "refresh must reconnect both, not create");
+      await run("printf '\\nSECOND_AGAIN:%s\\n' \"$$\"");
+      await waitOutput(`SECOND_AGAIN:${secondPid}`);
+      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await run("printf '\\nFIRST_AGAIN:%s\\n' \"$PR695_WORKSPACE\"");
+      await waitOutput("FIRST_AGAIN:retained");
+      // The Files pane's terminal button still shows the folder's terminal and starts no other.
+      await hidePanel();
+      await showSidebar();
+      await showTab("Files");
+      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await ready();
+      assert.equal(created.size, createdBeforeSecond + 1, "the terminal button must not start another shell");
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).click();
+      await page.getByRole("button", { name: "Terminate terminal workspace-a (2)", exact: true }).click();
+      await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).waitFor({ state: "detached" });
+      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await ready();
       await hidePanel();
       await showSidebar();
       // Switch projects with the files' project menu (its button and items carry the root as title;
@@ -286,7 +317,7 @@ try {
       await page.locator(".terminal-panel").waitFor({ state: "detached" });
       for (const terminalId of created) assert.equal((await fetch(`${base}/api/terminal/${terminalId}`)).status, 404);
       assert.deepEqual(errors, []);
-      console.log(`PASS ${viewport.width}: real shell, files, sessions, refresh, reconnect, restart, exit, close during creation, workspace isolation`);
+      console.log(`PASS ${viewport.width}: real shell, files, sessions, refresh, reconnect, restart, exit, close during creation, a second terminal in one folder, workspace isolation`);
     } catch (error) {
       await page.screenshot({ path: join(artifacts, `failure-${viewport.width}.png`), fullPage: true });
       console.error(await page.locator("body").innerText());

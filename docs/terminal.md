@@ -1,7 +1,9 @@
 # Workspace Terminals
 
 The Explorer terminal action opens or focuses a terminal for its selected cwd
-in the right panel's existing tab bar. Each terminal tab keeps the cwd it was
+in the right panel's existing tab bar. The + in a terminal's header opens
+another shell in the same cwd, in a tab of its own labelled "name (2)",
+"name (3)" and so on. Each terminal tab keeps the cwd and number it was
 created with. Files still mount only their active viewer; terminal panels stay
 mounted behind inactive tabs, hidden panels, and session or project switches.
 

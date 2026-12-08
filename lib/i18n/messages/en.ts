@@ -907,6 +907,7 @@ export const enMessages = {
   "terminal.tabLabel": "Terminal: {name}",
   "terminal.open": "Open workspace terminal",
   "terminal.close": "Terminate terminal",
+  "terminal.new": "New terminal in this folder",
   "terminal.restart": "Restart terminal",
   "terminal.reconnect": "Reconnect terminal",
   "terminal.lightTheme": "Switch terminal to light theme",

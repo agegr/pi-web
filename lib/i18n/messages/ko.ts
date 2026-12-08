@@ -907,6 +907,7 @@ export const koLocale: LocalePlugin = {
     "terminal.tabLabel": "터미널: {name}",
     "terminal.open": "워크스페이스 터미널 열기",
     "terminal.close": "터미널 프로세스 종료",
+    "terminal.new": "이 폴더에서 새 터미널",
     "terminal.restart": "터미널 재시작",
     "terminal.reconnect": "터미널 재연결",
     "terminal.lightTheme": "터미널을 라이트 테마로 전환",
