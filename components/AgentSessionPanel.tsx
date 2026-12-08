@@ -438,6 +438,12 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
   const [newSideChatError, setNewSideChatError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // A question whose row is gone or has started again (a resume) closes for good, so it does not
+  // come back unasked when that run settles.
+  if (confirmDeleteId) {
+    const target = subagents.find((session) => session.id === confirmDeleteId);
+    if (!target || !canDeleteFamilyMember(target, runningSessionIds)) setConfirmDeleteId(null);
+  }
   const handleNewSideChat = async () => {
     setNewSideChatPending(true);
     setNewSideChatError(null);
@@ -591,9 +597,9 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
                 }
                 onToggleSubagentTab(session.id, session.name || relation?.description || relation?.profile || sessionTitle(session));
               }}
-              // A subagent whose run starts again (a resume) loses Delete and an open question with it.
+              // A subagent whose run starts again (a resume) loses Delete; its open question closes above.
               onDelete={canDeleteFamilyMember(session, runningSessionIds) ? () => setConfirmDeleteId(session.id) : undefined}
-              confirming={confirmDeleteId === session.id && canDeleteFamilyMember(session, runningSessionIds)}
+              confirming={confirmDeleteId === session.id}
               onDeleteConfirm={() => { void handleDelete(session.id); }}
               onDeleteCancel={() => setConfirmDeleteId(null)}
             />
