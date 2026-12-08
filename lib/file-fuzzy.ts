@@ -2,6 +2,8 @@
 // behavior: @ triggers at line start or after whitespace, entries are ranked
 // with the TUI's scoreEntry ladder, and completions insert "@relative/path ".
 
+import { splitAtPath } from "./at-path";
+
 export interface AtQueryMatch {
   /** Index of the "@" character in the text */
   start: number;
@@ -20,6 +22,11 @@ export interface FileIndexEntry {
    */
   path: string;
   isDir: boolean;
+}
+
+/** What `/api/file-index/browse` answers: one directory's entries under the typed prefix. */
+export interface PathListingResponse {
+  entries?: FileIndexEntry[];
 }
 
 /**
@@ -46,6 +53,25 @@ export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
     };
   }
   return null;
+}
+
+/**
+ * The entries of an earlier listing that a query naming the same directory
+ * still matches, for while that query's own listing is in flight: the
+ * segment begun narrows them by prefix, as the server would. Another
+ * directory, or no earlier listing, gives nothing to show.
+ */
+export function narrowPathListing(
+  query: string,
+  last: { query: string; data: PathListingResponse } | null,
+): FileIndexEntry[] {
+  const begun = splitAtPath(query);
+  const listed = last && splitAtPath(last.query);
+  if (!begun || !listed || !last || listed.displayBase !== begun.displayBase) return [];
+  const prefix = begun.namePrefix.toLowerCase();
+  return (last.data.entries ?? []).filter((entry) => (
+    entry.path.slice(begun.displayBase.length).toLowerCase().startsWith(prefix)
+  ));
 }
 
 function pathDepth(p: string): number {

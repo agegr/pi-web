@@ -31,8 +31,10 @@ import {
   buildAtInsertText,
   extractAtQuery,
   filterFileEntries,
+  narrowPathListing,
   type AtQueryMatch,
   type FileIndexEntry,
+  type PathListingResponse,
 } from "@/lib/file-fuzzy";
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
@@ -1111,17 +1113,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const serverResultInUse = indexSearch.data !== null;
 
   // Debounced like the index search: one request per paused prefix, under the
-  // prefix as typed.
-  const pathListing = useDebouncedQuery<{ entries?: FileIndexEntry[] }>(
+  // prefix as typed. While the next one is in flight, the previous listing
+  // narrows by the segment begun when it listed the same directory, so typing
+  // on inside a directory never blanks the menu.
+  const pathListing = useDebouncedQuery<PathListingResponse>(
     atPathQuery !== null && cwd
       ? `/api/file-index/browse?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(atPathQuery)}`
       : null,
   );
+  const pathListingData = pathListing.data;
+  const lastPathListing = useRef<{ query: string; data: PathListingResponse } | null>(null);
+  useEffect(() => {
+    if (pathListingData && atPathQuery !== null) lastPathListing.current = { query: atPathQuery, data: pathListingData };
+  }, [pathListingData, atPathQuery]);
 
   const atMatches: FileIndexEntry[] = React.useMemo(() => {
-    if (atPathQuery !== null) return pathListing.data?.entries ?? [];
+    if (atPathQuery !== null) {
+      return pathListingData?.entries ?? narrowPathListing(atPathQuery, lastPathListing.current);
+    }
     return serverResultInUse && indexSearch.data ? indexSearch.data.matches ?? [] : atLocalMatches;
-  }, [atPathQuery, pathListing.data, serverResultInUse, indexSearch.data, atLocalMatches]);
+  }, [atPathQuery, pathListingData, serverResultInUse, indexSearch.data, atLocalMatches]);
 
   // Open/reset the menu whenever the @token appears or changes (as the slash
   // menu does: Escape closes it, the next keystroke re-opens it).
@@ -2234,8 +2245,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </div>
           )}
           {atMenuOpen && atQuery !== null && !extensionUiOpen && (() => {
+            // Provisional rows stand in while a listing loads; only a prefix
+            // that names a new directory, or nothing at all, waits.
             const indexLoading = atPathQuery !== null
-              ? pathListing.loading && !pathListing.failed
+              ? pathListing.loading && !pathListing.failed && atMatches.length === 0
               : fileIndexLoading && (!fileIndex || fileIndex.cwd !== cwd);
              const matchCountLabel = atMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: atMatches.length });
             // With a truncated index, local results are provisional — the
