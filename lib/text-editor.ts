@@ -9,7 +9,7 @@
  * save writes the BOM and the line breaks back from the file on disk.
  */
 export function editableText(content: string): string {
-  return content.replace(/^﻿/, "").replace(/\r\n/g, "\n");
+  return content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 }
 
 /**

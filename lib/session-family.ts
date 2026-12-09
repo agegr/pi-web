@@ -147,6 +147,19 @@ export function countRunningSubagents(
   return subagents.filter((session) => runningSessionIds.has(session.id)).length;
 }
 
+/**
+ * Whether the Agents switcher offers Delete on a family member: a side chat
+ * always (its run stops with its wrapper), a subagent only once its run has
+ * settled. A run still starting, queued or running is part of the parent's
+ * turn, so its row shows that instead (#1893).
+ */
+export function canDeleteFamilyMember(session: Pick<SessionInfo, "id" | "relation">, runningSessionIds: ReadonlySet<string>): boolean {
+  const relation = session.relation;
+  if (relation?.kind === "side") return true;
+  if (relation?.kind !== "subagent" || runningSessionIds.has(session.id)) return false;
+  return relation.status !== "starting" && relation.status !== "queued" && relation.status !== "running";
+}
+
 /** The top bar's Agents badge: how many run while any does, else how many there are. */
 export function getAgentsBadge(
   subagents: readonly SessionInfo[],

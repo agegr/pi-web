@@ -273,6 +273,16 @@ test("does not normalize LaTeX delimiters inside Markdown code", () => {
   assert.equal(normalizeDisplayMath(markdown), markdown);
 });
 
+test("renders map notation as inline math in completed and streamed replies", () => {
+  const markdown = String.raw`Let \(F:\Sigma\to S^3\) be a minimal immersion, with \(x\in\Sigma\).`;
+  for (const isStreaming of [false, true]) {
+    const html = renderMarkdown(markdown, { isStreaming });
+    assert.equal((html.match(/class="katex"/g) ?? []).length, 2, html);
+    assert.doesNotMatch(html, /katex-error|katex-display/);
+    assert.match(html, /<annotation encoding="application\/x-tex">F:\\Sigma\\to S\^3<\/annotation>/);
+  }
+});
+
 test("does not normalize LaTeX delimiters inside raw HTML code", () => {
   const markdown = "<code>\\(inline\\)</code>\n\n<pre>\n\\(block\\)\n</pre>";
 

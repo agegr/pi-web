@@ -41,10 +41,31 @@ export function parseFrontmatter(markdown: string): FrontmatterResult {
       return { data: parsed as Record<string, unknown>, rest: block.rest };
     }
   } catch {
-    // The remark plugin still hides a syntactically fenced malformed block.
+    // Agent and skill files: a fenced block that is not valid YAML is still
+    // left out of the body.
   }
 
   return { data: null, rest: block.rest };
+}
+
+export interface MarkdownMetadataSplit {
+  data: Record<string, unknown> | null;
+  /** The Markdown to render: the file less its metadata block, if it has one. */
+  body: string;
+}
+
+/**
+ * A Markdown file's leading `---` block is metadata only when it holds a YAML
+ * mapping (or nothing at all). Any other block is the document's own text, a
+ * rule over a heading and paragraphs, and renders as written instead of
+ * vanishing (#2011).
+ */
+export function splitMarkdownMetadata(markdown: string): MarkdownMetadataSplit {
+  const block = extractFrontmatter(markdown);
+  if (!block) return { data: null, body: markdown };
+  if (block.yaml.trim() === "") return { data: null, body: block.rest };
+  const { data } = parseFrontmatter(markdown);
+  return data ? { data, body: block.rest } : { data: null, body: markdown };
 }
 
 export function formatFrontmatterValue(value: unknown): string {

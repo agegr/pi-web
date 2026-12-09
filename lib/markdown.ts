@@ -4,7 +4,6 @@ import { defaultUrlTransform, type Options as ReactMarkdownOptions } from "react
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkMath from "remark-math";
@@ -472,10 +471,16 @@ function normalizeInlineLatexMath(line: string): string {
     /^\s{0,3}\[[^\]]+\]:/.test(line) ||
     /]\s*\(/.test(line) ||
     /<(?:!--|\/?[A-Za-z][^>]*>)/.test(line) ||
-    /\b(?:https?|file|mailto):/i.test(line) ||
-    /\b[A-Za-z]:\\/.test(line)
+    /\b(?:https?|file|mailto):/i.test(line)
   ) {
     return line;
+  }
+
+  if (/\b[A-Za-z]:\\/.test(line)) {
+    // A map such as \(F:\Sigma\to S^3\) is not a drive path. Check only
+    // outside paired math, retaining the delimiters so C:\(draft\) stays a path.
+    const outsideMath = replaceNotPrecededBy(line, "\\(", "\\", inlineLatexMathPattern, () => "\\( \\)");
+    if (/\b[A-Za-z]:\\/.test(outsideMath)) return line;
   }
 
   return replaceNotPrecededBy(line, "\\(", "\\", inlineLatexMathPattern, ([match, math]) =>
@@ -487,9 +492,6 @@ function isLikelyMathExpression(value: string): boolean {
   return /\\[A-Za-z]+/.test(value) && !/\b(?:https?|file|mailto):|\b[A-Za-z]:\\|^\\\\/i.test(value);
 }
 
-// Parse YAML frontmatter into a `yaml` node before the math/GFM plugins run, so
-// the raw metadata never leaks into the rendered output (without it, the opening
-// `---` becomes an <hr> and the closing `---` turns the YAML into a setext heading).
 // singleTilde:false requires ~~double~~ tildes for strikethrough. A single `~`
 // is the standard CJK numeric-range separator (e.g. "5~7U", "100~200倍"), and
 // GFM's default single-tilde strikethrough silently mangled such ranges (#385).
@@ -617,8 +619,10 @@ function remarkWindowsFileLinks() {
   };
 }
 
+// No front matter: a chat message is not a file, and a reply opening with a
+// `---` line shows a rule over the rest, as pi's TUI does. Parsing front matter
+// here hid everything up to the next `---` line (#2011).
 export const markdownRemarkPlugins: ReactMarkdownOptions["remarkPlugins"] = [
-  [remarkFrontmatter, ["yaml"]],
   [remarkGfm, remarkGfmOptions],
   remarkCjkFriendly,
   remarkSplitAutolinkLiterals,
@@ -738,14 +742,10 @@ export const markdownTextLayoutRemarkPlugins: ReactMarkdownOptions["remarkPlugin
   ...(markdownRemarkPlugins ?? []),
   remarkTextLayout,
 ];
-export const markdownPreviewRemarkPlugins: ReactMarkdownOptions["remarkPlugins"] = [
-  [remarkFrontmatter, ["yaml"]],
-  [remarkGfm, remarkGfmOptions],
-  remarkCjkFriendly,
-  remarkSplitAutolinkLiterals,
-  remarkCurrencySafeMath,
-  remarkWindowsFileLinks,
-];
+// A file preview parses as chat does: its metadata block is split off before
+// (`splitMarkdownMetadata()` in lib/frontmatter.ts), so a leading `---` block
+// that is not metadata renders as written.
+export const markdownPreviewRemarkPlugins: ReactMarkdownOptions["remarkPlugins"] = markdownRemarkPlugins;
 
 interface SanitizedNode {
   type?: string;

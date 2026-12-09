@@ -1,5 +1,6 @@
 import { realpathSync } from "fs";
 import { dirname, join, normalize, parse, relative, resolve, sep } from "path";
+import { isWindowsPathSyntax } from "./at-path";
 
 // ============================================================================
 // Path primitives.
@@ -22,10 +23,9 @@ import { dirname, join, normalize, parse, relative, resolve, sep } from "path";
 // case-insensitive, so raw string equality silently fails on both counts.
 // ============================================================================
 
-const WINDOWS_ABSOLUTE_RE = /^[a-zA-Z]:[\\/]/;
-
+/** `C:\\`, `C:/`, `\\\\host\\share` or `//host/share`. */
 export function isWindowsAbsolutePath(filePath: string): boolean {
-  return WINDOWS_ABSOLUTE_RE.test(filePath) || filePath.startsWith("\\\\") || filePath.startsWith("//");
+  return isWindowsPathSyntax(filePath) || filePath.startsWith("//");
 }
 
 /** Rebuild an absolute filesystem path from Next.js catch-all route segments. */

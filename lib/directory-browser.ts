@@ -38,9 +38,14 @@ export async function listWindowsDrives(): Promise<BrowsableDirectory[]> {
   return candidates.filter((drive): drive is BrowsableDirectory => drive !== null);
 }
 
+/** `~/x`, and on Windows also `~\x`, names x in the home folder. */
+export function isHomeRelative(directory: string, platform: NodeJS.Platform = process.platform): boolean {
+  return directory.startsWith("~/") || (platform === "win32" && directory.startsWith("~\\"));
+}
+
 export function normalizeDirectory(directory: string): string {
   if (directory === "~") return homedir();
-  if (directory.startsWith("~/")) return path.resolve(homedir(), directory.slice(2));
+  if (isHomeRelative(directory)) return path.resolve(homedir(), directory.slice(2));
   return path.resolve(directory);
 }
 

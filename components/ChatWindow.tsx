@@ -302,10 +302,28 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   );
 }
 
+/** Whether this page has already put the caret in the main composer once (#1973). */
+let composerFocusedOnPageLoad = false;
+
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
+
+  // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
+  // the keys from the start (#1973). Once per page: a session opened later from the sidebar
+  // leaves focus where it was, and a new session focuses its own composer (#1313). Not on a
+  // phone or tablet, whose keyboard would cover the page, nor over focus already moved.
+  useEffect(() => {
+    if (panel || composerFocusedOnPageLoad || !chatInputRef?.current) return;
+    composerFocusedOnPageLoad = true;
+    if (isMobile || window.matchMedia?.("(pointer: coarse)").matches) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      chatInputRef.current?.focus();
+    });
+  });
 
   // Wrap onAgentEnd to play the completion sound. This is more reliable than
   // wrapping handleAgentEventRef because useAgentSession overwrites that ref
@@ -816,6 +834,37 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
+  // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
+  // stable), so its column centres in a box that much narrower than the
+  // composer's. Its width depends on the browser (Chromium's styled 10px, 6px
+  // on a coarse pointer, Firefox's native one, which zoom resizes, none for an
+  // overlay scrollbar), so it is measured into --chat-scrollbar for the
+  // composer and the scroll-to-bottom button to centre on the same box (#1991).
+  // The container has no side padding or border: its border box less its
+  // content box is the gutter, fractional where zoom makes it so.
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
+  const transcriptShown = !loading && !error && !isEmptyNew;
+  useLayoutEffect(() => {
+    const root = chatRootRef.current;
+    const container = scrollContainerRef.current;
+    if (!transcriptShown || !root || !container || typeof ResizeObserver === "undefined") return;
+    let width: string | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const border = entry?.borderBoxSize?.[0]?.inlineSize;
+      const content = entry?.contentBoxSize?.[0]?.inlineSize;
+      // A hidden tab has no box to measure; keep the last width.
+      if (!border || content === undefined) return;
+      const next = `${Math.max(0, border - content)}px`;
+      if (next === width) return;
+      width = next;
+      root.style.setProperty("--chat-scrollbar", next);
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--chat-scrollbar");
+    };
+  }, [scrollContainerRef, transcriptShown]);
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const webCardSessionId = session?.id;
   const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
@@ -1010,6 +1059,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   return (
     <WebCardContext.Provider value={webCardContext}>
     <div
+      ref={chatRootRef}
       className="chat-content relative flex h-full min-w-0 flex-col overflow-hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       onDragEnter={handleDragEnter}
@@ -1388,16 +1438,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {isMobile || pendingScrollRestore ? null : (
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-            turnAnchors={turnAnchors}
-          />
+        {/* The minimap's room is kept while it hides (a transcript that does
+            not scroll yet, a scroll restore): the column stays put when it
+            shows, and the composer's 52px keeps matching it (#1991). */}
+        {isMobile ? null : (
+          <div style={{ display: "flex", width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }}>
+            {pendingScrollRestore ? null : (
+              <ChatMinimap
+                messages={messages}
+                getStreamingMessage={getStreamingMessage}
+                scrollContainer={scrollContainerRef}
+                messageRefs={messageRefs}
+                onRevealHistory={revealHistoryForMinimap}
+                turnsBefore={earlierTurnCount}
+                turnAnchors={turnAnchors}
+              />
+            )}
+          </div>
         )}
         </>}
       </div>
@@ -1417,7 +1474,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+              // Centred over the transcript's column: the minimap and the scrollbar's gutter stay out.
+              right: `calc(${isMobile ? 0 : CHAT_MINIMAP_WIDTH}px + var(--chat-scrollbar, 0px))`,
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,
@@ -2225,8 +2283,17 @@ function ExtensionCustomPanel({
               </svg>
             </button>
             <button
-              // A card closes as its own cancel() would; a TUI component gets Ctrl+C, as before.
-              onClick={() => card ? card.onAnswer(request.id, undefined) : onInput(request, "\x03")}
+              // A card closes as its own cancel() would. A TUI component gets Esc: pi's cancel key,
+              // the one extensions listen for (pi-system-prompt closes on Esc or q, not Ctrl+C).
+              // One that ignores it stays open, so its keys go back to it.
+              onClick={() => {
+                if (card) {
+                  card.onAnswer(request.id, undefined);
+                  return;
+                }
+                onInput(request, "\x1b");
+                inputRef.current?.focus();
+              }}
               style={{
                 padding: "5px 9px",
                 borderRadius: 6,

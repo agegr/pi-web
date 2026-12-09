@@ -682,3 +682,20 @@ test("the drag ghost is a faded copy of the header", () => {
   assert.match(rule, /\n\s*pointer-events: none;/);
   assert.doesNotMatch(rule, /\n\s*height:/);
 });
+
+test("delete confirmation never cuts an emoji in half", () => {
+  // 21 letters, then an emoji whose two UTF-16 halves straddle the 22nd place.
+  const html = rowMarkup(render({
+    rows: [sessionRow(session("d", { name: `${"A".repeat(21)}\u{1F680} launch plan` }))],
+    confirmDeleteRootId: "d",
+  }), "session:group:d");
+  assert.match(html, new RegExp(`Delete ${"A".repeat(21)}\u{1F680}\u2026\\?</span>`, "u"));
+  assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});
+
+test("an unnamed session's title from its first message never ends in half an emoji", () => {
+  // 49 letters, then an emoji whose two UTF-16 halves straddle the 50th place.
+  const title = sessionRowTitle(session("e", { firstMessage: `${"a".repeat(49)}\u{1F680} and the rest` }));
+  assert.equal(title, `${"a".repeat(49)}\u{1F680}`);
+  assert.equal(title.isWellFormed(), true);
+});

@@ -1,7 +1,9 @@
 # Workspace Terminals
 
 The Explorer terminal action opens or focuses a terminal for its selected cwd
-in the right panel's existing tab bar. Each terminal tab keeps the cwd it was
+in the right panel's existing tab bar. The + in a terminal's header opens
+another shell in the same cwd, in a tab of its own labelled "name (2)",
+"name (3)" and so on. Each terminal tab keeps the cwd and number it was
 created with. Files still mount only their active viewer; terminal panels stay
 mounted behind inactive tabs, hidden panels, and session or project switches.
 
@@ -16,6 +18,22 @@ mounted behind inactive tabs, hidden panels, and session or project switches.
 - A new PTY gets a 120-second connection lease. Subscribing cancels expiry;
   the last subscriber leaving starts a new 120-second grace period. This also
   collects creations that never establish their initial connection.
+- When the grace period ends, a shell that is still running a program in the
+  foreground is kept, so a dev server or a build outlives a page that lost its
+  connection (a locked phone, a laptop that slept) or was closed. It is looked
+  at again every 120 seconds and expires at the first check that finds the
+  shell back at its prompt. The check reads the terminal's foreground process
+  group, which is the shell's own at a prompt: Linux reads field 8 (`tpgid`)
+  of `/proc/<pid>/stat`; macOS runs `ps -o tpgid=`. Windows has no check, so a
+  terminal there expires at the end of the grace period whatever runs in it.
+- Only a foreground program keeps a terminal. A background job (`npm run dev &`)
+  or a stopped one (Ctrl+Z) does not: it goes with its shell when the
+  grace period ends, as before. The shell's child processes are not counted because some
+  prompt themes keep a helper running beside an idle prompt (powerlevel10k's
+  gitstatusd, zsh-async workers), and such a shell would never expire.
+- A closed tab's terminal IDs were in that tab's `sessionStorage`, so no other
+  tab reattaches to its terminal; the program runs until it ends or Pi Web
+  stops.
 - Hiding a panel, switching tabs, and unmounting a component only disconnect
   clients. Explicitly terminating a tab waits for creation and in-flight input
   before deleting the PTY. Restart waits for termination before creating a new

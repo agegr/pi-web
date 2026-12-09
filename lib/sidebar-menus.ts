@@ -119,6 +119,8 @@ export interface GroupMenuInput {
   groupExpansion: Readonly<Record<string, boolean>>;
   /** Its families "Archive sessions older than 7 days" would archive. */
   olderCount: number;
+  /** Its families "Archive all sessions" would archive: every live one of the project, pinned, running, unread and selected ones aside. */
+  allCount: number;
   /** Its families in the archive. */
   archivedCount: number;
   /** Its families "Delete all sessions…" would delete. */
@@ -139,6 +141,7 @@ export interface GroupMenuActions {
   /** Every group at once, open where `expanded` says so. */
   setAllExpanded(expanded: (project: SidebarProject) => boolean): void;
   archiveOlder(): void;
+  archiveAll(): void;
   viewArchived(): void;
   /** Turns the menu into the delete question (the menu stays open). */
   askDelete(): void;
@@ -151,7 +154,7 @@ export interface GroupMenuActions {
  * its sessions (Delete all last, in red).
  */
 export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions, t: Translate): SidebarMenuEntry[] {
-  const { project, projects, groupExpansion, olderCount, archivedCount, deletableCount, fileManagerLabel } = input;
+  const { project, projects, groupExpansion, olderCount, allCount, archivedCount, deletableCount, fileManagerLabel } = input;
   const up = adjacentProjectMove(projects, project.key, "up");
   const down = adjacentProjectMove(projects, project.key, "down");
   const nameItems = projectNameMenuEntries(project).map((id): SidebarMenuEntry => (id === "rename-project" ? {
@@ -240,6 +243,16 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
       icon: "archive",
       disabled: olderCount === 0,
       onSelect: () => actions.archiveOlder(),
+    },
+    {
+      // The project's last sessions: archiving them all is what takes its group
+      // out of the list (an unpinned group without live sessions is not shown).
+      type: "item",
+      id: "archive-all",
+      label: t("sidebar.archiveAllSessions", { count: allCount }),
+      icon: "archive",
+      disabled: allCount === 0,
+      onSelect: () => actions.archiveAll(),
     },
     {
       type: "item",
