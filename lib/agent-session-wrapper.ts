@@ -1375,6 +1375,11 @@ export class AgentSessionWrapper {
     cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
+  /** What an opening event stream sends right after `connected`: the footer and header there are now. */
+  extensionFrameEvents(): ServerAgentEvent[] {
+    return this.ui.extensionFrameEvents();
+  }
+
   onEvent(listener: EventListener): () => void {
     if (this.extensionShutdownComplete) {
       listener({ type: "session_ended", sessionId: this.sessionId });
@@ -1382,9 +1387,6 @@ export class AgentSessionWrapper {
     }
     this.listeners.add(listener);
     for (const event of this.ui.pendingUiRequests.values()) listener(event);
-    // Only changed lines are sent, so a stream opened again would keep whatever footer and
-    // header it last heard of, one removed meanwhile included.
-    for (const event of this.ui.extensionFrameEvents()) listener(event);
     // A replayed start says how long the call has run (`elapsedMs`, this process's clock): the
     // page's live elapsed time on its card counts from the start it saw, which a reload missed.
     const now = performance.now();

@@ -139,8 +139,6 @@ export class ExtensionUiHost {
   private gitBranchSourceStarted = false;
   private framesDisposed = false;
   private framesResetting = false;
-  /** The frames some page may have been told of: a stream opened again hears of these. */
-  private readonly framesAnnounced = new Set<"footer" | "header">();
   private readonly branchChangeCallbacks = new Set<() => void>();
 
   constructor(private readonly options: ExtensionUiHostOptions) {
@@ -178,10 +176,7 @@ export class ExtensionUiHost {
   private createFrameSlot(frame: "footer" | "header"): ExtensionFrameSlot {
     const method = frame === "footer" ? "setFooter" : "setHeader";
     return new ExtensionFrameSlot({
-      onLines: (lines) => {
-        this.framesAnnounced.add(frame);
-        this.options.emit({ type: frame === "footer" ? "extension_footer" : "extension_header", lines });
-      },
+      onLines: (lines) => this.options.emit({ type: frame === "footer" ? "extension_footer" : "extension_header", lines }),
       onError: (error) => this.options.emit({
         type: "extension_error",
         extensionPath: `extension-ui:${method}`,
@@ -249,14 +244,18 @@ export class ExtensionUiHost {
   }
 
   /**
-   * The footer and header as a page that just opened its stream must show them, one removed
-   * while it was away included. A session that never had one says nothing.
+   * The footer and header as a page that just opened its stream must show them. Both, always,
+   * `null` for none: the page may hold one this wrapper never had, from the wrapper this one
+   * replaced (another page switched the session to Chat only), or one removed while it was away.
    */
-  extensionFrameEvents(): PiWebAgentEvent[] {
-    const events: PiWebAgentEvent[] = [];
-    if (this.framesAnnounced.has("footer")) events.push({ type: "extension_footer", lines: this.footerSlot.getLines() });
-    if (this.framesAnnounced.has("header")) events.push({ type: "extension_header", lines: this.headerSlot.getLines() });
-    return events;
+  extensionFrameEvents(): [
+    Extract<PiWebAgentEvent, { type: "extension_footer" }>,
+    Extract<PiWebAgentEvent, { type: "extension_header" }>,
+  ] {
+    return [
+      { type: "extension_footer", lines: this.footerSlot.getLines() },
+      { type: "extension_header", lines: this.headerSlot.getLines() },
+    ];
   }
 
   /**
