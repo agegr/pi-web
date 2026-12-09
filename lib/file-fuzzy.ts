@@ -124,13 +124,10 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * Queries containing "/" are ranked against the full relative path instead of
  * the basename — this is what makes drill-down work: after inserting "@src/",
  * the query "src/" prefix-matches every entry inside src/ (and excludes the
- * src directory itself, since "src" does not start with "src/"). They get no
- * subsequence fallback: a path query names a location, and its letters
- * scattered across unrelated paths (".." inside "[...path]") are not a
- * match. The cost is that a query skipping a segment (`api/files/route` for
- * `app/api/files/[...path]/route.ts`) finds nothing in the index; a `./` or
- * `../` token names the directory to list instead, where the segment begun
- * matches that directory's names.
+ * src directory itself, since "src" does not start with "src/"). The
+ * subsequence fallback stays, so `lib/fuzzy` still finds lib/file-fuzzy.ts.
+ * A `./` or `../` token never reaches this: it names a directory to list
+ * (`isOutsideCwdPathQuery()`), whose names are matched by `filterPathEntries()`.
  */
 function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
   const lowerPath = entry.path.toLowerCase();
@@ -139,6 +136,7 @@ function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
     if (lowerPath === lowerQuery) score = 100;
     else if (lowerPath.startsWith(lowerQuery)) score = 80;
     else if (lowerPath.includes(lowerQuery)) score = 50;
+    else if (isSubsequence(lowerQuery, lowerPath)) score = 10;
   } else {
     const slash = lowerPath.lastIndexOf("/");
     const lowerName = slash === -1 ? lowerPath : lowerPath.slice(slash + 1);
@@ -179,8 +177,7 @@ export function filterFileEntries(
  * then the better name match, then alphabetically. A listed entry's path
  * starts with the prefix as typed, so the segment begun is matched against
  * the name alone — exact, prefix, substring, or the letters in order, the
- * same ladder the index uses for a name query, without the scattered-path
- * matches a typed path must not collect.
+ * same ladder the index uses for a name query.
  */
 export function filterPathEntries(
   entries: readonly FileIndexEntry[],

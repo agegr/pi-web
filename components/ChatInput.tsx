@@ -1123,20 +1123,22 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       : null,
   );
   const pathListingData = pathListing.data;
-  const lastPathListing = useRef<{ query: string; data: PathListingResponse } | null>(null);
+  const lastPathListing = useRef<{ cwd: string; query: string; data: PathListingResponse } | null>(null);
   useEffect(() => {
-    if (pathListingData && atPathQuery !== null) lastPathListing.current = { query: atPathQuery, data: pathListingData };
-  }, [pathListingData, atPathQuery]);
+    if (pathListingData && atPathQuery !== null && cwd) lastPathListing.current = { cwd, query: atPathQuery, data: pathListingData };
+  }, [pathListingData, atPathQuery, cwd]);
 
   // The menu shows AT_RESULT_LIMIT rows like the index does; a listing with
   // more keeps its count for the label.
   const atMatches: FileIndexEntry[] = React.useMemo(() => {
     if (atPathQuery !== null) {
-      const entries = pathListingData?.entries ?? narrowPathListing(atPathQuery, lastPathListing.current);
+      // Another session's `../` is another folder: only this cwd's listing narrows.
+      const last = lastPathListing.current?.cwd === cwd ? lastPathListing.current : null;
+      const entries = pathListingData?.entries ?? narrowPathListing(atPathQuery, last);
       return entries.slice(0, AT_RESULT_LIMIT);
     }
     return serverResultInUse && indexSearch.data ? indexSearch.data.matches ?? [] : atLocalMatches;
-  }, [atPathQuery, pathListingData, serverResultInUse, indexSearch.data, atLocalMatches]);
+  }, [atPathQuery, pathListingData, serverResultInUse, indexSearch.data, atLocalMatches, cwd]);
   const atMatchCount = atPathQuery !== null && pathListingData ? pathListingData.entries?.length ?? 0 : atMatches.length;
   // A listing's own answer counts every match, not just the rows the menu
   // shows; only the server's cap makes that count a lower bound.

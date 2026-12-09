@@ -48,7 +48,7 @@ test("suggests the directory a typed segment names, folders first", async () => 
   ]);
 });
 
-test("matches a name by substring or letters in order, as the scoped TUI search does", async () => {
+test("matches a name by substring or letters in order", async () => {
   assert.deepEqual((await browse(project, "../sibling/ote")).body.entries, [
     { path: "../sibling/note.md", isDir: false },
   ]);
