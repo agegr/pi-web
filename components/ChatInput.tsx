@@ -492,6 +492,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const bashMode = attachedImages.length === 0 && attachedReferences.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
   const [argumentCompletions, setArgumentCompletions] = useState<Array<{ value: string; label: string; description?: string }>>([]);
+  const argumentCompletionsRef = useRef(argumentCompletions);
+  argumentCompletionsRef.current = argumentCompletions;
   const [argumentCompletionIndex, setArgumentCompletionIndex] = useState(0);
   const [argumentCompletionMaxHeight, setArgumentCompletionMaxHeight] = useState<number | null>(null);
   const [argumentCaretRevision, setArgumentCaretRevision] = useState(0);
@@ -1336,7 +1338,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    setArgumentCompletions([]);
+    // Runs after every keystroke. Set state only when there is something to
+    // clear: a new [] each time queues a normal-priority render that fast key
+    // events never let finish, and after 50 keystroke commits with it waiting
+    // React throws "Maximum update depth exceeded" from the next onChange,
+    // which loses that keystroke's character.
+    if (argumentCompletionsRef.current.length > 0) setArgumentCompletions([]);
     argumentCompletionSnapshotRef.current = null;
     argumentCompletionAbortRef.current?.abort();
     argumentCompletionAbortRef.current = null;

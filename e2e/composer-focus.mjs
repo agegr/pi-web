@@ -63,3 +63,31 @@ export async function checkComposerFocus(page, { base, sessionId }) {
     await page.unroute(agentUrl, intercept);
   }
 }
+
+// Fast key events (automation, Linux dictation) must reach the draft whole. An
+// effect that set state after every keystroke once left a normal-priority
+// render waiting that such input never lets finish; after 50 keystrokes React
+// threw "Maximum update depth exceeded" from the next onChange and that
+// character was lost, about 1 in 80.
+export async function checkComposerFastTyping(page, { base, sessionId }) {
+  await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+  const input = page.locator(".chat-input-textarea");
+  await input.waitFor();
+  const errors = [];
+  const onConsole = (event) => { if (/Maximum update depth/.test(event.text())) errors.push(event.text()); };
+  page.on("console", onConsole);
+  try {
+    const text = "please load sales.csv and summarise revenue by region and month ".repeat(10);
+    for (let round = 0; round < 3; round++) {
+      await input.fill("");
+      await input.focus();
+      await page.keyboard.type(text);
+      assert.equal(await input.inputValue(), text, "fast typing must not lose characters");
+    }
+    assert.deepEqual(errors, []);
+    await input.fill("");
+    console.log("PASS: fast typing reaches the composer without losing characters");
+  } finally {
+    page.off("console", onConsole);
+  }
+}
