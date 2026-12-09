@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { execFile } from "child_process";
+import { readFile } from "fs/promises";
 import { homedir } from "os";
 import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
@@ -35,6 +37,33 @@ declare global {
 // ponytail: bounded replay; use terminal serialization if full-screen snapshots become necessary.
 const MAX_BACKLOG = 128 * 1024;
 export const TERMINAL_RECONNECT_MS = 120_000;
+
+/**
+ * Whether the shell is running a program in the foreground: a pty's foreground process group
+ * (tpgid) is the shell's own at a prompt, and the command's while one runs. The shell's children
+ * are no measure of that: a prompt theme may keep a helper running beside an idle prompt
+ * (powerlevel10k's gitstatusd, zsh-async workers), and such a shell would never be closed. So a
+ * background or stopped job does not count either. Linux has tpgid in /proc; macOS has `ps`.
+ * Windows has neither, and there the answer is always no, so a terminal closes as before.
+ */
+async function runsForegroundProgram(shellPid: number): Promise<boolean> {
+  if (process.platform === "win32") return false;
+  // A pty's shell leads its session, so its process group has its pid.
+  const foreign = (tpgid: number) => tpgid > 0 && tpgid !== shellPid;
+  try {
+    // "pid (comm) state ppid pgrp session tty_nr tpgid …", and comm may hold spaces and brackets.
+    const stat = await readFile(`/proc/${shellPid}/stat`, "utf8");
+    return foreign(Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[5]));
+  } catch {
+    // Not Linux.
+  }
+  return new Promise((resolve) => {
+    execFile("ps", ["-o", "tpgid=", "-p", String(shellPid)], { timeout: 5000 }, (error, stdout) => resolve(!error && foreign(Number(stdout.trim()))));
+  });
+}
+
+/** Replaceable in tests. */
+export const terminalChecks = { runsForegroundProgram };
 
 function registry(): Map<string, TerminalRecord> {
   if (!globalThis.__piWebTerminals) {
@@ -92,8 +121,22 @@ function emit(record: TerminalRecord, event: TerminalEvent): void {
 function scheduleCleanup(id: string, record: TerminalRecord): void {
   if (record.cleanupTimer || record.listeners.size || registry().get(id) !== record) return;
   record.cleanupAt = Date.now() + TERMINAL_RECONNECT_MS;
-  record.cleanupTimer = setTimeout(() => killTerminal(id), TERMINAL_RECONNECT_MS);
+  record.cleanupTimer = setTimeout(() => void expire(id, record), TERMINAL_RECONNECT_MS);
   record.cleanupTimer.unref?.();
+}
+
+/**
+ * No stream for TERMINAL_RECONNECT_MS. A shell at its prompt is closed; one still running a
+ * program in the foreground (a dev server, a build) is kept, and looked at again after the same time.
+ */
+async function expire(id: string, record: TerminalRecord): Promise<void> {
+  record.cleanupTimer = null;
+  record.cleanupAt = null;
+  const busy = !record.exited && await terminalChecks.runsForegroundProgram(record.pty.pid);
+  // A stream may have come back, or the terminal been closed, while the check ran.
+  if (record.listeners.size || record.cleanupTimer || registry().get(id) !== record) return;
+  if (busy) scheduleCleanup(id, record);
+  else killTerminal(id);
 }
 
 function dimension(value: number, fallback: number): number {
