@@ -10,7 +10,7 @@ import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkMath from "remark-math";
 import type { Plugin } from "unified";
 import type { Extension } from "micromark-util-types";
-import { scrollIntoNearestContainer } from "./scroll-container";
+import { scrollIntoNestedContainers } from "./scroll-container";
 
 // Link schemes of desktop apps that open a note, a file or a meeting (#1108).
 // A fixed list, not "any scheme but javascript:": the text comes from the model
@@ -111,7 +111,7 @@ export function jumpToMarkdownFragment(event: MarkdownFragmentClick): void {
   const name = CSS.escape(id);
   const target = event.currentTarget.closest(".markdown-body")
     ?.querySelector<HTMLElement>(`[id="${name}"], a[name="${name}"]`);
-  if (target) scrollIntoNearestContainer(target);
+  if (target) scrollIntoNestedContainers(target);
 }
 
 /**

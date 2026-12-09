@@ -1,37 +1,41 @@
+type ScrollBlock = "start" | "nearest";
+
+interface ScrollPane {
+  element: HTMLElement;
+  style: CSSStyleDeclaration;
+}
+
 /**
- * Scroll an element inside its nearest vertical scroll container.
- *
- * `scrollIntoView()` also scrolls every ancestor, including the document. The
- * app is a fixed 100dvh shell whose panes own their scrolling, so a heading
- * jump or a "back to section" link must move the pane and never the document:
- * the document may be panned while a page is pinch-zoomed, and moving it would
- * take the composer and the top bar with it.
- *
- * The document is deliberately excluded; without a pane to scroll this returns
- * false and leaves the page where it is.
+ * The in-app scroll containers around an element, nearest first. The document
+ * is deliberately excluded: without a pane, navigation leaves the page where
+ * it is.
  */
-export function scrollIntoNearestContainer(
-  element: HTMLElement,
-  block: "start" | "nearest" = "start",
-): boolean {
+function scrollPanesAround(element: HTMLElement, nearestOnly = false): ScrollPane[] {
+  const panes: ScrollPane[] = [];
   let container = element.parentElement;
-  let containerStyle: CSSStyleDeclaration | null = null;
   while (container && container !== document.body && container !== document.documentElement) {
     const style = getComputedStyle(container);
     const scrollsVertically = /(auto|scroll|overlay)/.test(style.overflowY);
     if (scrollsVertically && container.scrollHeight > container.clientHeight) {
-      containerStyle = style;
-      break;
+      panes.push({ element: container, style });
+      if (nearestOnly) break;
     }
     container = container.parentElement;
   }
-  if (!container || container === document.body || container === document.documentElement) return false;
+  return panes;
+}
 
+function scrollPaneToElement(
+  container: HTMLElement,
+  containerStyle: CSSStyleDeclaration,
+  element: HTMLElement,
+  block: ScrollBlock,
+): boolean {
   const elementRect = element.getBoundingClientRect();
   const containerRect = container.getBoundingClientRect();
   // The scrollport is the padding box; a border sits outside it.
-  const borderTop = parseFloat(containerStyle?.borderTopWidth ?? "") || 0;
-  const borderBottom = parseFloat(containerStyle?.borderBottomWidth ?? "") || 0;
+  const borderTop = parseFloat(containerStyle.borderTopWidth) || 0;
+  const borderBottom = parseFloat(containerStyle.borderBottomWidth) || 0;
   const containerTop = containerRect.top + borderTop;
   const containerBottom = containerRect.bottom - borderBottom;
   // A scroll offset lands on a device pixel, so an element placed exactly on
@@ -47,4 +51,50 @@ export function scrollIntoNearestContainer(
 
   container.scrollTop = Math.max(0, Math.floor(elementRect.top - containerTop + container.scrollTop));
   return true;
+}
+
+/**
+ * Scroll an element inside its nearest vertical scroll container.
+ *
+ * `scrollIntoView()` also scrolls every ancestor, including the document. The
+ * app is a fixed 100dvh shell whose panes own their scrolling, so a heading
+ * jump or a "back to section" link must move the pane and never the document:
+ * the document may be panned while a page is pinch-zoomed, and moving it would
+ * take the composer and the top bar with it.
+ *
+ * This is the menu behavior: a completion list moves only its own list. In-app
+ * navigation through nested scroll areas uses `scrollIntoNestedContainers()`.
+ *
+ * The document is deliberately excluded; without a pane to scroll this returns
+ * false and leaves the page where it is.
+ */
+export function scrollIntoNearestContainer(
+  element: HTMLElement,
+  block: ScrollBlock = "start",
+): boolean {
+  const [pane] = scrollPanesAround(element, true);
+  if (!pane) return false;
+  return scrollPaneToElement(pane.element, pane.style, element, block);
+}
+
+/**
+ * Scroll every in-app scroll container around an element, innermost first, so
+ * a target stays visible in each one. A capped user message can hold a footnote
+ * inside its own scrollport, itself inside the transcript's; scrolling only the
+ * message leaves the target below the transcript's edge.
+ *
+ * The inner pane moves first: scrolling an outer pane afterwards shifts the
+ * inner pane and the target by the same distance, so the inner scroll remains
+ * valid. The document is never scrolled, for the pinch-zoom reason above.
+ */
+export function scrollIntoNestedContainers(
+  element: HTMLElement,
+  block: ScrollBlock = "start",
+): boolean {
+  const panes = scrollPanesAround(element);
+  let scrolled = false;
+  for (const pane of panes) {
+    if (scrollPaneToElement(pane.element, pane.style, element, block)) scrolled = true;
+  }
+  return scrolled;
 }
