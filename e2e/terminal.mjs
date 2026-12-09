@@ -58,7 +58,9 @@ try {
     await delay(500);
   }
   browser = await chromium.launch();
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  // E2E_ONLY=touch-paste runs only that part.
+  const only = process.env.E2E_ONLY?.split(",");
+  for (const viewport of only && !only.includes("basic") ? [] : [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     const context = await browser.newContext({ viewport, locale: "en-US" });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -326,9 +328,126 @@ try {
       await context.close();
     }
   }
+  if (!only || only.includes("touch-paste")) await touchPaste(browser);
 } finally {
   await browser?.close();
   server.kill("SIGTERM");
   await serverExit;
   log.end();
+}
+
+// --- Paste on a phone: the Paste key and press-and-hold (lib/terminal-touch-paste.ts) ---
+
+async function touchPaste(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, locale: "en-US",
+    hasTouch: true, isMobile: true, permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const run = async (command) => {
+    await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+  };
+  const waitOutput = (pattern) => page.waitForFunction((source) => {
+    const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+    return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
+  }, pattern);
+  const count = async (pattern) => ((await page.locator(".terminal-panel:visible .xterm-rows").innerText()).match(new RegExp(pattern, "g")) ?? []).length;
+  const readLine = async (label) => {
+    // READY_<label> is printed only by the command, not by its echo: `read` is about to wait.
+    await run(`printf '%s_%s\\n' READY ${label}; read -r X; printf '\\n${label}:[%s]\\n' "$X"`);
+    await waitOutput(`READY_${label}`);
+    await page.waitForTimeout(200);
+  };
+  try {
+    await page.goto(`${base}/?session=terminal-a1`);
+    await page.getByText("Terminal session one message", { exact: true }).waitFor();
+    const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+    if (await showSidebar.count() && await showSidebar.isVisible()) await showSidebar.click();
+    await showSidebarFiles(page);
+    await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+    await page.locator(".terminal-panel:visible .is-ready").waitFor();
+    const textarea = page.locator(".terminal-panel:visible .xterm-helper-textarea");
+
+    // The Paste key reads the clipboard and types it into the terminal once.
+    const pasteKey = page.getByRole("button", { name: "Paste", exact: true });
+    await pasteKey.waitFor();
+    await readLine("KEY");
+    await page.evaluate(() => navigator.clipboard.writeText("key-pw-1"));
+    await pasteKey.click();
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Enter");
+    await waitOutput("KEY:\\[key-pw-1\\]");
+    assert.equal(await count("KEY:\\[key-pw-1\\]"), 1);
+    assert.ok(await textarea.evaluate((el) => el === document.activeElement), "the Paste key keeps the focus in the terminal");
+
+    // A touch puts xterm's hidden text box under the finger, editable and not transparent,
+    // so that iOS's press-and-hold menu (Paste) is for it.
+    const cdp = await context.newCDPSession(page);
+    const screen = await page.locator(".terminal-panel:visible .xterm-screen").boundingBox();
+    const point = { x: Math.round(screen.x + screen.width / 2), y: Math.round(screen.y + screen.height / 2) };
+    await readLine("HOLD");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const held = await textarea.evaluate((el, { x, y }) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        under: document.elementFromPoint(x, y) === el,
+        centre: [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)],
+        size: [rect.width, rect.height],
+        opacity: style.opacity,
+        userSelect: style.webkitUserSelect || style.userSelect,
+        color: style.color,
+      };
+    }, point);
+    assert.deepEqual(held, {
+      under: true, centre: [point.x, point.y], size: [44, 44], opacity: "1", userSelect: "text", color: "rgba(0, 0, 0, 0)",
+    });
+    // What the menu's Paste does: a paste event on the text box with the clipboard's text.
+    const left = await textarea.evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "hold-pw-2");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      return el.value;
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    assert.equal(left, "", "the pasted text must not stay in the hidden text box");
+    await page.keyboard.press("Enter");
+    await waitOutput("HOLD:\\[hold-pw-2\\]");
+    assert.equal(await count("HOLD:\\[hold-pw-2\\]"), 1, "pasted once");
+    // After the paste, xterm has the text box back at the cursor.
+    await page.waitForFunction(() => !document.querySelector(".terminal-panel .xterm.touch-paste-held"));
+    const back = await textarea.evaluate((el) => el.getBoundingClientRect().width);
+    assert.ok(back < 44, `text box back at the cursor (${back}px wide)`);
+
+    // A drag keeps the target it started on (the output), not the text box moved under it.
+    // (xterm 6.0 has no touch scrolling of its own; this keeps the way open for it.) Away from
+    // the cursor: the browser's touch adjustment sends a touch beside it to the text box there.
+    const drag = { x: Math.round(screen.x + screen.width - 40), y: Math.round(screen.y + screen.height - 120) };
+    await page.evaluate(() => {
+      window.__touchTargets = [];
+      document.addEventListener("touchmove", (event) => window.__touchTargets.push(event.target.className), { capture: true });
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [drag] });
+    for (let step = 1; step <= 5; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: drag.x, y: drag.y - step * 20 }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const targets = await page.evaluate(() => window.__touchTargets);
+    assert.ok(targets.length > 0 && targets.every((name) => !String(name).includes("xterm-helper-textarea")), JSON.stringify(targets));
+    await page.screenshot({ path: join(artifacts, "touch-paste.png") });
+    await page.getByRole("button", { name: /^Terminate terminal/ }).click();
+    await page.locator(".terminal-panel").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log("PASS touch paste: Paste key, press-and-hold text box, drag target");
+  } catch (error) {
+    await page.screenshot({ path: join(artifacts, "failure-touch-paste.png") });
+    throw error;
+  } finally {
+    await context.close();
+  }
 }

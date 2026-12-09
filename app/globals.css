@@ -957,6 +957,44 @@ html[data-keyboard-open] .terminal-extra-keys {
   background: var(--terminal-hover-bg);
 }
 
+/* The Paste key, two rows tall after the seven columns. */
+.terminal-extra-keys.has-paste {
+  grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.3fr);
+}
+
+.terminal-extra-keys .terminal-extra-keys-paste {
+  grid-column: 8;
+  grid-row: 1 / span 2;
+  border-left: 1px solid var(--terminal-border);
+}
+
+/* Press-and-hold Paste on a touch screen (lib/terminal-touch-paste.ts). WebKit shows no
+   edit menu for a text box that cannot be selected or is transparent, so xterm's hidden
+   text box is made editable and drawn with nothing visible instead of `opacity: 0`. */
+.terminal-xterm .xterm.touch-paste .xterm-helper-textarea {
+  opacity: 1;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Under the finger while a touch lasts: `!important` beats the inline position xterm
+   gives it at the cursor. */
+.terminal-xterm .xterm.touch-paste.touch-paste-held .xterm-helper-textarea {
+  left: var(--touch-paste-x) !important;
+  top: var(--touch-paste-y) !important;
+  width: 44px !important;
+  height: 44px !important;
+  z-index: 20 !important;
+}
+
 .terminal-extra-keys .is-rotated {
   display: inline-block;
   transform: rotate(90deg);
