@@ -915,6 +915,7 @@ export const zhTWLocale: LocalePlugin = {
     "terminal.lightTheme": "終端機切換為淺色主題",
     "terminal.darkTheme": "終端機切換為深色主題",
     "terminal.extraKeys": "終端機按鍵",
+    "terminal.paste": "貼上",
     "terminal.connecting": "連線中",
     "terminal.ready": "已連線",
     "terminal.exited": "終端機已關閉",

@@ -915,6 +915,7 @@ export const koLocale: LocalePlugin = {
     "terminal.lightTheme": "터미널을 라이트 테마로 전환",
     "terminal.darkTheme": "터미널을 다크 테마로 전환",
     "terminal.extraKeys": "터미널 보조 키",
+    "terminal.paste": "붙여넣기",
     "terminal.connecting": "연결 중",
     "terminal.ready": "연결됨",
     "terminal.exited": "터미널 종료됨",
