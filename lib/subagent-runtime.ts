@@ -1187,7 +1187,7 @@ export function createSubagentController(
   }
 
   return {
-    extensionRuntime: { start, resume, get, steer, notifyParent, markResultConsumed },
+    extensionRuntime: { start, resume, get, steer, abort, notifyParent, markResultConsumed },
     get,
     steer,
     abort,
