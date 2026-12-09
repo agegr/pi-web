@@ -32,24 +32,34 @@ function scrollPaneToElement(
   block: ScrollBlock,
 ): boolean {
   const elementRect = element.getBoundingClientRect();
+  const elementStyle = getComputedStyle(element);
   const containerRect = container.getBoundingClientRect();
   // The scrollport is the padding box; a border sits outside it.
   const borderTop = parseFloat(containerStyle.borderTopWidth) || 0;
   const borderBottom = parseFloat(containerStyle.borderBottomWidth) || 0;
   const containerTop = containerRect.top + borderTop;
   const containerBottom = containerRect.bottom - borderBottom;
+  // `scrollIntoView()` keeps an element's scroll margin, and this must too: an
+  // option's `scroll-margin` leaves a gap the pane's own padding is not there
+  // for, so a focused row never parks flush against the edge. Flush is not just
+  // tight: the gap left by a flush landing is a fraction of a pixel either way,
+  // so whether the row reads as inside its pane depends on the font metrics.
+  const marginTop = Math.max(0, parseFloat(elementStyle.scrollMarginTop) || 0);
+  const marginBottom = Math.max(0, parseFloat(elementStyle.scrollMarginBottom) || 0);
   // A scroll offset lands on a device pixel, so an element placed exactly on
   // the scrollport's edge can end a fraction of a pixel outside it. Round away
   // from the edge: the element ends inside, never clipped by a fraction.
   if (block === "nearest") {
-    if (elementRect.top >= containerTop && elementRect.bottom <= containerBottom) return false;
-    container.scrollTop = elementRect.top < containerTop
-      ? Math.floor(elementRect.top - containerTop + container.scrollTop)
-      : Math.ceil(elementRect.bottom - containerBottom + container.scrollTop);
+    const visibleTop = containerTop + marginTop;
+    const visibleBottom = containerBottom - marginBottom;
+    if (elementRect.top >= visibleTop && elementRect.bottom <= visibleBottom) return false;
+    container.scrollTop = elementRect.top < visibleTop
+      ? Math.floor(elementRect.top - marginTop - containerTop + container.scrollTop)
+      : Math.ceil(elementRect.bottom + marginBottom - containerBottom + container.scrollTop);
     return true;
   }
 
-  container.scrollTop = Math.max(0, Math.floor(elementRect.top - containerTop + container.scrollTop));
+  container.scrollTop = Math.max(0, Math.floor(elementRect.top - marginTop - containerTop + container.scrollTop));
   return true;
 }
 
