@@ -28,10 +28,20 @@ import type {
 export type ExtensionUiDialogRequest = Extract<ExtensionUiRequest, { method: "select" | "confirm" | "input" | "editor" }>;
 export type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 
-/** The statuses and widgets a session state carries; an absent field leaves what is shown. */
+/**
+ * The statuses, widgets and custom footer and header a session state carries; an absent field
+ * leaves what is shown. A footer or header is its component's lines, `null` without one.
+ */
 export interface ExtensionDisplayState {
   extensionStatuses?: ExtensionStatusItem[] | null;
   extensionWidgets?: ExtensionWidgetItem[] | null;
+  extensionFooter?: string[] | null;
+  extensionHeader?: string[] | null;
+}
+
+/** A footer's or header's lines as received: anything but a list of strings is no component. */
+function frameLines(value: unknown): string[] | null {
+  return Array.isArray(value) && value.every((line) => typeof line === "string") ? value : null;
 }
 
 const isFirstNoticeShowing = createShownNotices();
@@ -53,6 +63,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
   const [webCardsRevision, setWebCardsRevision] = useState(0);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
+  const [extensionFooter, setExtensionFooter] = useState<string[] | null>(null);
+  const [extensionHeader, setExtensionHeader] = useState<string[] | null>(null);
 
   const handleExtensionUiRequest = useCallback((request: ExtensionUiRequest) => {
     if (isBlockingExtensionUiRequest(request)) onAttentionNeeded?.(request);
@@ -127,10 +139,12 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     setWebCardFallbacks(new Set());
   }, []);
 
-  /** Shows the statuses and widgets a session state carries (`[]` clears them). */
+  /** Shows the statuses, widgets, footer and header a session state carries (`[]` and `null` clear them). */
   const applyExtensionDisplays = useCallback((state: ExtensionDisplayState | null | undefined) => {
     if (state?.extensionStatuses !== undefined) setExtensionStatuses(state.extensionStatuses ?? []);
     if (state?.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
+    if (state?.extensionFooter !== undefined) setExtensionFooter(frameLines(state.extensionFooter));
+    if (state?.extensionHeader !== undefined) setExtensionHeader(frameLines(state.extensionHeader));
   }, []);
 
   const sendExtensionCustomInput = useCallback(async (request: ExtensionUiCustomRequest, data: string) => {
@@ -206,6 +220,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     longLivedCustomUis,
     extensionStatuses,
     extensionWidgets,
+    extensionFooter,
+    extensionHeader,
     webCardWaits,
     webCardFallbacks,
     webCardsRevision,

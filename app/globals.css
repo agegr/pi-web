@@ -1300,6 +1300,46 @@ button.extension-widget-trigger:focus-visible {
   white-space: pre-wrap;
 }
 
+/* A custom footer or header is a terminal component's lines: columns stay aligned, a line
+   wider than the page scrolls sideways. */
+.extension-footer,
+.extension-header {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: calc(13px + var(--chat-font-size-offset, 0px));
+  line-height: 1.45;
+  white-space: pre;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.extension-status-shelf.has-footer {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.extension-status-shelf.has-footer > .extension-status-line,
+.extension-status-shelf.has-footer > .extension-status-row {
+  flex: 0 0 auto;
+}
+
+.extension-footer {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 6px 12px;
+}
+
+.extension-status-shelf.has-status .extension-footer,
+.extension-status-shelf.has-widgets .extension-footer {
+  border-top: 1px solid var(--border);
+}
+
+.extension-header {
+  padding: 0 0 12px;
+}
+
 .extension-status-line {
   display: flex;
   flex: 1 1 0;

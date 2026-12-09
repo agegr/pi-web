@@ -1,6 +1,7 @@
 "use client";
 
-import { stripAnsi } from "@/lib/ansi";
+import { memo } from "react";
+import { isBlankAnsiLine, stripAnsi } from "@/lib/ansi";
 import type { ExtensionStatusItem, ExtensionWidgetItem } from "@/lib/types";
 import { AnsiText } from "./AnsiText";
 import { ExtensionWidgets } from "./ExtensionWidgets";
@@ -43,12 +44,23 @@ type StatusCell =
   | { kind: "text"; text: string }
   | { kind: "command"; command: string; label: string };
 
-/** One cell per status, in key order. A status with nothing visible to show has no cell. */
-export function buildExtensionStatusCells(statuses: ExtensionStatusItem[]): StatusCell[] {
+/**
+ * One cell per status, in key order. A status with nothing visible to show has no cell.
+ *
+ * Under a custom footer (`ctx.ui.setFooter()`) only the command buttons remain: the statuses
+ * are the last line of pi's own footer, which the custom one replaces, so it is the footer
+ * that prints them now (it reads them from `footerData`). A button is the page's, and a
+ * footer's text cannot stand in for it.
+ */
+export function buildExtensionStatusCells(
+  statuses: ExtensionStatusItem[],
+  options: { customFooter?: boolean } = {},
+): StatusCell[] {
   const cells: StatusCell[] = [];
   for (const item of sortedStatuses(statuses)) {
     const text = sanitizeExtensionStatusText(item.text);
     const command = extensionStatusCommand(item.key);
+    if (options.customFooter && !command) continue;
     if (command) {
       const label = stripAnsi(text).replace(/\s+/g, " ").trim();
       cells.push({ kind: "command", command, label: label || command });
@@ -59,20 +71,35 @@ export function buildExtensionStatusCells(statuses: ExtensionStatusItem[]): Stat
   return cells;
 }
 
+/** The lines of an extension's `ctx.ui.setHeader()` component, at the top of the transcript. */
+export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines: string[] | null }) {
+  if (!lines || lines.every(isBlankAnsiLine)) return null;
+  return (
+    <pre className="extension-header">
+      <AnsiText text={lines.join("\n")} />
+    </pre>
+  );
+});
+
 export function ExtensionStatusBar({
   statuses,
   widgets = [],
+  footer = null,
   onCommand,
   commandsDisabled = false,
 }: {
   statuses: ExtensionStatusItem[];
   widgets?: ExtensionWidgetItem[];
+  /** The lines of an extension's custom footer, `null` without one. */
+  footer?: string[] | null;
   /** Sends the command of a `command:` status; without it those buttons stay disabled. */
   onCommand?: (command: string) => void;
   commandsDisabled?: boolean;
 }) {
-  const cells = buildExtensionStatusCells(statuses);
-  if (cells.length === 0 && widgets.length === 0) return null;
+  const cells = buildExtensionStatusCells(statuses, { customFooter: footer !== null });
+  // A footer that draws nothing takes no room, as in pi's TUI.
+  const footerText = footer && !footer.every(isBlankAnsiLine) ? footer.join("\n") : null;
+  if (cells.length === 0 && widgets.length === 0 && !footerText) return null;
 
   const hasCommands = cells.some((cell) => cell.kind === "command");
   const plainStatusLine = cells
@@ -110,9 +137,14 @@ export function ExtensionStatusBar({
 
   return (
     <div
-      className={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}`}
+      className={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}${footerText ? " has-footer" : ""}`}
     >
       {widgets.length > 0 ? <ExtensionWidgets widgets={widgets}>{statusLine}</ExtensionWidgets> : statusLine}
+      {footerText && (
+        <pre className="extension-footer">
+          <AnsiText text={footerText} />
+        </pre>
+      )}
     </div>
   );
 }

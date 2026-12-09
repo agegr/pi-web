@@ -9,6 +9,7 @@ const jiti = createJiti(import.meta.url, {
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const {
+  ExtensionHeader,
   ExtensionStatusBar,
   extensionStatusCommand,
   formatExtensionStatusLine,
@@ -228,4 +229,61 @@ test("without widgets there is no shared row, and without status the row holds o
   });
   assert.match(html, /extension-status-row/);
   assert.doesNotMatch(html, /extension-status-line/);
+});
+
+test("a custom footer takes the status line's place, as it replaces pi's footer", () => {
+  const html = renderStatusBar({
+    statuses: [{ key: "status", text: "connected" }],
+    footer: ["left      right", "\u001b[2mmeter\u001b[0m"],
+  });
+  assert.match(html, /class="extension-status-shelf has-footer"/);
+  assert.match(html, /<pre class="extension-footer">/);
+  assert.match(html, /left {6}right/);
+  // The footer prints the statuses now, if it wants them shown.
+  assert.doesNotMatch(html, /extension-status-line/);
+  assert.doesNotMatch(html, /connected/);
+});
+
+test("a command status stays a button under a custom footer", () => {
+  const html = renderStatusBar({
+    statuses: [
+      { key: "command:/mode toggle", text: "Build" },
+      { key: "status", text: "connected" },
+    ],
+    footer: ["footer"],
+    onCommand: () => {},
+  });
+  assert.match(html, /extension-status-command/);
+  assert.match(html, />Build</);
+  assert.doesNotMatch(html, /connected/);
+  assert.ok(html.indexOf("extension-status-line") < html.indexOf("extension-footer"), "the footer is the last row");
+});
+
+test("a footer that draws nothing takes no room but still owns the statuses", () => {
+  assert.equal(renderStatusBar({ statuses: [{ key: "status", text: "connected" }], footer: [] }), "");
+  assert.equal(renderStatusBar({ statuses: [], footer: ["", "  "] }), "");
+
+  const html = renderStatusBar({
+    statuses: [{ key: "status", text: "connected" }],
+    widgets: [{ key: "usage", lines: ["a"], placement: "aboveEditor" }],
+    footer: [],
+  });
+  assert.match(html, /extension-widget-triggers/);
+  assert.doesNotMatch(html, /extension-footer|extension-status-line|has-footer/);
+});
+
+test("a footer or header drawn as coloured spaces is shown", () => {
+  const bar = "\u001b[42m          \u001b[0m";
+  assert.match(renderStatusBar({ statuses: [], footer: [bar] }), /<pre class="extension-footer">/);
+  assert.match(
+    renderToStaticMarkup(React.createElement(ExtensionHeader, { lines: [bar] })),
+    /<pre class="extension-header">/,
+  );
+});
+
+test("a custom header shows its lines, and nothing without any", () => {
+  const render = (lines) => renderToStaticMarkup(React.createElement(ExtensionHeader, { lines }));
+  assert.equal(render(null), "");
+  assert.equal(render([""]), "");
+  assert.equal(render(["  pi", "v1"]), '<pre class="extension-header"><span>  pi\nv1</span></pre>');
 });
