@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "fs";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "fs";
 import { basename, isAbsolute, join, relative, resolve } from "path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { invalidateSessionListCache, readSessionHeader } from "@/lib/session-reader";
@@ -44,10 +44,12 @@ function defaultSessionsDir(): string {
 /**
  * Extracts a `.jsonl` session file path from a process `argv` when it passes
  * `--session <path>` or `--session=<path>` pointing inside `sessionsDir`.
+ * Relative paths are resolved against `processCwd` (never pi-web's own cwd).
  */
 export function extractSessionFileFromArgv(
   argv: readonly string[],
   sessionsDir: string,
+  processCwd?: string | null,
 ): string | null {
   let candidate: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
@@ -62,8 +64,9 @@ export function extractSessionFileFromArgv(
     }
   }
   if (!candidate || !candidate.endsWith(".jsonl")) return null;
+  if (!isAbsolute(candidate) && !processCwd) return null;
   const normalizedRoot = resolve(sessionsDir);
-  const resolved = resolve(candidate);
+  const resolved = isAbsolute(candidate) ? resolve(candidate) : resolve(processCwd!, candidate);
   const rel = relative(normalizedRoot, resolved);
   if (rel === "" || rel === ".." || rel.startsWith("..") || isAbsolute(rel)) return null;
   return resolved;
@@ -133,7 +136,16 @@ export function scanProcForExternalSessions(
     }
     if (!raw.includes("--session")) continue;
     const argv = parseProcCmdline(raw);
-    const filePath = extractSessionFileFromArgv(argv, sessionsDir);
+    let filePath = extractSessionFileFromArgv(argv, sessionsDir);
+    if (!filePath) {
+      let procCwd: string | null = null;
+      try {
+        procCwd = readlinkSync(join(procDir, entry, "cwd"));
+      } catch {
+        // Process exited or cwd link is unreadable.
+      }
+      if (procCwd) filePath = extractSessionFileFromArgv(argv, sessionsDir, procCwd);
+    }
     if (!filePath) continue;
     const sessionId = extractSessionIdFromFilePath(filePath);
     if (!sessionId || found.has(sessionId)) continue;

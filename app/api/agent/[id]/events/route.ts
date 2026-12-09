@@ -1,4 +1,5 @@
 import { createAgentEventStream } from "@/lib/agent-event-stream";
+import { isSessionHeldExternally } from "@/lib/external-running-sessions";
 import { resolveSessionPath } from "@/lib/session-reader";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
 import { isValidLivenessHolder } from "@/lib/session-liveness";
@@ -24,6 +25,9 @@ export async function GET(
   if (session?.isAlive()) {
     sessionPromise = Promise.resolve(session);
   } else {
+    if (isSessionHeldExternally(id)) {
+      return new Response("Session is currently open in an external pi process", { status: 409 });
+    }
     const filePath = await resolveSessionPath(id);
     if (!filePath) {
       return new Response("Session not found", { status: 404 });

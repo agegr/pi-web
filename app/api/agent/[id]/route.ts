@@ -32,10 +32,13 @@ export async function POST(
     // Fast path: already-running session
     const existing = getRpcSession(id);
     if (
-      commandType
-      && (EXTERNAL_SESSION_BLOCKED_COMMANDS.has(commandType) || commandType === "set_tools")
-      && !existing?.isRunning()
+      !existing?.isRunning()
       && isSessionHeldExternally(id)
+      && (
+        !existing?.isAlive()
+        || toolNames !== undefined
+        || (commandType && (EXTERNAL_SESSION_BLOCKED_COMMANDS.has(commandType) || commandType === "set_tools"))
+      )
     ) {
       throw refusal(
         "This session is currently open in an external pi process. Close it there before sending changes here.",

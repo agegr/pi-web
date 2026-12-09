@@ -3188,6 +3188,8 @@ export function AppShell() {
               sessionId={activeAgentTab.sessionId}
               onSessionEnded={handleSessionEnded}
               running={runningSessionIds.has(activeAgentTab.sessionId)}
+              externalRunning={externalRunningSessionIds.has(activeAgentTab.sessionId)}
+              externalMtimeMs={externalRunningMtimes[activeAgentTab.sessionId]}
               initialPrompt={sideChatPrompts[activeAgentTab.sessionId]}
               onInitialPromptConsumed={() => setSideChatPrompts((prev) => {
                 if (!(activeAgentTab.sessionId in prev)) return prev;

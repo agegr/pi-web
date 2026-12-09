@@ -190,6 +190,8 @@ export interface AgentEndInfo {
 export interface UseAgentSessionOptions {
   session: SessionInfo | null;
   sessionRunning?: boolean;
+  /** True when another pi process (CLI or external RPC host) holds this session's JSONL file. */
+  externalRunning?: boolean;
   newSessionCwd: string | null;
   newSessionDraftKey: string | null;
   /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`). */
@@ -328,7 +330,7 @@ type SessionLoad =
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
+    session, externalRunning = false, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput,
   } = opts;
@@ -523,11 +525,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return "close";
   };
   const readAfterReattachRef = useRef<(sid: string) => void>(() => {});
+  const externalRunningRef = useRef(externalRunning);
+  externalRunningRef.current = externalRunning;
   const {
     ensureEventsConnected, maintainEventsConnected, closeEvents,
     cancelEventStreamGrace, scheduleEventStreamClose, withSessionStartStream,
   } = useSessionEventStream({
-    selectedSessionId: session?.id,
+    selectedSessionId: externalRunning ? null : session?.id,
     idle: !agentRunning && !bashRunning && !isCompacting && openExtensionUiCount === 0,
     sessionIdRef,
     sessionPropIdRef,
@@ -765,13 +769,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (readSnapshot) setSessionViewSnapshot(readSnapshot);
       if (d.wrapperRebuilt) {
         closeEvents("rebuilt");
-        maintainEventsConnected(sid);
+        if (!externalRunningRef.current) maintainEventsConnected(sid);
       }
 
       messagesLoaded = true;
       if (afterRun && readSeq > deferredBashReadSeqRef.current) setPendingBash((pending) => (pending?.result ? null : pending));
       if (showLoading) setLoading(false);
-      if (!includeState) return { status: "loaded", agentState: null };
+      if (!includeState || externalRunningRef.current) return { status: "loaded", agentState: null };
 
       try {
         const runId = promptRunIdRef.current;

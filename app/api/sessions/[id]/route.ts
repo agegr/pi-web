@@ -10,6 +10,7 @@ import {
   buildSessionContext,
 } from "@/lib/session-reader";
 import { getLiveRpcSession, renameRpcSession, subagentDisplayStatus } from "@/lib/rpc-manager";
+import { isSessionHeldExternally } from "@/lib/external-running-sessions";
 import { projectTreeForResponse, toSummaryTree } from "@/lib/project-tree";
 import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { computeSessionStats } from "@/lib/session-stats";
@@ -183,6 +184,12 @@ export async function PATCH(
     const { name } = await req.json() as { name?: string };
     if (typeof name !== "string") {
       return NextResponse.json({ error: "name is required" }, { status: 400 });
+    }
+    if (!getLiveRpcSession(id)?.isRunning() && isSessionHeldExternally(id)) {
+      return NextResponse.json(
+        { error: "This session is currently open in an external pi process. Close it there before renaming it here." },
+        { status: 409 },
+      );
     }
     const filePath = await resolveSessionPath(id);
     const trimmed = name.trim();

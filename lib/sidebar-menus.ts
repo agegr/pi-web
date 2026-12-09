@@ -105,7 +105,11 @@ export function sessionMenuItems(
       shortcut: entry.shortcut,
       danger: entry.id === "delete",
       disabled: entry.disabledReason !== undefined,
-      disabledReason: entry.disabledReason === "running" ? t("sidebar.cannotArchiveRunning") : undefined,
+      disabledReason: entry.disabledReason === "running"
+        ? t("sidebar.cannotArchiveRunning")
+        : entry.disabledReason === "external"
+          ? t("sidebar.externalRunning")
+          : undefined,
       onSelect: ({ shiftKey }) => run(entry.id, shiftKey),
     };
   });

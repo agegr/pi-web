@@ -1056,16 +1056,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     holdStoredDraft,
   }), [attachedImages.length, clearInput, onBuiltinCommand]);
 
-  const handleSend = useCallback(() => sendDraft({
-    value,
-    attachedImages,
-    attachedReferencesRef,
-    onAudioUnlock,
-    isStreaming,
-    runBuiltinCommand,
-    clearInput,
-    onSend,
-  }), [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+  const handleSend = useCallback(() => {
+    if (externalRunning) return Promise.resolve();
+    return sendDraft({
+      value,
+      attachedImages,
+      attachedReferencesRef,
+      onAudioUnlock,
+      isStreaming,
+      runBuiltinCommand,
+      clearInput,
+      onSend,
+    });
+  }, [externalRunning, value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const slashQuery = !compact && value.startsWith("/") && !/\s/.test(value.slice(1))
     ? value.slice(1).toLowerCase()
@@ -1480,25 +1483,29 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [closeSlashMenu]);
 
   const sendToSideChat = useCallback(() => {
+    if (externalRunning) return;
     const text = value.trim();
     if (!text || attachedImages.length || !onSideChat) return;
     clearInput();
     onSideChat(withSessionReferences(text, attachedReferencesRef.current));
-  }, [value, attachedImages, onSideChat, clearInput]);
+  }, [externalRunning, value, attachedImages, onSideChat, clearInput]);
 
-  const sendQueued = useCallback((mode: "steer" | "followup") => queueDraft(mode, {
-    value,
-    attachedImages,
-    attachedReferencesRef,
-    onAudioUnlock,
-    runBuiltinCommand,
-    clearInput,
-    handleSend,
-    onBuiltinCommand,
-    onPromptWithStreamingBehavior,
-    onSteer,
-    onFollowUp,
-  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+  const sendQueued = useCallback((mode: "steer" | "followup") => {
+    if (externalRunning) return Promise.resolve();
+    return queueDraft(mode, {
+      value,
+      attachedImages,
+      attachedReferencesRef,
+      onAudioUnlock,
+      runBuiltinCommand,
+      clearInput,
+      handleSend,
+      onBuiltinCommand,
+      onPromptWithStreamingBehavior,
+      onSteer,
+      onFollowUp,
+    });
+  }, [externalRunning, value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1858,6 +1865,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       />}
       <div style={{ ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }), maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
         <ExternalSessionBanner active={externalRunning} onRefresh={onRefreshExternal} />
+        <fieldset
+          disabled={externalRunning}
+          style={{
+            ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }),
+            minWidth: 0,
+            margin: 0,
+            padding: 0,
+            border: 0,
+            opacity: externalRunning ? 0.55 : 1,
+          }}
+        >
         <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
@@ -2510,7 +2528,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           })()}
           <div
             className={stackedComposer ? undefined : "chat-composer-row"}
-            aria-disabled={externalRunning || undefined}
             style={{
               minWidth: 0,
               display: "flex",
@@ -2525,14 +2542,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               padding: compact ? 0 : isMobile ? "6px 6px 6px 12px" : "10px 10px 10px 14px",
               boxShadow: compact ? "none" : "0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -12px rgba(15,23,42,0.10)",
               transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
-              ...(externalRunning ? { opacity: 0.55, pointerEvents: "none" } : undefined),
             } as React.CSSProperties}
           >
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
             dir="auto"
-            disabled={externalRunning}
             aria-label={compact ? t("chat.askInSideChat") : undefined}
             value={value}
             onChange={(e) => {
@@ -3170,6 +3185,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           </div>
 
         </div>}
+        </fieldset>
       </div>
     </fieldset>
   );

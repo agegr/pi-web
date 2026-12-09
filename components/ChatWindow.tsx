@@ -403,7 +403,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
     loadContext, loadSession, activeLeafId,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
+    session, sessionRunning, externalRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, chatInputRef, onSessionStatsPanelOpen, onOpenSettings, t,
     ...toolbarReports,
     onPromptSent: anchorSentPrompt,
@@ -984,17 +984,28 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  // Keep an open externally-held session in sync when its JSONL grows on disk.
-  const lastExternalMtimeRef = useRef<number | undefined>(externalMtimeMs);
+  // Keep an open externally-held session in sync when ownership begins, ends,
+  // or its JSONL mtime advances on disk (tracked per session).
+  const lastExternalObsRef = useRef<{ sessionId: string; externalRunning: boolean; mtimeMs: number | undefined } | null>(null);
   useEffect(() => {
-    if (!session || !externalRunning || externalMtimeMs === undefined) {
-      lastExternalMtimeRef.current = externalMtimeMs;
+    if (!session) {
+      lastExternalObsRef.current = null;
       return;
     }
-    if (lastExternalMtimeRef.current !== undefined && lastExternalMtimeRef.current !== externalMtimeMs) {
+    const prev = lastExternalObsRef.current;
+    const sameSession = prev?.sessionId === session.id;
+    const ownershipStarted = sameSession && !prev.externalRunning && externalRunning;
+    const ownershipEnded = sameSession && prev.externalRunning && !externalRunning;
+    const mtimeChanged = sameSession
+      && prev.externalRunning
+      && externalRunning
+      && externalMtimeMs !== undefined
+      && prev.mtimeMs !== undefined
+      && prev.mtimeMs !== externalMtimeMs;
+    if (ownershipStarted || ownershipEnded || mtimeChanged) {
       void loadSession(session.id, false, false, { force: true });
     }
-    lastExternalMtimeRef.current = externalMtimeMs;
+    lastExternalObsRef.current = { sessionId: session.id, externalRunning, mtimeMs: externalMtimeMs };
   }, [session, externalRunning, externalMtimeMs, loadSession]);
 
   const handleRefreshExternal = useCallback(() => {

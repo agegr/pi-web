@@ -1394,12 +1394,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     sessions: allSessions,
     uiState,
     runningIds: runningSessionIds,
+    externalRunningIds: externalRunningSessionIds,
     awaitingIds: awaitingInputSessionIds,
     unreadIds: unreadSessionIds,
     selectedSessionId,
     currentProject,
     collapsed: archiveCollapsedSet,
-  }) : []), [archiveMounted, allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, archiveCollapsedSet]);
+  }) : []), [archiveMounted, allSessions, uiState, runningSessionIds, externalRunningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, archiveCollapsedSet]);
   // The archive's projects, top to bottom, folded or not.
   const archiveGroups = useMemo(
     () => archiveRows.flatMap((row) => (row.kind === "archive-group" ? [row] : [])),
@@ -1785,9 +1786,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   const startRename = useCallback((family: SessionFamily) => {
     if (family.root.transient) return;
+    if (familyIds(family).some((id) => externalRunningSessionIds.has(id))) return;
     setConfirmDeleteRootId(null);
     setRenamingRootId(family.root.id);
-  }, []);
+  }, [externalRunningSessionIds]);
 
   const commitRename = useCallback(async (family: SessionFamily, renameValue: string) => {
     const session = family.root;

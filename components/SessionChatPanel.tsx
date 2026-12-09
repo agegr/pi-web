@@ -11,6 +11,8 @@ type ChatProps = ComponentProps<typeof ChatWindow>;
 interface Props extends Pick<ChatProps, "modelsRefreshKey" | "onOpenFile" | "onOpenSubagent" | "onToolEnd" | "onFilesUploaded" | "initialPrompt" | "onInitialPromptConsumed" | "soundEnabled" | "onSoundToggle" | "playDoneSound" | "unlockAudio" | "holdAudio" | "quoteSelectionEnabled" | "onSessionForked" | "onSessionEnded" | "onOpenSettings"> {
   sessionId: string;
   running: boolean;
+  externalRunning?: boolean;
+  externalMtimeMs?: number;
 }
 
 const RETRY_MS = 1000;
@@ -21,7 +23,7 @@ const RETRY_MS = 1000;
  * page's global shortcuts stay with the main chat. Info is fetched here because
  * a tab opens by id, and again while a run just started has no session to read.
  */
-export function SessionChatPanel({ sessionId, running, ...chatProps }: Props) {
+export function SessionChatPanel({ sessionId, running, externalRunning = false, externalMtimeMs, ...chatProps }: Props) {
   const { t } = useI18n();
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [state, setState] = useState<"loading" | "missing" | "error">("loading");
@@ -54,7 +56,7 @@ export function SessionChatPanel({ sessionId, running, ...chatProps }: Props) {
   }, [sessionId, running]);
 
   if (info) {
-    return <ChatWindow {...chatProps} session={info} sessionRunning={running} newSessionCwd={null} newSessionDraftKey={null} chatInputRef={chatInputRef} panel />;
+    return <ChatWindow {...chatProps} session={info} sessionRunning={running} externalRunning={externalRunning} externalMtimeMs={externalMtimeMs} newSessionCwd={null} newSessionDraftKey={null} chatInputRef={chatInputRef} panel />;
   }
   return (
     <div role={state === "error" ? "alert" : undefined} style={{ padding: "24px 16px", color: "var(--text-dim)", fontSize: 12, textAlign: "center" }}>
