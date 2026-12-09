@@ -35,6 +35,11 @@ const HIDDEN_SUFFIXES = [".pyc"];
 // Never worth listing, whatever a repository says about them.
 const ALWAYS_HIDDEN_NAMES = new Set([".git", ".DS_Store"]);
 
+/** `.git` and Finder's `.DS_Store`: never listed, in any listing. */
+export function isAlwaysHiddenEntry(name: string): boolean {
+  return ALWAYS_HIDDEN_NAMES.has(name);
+}
+
 // The listing waits on git, so a slow one degrades to the name list rather
 // than stalling the tree.
 const GIT_TIMEOUT_MS = 5_000;
@@ -161,10 +166,10 @@ export async function getFileTreeHiddenReasons(
   directory: string,
   names: readonly string[],
 ): Promise<(name: string) => FileTreeHiddenReason | null> {
-  const candidates = names.filter((name) => !ALWAYS_HIDDEN_NAMES.has(name));
+  const candidates = names.filter((name) => !isAlwaysHiddenEntry(name));
   const ignored = candidates.length > 0 ? await readGitIgnoredNames(directory, candidates) : null;
   return (name) => {
-    if (ALWAYS_HIDDEN_NAMES.has(name)) return "always";
+    if (isAlwaysHiddenEntry(name)) return "always";
     if (!ignored) return isHiddenOutsideGit(name) ? "excluded" : null;
     return ignored.has(name) ? "ignored" : null;
   };
