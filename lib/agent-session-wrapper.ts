@@ -433,6 +433,14 @@ export class AgentSessionWrapper {
     this.ui = new ExtensionUiHost({
       sessionId: () => this.sessionId,
       cwd: () => this.cwd,
+      availableProviderCount: () => {
+        // pi's TUI counts the scoped models' providers, or every available one without a scope.
+        const scoped = this.inner.scopedModels ?? [];
+        const models = scoped.length > 0
+          ? scoped.map((entry) => entry.model)
+          : this.inner.modelRuntime.getAvailableSnapshot?.() ?? [];
+        return new Set(models.map((model) => model.provider)).size;
+      },
       emit: (event) => this.emitPiWeb(event),
       isAlive: () => this._alive,
       getAllTools: () => this.inner.getAllTools(),
@@ -701,6 +709,7 @@ export class AgentSessionWrapper {
     this.unsubscribe = this.inner.subscribe((event) => {
       this.lastEventType = typeof event.type === "string" ? event.type : null;
       this.lastEventAt = Date.now();
+      this.ui.scheduleExtensionFrameRender();
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
@@ -2010,6 +2019,8 @@ export class AgentSessionWrapper {
       thinkingLevel: this.inner.agent.state?.thinkingLevel ?? "off",
       extensionStatuses: this.ui.getExtensionStatuses(),
       extensionWidgets: this.ui.getExtensionWidgets(),
+      extensionFooter: this.ui.getExtensionFooter(),
+      extensionHeader: this.ui.getExtensionHeader(),
     };
   }
 
@@ -2151,6 +2162,7 @@ export class AgentSessionWrapper {
     await this.waitForExtensionsBound();
     this.ui.extensionStatuses.clear();
     this.ui.resetExtensionWidgetsForReload();
+    this.ui.resetExtensionFrames();
     this.syncProjectTrust();
     await this.inner.reload();
     this.reportReloadIssues();
@@ -2255,6 +2267,7 @@ export class AgentSessionWrapper {
     this.completedToolEvents.clear();
     this.pendingParallelToolCalls.clear();
     this.ui.clearExtensionWidgets(false);
+    this.ui.disposeExtensionFrames();
 
     const finishDispose = () => {
       try {
@@ -2409,6 +2422,7 @@ export class AgentSessionWrapper {
         }
         this.ui.extensionStatuses.clear();
         this.ui.resetExtensionWidgetsForReload();
+        this.ui.resetExtensionFrames();
         this.syncProjectTrust();
         await this.inner.reload({
           beforeSessionStart: () => {

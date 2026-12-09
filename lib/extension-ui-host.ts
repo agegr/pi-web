@@ -12,6 +12,7 @@ import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
+import { createGitBranchSource, ExtensionFrameSlot, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
 import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
 import {
   rememberWebCards,
@@ -109,7 +110,12 @@ export interface ExtensionUiHostOptions {
   webPlugins?: WebPluginHost;
   /** Remember this session's cards for its folder (a normal session's, not a subagent's). */
   rememberWebCards: boolean;
+  /** How many providers the session can pick a model from, as a footer's `footerData` reports it. */
+  availableProviderCount?(): number;
 }
+
+/** A footer or header is drawn again this long after the session last moved, at most once. */
+const EXTENSION_FRAME_RENDER_DELAY_MS = 100;
 
 export class ExtensionUiHost {
   readonly pendingUiResponses = new Map<string, PendingUiResponse>();
@@ -125,6 +131,14 @@ export class ExtensionUiHost {
   private activeExtensionWidgets = new Map<string, ActiveExtensionWidget>();
   private extensionWidgetGenerations = new Map<string, number>();
   private extensionWidgetsResetting = false;
+  private readonly footerSlot = this.createFrameSlot("footer");
+  private readonly headerSlot = this.createFrameSlot("header");
+  private frameRenderTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The branch a footer reads; started with the first footer, gone with the session. */
+  private gitBranchSource: GitBranchSource | null = null;
+  private gitBranchSourceStarted = false;
+  private framesDisposed = false;
+  private readonly branchChangeCallbacks = new Set<() => void>();
 
   constructor(private readonly options: ExtensionUiHostOptions) {
     options.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
@@ -148,6 +162,110 @@ export class ExtensionUiHost {
 
   getExtensionWidgets(): ExtensionWidgetItem[] {
     return Array.from(this.extensionWidgets.values());
+  }
+
+  getExtensionFooter(): string[] | null {
+    return this.footerSlot.getLines();
+  }
+
+  getExtensionHeader(): string[] | null {
+    return this.headerSlot.getLines();
+  }
+
+  private createFrameSlot(frame: "footer" | "header"): ExtensionFrameSlot {
+    const method = frame === "footer" ? "setFooter" : "setHeader";
+    return new ExtensionFrameSlot({
+      onLines: (lines) => this.options.emit({ type: frame === "footer" ? "extension_footer" : "extension_header", lines }),
+      onError: (error) => this.options.emit({
+        type: "extension_error",
+        extensionPath: `extension-ui:${method}`,
+        event: method,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+      requestRender: () => this.scheduleExtensionFrameRender(),
+    });
+  }
+
+  private setExtensionFrame(slot: ExtensionFrameSlot, factory: unknown, build: (factory: (...args: unknown[]) => unknown) => ExtensionFrameFactory): void {
+    if (!this.options.isAlive() || this.framesDisposed) return;
+    slot.set(typeof factory === "function" ? build(factory as (...args: unknown[]) => unknown) : undefined);
+  }
+
+  /**
+   * What pi's TUI hands a footer besides `tui` and `theme`. The statuses are the live map: a
+   * custom footer is where they show, since it replaces the footer that printed them.
+   */
+  private footerData() {
+    this.startGitBranchSource();
+    return {
+      getGitBranch: (): string | null => this.gitBranchSource?.getGitBranch() ?? null,
+      getExtensionStatuses: (): ReadonlyMap<string, string> => this.extensionStatuses,
+      getAvailableProviderCount: (): number => this.options.availableProviderCount?.() ?? 0,
+      onBranchChange: (callback: () => void): (() => void) => {
+        this.branchChangeCallbacks.add(callback);
+        return () => { this.branchChangeCallbacks.delete(callback); };
+      },
+    };
+  }
+
+  private startGitBranchSource(): void {
+    if (this.gitBranchSourceStarted) return;
+    this.gitBranchSourceStarted = true;
+    void createGitBranchSource(this.options.cwd()).then((source) => {
+      if (!source) return;
+      if (this.framesDisposed) {
+        source.dispose();
+        return;
+      }
+      this.gitBranchSource = source;
+      source.onBranchChange(() => {
+        for (const callback of Array.from(this.branchChangeCallbacks)) {
+          try {
+            callback();
+          } catch {
+            // One footer's listener must not keep the others from hearing of the branch.
+          }
+        }
+        this.scheduleExtensionFrameRender();
+      });
+      // The footer drawn before the branch was known shows it now.
+      this.scheduleExtensionFrameRender();
+    });
+  }
+
+  /**
+   * pi's TUI draws its whole screen, a custom footer and header included, whenever anything
+   * changes; they read the session as they draw (tokens, the model, statuses). Here they are
+   * drawn again shortly after each session event, and the page hears only of changed lines.
+   */
+  scheduleExtensionFrameRender(): void {
+    if (this.frameRenderTimer || this.framesDisposed) return;
+    if (!this.footerSlot.active && !this.headerSlot.active) return;
+    this.frameRenderTimer = setTimeout(() => {
+      this.frameRenderTimer = null;
+      if (!this.options.isAlive() || this.framesDisposed) return;
+      this.footerSlot.render();
+      this.headerSlot.render();
+    }, EXTENSION_FRAME_RENDER_DELAY_MS);
+  }
+
+  /** A reload: the extensions start over and set their footer and header again, as in pi's TUI. */
+  resetExtensionFrames(): void {
+    this.footerSlot.set(undefined);
+    this.headerSlot.set(undefined);
+    this.branchChangeCallbacks.clear();
+  }
+
+  /** The session is closing: nothing is drawn again and no page is told. */
+  disposeExtensionFrames(): void {
+    this.framesDisposed = true;
+    if (this.frameRenderTimer) clearTimeout(this.frameRenderTimer);
+    this.frameRenderTimer = null;
+    this.footerSlot.dispose();
+    this.headerSlot.dispose();
+    this.branchChangeCallbacks.clear();
+    this.gitBranchSource?.dispose();
+    this.gitBranchSource = null;
   }
 
   private nextExtensionWidgetGeneration(key: string): number {
@@ -743,6 +861,7 @@ export class ExtensionUiHost {
           statusKey: key,
           statusText: text,
         });
+        this.scheduleExtensionFrameRender();
       },
       setWorkingMessage: () => {},
       setWorkingVisible: () => {},
@@ -781,8 +900,16 @@ export class ExtensionUiHost {
           widgetPlacement: options?.placement,
         });
       },
-      setFooter: () => {},
-      setHeader: () => {},
+      setFooter: (factory) => this.setExtensionFrame(
+        this.footerSlot,
+        factory,
+        (footer) => (tui, theme) => footer(tui, theme, this.footerData()),
+      ),
+      setHeader: (factory) => this.setExtensionFrame(
+        this.headerSlot,
+        factory,
+        (header) => (tui, theme) => header(tui, theme),
+      ),
       setTitle: (title) => {
         this.options.emit({
           type: "extension_ui_request",
