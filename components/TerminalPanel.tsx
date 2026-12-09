@@ -13,6 +13,7 @@ import { pageId, trackEventSource } from "@/lib/page-debug";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import type { TerminalEvent } from "@/lib/terminal-manager";
 import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
+import { attachTouchPaste, canReadClipboard, keepPasteOutOfTextarea } from "@/lib/terminal-touch-paste";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import type { TerminalTab } from "./terminal-tab-state";
 
@@ -61,6 +62,13 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     terminal.input(sequence, true);
   };
 
+  // The extra keys' Paste key. iOS shows its own Paste button first; dismissing it rejects.
+  const pasteFromClipboard = () => {
+    void navigator.clipboard.readText().then((text) => {
+      if (text) terminalRef.current?.paste(text);
+    }, () => {});
+  };
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -104,6 +112,11 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(container);
+    const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+    const detachTouchPaste = terminal.element && screen && terminal.textarea && window.matchMedia("(any-pointer: coarse)").matches
+      ? attachTouchPaste(terminal.element, screen, terminal.textarea)
+      : () => {};
+    const detachPasteGuard = terminal.textarea ? keepPasteOutOfTextarea(terminal.textarea) : () => {};
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
       const key = event.key.toLowerCase();
@@ -234,6 +247,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       window.removeEventListener("pageshow", pageShow);
       window.removeEventListener("offline", pageHide);
       window.removeEventListener("online", connect);
+      detachTouchPaste();
+      detachPasteGuard();
       terminal.dispose();
       terminalRef.current = null;
       refitRef.current = () => {};
@@ -320,7 +335,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
         {status === "exited" && <div className="terminal-panel-exit" role="status">{exitCode === null ? t("terminal.exited") : t("terminal.exitCode", { code: exitCode })}</div>}
       </div>
       <div className="terminal-xterm"><div ref={containerRef} className="terminal-xterm-host" /></div>
-      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} onPaste={canReadClipboard() ? pasteFromClipboard : undefined} />}
     </section>
   );
 }
