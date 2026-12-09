@@ -114,6 +114,10 @@ interface Props {
   missingCwd?: string | null;
   /** Fork the session into another folder: offered while `missingCwd` is shown and the session can be forked. */
   onForkMissingCwd?: () => void;
+  /** True when another pi process (e.g. CLI or an RPC host) currently holds this session's JSONL file. */
+  externalRunning?: boolean;
+  /** Force-reload the externally held session from disk. */
+  onRefreshExternal?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
   modelScopeWarnings?: string[];
   /** Every available model, once loaded for the selector's "all" scope. */
@@ -366,6 +370,34 @@ export function MissingCwdBanner({ cwd, onFork }: { cwd?: string | null; onFork?
   );
 }
 
+export function ExternalSessionBanner({ active, onRefresh }: { active?: boolean; onRefresh?: () => void }) {
+  const { t } = useI18n();
+  if (!active) return null;
+  return (
+    <ModelNoticeBanner tone="warning" title={t("chat.externalSessionTitle")} body={t("chat.externalSessionBody")}>
+      {onRefresh && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          style={{
+            display: "block",
+            marginTop: 6,
+            padding: "2px 8px",
+            border: "1px solid currentColor",
+            borderRadius: 5,
+            background: "transparent",
+            color: "inherit",
+            cursor: "pointer",
+            font: "inherit",
+          }}
+        >
+          {t("chat.externalSessionRefresh")}
+        </button>
+      )}
+    </ModelNoticeBanner>
+  );
+}
+
 export function ModelErrorBanner({ error }: { error?: string | null }) {
   const { t } = useI18n();
   if (!error) return null;
@@ -453,7 +485,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, externalRunning = false, onRefreshExternal, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1825,6 +1857,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         onChange={handleFilePick}
       />}
       <div style={{ ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }), maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+        <ExternalSessionBanner active={externalRunning} onRefresh={onRefreshExternal} />
         <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
@@ -2477,6 +2510,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           })()}
           <div
             className={stackedComposer ? undefined : "chat-composer-row"}
+            aria-disabled={externalRunning || undefined}
             style={{
               minWidth: 0,
               display: "flex",
@@ -2491,12 +2525,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               padding: compact ? 0 : isMobile ? "6px 6px 6px 12px" : "10px 10px 10px 14px",
               boxShadow: compact ? "none" : "0 1px 2px rgba(15,23,42,0.04), 0 8px 24px -12px rgba(15,23,42,0.10)",
               transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
+              ...(externalRunning ? { opacity: 0.55, pointerEvents: "none" } : undefined),
             } as React.CSSProperties}
           >
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
             dir="auto"
+            disabled={externalRunning}
             aria-label={compact ? t("chat.askInSideChat") : undefined}
             value={value}
             onChange={(e) => {

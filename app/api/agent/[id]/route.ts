@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { EXTERNAL_SESSION_BLOCKED_COMMANDS, isSessionHeldExternally } from "@/lib/external-running-sessions";
 import { resolveSessionPath } from "@/lib/session-reader";
 import { startRpcSession, getRpcSession, setRpcSessionTools } from "@/lib/rpc-manager";
 import { cwdMissingBody, missingCwdFromBody } from "@/lib/missing-cwd";
@@ -30,6 +31,17 @@ export async function POST(
 
     // Fast path: already-running session
     const existing = getRpcSession(id);
+    if (
+      commandType
+      && (EXTERNAL_SESSION_BLOCKED_COMMANDS.has(commandType) || commandType === "set_tools")
+      && !existing?.isRunning()
+      && isSessionHeldExternally(id)
+    ) {
+      throw refusal(
+        "This session is currently open in an external pi process. Close it there before sending changes here.",
+        409,
+      );
+    }
     if (body.type === "set_tools") {
       const filePath = existing?.sessionFile || await resolveSessionPath(id) || undefined;
       if (!existing?.isAlive() && !filePath) {

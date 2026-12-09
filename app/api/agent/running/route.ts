@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getExternalRunningSessions } from "@/lib/external-running-sessions";
 import { getSessionListVersion } from "@/lib/session-reader";
 import {
   getAwaitingInputRpcSessionIds,
@@ -18,10 +19,14 @@ export const dynamic = "force-dynamic";
 // serverNow: this server's clock, which stamps reads (`readAt`); a browser
 // dates its unread markers on it (lib/unread-markers.ts), never on its own.
 export async function GET() {
+  const runningSessionIds = getRunningRpcSessionIds();
+  const external = getExternalRunningSessions(runningSessionIds);
   return NextResponse.json(
     {
       sessionListVersion: getSessionListVersion(),
-      runningSessionIds: getRunningRpcSessionIds(),
+      runningSessionIds,
+      externalRunningSessionIds: external.ids,
+      externalRunningMtimes: external.mtimes,
       awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
       completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
       subagentsActiveSessionIds: getSessionIdsWithUnsettledSubagentRuns(),

@@ -644,6 +644,10 @@ const SessionRowView = memo(function SessionRowView({
     meta = <SpinnerIcon size={12} label={t("sidebar.agentRunning")} />;
     metaState = " is-running";
     metaTitle = t("sidebar.agentRunning");
+  } else if (status.externalRunning) {
+    meta = <span className="session-tree-external" role="img" aria-label={t("sidebar.externalRunning")} />;
+    metaState = " is-external-running";
+    metaTitle = t("sidebar.externalRunning");
   } else if (status.unread) {
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";

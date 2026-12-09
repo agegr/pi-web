@@ -210,6 +210,12 @@ export function AppShell() {
       return ids;
     });
   }, []);
+  const [externalRunningSessionIds, setExternalRunningSessionIds] = useState<Set<string>>(() => new Set());
+  const [externalRunningMtimes, setExternalRunningMtimes] = useState<Record<string, number>>(() => ({}));
+  const handleExternalRunningChange = useCallback((ids: Set<string>, mtimes: Record<string, number>) => {
+    setExternalRunningSessionIds(ids);
+    setExternalRunningMtimes(mtimes);
+  }, []);
   const agentsBadge = activeSessionFamily ? getAgentsBadge(activeSessionFamily.subagents, runningSessionIds) : null;
   const agentsButtonLabel = agentsBadge?.running
     ? translate("agentSwitcher.titleRunning", { count: agentsBadge.count })
@@ -1804,6 +1810,7 @@ export function AppShell() {
         onBackgroundTaskDone={handleBackgroundTaskDone}
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
+        onExternalRunningChange={handleExternalRunningChange}
         onSessionsChange={handleSessionsChange}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
@@ -2930,6 +2937,8 @@ export function AppShell() {
               initialScrollPosition={selectedSession ? sessionScrollPositionsRef.current.get(selectedSession.id) ?? null : null}
               onScrollPositionChange={handleSessionScrollPositionChange}
               sessionRunning={Boolean(selectedSession && runningSessionIds.has(selectedSession.id))}
+              externalRunning={Boolean(selectedSession && externalRunningSessionIds.has(selectedSession.id))}
+              externalMtimeMs={selectedSession ? externalRunningMtimes[selectedSession.id] : undefined}
               newSessionCwd={effectiveNewSessionCwd}
               newSessionDraftKey={newSessionDraftKey}
               newSessionContextBar={newSessionContextBar}

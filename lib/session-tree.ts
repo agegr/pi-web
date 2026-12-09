@@ -73,7 +73,7 @@ export const PINNED_MORE_KEY = "pinned";
  * (`customName`, from its group menu's Rename…), else its folder's name.
  */
 export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean }
-export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
+export interface SidebarFamilyStatus { running: boolean; externalRunning?: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
 /** Where a session row is: the pinned section, its project's group, the recent list, the archive view. */
 export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
 
@@ -97,6 +97,8 @@ export interface SessionTreeInput {
   sessions: readonly SessionInfo[];
   uiState: SessionUiState;
   runningIds: ReadonlySet<string>;
+  /** Members currently held by an external pi process (CLI or RPC host such as Orca). */
+  externalRunningIds?: ReadonlySet<string>;
   /** Members parked on an extension's blocking dialog, a subset of runningIds (/api/agent/running). */
   awaitingIds?: ReadonlySet<string>;
   unreadIds: ReadonlySet<string>;
@@ -148,7 +150,7 @@ export interface SessionTreeModel {
   projectKeysToRecord: string[];
 }
 
-type FamilyFlagsInput = Pick<SessionTreeInput, "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId">;
+type FamilyFlagsInput = Pick<SessionTreeInput, "uiState" | "runningIds" | "externalRunningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId">;
 
 function familyEntry(state: SessionUiState, rootId: string): SessionUiFamilyState | undefined {
   // Session ids such as "constructor" must not resolve to Object.prototype members.
@@ -278,8 +280,10 @@ export function forgetKeptOpenGroups(keptOpen: ReadonlySet<string>, keys: readon
 }
 
 function familyStatus(family: SessionFamily, input: FamilyFlagsInput): SidebarFamilyStatus {
+  const externalRunning = input.externalRunningIds ? anyMemberIn(family, input.externalRunningIds) : false;
   return {
     running: anyMemberIn(family, input.runningIds),
+    ...(externalRunning ? { externalRunning: true } : undefined),
     awaiting: input.awaitingIds ? anyMemberIn(family, input.awaitingIds) : false,
     unread: anyMemberIn(family, input.unreadIds),
     selected: isMember(family, input.selectedSessionId),
