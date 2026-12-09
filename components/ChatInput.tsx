@@ -37,7 +37,6 @@ import {
   type FileIndexEntry,
   type PathListingResponse,
 } from "@/lib/file-fuzzy";
-import { scrollIntoNearestContainer } from "@/lib/scroll-container";
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
@@ -1256,8 +1255,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!hashMenuOpen || extensionUiOpen) return;
-    const item = hashItemRefs.current[hashActiveIndex];
-    if (item) scrollIntoNearestContainer(item, "nearest");
+    hashItemRefs.current[hashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [hashActiveIndex, hashMenuOpen, extensionUiOpen]);
 
   useLayoutEffect(() => {
@@ -1303,16 +1301,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [argumentCompletionVisible, extensionUiOpen]);
 
   useEffect(() => {
-    if (argumentCompletionVisible) {
-      const item = argumentCompletionItemRefs.current[argumentCompletionIndex];
-      if (item) scrollIntoNearestContainer(item, "nearest");
-    }
+    if (argumentCompletionVisible) argumentCompletionItemRefs.current[argumentCompletionIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [argumentCompletionIndex, argumentCompletionVisible]);
 
   useEffect(() => {
     if (!atMenuOpen) return;
-    const item = atItemRefs.current[atActiveIndex];
-    if (item) scrollIntoNearestContainer(item, "nearest");
+    atItemRefs.current[atActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [atActiveIndex, atMenuOpen]);
 
   useEffect(() => {
@@ -1327,8 +1321,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!historyMenuOpen || extensionUiOpen) return;
-    const item = historyItemRefs.current[historyActiveIndex];
-    if (item) scrollIntoNearestContainer(item, "nearest");
+    historyItemRefs.current[historyActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [historyActiveIndex, historyMenuOpen, extensionUiOpen]);
 
   const invalidateArgumentCompletion = useCallback(() => {
@@ -1701,8 +1694,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     if (!slashMenuOpen || extensionUiOpen) return;
-    const item = slashItemRefs.current[slashActiveIndex];
-    if (item) scrollIntoNearestContainer(item, "nearest");
+    slashItemRefs.current[slashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [slashActiveIndex, slashMenuOpen, extensionUiOpen]);
 
   // extensionUiOpen too: the menu mounts again once an extension's dialog closes.

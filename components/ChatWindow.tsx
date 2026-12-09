@@ -20,7 +20,6 @@ import type { FileLinkTarget } from "@/lib/file-links";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
-import { scrollIntoNearestContainer } from "@/lib/scroll-container";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import {
   collapsesProcessDetails,
@@ -1998,7 +1997,7 @@ function ExtensionDialog({
                   : event.key === "End" ? buttons.length - 1
                   : (index + (event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
                 buttons[next].focus({ preventScroll: true });
-                scrollIntoNearestContainer(buttons[next], "nearest");
+                buttons[next].scrollIntoView({ block: "nearest" });
               }}
               style={{ display: "grid", gap: 8 }}
             >
