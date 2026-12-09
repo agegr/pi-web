@@ -1835,25 +1835,39 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
 
   return (
-    <fieldset
-      disabled={builtinCommandPending}
-      aria-busy={builtinCommandPending}
-      className={compact ? undefined : "chat-input-shell"}
-      style={{
-        // Never taller than the chat: a short window shrinks the queue first (#1428).
-        ...(compact ? { flexShrink: 0 } : { display: "flex", flexDirection: "column", minHeight: 0 }),
-        minWidth: 0,
-        margin: 0,
-        border: 0,
-        background: "transparent",
-        padding: compact ? 0 : "0 16px 8px",
-        // The transcript's right side: its 16px padding, the ChatMinimap's 36px
-        // on a desktop, and its scrollbar's gutter, measured by ChatWindow (#1991).
-        paddingRight: compact ? 0 : `calc(${isMobile ? 16 : 52}px + var(--chat-scrollbar, 0px))`,
-        opacity: builtinCommandPending ? 0.5 : 1,
-        transition: "opacity 0.15s",
-      }}
-    >
+    <>
+      {externalRunning && (
+        <div
+          style={{
+            flexShrink: 0,
+            padding: compact ? 0 : "0 16px",
+            paddingRight: compact ? 0 : `calc(${isMobile ? 16 : 52}px + var(--chat-scrollbar, 0px))`,
+          }}
+        >
+          <div style={{ maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+            <ExternalSessionBanner active={externalRunning} onRefresh={onRefreshExternal} />
+          </div>
+        </div>
+      )}
+      <fieldset
+        disabled={builtinCommandPending || externalRunning}
+        aria-busy={builtinCommandPending}
+        className={compact ? undefined : "chat-input-shell"}
+        style={{
+          // Never taller than the chat: a short window shrinks the queue first (#1428).
+          ...(compact ? { flexShrink: 0 } : { display: "flex", flexDirection: "column", minHeight: 0 }),
+          minWidth: 0,
+          margin: 0,
+          border: 0,
+          background: "transparent",
+          padding: compact ? 0 : "0 16px 8px",
+          // The transcript's right side: its 16px padding, the ChatMinimap's 36px
+          // on a desktop, and its scrollbar's gutter, measured by ChatWindow (#1991).
+          paddingRight: compact ? 0 : `calc(${isMobile ? 16 : 52}px + var(--chat-scrollbar, 0px))`,
+          opacity: builtinCommandPending || externalRunning ? 0.5 : 1,
+          transition: "opacity 0.15s",
+        }}
+      >
       {/* Hidden file input. No `capture`: phones still offer the photo library and camera. */}
       {!compact && <input
         ref={fileInputRef}
@@ -1864,18 +1878,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         onChange={handleFilePick}
       />}
       <div style={{ ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }), maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
-        <ExternalSessionBanner active={externalRunning} onRefresh={onRefreshExternal} />
-        <fieldset
-          disabled={externalRunning}
-          style={{
-            ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }),
-            minWidth: 0,
-            margin: 0,
-            padding: 0,
-            border: 0,
-            opacity: externalRunning ? 0.55 : 1,
-          }}
-        >
         <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
@@ -3185,8 +3187,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           </div>
 
         </div>}
-        </fieldset>
       </div>
-    </fieldset>
+      </fieldset>
+    </>
   );
 }));
