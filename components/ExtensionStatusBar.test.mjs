@@ -272,6 +272,15 @@ test("a footer that draws nothing takes no room but still owns the statuses", ()
   assert.doesNotMatch(html, /extension-footer|extension-status-line|has-footer/);
 });
 
+test("a footer or header drawn as coloured spaces is shown", () => {
+  const bar = "\u001b[42m          \u001b[0m";
+  assert.match(renderStatusBar({ statuses: [], footer: [bar] }), /<pre class="extension-footer">/);
+  assert.match(
+    renderToStaticMarkup(React.createElement(ExtensionHeader, { lines: [bar] })),
+    /<pre class="extension-header">/,
+  );
+});
+
 test("a custom header shows its lines, and nothing without any", () => {
   const render = (lines) => renderToStaticMarkup(React.createElement(ExtensionHeader, { lines }));
   assert.equal(render(null), "");

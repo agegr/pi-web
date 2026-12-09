@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { stripAnsi } from "@/lib/ansi";
+import { isBlankAnsiLine, stripAnsi } from "@/lib/ansi";
 import type { ExtensionStatusItem, ExtensionWidgetItem } from "@/lib/types";
 import { AnsiText } from "./AnsiText";
 import { ExtensionWidgets } from "./ExtensionWidgets";
@@ -73,7 +73,7 @@ export function buildExtensionStatusCells(
 
 /** The lines of an extension's `ctx.ui.setHeader()` component, at the top of the transcript. */
 export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines: string[] | null }) {
-  if (!lines || !lines.some((line) => stripAnsi(line).trim())) return null;
+  if (!lines || lines.every(isBlankAnsiLine)) return null;
   return (
     <pre className="extension-header">
       <AnsiText text={lines.join("\n")} />
@@ -98,7 +98,7 @@ export function ExtensionStatusBar({
 }) {
   const cells = buildExtensionStatusCells(statuses, { customFooter: footer !== null });
   // A footer that draws nothing takes no room, as in pi's TUI.
-  const footerText = footer && footer.some((line) => stripAnsi(line).trim()) ? footer.join("\n") : null;
+  const footerText = footer && !footer.every(isBlankAnsiLine) ? footer.join("\n") : null;
   if (cells.length === 0 && widgets.length === 0 && !footerText) return null;
 
   const hasCommands = cells.some((cell) => cell.kind === "command");

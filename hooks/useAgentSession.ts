@@ -2451,6 +2451,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (sessionHookMountedRef.current && sessionIdRef.current === activeSessionId) {
         setSystemPrompt(state.systemPrompt ?? "");
         syncLiveModel(state);
+        // A tool change that kept the wrapper kept its extensions' displays too, and no event
+        // will repeat them: the cleared ones come back from the state.
+        applyExtensionDisplays(state);
       }
     } catch (e) {
       console.error("Failed to set tools:", e);

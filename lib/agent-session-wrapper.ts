@@ -1382,6 +1382,9 @@ export class AgentSessionWrapper {
     }
     this.listeners.add(listener);
     for (const event of this.ui.pendingUiRequests.values()) listener(event);
+    // Only changed lines are sent, so a stream opened again would keep whatever footer and
+    // header it last heard of, one removed meanwhile included.
+    for (const event of this.ui.extensionFrameEvents()) listener(event);
     // A replayed start says how long the call has run (`elapsedMs`, this process's clock): the
     // page's live elapsed time on its card counts from the start it saw, which a reload missed.
     const now = performance.now();
@@ -1777,6 +1780,9 @@ export class AgentSessionWrapper {
     } finally {
       promptCounted();
       if (tracksMutation) this.activeMutatingCommands = Math.max(0, this.activeMutatingCommands - 1);
+      // A command can change what a footer reads with no session event to say so: pi tells only
+      // the extensions of a model picked while idle (`model_select`).
+      if (tracksMutation) this.ui.scheduleExtensionFrameRender();
       this.checkExtensionShutdown();
     }
   }

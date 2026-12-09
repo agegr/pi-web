@@ -60,6 +60,8 @@ export class ExtensionFrameSlot {
   set(factory: ExtensionFrameFactory | undefined): void {
     const generation = ++this.generation;
     this.dropComponent();
+    // The old component's dispose() set the frame again: that newer component stays.
+    if (this.generation !== generation) return;
     if (!factory) {
       this.publish(null);
       return;
@@ -125,9 +127,9 @@ export class ExtensionFrameSlot {
   }
 
   private fail(error: unknown): void {
-    this.generation++;
+    const generation = ++this.generation;
     this.dropComponent();
-    this.publish(null);
+    if (this.generation === generation) this.publish(null);
     this.options.onError(error);
   }
 
@@ -150,28 +152,52 @@ export interface GitBranchSource {
 // an upgrade moves it, a footer simply sees no branch. `lib/extension-frame.test.mjs` pins it.
 export const FOOTER_DATA_MODULE = "dist/core/footer-data-provider.js";
 
-let gitBranchSourceClass: Promise<(new (cwd: string) => GitBranchSource) | null> | undefined;
+type GitBranchSourceClass = new (cwd: string) => GitBranchSource;
 
-function loadGitBranchSourceClass(): Promise<(new (cwd: string) => GitBranchSource) | null> {
-  gitBranchSourceClass ??= (async () => {
+/** The SDK's class once its file is read: `null` when it cannot be, `undefined` before. */
+let gitBranchSourceClass: GitBranchSourceClass | null | undefined;
+let gitBranchSourceClassLoad: Promise<void> | undefined;
+
+/**
+ * Reads the SDK's class, once per process. `startRpcSession()` awaits this before it makes a
+ * wrapper (a subagent's wrapper is made by a session started that way): pi's TUI hands a
+ * footer's factory a `footerData` whose branch reads at once, and a factory may read it right
+ * there and only listen for changes after. Awaiting it where the extensions are bound would
+ * put a turn of the event loop before `session_start`, which a child's first prompt relies on.
+ */
+export function prepareGitBranchSource(): Promise<void> {
+  gitBranchSourceClassLoad ??= (async () => {
     try {
       const path = join(getPackageDir(), FOOTER_DATA_MODULE);
       // Loaded from the SDK's own file at runtime, never bundled.
       const loaded = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path).href) as {
-        FooterDataProvider?: new (cwd: string) => GitBranchSource;
+        FooterDataProvider?: GitBranchSourceClass;
       };
       if (typeof loaded.FooterDataProvider !== "function") throw new Error(`${path} has no FooterDataProvider`);
-      return loaded.FooterDataProvider;
+      gitBranchSourceClass = loaded.FooterDataProvider;
     } catch (error) {
+      gitBranchSourceClass = null;
       console.warn(`[pi-web] Extension footers get no git branch: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
     }
   })();
-  return gitBranchSourceClass;
+  return gitBranchSourceClassLoad;
 }
 
-/** A watcher of `cwd`'s git branch, or `null` when the SDK's class cannot be loaded. */
-export async function createGitBranchSource(cwd: string): Promise<GitBranchSource | null> {
-  const Source = await loadGitBranchSourceClass();
-  return Source ? new Source(cwd) : null;
+/** Whether `prepareGitBranchSource()` has finished, with or without a class. */
+export function gitBranchSourceReady(): boolean {
+  return gitBranchSourceClass !== undefined;
+}
+
+/**
+ * A watcher of `cwd`'s git branch; `null` when the SDK's class cannot be loaded, or is not
+ * loaded yet (`prepareGitBranchSource()`).
+ */
+export function createGitBranchSource(cwd: string): GitBranchSource | null {
+  if (!gitBranchSourceClass) return null;
+  try {
+    return new gitBranchSourceClass(cwd);
+  } catch (error) {
+    console.warn(`[pi-web] No git branch for extension footers in ${cwd}: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }

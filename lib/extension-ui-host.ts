@@ -12,7 +12,7 @@ import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
-import { createGitBranchSource, ExtensionFrameSlot, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
+import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
 import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
 import {
   rememberWebCards,
@@ -138,6 +138,9 @@ export class ExtensionUiHost {
   private gitBranchSource: GitBranchSource | null = null;
   private gitBranchSourceStarted = false;
   private framesDisposed = false;
+  private framesResetting = false;
+  /** The frames some page may have been told of: a stream opened again hears of these. */
+  private readonly framesAnnounced = new Set<"footer" | "header">();
   private readonly branchChangeCallbacks = new Set<() => void>();
 
   constructor(private readonly options: ExtensionUiHostOptions) {
@@ -175,7 +178,10 @@ export class ExtensionUiHost {
   private createFrameSlot(frame: "footer" | "header"): ExtensionFrameSlot {
     const method = frame === "footer" ? "setFooter" : "setHeader";
     return new ExtensionFrameSlot({
-      onLines: (lines) => this.options.emit({ type: frame === "footer" ? "extension_footer" : "extension_header", lines }),
+      onLines: (lines) => {
+        this.framesAnnounced.add(frame);
+        this.options.emit({ type: frame === "footer" ? "extension_footer" : "extension_header", lines });
+      },
       onError: (error) => this.options.emit({
         type: "extension_error",
         extensionPath: `extension-ui:${method}`,
@@ -187,7 +193,8 @@ export class ExtensionUiHost {
   }
 
   private setExtensionFrame(slot: ExtensionFrameSlot, factory: unknown, build: (factory: (...args: unknown[]) => unknown) => ExtensionFrameFactory): void {
-    if (!this.options.isAlive() || this.framesDisposed) return;
+    // A component torn down by a reload must not set another as it goes, as with widgets.
+    if (!this.options.isAlive() || this.framesDisposed || this.framesResetting) return;
     slot.set(typeof factory === "function" ? build(factory as (...args: unknown[]) => unknown) : undefined);
   }
 
@@ -208,29 +215,48 @@ export class ExtensionUiHost {
     };
   }
 
+  /** Started with the first footer, before its factory runs, so the branch reads at once. */
   private startGitBranchSource(): void {
     if (this.gitBranchSourceStarted) return;
     this.gitBranchSourceStarted = true;
-    void createGitBranchSource(this.options.cwd()).then((source) => {
-      if (!source) return;
-      if (this.framesDisposed) {
-        source.dispose();
-        return;
-      }
+    const attach = () => {
+      const source = this.framesDisposed ? null : createGitBranchSource(this.options.cwd());
+      if (!source) return false;
       this.gitBranchSource = source;
-      source.onBranchChange(() => {
-        for (const callback of Array.from(this.branchChangeCallbacks)) {
-          try {
-            callback();
-          } catch {
-            // One footer's listener must not keep the others from hearing of the branch.
-          }
-        }
-        this.scheduleExtensionFrameRender();
-      });
-      // The footer drawn before the branch was known shows it now.
-      this.scheduleExtensionFrameRender();
+      source.onBranchChange(() => this.gitBranchChanged());
+      return true;
+    };
+    if (gitBranchSourceReady()) {
+      attach();
+      return;
+    }
+    // Only a wrapper made outside `startRpcSession()` gets here: its first footer is drawn
+    // without a branch, and hears of it like a change once the SDK's class is read.
+    void prepareGitBranchSource().then(() => {
+      if (attach()) this.gitBranchChanged();
     });
+  }
+
+  private gitBranchChanged(): void {
+    for (const callback of Array.from(this.branchChangeCallbacks)) {
+      try {
+        callback();
+      } catch {
+        // One footer's listener must not keep the others from hearing of the branch.
+      }
+    }
+    this.scheduleExtensionFrameRender();
+  }
+
+  /**
+   * The footer and header as a page that just opened its stream must show them, one removed
+   * while it was away included. A session that never had one says nothing.
+   */
+  extensionFrameEvents(): PiWebAgentEvent[] {
+    const events: PiWebAgentEvent[] = [];
+    if (this.framesAnnounced.has("footer")) events.push({ type: "extension_footer", lines: this.footerSlot.getLines() });
+    if (this.framesAnnounced.has("header")) events.push({ type: "extension_header", lines: this.headerSlot.getLines() });
+    return events;
   }
 
   /**
@@ -251,9 +277,14 @@ export class ExtensionUiHost {
 
   /** A reload: the extensions start over and set their footer and header again, as in pi's TUI. */
   resetExtensionFrames(): void {
-    this.footerSlot.set(undefined);
-    this.headerSlot.set(undefined);
-    this.branchChangeCallbacks.clear();
+    this.framesResetting = true;
+    try {
+      this.footerSlot.set(undefined);
+      this.headerSlot.set(undefined);
+      this.branchChangeCallbacks.clear();
+    } finally {
+      this.framesResetting = false;
+    }
   }
 
   /** The session is closing: nothing is drawn again and no page is told. */
