@@ -53,11 +53,12 @@ const SETTLE_DELAYS_MS = [48, 120, 240, 420, 720];
 /**
  * Keep the app height aligned with the visual viewport while a mobile keyboard
  * is open. iOS standalone PWAs can leave 100dvh at the layout viewport height,
- * which puts the composer behind the keyboard. The document keeps its native
- * scroll position: a browser may pan a zoomed page, and this hook only sizes
- * the shell around the keyboard. A stale keyboard shift cannot survive the
- * restored height: the shell is exactly the document height, so there is no
- * range left to keep it scrolled.
+ * which puts the composer behind the keyboard, and may scroll the page itself.
+ *
+ * The root keeps the document's scroll lock at 100%, so a page left shifted
+ * there is put back as before. Only a zoomed-in page is left alone: it pans its
+ * visual viewport, which a root lock can hold back (Safari), so the lock is
+ * released for exactly that state (`html[data-zoomed]`).
  */
 export function useViewportHeight(): void {
   useEffect(() => {
@@ -87,12 +88,21 @@ export function useViewportHeight(): void {
         delete root.dataset.keyboardOpen;
       }
 
-      // A zoomed page may pan by chaining a pane's scroll into the document.
-      // At 100% the panes keep their overscroll, so a boundary cannot move
-      // the app shell or start the browser's pull-to-refresh.
-      const isZoomed = viewport.scale > 0 && Math.abs(viewport.scale - 1) >= 0.01;
-      if (isZoomed) root.dataset.zoomed = "true";
+      // Only a zoomed-in page may pan at the document level, and the root lock
+      // it needs released exists for that state alone. A zoomed-out page has no
+      // pan, so it keeps the lock too.
+      const isUnscaled = Math.abs(viewport.scale - 1) < 0.01;
+      const isZoomedIn = !isUnscaled && viewport.scale > 1;
+      if (isZoomedIn) root.dataset.zoomed = "true";
       else delete root.dataset.zoomed;
+
+      // Unzoomed pages keep the behavior they had before pinch-zoom support:
+      // WebKit can leave a shift after the keyboard animation that the clamped
+      // layout does not take back by itself.
+      const pageWasShifted = window.scrollX !== 0 || window.scrollY !== 0;
+      if (pageWasShifted && isUnscaled) {
+        window.scrollTo(0, 0);
+      }
     };
 
     // WebKit can dispatch the resize event before visualViewport.height has

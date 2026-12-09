@@ -2663,7 +2663,6 @@ export function AppShell() {
               width: topPanelPos.width,
               maxHeight: `calc(100dvh - ${topPanelPos.top}px)`,
               overflowY: "auto",
-              overscrollBehavior: "contain",
               zIndex: 500,
             }}>
               {activeTopPanel === "agents" && activeSessionFamily && selectedSession && (

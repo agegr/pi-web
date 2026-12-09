@@ -21,7 +21,7 @@ function emitter(extra = {}) {
   };
 }
 
-test("the keyboard changes the shell height, never the page's scroll position", () => {
+test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
   const originals = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle };
   class Element { constructor(tagName) { this.tagName = tagName; this.isContentEditable = false; } }
   globalThis.HTMLElement = Element;
@@ -57,43 +57,51 @@ test("the keyboard changes the shell height, never the page's scroll position", 
   try {
     flush(frames);
     flush(timers);
-    assert.equal(window.scrollY, 150, "mount and settle reads must not reset normal scrolling");
-    assert.deepEqual(scrolls, []);
+    assert.equal(window.scrollY, 0, "a shifted unzoomed page is put back, as before this change");
+    assert.deepEqual(scrolls, [[0, 0]]);
+    assert.equal(root.dataset.zoomed, undefined, "100% keeps the root scroll lock");
 
     viewport.height = 510;
     viewport.emit("resize");
     flush(frames);
     assert.equal(properties.get("--app-viewport-height"), "510px");
     assert.equal(root.dataset.keyboardOpen, "true");
-    assert.deepEqual(scrolls, [], "opening the keyboard must not reset the page");
+    assert.equal(root.dataset.zoomed, undefined, "an open keyboard is not a zoom");
+    assert.deepEqual(scrolls, [[0, 0]], "sizing the shell does not move the page");
 
-    viewport.height = 844;
+    // WebKit can leave the page shifted after the keyboard animation; the
+    // settle chain's re-read puts an unzoomed shift back.
+    window.scrollY = 120;
+    flush(timers);
+    assert.equal(window.scrollY, 0, "the settle re-reads put an unzoomed shift back");
+    const resetsAtFullSize = scrolls.length;
+
+    viewport.scale = 2;
+    viewport.height = 300;
     window.scrollY = 120;
     viewport.emit("resize");
     flush(frames);
     flush(timers);
-    assert.equal(window.scrollY, 120, "closing the keyboard must not reset later scrolling");
-    assert.equal(properties.has("--app-viewport-height"), false);
-    assert.equal(root.dataset.keyboardOpen, undefined);
-    assert.deepEqual(scrolls, []);
-
-    viewport.scale = 2;
-    viewport.height = 300;
-    viewport.emit("resize");
-    flush(frames);
-    flush(timers);
+    assert.equal(root.dataset.zoomed, "true", "a zoomed page releases the root lock");
     assert.equal(root.dataset.keyboardOpen, "true", "keyboard can remain open while zoomed");
-    assert.equal(root.dataset.zoomed, "true", "a zoomed pane may chain into the document");
-    assert.equal(window.scrollY, 120, "pinch zoom must not be reset");
-    assert.deepEqual(scrolls, [], "a zoomed page is the browser's to pan");
+    assert.equal(window.scrollY, 120, "a zoomed page is the browser's to pan");
+    assert.equal(scrolls.length, resetsAtFullSize, "a zoomed page is never reset");
 
     viewport.scale = 1;
     viewport.height = 844;
     viewport.emit("resize");
     flush(frames);
-    assert.equal(root.dataset.zoomed, undefined, "100% keeps the panes' overscroll");
+    assert.equal(root.dataset.zoomed, undefined, "100% takes the root lock back");
+    assert.equal(window.scrollY, 0, "and puts the page back");
+    assert.equal(scrolls.length, resetsAtFullSize + 1);
+
+    viewport.scale = 2;
+    viewport.emit("resize");
+    flush(frames);
+    assert.equal(root.dataset.zoomed, "true");
   } finally {
     hook.unmount();
+    assert.equal(root.dataset.zoomed, undefined, "unmount leaves no release behind");
     for (const [key, value] of Object.entries(originals)) {
       if (value === undefined) delete globalThis[key];
       else globalThis[key] = value;

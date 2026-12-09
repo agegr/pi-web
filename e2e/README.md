@@ -63,18 +63,21 @@ Coverage:
   (visual viewport shrink, pan, a late height with no event) keeps the same
   filter focused and the list in the visible viewport, sideways pan included.
   Native phone keyboards and iOS auto-zoom still need real-device verification.
-- The document stays pannable for a pinch-zoomed page (`viewport-scroll.mjs`,
-  desktop and phone widths): no root overflow, `overscroll-behavior: contain`,
-  no document overflow at 100%, and a test-only overflow fixture keeps its
-  scroll position through viewport updates, editor focus and a simulated
-  keyboard. At 100% the transcript and sidebar contain their own overscroll;
-  while `html[data-zoomed]`, their edges may chain into the document. A real
-  page scale (`Emulation.setPageScaleFactor`) plus synthesized touch drags then
-  moves the visual viewport both ways, with the same drag scrolling the
-  fixture's document first as its control, so "the pan is blocked" cannot pass
-  as a dead gesture. Chromium pans a zoomed page even with a root overflow
-  lock, so this check holds the current shape; the Safari/iOS pan it protects
-  still needs a real device.
+- The root scroll lock holds at 100% and is released only for a zoomed-in page
+  (`viewport-scroll.mjs`, desktop and phone widths). At 100%: `overflow:
+  hidden`, `overscroll-behavior: none`, no document overflow, and a test-only
+  overflow fixture still leaves the document unscrollable by gesture, while a
+  programmatic shift on it is put back through a settled viewport update,
+  editor focus and a simulated keyboard. A real page scale
+  (`Emulation.setPageScaleFactor`) then adds `html[data-zoomed]` and returns
+  the root to `overflow: visible` / `overscroll-behavior: auto`: the fixture
+  becomes scrollable and keeps its position through a settled viewport update,
+  and synthesized touch drags pan the visual viewport both ways. A scratch
+  scroller moved by the same drag at 100% is the control, so "the pan is
+  blocked" cannot pass as a dead gesture. Back at 100% the lock returns and the
+  drag no longer moves the document. Chromium pans a zoomed page even with a
+  root overflow lock, so this check holds the release shape; the Safari/iOS pan
+  it protects still needs a real device.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts
@@ -116,9 +119,11 @@ pan axes, then open the model picker and its keyboard. Check the filter's
 rectangle against the visible viewport. Do not require `data-keyboard-open`:
 Android may shrink the layout viewport too, so `100dvh` already follows it.
 Also check native pinch-pan inside image and Mermaid previews, body overflow
-restoration after closing, and return to 100%. The Android root-lock A/B still
-panned with `overflow: hidden`; it did not revert the full historical layout.
-This device check does not replace iOS Safari or macOS trackpad verification.
+restoration after closing, and that returning to 100% takes the root lock back.
+Android's Chromium panned a zoomed page with `overflow: hidden` as well; the
+release for the zoomed state is a Safari precaution, so this device check does
+not prove it necessary. Neither does it replace iOS Safari or macOS trackpad
+verification.
 
 Model prompts, live model streaming, and agent execution are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under
