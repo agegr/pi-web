@@ -28,6 +28,9 @@ RUN apt-get update \
     && mkdir -p /home/node/.pi/agent /home/node/.agents/skills /home/node/pi-cwd \
     && chown -R node:node /home/node/.pi /home/node/.agents /home/node/pi-cwd
 
+# pi-web's web terminal opens $SHELL
+ENV SHELL=/bin/bash
+
 WORKDIR /app
 COPY --from=build --chown=node:node /app/bin ./bin
 COPY --from=build --chown=node:node /app/.next ./.next
