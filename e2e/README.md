@@ -63,21 +63,6 @@ Coverage:
   (visual viewport shrink, pan, a late height with no event) keeps the same
   filter focused and the list in the visible viewport, sideways pan included.
   Native phone keyboards and iOS auto-zoom still need real-device verification.
-- The root scroll lock holds at 100% and is released only for a zoomed-in page
-  (`viewport-scroll.mjs`, desktop and phone widths). At 100%: `overflow:
-  hidden`, `overscroll-behavior: none`, no document overflow, and a test-only
-  overflow fixture still leaves the document unscrollable by gesture, while a
-  programmatic shift on it is put back through a settled viewport update,
-  editor focus and a simulated keyboard. A real page scale
-  (`Emulation.setPageScaleFactor`) then adds `html[data-zoomed]` and returns
-  the root to `overflow: visible` / `overscroll-behavior: auto`: the fixture
-  becomes scrollable and keeps its position through a settled viewport update,
-  and synthesized touch drags pan the visual viewport both ways. A scratch
-  scroller moved by the same drag at 100% is the control, so "the pan is
-  blocked" cannot pass as a dead gesture. Back at 100% the lock returns and the
-  drag no longer moves the document. Chromium pans a zoomed page even with a
-  root overflow lock, so this check holds the release shape; the Safari/iOS pan
-  it protects still needs a real device.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts
@@ -108,24 +93,6 @@ Coverage:
   chosen folder gets the fresh composer. Another project's "+" and New in a
   folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
-
-## Native Android checks
-
-The Chromium suite above does not perform a native pinch. A separate Android
-16 / Chrome 133 emulator check uses Android `MotionEvent`s with two pointer
-IDs for the pinch, `adb shell input swipe` for each pan axis, and the real
-system keyboard. CDP reads the resulting viewport, supplies a synthetic
-model catalog and sets up UI states; it does not set the page scale. At 100%, check that a transcript swipe changes only
-its own `scrollTop`. After the pinch, check `visualViewport.scale` and both
-pan axes, then open the model picker and its keyboard. Check the filter's
-rectangle against the visible viewport. Do not require `data-keyboard-open`:
-Android may shrink the layout viewport too, so `100dvh` already follows it.
-Also check native pinch-pan inside image and Mermaid previews, body overflow
-restoration after closing, and that returning to 100% takes the root lock back.
-Android's Chromium panned a zoomed page with `overflow: hidden` as well; the
-release for the zoomed state is a Safari precaution, so this device check does
-not prove it necessary. Neither does it replace iOS Safari or macOS trackpad
-verification.
 
 Model prompts, live model streaming, and agent execution are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under
