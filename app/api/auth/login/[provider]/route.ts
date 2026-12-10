@@ -175,6 +175,14 @@ export async function GET(
                 intervalSeconds: event.intervalSeconds ?? null,
                 expiresInSeconds: event.expiresInSeconds ?? null,
               });
+            } else if (event.type === "info") {
+              // A provider's own notice, which may have to stay readable during
+              // the next step (the Google AI Ultra plan's terms), unlike progress.
+              send(controller, {
+                type: "info",
+                message: event.message,
+                links: (event.links ?? []).map((link) => ({ url: link.url, label: link.label ?? null })),
+              });
             } else {
               send(controller, { type: "progress", message: event.message });
             }

@@ -202,7 +202,7 @@ test("Code mode reports the global preference and a self-test nobody has run yet
     builtinDisabled: false,
     preference: "automatic",
     mode: { settingsPath, value: "on" },
-    inlineBudget: { settingsPath, default: 3000, max: 1_000_000 },
+    inlineBudget: { settingsPath, default: 0, max: 1_000_000 },
   });
 
   await writeFile(settingsPath, JSON.stringify({ defaultTools: ["+codemode"] }));
@@ -234,7 +234,7 @@ test("the inline budget is reported as sessions read it, with a trusted project'
     assert.equal(status, 200);
     return body.codemode.inlineBudget;
   };
-  const limits = { settingsPath, default: 3000, max: 1_000_000 };
+  const limits = { settingsPath, default: 0, max: 1_000_000 };
 
   // A malformed defaultTools leaves the budget readable.
   await writeFile(settingsPath, JSON.stringify({ defaultTools: "codemode", codemode: { mode: "on", inlineBudget: 1200 } }));
