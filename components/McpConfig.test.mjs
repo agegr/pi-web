@@ -600,10 +600,10 @@ test("the Code mode pane's budget field saves a whole number, or empty for pi's 
   assert.match(input(unset), /inputMode="numeric"/);
   // Nothing typed yet: nothing to save.
   assert.match(save(unset), /disabled=""/);
-  assert.match(text(unset), /Turns on when an MCP server that uses code mode connects\. Tool list budget tokens Save Tokens the code mode description may spend listing tools; scripts find the rest with searchTools\(\)\. Leave empty for pi's default, 3000\. Sandbox/);
+  assert.match(text(unset), /Turns on when an MCP server that uses code mode connects\. Tool list budget tokens Save Tokens the code mode section of the system prompt may spend on tool declarations; scripts look up the rest with api\(\)\. Leave empty for pi's default, 3000\. Sandbox/);
   // The hint describes the field.
   const hintId = input(unset).match(/aria-describedby="([^"]+)"/)[1];
-  assert.match(decode(unset), new RegExp(`<span id="${hintId}" class="mcp-config-line">Tokens the code mode description`));
+  assert.match(decode(unset), new RegExp(`<span id="${hintId}" class="mcp-config-line">Tokens the code mode section`));
   assert.match(input(codemodeView(info({ ...budget, value: 1000 }))), /value="1000"/);
 
   // While a budget save is on its way, the field keeps focus (read-only, not disabled), Save waits, and the
