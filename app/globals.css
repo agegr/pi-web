@@ -485,6 +485,17 @@ html, body {
   overscroll-behavior: none;
 }
 
+/* A pinch-zoomed page pans its visual viewport, and on Safari the root's
+   overflow lock can hold that pan back. Release the lock only while the page
+   is zoomed in (`html[data-zoomed]`, from `visualViewport.scale`); at 100% the
+   document keeps its original lock, and with it the pane boundaries that the
+   lock already contains. */
+html[data-zoomed],
+html[data-zoomed] body {
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
 body {
   display: flex;
   flex-direction: column;

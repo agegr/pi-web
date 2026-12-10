@@ -61,8 +61,8 @@ Coverage:
   unavailable directory shows the validation error instead of another session.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
-  filter focused and the list in the visible viewport. Native phone keyboards
-  still need real-device verification.
+  filter focused and the list in the visible viewport, sideways pan included.
+  Native phone keyboards and iOS auto-zoom still need real-device verification.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts

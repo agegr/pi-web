@@ -307,9 +307,12 @@ export function ModelSelector({
 
       {open && anchorRect && (() => {
         // Fixed coordinates belong to the layout viewport, which a phone
-        // keyboard does not shrink: measure from the visible part's top and
-        // hang an upward panel from `top` rather than from `bottom`.
+        // keyboard does not shrink and a pinch zoom can pan past: measure from
+        // the visible part's edges and hang an upward panel from `top` rather
+        // than from `bottom`. A phone panel spans the visible width, so a
+        // zoomed (or auto-zoomed) page keeps its filter and rows on screen.
         const viewportTop = window.visualViewport?.offsetTop ?? 0;
+        const viewportLeft = window.visualViewport?.offsetLeft ?? 0;
         const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
         const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
         // A trigger the keyboard covers (a Settings field) still gets a
@@ -323,7 +326,7 @@ export function ModelSelector({
           ? { top: aboveEnd, transform: "translateY(-100%)" }
           : { top: anchorRect.bottom + 6 };
         const horizontalPosition: CSSProperties = isMobile
-          ? { left: 8, right: 8, maxWidth: "calc(100vw - 16px)" }
+          ? { left: viewportLeft + 8, width: Math.max(0, viewportWidth - 16) }
           : { left: anchorRect.left, width: "max-content", minWidth: anchorRect.width, maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
 
         return (
