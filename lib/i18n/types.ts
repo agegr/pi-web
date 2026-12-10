@@ -1,7 +1,7 @@
 import type { enMessages } from "./messages/en";
 
 /** 内置的可用界面语言。 */
-export type Locale = "en" | "zh-CN" | "zh-TW" | "ko";
+export type Locale = "en" | "zh-CN" | "zh-TW" | "ko" | "ru";
 
 /** A message key: one of the English pack's, which every locale pack has too. */
 export type MessageKey = keyof typeof enMessages;
