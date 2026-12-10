@@ -62,8 +62,10 @@ export interface CodemodeSelfTestOptions {
 
 /**
  * The SDK's codemode tool definition, taken from its public extension factory.
- * Only `registerTool` is used while loading; the stubs cover what a script
- * without tool calls, store writes, or `models` reaches at run time.
+ * Loading registers the tool and a `before_agent_start` handler that writes
+ * the prompt's `codemode` section, which a self-test never needs; the stubs
+ * cover what a script without tool calls, store writes, or `models` reaches
+ * at run time.
  */
 async function sdkCodemodeDefinition(): Promise<ToolDefinition> {
   let definition: ToolDefinition | undefined;
@@ -71,8 +73,10 @@ async function sdkCodemodeDefinition(): Promise<ToolDefinition> {
     registerTool: (tool: ToolDefinition) => {
       definition = tool;
     },
+    on: () => {},
     getSettings: () => ({}),
     getAllTools: () => [],
+    getActiveTools: () => [],
     appendEntry: () => {},
   } as unknown as ExtensionAPI;
   await createCodemodeExtension({ models: false })(pi);

@@ -21,12 +21,16 @@ ENV NODE_ENV=production \
     PI_WEB_HOSTNAME=0.0.0.0 \
     PI_WEB_NO_OPEN=1
 
-# git is used by project tools; bash is needed by the agent's shell tool and terminal.
+# git is used by project tools; bash is needed by the agent's shell tool and terminal;
+# openssh-client gives git its ssh transport plus ssh-keygen and ssh-keyscan.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates git \
+    && apt-get install -y --no-install-recommends bash ca-certificates git openssh-client \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /home/node/.pi/agent /home/node/.agents/skills /home/node/pi-cwd \
     && chown -R node:node /home/node/.pi /home/node/.agents /home/node/pi-cwd
+
+# pi-web's web terminal opens $SHELL
+ENV SHELL=/bin/bash
 
 WORKDIR /app
 COPY --from=build --chown=node:node /app/bin ./bin

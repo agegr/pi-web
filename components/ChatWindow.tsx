@@ -47,7 +47,7 @@ import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-im
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
-import { ExtensionStatusBar } from "./ExtensionStatusBar";
+import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
@@ -381,7 +381,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -723,20 +723,39 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
-  // (older) pages stay visible instead of being sliced off the top.
-  useEffect(() => {
+  // (older) pages stay visible instead of being sliced off the top. A layout
+  // effect: passive, the browser would paint the page standing at the top for a
+  // frame before the restore below pulled it back.
+  useLayoutEffect(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
 
   // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump.
-  useEffect(() => {
+  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // scroll after the page has been painted is the jump itself.
+  useLayoutEffect(() => {
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -1145,6 +1164,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         >
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={messageContentRef} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+            {/* An extension's header stands where pi's does: above the session's first message. */}
+            {!hasEarlierMessages && <ExtensionHeader lines={extensionHeader} />}
             {(() => {
               let lastUserIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
@@ -1523,6 +1544,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         <ExtensionStatusBar
           statuses={extensionStatuses}
           widgets={extensionWidgets}
+          footer={extensionFooter}
           onCommand={handleSend}
           commandsDisabled={sessionBusy}
         />

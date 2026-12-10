@@ -22,6 +22,16 @@ export function oauthPasteKeySubmits(event: OAuthPasteKey, plainEnterSubmits: bo
   return plainEnterSubmits || event.metaKey || event.ctrlKey;
 }
 
+/** A link a provider sends with a sign-in notice, as an href only when it is http(s). */
+export function oauthInfoLink(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The paste step of a sign-in started on the server: what to do, an optional
  * line with a link to the sign-in page for when no browser window opened, and

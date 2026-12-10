@@ -12,6 +12,54 @@ export function stripAnsi(text: string): string {
   return text.replace(TUI_CURSOR_MARKER_RE, "").replace(ANSI_ESCAPE_RE, "");
 }
 
+const SGR_AT_START_RE = /^\x1B\[([0-9;:]*)m/;
+
+/** Whether an SGR sequence's parameters leave a background colour on, given whether one was. */
+function backgroundAfterSgr(params: string, background: boolean): boolean {
+  const codes = params.split(/[;:]/).map((code) => (code === "" ? 0 : Number(code)));
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i];
+    if (code === 0 || code === 49) background = false;
+    else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) background = true;
+    else if (code === 38 || code === 48 || code === 58) {
+      // An extended colour: `5;n` or `2;r;g;b` are its arguments, not codes of their own.
+      if (code === 48) background = true;
+      i += codes[i + 1] === 5 ? 2 : codes[i + 1] === 2 ? 4 : 0;
+    }
+  }
+  return background;
+}
+
+/**
+ * Whether a terminal line shows nothing: no character but whitespace, and no whitespace on a
+ * background colour either (a component draws a bar or a rule as coloured spaces).
+ */
+export function isBlankAnsiLine(line: string): boolean {
+  if (!line.includes("\x1B")) return line.trim() === "";
+  const text = line.replace(TUI_CURSOR_MARKER_RE, "");
+  let background = false;
+  let i = 0;
+  while (i < text.length) {
+    if (text.charCodeAt(i) === 0x1b) {
+      const rest = text.slice(i);
+      const sgr = rest.match(SGR_AT_START_RE);
+      if (sgr) {
+        background = backgroundAfterSgr(sgr[1], background);
+        i += sgr[0].length;
+        continue;
+      }
+      const escape = rest.match(ANSI_ESCAPE_AT_START_RE);
+      if (escape) {
+        i += escape[0].length;
+        continue;
+      }
+    }
+    if (background || text[i].trim() !== "") return false;
+    i += 1;
+  }
+  return true;
+}
+
 function visibleCharPositions(text: string): Array<{ start: number; end: number; char: string }> {
   const positions: Array<{ start: number; end: number; char: string }> = [];
   let i = 0;

@@ -8,7 +8,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { OAuthPastePanel, oauthPasteKeySubmits } = await jiti.import("./OAuthPastePanel.tsx");
+const { OAuthPastePanel, oauthInfoLink, oauthPasteKeySubmits } = await jiti.import("./OAuthPastePanel.tsx");
 
 function render(props) {
   return renderToStaticMarkup(React.createElement(OAuthPastePanel, {
@@ -60,4 +60,12 @@ test("Enter submits, never while an input method composes; without plainEnterSub
     assert.equal(oauthPasteKeySubmits(key({ keyCode: 229, ctrlKey: true }), plain), false);
   }
   assert.equal(oauthPasteKeySubmits(key({ key: "a", metaKey: true }), true), false);
+});
+
+test("a sign-in notice's link is an href only when it is http(s)", () => {
+  assert.equal(oauthInfoLink("https://ai.google.dev/gemini-api/terms#unpaid-services"), "https://ai.google.dev/gemini-api/terms#unpaid-services");
+  assert.equal(oauthInfoLink("http://127.0.0.1:8080/help"), "http://127.0.0.1:8080/help");
+  for (const url of ["javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "not a url", ""]) {
+    assert.equal(oauthInfoLink(url), undefined, url);
+  }
 });

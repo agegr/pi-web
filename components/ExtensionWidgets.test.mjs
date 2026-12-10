@@ -40,6 +40,17 @@ test("renders short extension widgets without a truncation marker", () => {
   assert.doesNotMatch(html, /[\u2191\u2193]/);
 });
 
+test("names an expanded widget only on its trigger, like pi draws no title over a widget", () => {
+  const html = renderWidgets({
+    widgets: [{ key: "release-progress", lines: ["first", "second"], placement: "aboveEditor" }],
+  });
+
+  const panel = html.match(/<section[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(panel, /aria-labelledby="[^"]*trigger-0"/);
+  assert.doesNotMatch(panel, /release-progress/);
+  assert.equal(html.match(/>release-progress</g)?.length, 1);
+});
+
 test("collapses long widgets by default", () => {
   const lines = Array.from(
     { length: 12 },

@@ -1154,18 +1154,6 @@ html[data-keyboard-open] .terminal-extra-keys {
   background: transparent;
 }
 
-.extension-widget-panel-heading {
-  height: 26px;
-  padding: 5px 12px 0;
-  overflow: hidden;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The widget triggers and the status line are one row that scrolls sideways as a
    whole. The expanded panel sits above it and stays put. */
 .extension-status-row {
@@ -1302,13 +1290,53 @@ button.extension-widget-trigger:focus-visible {
 
 .extension-widget-content {
   margin: 0;
-  padding: 3px 12px 8px;
+  padding: 8px 12px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: calc(14px + var(--chat-font-size-offset, 0px));
   line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* A custom footer or header is a terminal component's lines: columns stay aligned, a line
+   wider than the page scrolls sideways. */
+.extension-footer,
+.extension-header {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: calc(13px + var(--chat-font-size-offset, 0px));
+  line-height: 1.45;
+  white-space: pre;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.extension-status-shelf.has-footer {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.extension-status-shelf.has-footer > .extension-status-line,
+.extension-status-shelf.has-footer > .extension-status-row {
+  flex: 0 0 auto;
+}
+
+.extension-footer {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 6px 12px;
+}
+
+.extension-status-shelf.has-status .extension-footer,
+.extension-status-shelf.has-widgets .extension-footer {
+  border-top: 1px solid var(--border);
+}
+
+.extension-header {
+  padding: 0 0 12px;
 }
 
 .extension-status-line {
