@@ -166,7 +166,7 @@ docs/            ユーザーおよびコントリビューター向けの個別
 demo/            GitHub Pages で公開する静的デモ（demo/README.md を参照）
 ```
 
-アーキテクチャの説明、API ルート、トピックノートについては [AGENTS.md](../AGENTS.md) を参照してください。
+開発メモと `docs/agents/` のトピックノートについては [AGENTS.md](../AGENTS.md) を参照してください。
 
 ## ライセンス
 

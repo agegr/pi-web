@@ -167,7 +167,7 @@ docs/            Focused user and contributor guides
 demo/            Static browser demo published to GitHub Pages (see demo/README.md)
 ```
 
-See [AGENTS.md](./AGENTS.md) for the architecture notes, API routes and topic notes.
+See [AGENTS.md](./AGENTS.md) for the development notes and the topic notes in `docs/agents/`.
 
 ## License
 

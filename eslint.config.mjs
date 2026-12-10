@@ -65,6 +65,18 @@ const eslintConfig = [
     rules: { "@typescript-eslint/return-await": ["error", "in-try-catch"] },
   },
   {
+    // `/` renders on the client, and Safari before 16.4 cannot parse a RegExp
+    // lookbehind: one in any chunk is a blank page on iOS 16.2. SWC cannot
+    // downlevel it. Emulate a leading one (lib/markdown.ts replaceNotPrecededBy()).
+    files: ["**/*.ts", "**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": ["error",
+        { selector: "Literal[regex.pattern=/\\(\\?<[=!]/]", message: "No RegExp lookbehind: Safari < 16.4 cannot parse it (see replaceNotPrecededBy() in lib/markdown.ts)." },
+        { selector: "NewExpression[callee.name='RegExp'] > Literal.arguments:first-child[value=/\\(\\?<[=!]/]", message: "No RegExp lookbehind: Safari < 16.4 cannot parse it (see replaceNotPrecededBy() in lib/markdown.ts)." },
+      ],
+    },
+  },
+  {
     files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "hooks/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
     plugins: { "pi-web": { rules: { "no-unit-cut-ellipsis": noUnitCutEllipsis } } },
     rules: { "pi-web/no-unit-cut-ellipsis": "error" },
