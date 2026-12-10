@@ -740,6 +740,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats

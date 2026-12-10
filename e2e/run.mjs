@@ -382,6 +382,70 @@ try {
         "A page landing at the top must not fetch the next one without a scroll");
       await page.getByText(text(4999), { exact: true }).evaluate((element) => element.scrollIntoView({ block: "end", behavior: "instant" }));
     }
+
+    // The other half of the fix: hold the page's response, keep scrolling while
+    // it is in flight, and the landing must keep the row the reader is on. The
+    // sampled check above never scrolls during the request, so it passes
+    // without re-capturing the distance.
+    {
+      let releaseHistory;
+      const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
+      const contextRoute = `**/api/sessions/${LONG}/context?*`;
+      await page.route(contextRoute, async (route) => {
+        if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
+        await route.continue().catch(() => {});
+      });
+      try {
+        const responsesBefore = olderResponses.length;
+        const pendingHistory = page.waitForRequest((request) => {
+          const url = new URL(request.url());
+          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+        });
+        await sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+        await pendingHistory;
+        // Resolve on the scroll event itself: the re-capture runs in the same
+        // dispatch, ahead of this listener, while the gate still holds the page.
+        const anchor = await page.evaluate(() => new Promise((resolve) => {
+          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+          const read = () => {
+            const top = container.getBoundingClientRect().top;
+            const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
+              .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
+            return {
+              entryId: row?.dataset.entryId ?? null,
+              offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
+            };
+          };
+          container.addEventListener("scroll", () => resolve(read()), { once: true });
+          container.scrollTop += 600;
+        }));
+        assert.ok(anchor.entryId, "A row must sit at the viewport top while the page is in flight");
+        const responsePromise = page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+        });
+        releaseHistory();
+        const response = await responsePromise;
+        const older = (await response.json()).context;
+        const firstMessage = older.messages.find((message) => message.role === "user")?.content;
+        assert.equal(typeof firstMessage, "string", "The delayed page must contain user messages");
+        await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        const landedOffset = await page.evaluate((entryId) => {
+          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+          const top = container.getBoundingClientRect().top;
+          const row = container.querySelector(`.transcript-rows > [data-entry-id="${CSS.escape(entryId)}"]`);
+          return row ? Math.round(row.getBoundingClientRect().top - top) : null;
+        }, anchor.entryId);
+        assert.ok(Math.abs(landedOffset - anchor.offset) <= 2,
+          `A page landing must keep ${anchor.entryId} at ${anchor.offset}px after the reader scrolled during the request, not move it to ${landedOffset}px`);
+        assert.equal(olderResponses.length, responsesBefore + 1,
+          "The delayed page must not fetch the next one without a scroll");
+      } finally {
+        releaseHistory();
+        await page.unroute(contextRoute);
+      }
+    }
     assert.deepEqual(await latestUser.evaluate((element) => ({
       connected: element.isConnected,
       text: element.textContent,
