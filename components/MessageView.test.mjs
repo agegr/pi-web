@@ -16,6 +16,7 @@ const {
   MessageView,
   PatchDiffFiles,
   ThinkingBlock,
+  customMessagePreview,
   formatToolDuration,
   getModelDisplayName,
   getTokenEstimateText,
@@ -1366,4 +1367,29 @@ test("readImageUnsupportedModel reads only a read result's model name", () => {
   assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: "" }), null);
   assert.equal(readImageUnsupportedModel("read", { imageUnsupportedByModel: 3 }), null);
   assert.equal(readImageUnsupportedModel("read", undefined), null);
+});
+
+test("a collapsed custom message's preview never ends in half an emoji", () => {
+  // 299 letters, then an emoji whose two UTF-16 halves straddle the 300th place.
+  const preview = customMessagePreview(`${"a".repeat(299)}\u{1F680} and more`);
+  assert.equal(preview, "a".repeat(299));
+  assert.equal(preview.isWellFormed(), true);
+  assert.equal(customMessagePreview(`${"a".repeat(298)}\u{1F680} and more`), `${"a".repeat(298)}\u{1F680}`);
+});
+
+test("an apply_patch header's file list never ends in half an emoji", () => {
+  // The joined paths are cut at 120 units: 119 letters, then an emoji across the cut.
+  const html = renderMessage({
+    role: "assistant",
+    provider: "openai",
+    model: "gpt-test",
+    content: [{
+      type: "toolCall",
+      toolCallId: "call-patch-emoji",
+      toolName: "apply_patch",
+      input: { input: `*** Begin Patch\n*** Add File: ${"a".repeat(119)}\u{1F680}.md\n+x\n*** End Patch` },
+    }],
+  });
+  assert.match(html, new RegExp(`${"a".repeat(119)}<`));
+  assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 });

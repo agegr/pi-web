@@ -1,12 +1,9 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
+import { SIDE_BOUNDARY_MESSAGE_TYPE, SIDE_SESSION_NAME } from "./session-family";
+import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
-
-// Kept as literals: this module imports nothing at run time, so its test loads
-// it with Node's type stripping alone. Canonical definitions: session-family.ts.
-const SIDE_BOUNDARY_MESSAGE_TYPE = "pi-web:side-boundary";
-const SIDE_SESSION_NAME = "Side chat";
 
 const MAX_FILES = 500;
 const MAX_RESULTS = 30;
@@ -161,9 +158,9 @@ function snippet(text: string, match: RegExpExecArray, blocks: readonly { blockI
   });
   return {
     blockIndex: block!.blockIndex,
-    before: (start > 80 ? "..." : "") + text.slice(Math.max(0, start - 80), start).replace(/\s+/g, " ").trimStart(),
+    before: (start > 80 ? "..." : "") + sliceText(text, start - 80, start).replace(/\s+/g, " ").trimStart(),
     match: match[0].replace(/\s+/g, " "),
-    after: text.slice(end, end + 80).replace(/\s+/g, " ").trimEnd() + (end + 80 < text.length ? "..." : ""),
+    after: sliceText(text, end, end + 80).replace(/\s+/g, " ").trimEnd() + (end + 80 < text.length ? "..." : ""),
   };
 }
 
