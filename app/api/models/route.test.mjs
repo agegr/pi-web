@@ -10,6 +10,10 @@ import { createJiti } from "jiti";
 
 const execFileAsync = promisify(execFile);
 
+// Where a worktree's folder goes is a setting, so one inherited from the environment would move
+// the checkouts these tests assert the place of.
+delete process.env.PI_WEB_WORKTREE_BASE_SUFFIX;
+
 // Real paths: `inferRemovedWorktree()` resolves the repo it infers, and the temp folder
 // is a link on macOS.
 const root = realpathSync(await mkdtemp(join(tmpdir(), "pi-web-models-worktree-")));

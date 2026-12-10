@@ -112,6 +112,7 @@ Then set `PI_WEB_APP_NAME=Work Pi` in `.env` and run `docker compose up -d` to r
 - `PI_WEB_PUSH_SUBJECT`: optional Web Push VAPID subject.
 - `GITHUB_TOKEN` or `GH_TOKEN`: optional GitHub API token used by skill update checks; `SKILLS_API_URL` overrides the skills service base URL.
 - `PI_WEB_PERF`, `PI_WEB_SSE_BACKLOG_LIMIT_BYTES`: performance diagnostics / SSE backpressure tuning.
+- `PI_WEB_WORKTREE_BASE_SUFFIX`: suffix of the folder Pi Web creates worktrees in; see [worktrees.md](worktrees.md).
 
 Refer to the Configuration section of the main README for option defaults and validation details. Never bake passwords or provider tokens into the image.
 
