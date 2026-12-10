@@ -1,4 +1,5 @@
 import type { SplitDiffCell, SplitDiffFile, SplitDiffRow } from "./patch";
+import { sliceText } from "./text-cut";
 
 /**
  * A diff preview of an `edit` call built from its arguments alone, for the
@@ -84,10 +85,7 @@ function sameLine(a: TextLines, i: number, b: TextLines, j: number): boolean {
 
 function clipLine(text: string): string {
   if (text.length <= EDIT_PREVIEW_MAX_LINE_CHARS) return text;
-  let end = EDIT_PREVIEW_MAX_LINE_CHARS;
-  const last = text.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end--;
-  return `${text.slice(0, end)}…`;
+  return `${sliceText(text, 0, EDIT_PREVIEW_MAX_LINE_CHARS)}…`;
 }
 
 const emptyCell = (): SplitDiffCell => ({ lineNo: null, text: "", type: "empty" });
