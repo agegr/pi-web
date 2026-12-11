@@ -1,7 +1,7 @@
 import { execFile } from "child_process";
 import { existsSync, mkdirSync, readFileSync, realpath, realpathSync } from "fs";
 import { access, lstat } from "fs/promises";
-import { basename, dirname, join, resolve } from "path";
+import { basename, dirname, join, normalize, resolve } from "path";
 import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
 import { projectGitEnvironment } from "./git-environment";
@@ -171,10 +171,12 @@ async function inferRemovedWorktreeAsync(cwd: string): Promise<ProjectInfo | nul
 }
 
 function removedWorktreeRepo(cwd: string): string | null {
-  const suffix = worktreeBaseSuffix();
+  // Spelled as `resolveWorktreeBaseDir()` resolves it: the platform's separators
+  // (`/wt` is `\wt` on Windows) and no trailing one.
+  const suffix = normalize(worktreeBaseSuffix()).replace(/[\\/]+$/, "");
   const parent = dirname(cwd);
-  if (!parent.endsWith(suffix)) return null;
-  return parent.slice(0, -suffix.length);
+  if (!suffix || !parent.endsWith(suffix)) return null;
+  return parent.slice(0, -suffix.length) || null;
 }
 
 /**
