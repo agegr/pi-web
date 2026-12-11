@@ -285,6 +285,7 @@ export const zhCNLocale: LocalePlugin = {
     "session.title": "会话信息",
     "session.load": "发送消息或运行 /session 以加载会话信息",
     "session.infoSection": "会话信息",
+    "session.forkedFrom": "分叉自",
     "session.projectSection": "项目信息",
     "session.messages": "消息",
     "session.noUsage": "暂无用量",
