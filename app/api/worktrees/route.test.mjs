@@ -6,6 +6,10 @@ import path from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
 
+// Where a worktree's folder goes is a setting, so one inherited from the environment would move
+// the checkouts these tests assert the place of.
+delete process.env.PI_WEB_WORKTREE_BASE_SUFFIX;
+
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-worktrees-route-")));
 const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
 const previousRootsCache = globalThis.__piAllowedRootsCache;
