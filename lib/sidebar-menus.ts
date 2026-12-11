@@ -29,6 +29,7 @@ export type SidebarMenuIcon =
   | "folder"
   | "folder-open"
   | "file"
+  | "copy"
   | "chevron"
   | "chevron-up"
   | "chevron-down";
@@ -68,6 +69,8 @@ const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   "mark-unread": "sidebar.markUnread",
   archive: "sidebar.archive",
   unarchive: "sidebar.unarchive",
+  // The same wording the session info panel uses for its ID copy button.
+  "copy-id": "session.copyId",
   delete: "sidebar.delete",
 };
 
@@ -82,6 +85,7 @@ const SESSION_ACTION_ICONS: Record<SessionMenuActionId, SidebarMenuIcon> = {
   "mark-unread": "dot",
   archive: "archive",
   unarchive: "restore",
+  "copy-id": "copy",
   delete: "trash",
 };
 

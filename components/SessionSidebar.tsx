@@ -135,6 +135,7 @@ import {
   CheckIcon,
   ChevronIcon,
   ClockIcon,
+  CopyIcon,
   DotIcon,
   DotOutlineIcon,
   EyeIcon,
@@ -157,6 +158,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from "./SidebarIcons";
+import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 
 interface FileManagerAvailability {
@@ -372,6 +374,7 @@ const MENU_ICONS: Record<SidebarMenuIcon, ReactNode> = {
   folder: <FolderIcon />,
   "folder-open": <FolderOpenIcon />,
   file: <FileIcon />,
+  copy: <CopyIcon />,
   chevron: <ChevronIcon />,
   "chevron-up": <ChevronIcon className="sidebar-icon-up" />,
   "chevron-down": <ChevronIcon className="sidebar-icon-down" />,
@@ -2025,6 +2028,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       case "mark-unread": markFamilyRead(family, false); break;
       case "archive": archiveFamily(family); break;
       case "unarchive": restoreFamily(family); break;
+      // A refused copy is silent, as every other copy in the app is: no
+      // "Copied", and the rejection is handled so it never surfaces as an
+      // unhandled one (lib/clipboard.ts).
+      case "copy-id": void copyText(family.root.id).then(() => {}, () => {}); break;
       case "delete": requestDelete(family, shiftKey); break;
     }
   };

@@ -9,7 +9,10 @@
  * everywhere a saved session is, beside Open in new tab. Open in new tab only
  * navigates (a browser tab loads the session's link): it is offered everywhere
  * a saved session is, after the actions that manage the session and before
- * Delete. Never first: a menu's first item takes focus when it opens, so Enter
+ * Delete. Copy session ID only puts the id on the clipboard (nothing is sent
+ * and nothing changes), so it goes wherever Open in new tab goes: the id is the
+ * handle for referring to that session by hand, in another session's prompt or
+ * in another project. Never first: a menu's first item takes focus when it opens, so Enter
  * right after opening would leave the tab. Also the requests behind a project
  * group's "Delete all sessions" and behind a row's Delete, with `fetch` passed in.
  */
@@ -32,6 +35,7 @@ export type SessionMenuActionId =
   | "mark-unread"
   | "archive"
   | "unarchive"
+  | "copy-id"
   | "delete";
 
 export type SessionMenuEntry =
@@ -50,6 +54,7 @@ export function sessionMenuEntries(
 ): SessionMenuEntry[] {
   if (status.transient) return [];
   const openNewTab: SessionMenuEntry = { kind: "action", id: "open-new-tab", shortcut: "T" };
+  const copyId: SessionMenuEntry = { kind: "action", id: "copy-id", shortcut: "C" };
   if (context === "archive") {
     return [
       { kind: "action", id: "unarchive", shortcut: "A" },
@@ -58,6 +63,7 @@ export function sessionMenuEntries(
       { kind: "action", id: "fork", shortcut: "F" },
       { kind: "action", id: "insert-into-chat", shortcut: "I" },
       openNewTab,
+      copyId,
       { kind: "separator" },
       { kind: "action", id: "delete", shortcut: "D" },
     ];
@@ -73,6 +79,7 @@ export function sessionMenuEntries(
       : { kind: "action", id: "archive", shortcut: "A" },
     { kind: "action", id: "insert-into-chat", shortcut: "I" },
     openNewTab,
+    copyId,
     { kind: "separator" },
     { kind: "action", id: "delete", shortcut: "D" },
   ];
