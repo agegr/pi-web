@@ -59,11 +59,12 @@ function CallRow({ call }: { call: CodemodeCallView }) {
   );
 }
 
-export function CodemodeCallList({ calls, omitted, isError }: {
+export function CodemodeCallList({ calls, omitted, divider }: {
   calls: readonly CodemodeCallView[];
   /** Earlier calls a progress snapshot did not include. */
   omitted: number;
-  isError: boolean;
+  /** The card's divider: its tone follows the call's state (running, done, failed). */
+  divider: string;
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
@@ -75,7 +76,7 @@ export function CodemodeCallList({ calls, omitted, isError }: {
   return (
     <div
       style={{
-        borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+        borderTop: divider,
         background: "var(--bg-subtle)",
         padding: "6px 10px",
         fontFamily: "var(--font-mono)",
