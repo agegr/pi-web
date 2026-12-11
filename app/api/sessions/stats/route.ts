@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { getRpcSession } from "@/lib/rpc-manager";
-import { getSessionSettings, openSessionManager, resolveSessionPath } from "@/lib/session-reader";
+import {
+  getSessionSettings,
+  openSessionManager,
+  resolveSessionPath,
+  sessionFileStats,
+  SM_CACHE_LIMITS,
+} from "@/lib/session-reader";
+import {
+  getCachedOversizeSessionSummary,
+  setCachedOversizeSessionSummary,
+} from "@/lib/oversize-session-cache";
 import { computeSessionStats, MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { sideOwnEntries } from "@/lib/side-session";
@@ -28,12 +38,18 @@ const summaries = new WeakMap<SessionManagerLike, CachedSummary>();
 async function readSummary(id: string): Promise<SessionUsageSummary | null> {
   const rpc = getRpcSession(id);
   let sm: SessionManagerLike;
+  let diskPath: string | null = null;
   if (rpc?.isAlive()) {
     sm = rpc.inner.sessionManager as SessionManagerLike;
   } else {
-    const path = await resolveSessionPath(id);
-    if (!path) return null;
-    sm = openSessionManager(path);
+    diskPath = await resolveSessionPath(id);
+    if (!diskPath) return null;
+    const preStats = sessionFileStats(diskPath);
+    if (preStats && preStats.bytes > SM_CACHE_LIMITS.maxFileBytes) {
+      const cachedOversize = getCachedOversizeSessionSummary(diskPath, preStats.fingerprint);
+      if (cachedOversize) return cachedOversize;
+    }
+    sm = openSessionManager(diskPath);
   }
   const entries = sm.getEntries();
   const lastEntryId = (entries[entries.length - 1] as { id?: string } | undefined)?.id;
@@ -51,6 +67,13 @@ async function readSummary(id: string): Promise<SessionUsageSummary | null> {
     ...getSessionSettings(entries, leafId),
   };
   summaries.set(sm, { entryCount: entries.length, lastEntryId, leafId, summary });
+  if (diskPath) {
+    // Re-stat after openSessionManager(): legacy headers may have been migrated in place.
+    const postStats = sessionFileStats(diskPath);
+    if (postStats && postStats.bytes > SM_CACHE_LIMITS.maxFileBytes) {
+      setCachedOversizeSessionSummary(diskPath, postStats.fingerprint, summary);
+    }
+  }
   return summary;
 }
 

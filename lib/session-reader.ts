@@ -19,6 +19,7 @@ import { resolveProject, type ProjectInfo } from "./worktree";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readSideRelation } from "./side-session";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
+import { invalidateOversizeSessionCache } from "./oversize-session-cache";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
 import { isRecord } from "./is-record";
 
@@ -529,7 +530,7 @@ function getSmCache(): Map<string, SmCacheEntry> {
   return globalThis.__piSmCache;
 }
 
-function sessionFileStats(filePath: string): { fingerprint: string; bytes: number } | null {
+export function sessionFileStats(filePath: string): { fingerprint: string; bytes: number } | null {
   try {
     const stats = statSync(filePath);
     return { fingerprint: `${stats.size}:${stats.mtimeMs}`, bytes: stats.size };
@@ -551,6 +552,7 @@ function evictSmCache(cache: Map<string, SmCacheEntry>): void {
 }
 
 export function invalidateSessionManagerCache(filePath?: string): void {
+  invalidateOversizeSessionCache(filePath);
   const cache = getSmCache();
   if (filePath === undefined) {
     cache.clear();
