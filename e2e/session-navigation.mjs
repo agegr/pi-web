@@ -8,7 +8,7 @@ import { join } from "node:path";
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
 
 export async function checkSessionNavigation({ browser, base, artifacts, a, b, api, deleteSession }) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US", permissions: ["clipboard-read", "clipboard-write"] });
   await context.tracing.start({ screenshots: true, snapshots: true });
   const errors = [];
   const watch = (target) => {
@@ -146,9 +146,10 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await menu.waitFor();
     const items = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
     // After the actions that manage the session, beside Insert into chat (which
-    // only adds a chip), just before Delete; never first (it would take the focus).
-    assert.deepEqual(items.slice(-3), ["Insert into chat", "Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
-    assert.equal(items[items.length - 4], "Archive", `menu items: ${items.join(" | ")}`);
+    // only adds a chip) and Copy session ID, just before Delete; never first (it
+    // would take the focus).
+    assert.deepEqual(items.slice(-4), ["Insert into chat", "Open in new tab", "Copy session ID", "Delete…"], `menu items: ${items.join(" | ")}`);
+    assert.equal(items[items.length - 5], "Archive", `menu items: ${items.join(" | ")}`);
     let tab = await newTab(() => menu.getByRole("menuitem", { name: /^Open in new tab/ }).click());
     await expectShows(tab, b.id);
     await expectShows(page, a.id);
@@ -161,6 +162,22 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await expectShows(tab, b.id);
     await expectShows(page, a.id);
     console.log("PASS: right-click and ⋯ menus open the clicked row's session in a new tab (click and T)");
+
+    // C copies the row's own id. It sends nothing and opens nothing: the id is
+    // what the session file is named after, what ?session= takes and what
+    // `pi --resume` wants, so it is how a session is pointed at from another
+    // project, another machine or the CLI.
+    const tabsBefore = context.pages().length;
+    await row(page, b.id).hover();
+    await row(page, b.id).getByRole("button", { name: "More actions" }).click();
+    await menu.waitFor();
+    await page.keyboard.press("c");
+    await menu.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), b.id, "C copies that row's session id");
+    assert.equal(context.pages().length, tabsBefore, "Copy session ID opens no tab");
+    assert.deepEqual(await sessionIds(), initialIds, "Copy session ID touches no session");
+    await expectShows(page, a.id);
+    console.log("PASS: the row menu's Copy session ID (C) puts that row's id on the clipboard");
 
     // Each tab keeps its own session through a reload, and an explicit
     // ?session= wins over the other tab's memory. The original tab reloads
