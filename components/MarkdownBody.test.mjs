@@ -533,3 +533,11 @@ test("code and math use LTR inside mixed prose, including during streaming", () 
     assert.match(html, /<div class="markdown-math-display" dir="ltr">/);
   }
 });
+
+test("renders bracket display math inside a blockquote", () => {
+  const html = renderMarkdown("> \\[\n> x^2\n> \\]");
+
+  assert.match(html, /<blockquote[ >]/);
+  assert.match(html, /class="katex-display"/);
+  assert.doesNotMatch(html, /katex-error/);
+});
