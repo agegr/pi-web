@@ -421,6 +421,22 @@ test("a pending edit previews its edits as a diff until the result's diff replac
   assert.ok(!error.includes("const a = 2;"));
 });
 
+test("a tool card stays neutral until its call has a final result, as pi's TUI pending box (#2062)", () => {
+  const block = { type: "toolCall", toolCallId: "call-bash-state", toolName: "bash", input: { command: "sleep 5" } };
+  const message = { role: "assistant", provider: "anthropic", model: "claude-test", content: [block] };
+  const stateOf = (props) => renderMessage(message, props).match(/data-tool-state="(\w+)"/)?.[1];
+  const output = (isError) => ({ role: "toolResult", toolCallId: block.toolCallId, toolName: "bash", content: [{ type: "text", text: "out" }], isError });
+
+  assert.equal(stateOf({ toolResults: new Map() }), "pending", "no result yet");
+  // A shell's live output arrives as a partial result while its clock still ticks.
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(false)]]), toolClocks: new Map([[block.toolCallId, { startedAt: 0 }]]) }), "pending");
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(false)]]), toolClocks: new Map([[block.toolCallId, { durationMs: 5000 }]]) }), "done");
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(false)]]) }), "done");
+  assert.equal(stateOf({ toolResults: new Map([[block.toolCallId, output(true)]]) }), "error");
+  // pi runs none of an aborted message's calls: no result will come, so it is not "running".
+  assert.equal(stateOf({ toolResults: new Map(), message: { ...message, stopReason: "aborted", errorMessage: "stop" } }), "done");
+});
+
 test("an edit in an aborted or failed message gets no preview: pi never runs it", (t) => {
   for (const stopReason of ["aborted", "error"]) {
     const block = {
