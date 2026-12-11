@@ -12,7 +12,7 @@ const NEAR_MARGIN = "100% 0px";
  * skipped one's unsnapped, so one edge for both would flip a row sitting within
  * that fraction of it every frame.
  */
-const FAR_MARGIN = "125% 0px";
+const FAR_MARGIN = "200% 0px";
 /** A width change re-measures the skipped rows once it has settled. */
 const RESIZE_SETTLE_MS = 200;
 
@@ -56,6 +56,26 @@ export function skipOffscreenRows(rows: HTMLElement): (() => void) | null {
     row.style.removeProperty("contain-intrinsic-block-size");
     skipped.delete(row);
   };
+  // A fast scroll can put a skipped row inside the viewport before the near
+  // observer delivers its entry, leaving a frame painted with the row's old
+  // raster (the ghosted shadow patches of #2051). Lay out the rows that are in
+  // the viewport on the frame after a scroll, before that frame is painted.
+  let scrollFrame: number | null = null;
+  const layOutVisibleRows = () => {
+    scrollFrame = null;
+    const viewport = scroller.getBoundingClientRect();
+    const visible: HTMLElement[] = [];
+    for (const row of skipped) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > viewport.top && rect.top < viewport.bottom) visible.push(row);
+    }
+    visible.forEach(unskip);
+  };
+  const onScroll = () => {
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(layOutVisibleRows);
+  };
+  scroller.addEventListener("scroll", onScroll, { passive: true });
   // The size alone, without `auto`: a size the browser remembered from an
   // earlier layout of the row is not what it has laid out now.
   const skip = (targets: HTMLElement[]) => {
@@ -175,6 +195,8 @@ export function skipOffscreenRows(rows: HTMLElement): (() => void) | null {
 
   return () => {
     if (widthTimer) clearTimeout(widthTimer);
+    if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+    scroller.removeEventListener("scroll", onScroll);
     near.disconnect();
     far.disconnect();
     settled.disconnect();
