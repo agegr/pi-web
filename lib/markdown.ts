@@ -222,7 +222,7 @@ export function normalizeDisplayMath(markdown: string): string {
       continue;
     }
 
-    const bracketDisplayOneLine = line.match(/^([ ]{0,3})\\\[[ \t]*(.+?)[ \t]*\\\][ \t]*$/);
+    const bracketDisplayOneLine = line.match(/^((?:[ \t]{0,3}>[ \t]?)*[ \t]{0,3})\\\[[ \t]*(.+?)[ \t]*\\\][ \t]*$/);
     if (bracketDisplayOneLine) {
       const math = bracketDisplayOneLine[2].trim();
       if (math) {
@@ -253,18 +253,22 @@ export function normalizeDisplayMath(markdown: string): string {
       }
     }
 
-    const bracketDisplayStart = line.match(/^([ ]{0,3})\\\[[ \t]*$/);
+    const bracketDisplayStart = line.match(/^((?:[ \t]{0,3}>[ \t]?)*[ \t]{0,3})\\\[[ \t]*$/);
     if (bracketDisplayStart) {
-      const closingIndex = findBracketDisplayClose(lines, index + 1);
+      const bracketPrefix = bracketDisplayStart[1];
+      const closingIndex = findBracketDisplayClose(lines, index + 1, bracketPrefix);
       if (closingIndex !== -1) {
         // Same lazy-continuation guard as above: indent content lines that sit at
         // column 0 so the block stays parseable when nested inside a list item.
+        // A blockquote prefix is already carried by the content lines; adding it
+        // again would create a nested quote and break remark-math's fence pair.
+        const contentIndent = bracketPrefix.includes(">") ? "" : bracketPrefix;
         normalized.push(
-          `${bracketDisplayStart[1]}$$`,
+          `${bracketPrefix}$$`,
           ...lines.slice(index + 1, closingIndex).map((mathLine) =>
-            indentDisplayMathContent(mathLine, bracketDisplayStart[1]),
+            indentDisplayMathContent(mathLine, contentIndent),
           ),
-          `${bracketDisplayStart[1]}$$`,
+          `${bracketPrefix}$$`,
         );
         index = closingIndex;
         continue;
@@ -426,15 +430,20 @@ function indentDisplayMathContent(line: string, indent: string): string {
   return `${indent.slice(leadingSpaces)}${line}`;
 }
 
-function findBracketDisplayClose(lines: string[], startIndex: number): number {
+function findBracketDisplayClose(lines: string[], startIndex: number, prefix: string): number {
+  const bracketPrefix = "((?:[ \\t]{0,3}>[ \\t]?)*[ \\t]{0,3})";
+  const closePattern = new RegExp(`^${bracketPrefix}\\\\][ \\t]*$`);
+  const openPattern = new RegExp(`^${bracketPrefix}\\\\[ \\t]*$`);
   for (let index = startIndex; index < lines.length; index++) {
     const line = lines[index];
-    if (/^ {0,3}\\\][ \t]*$/.test(line)) return index;
+    const close = line.match(closePattern);
+    if (close && close[1] === prefix) return index;
 
     // Do not pair delimiters across another Markdown block boundary.
+    const open = line.match(openPattern);
     if (
       /^ {0,3}(`{3,}|~{3,})/.test(line) ||
-      /^ {0,3}\\\[[ \t]*$/.test(line) ||
+      (open && open[1] === prefix) ||
       /<(code|pre|script|style)\b/i.test(line)
     ) {
       return -1;
