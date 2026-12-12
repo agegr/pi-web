@@ -1,8 +1,6 @@
 import {
   createAgentSessionServices,
   getAgentDir,
-  hasTrustRequiringProjectResources,
-  ProjectTrustStore,
   SettingsManager,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
@@ -12,7 +10,7 @@ import { join } from "node:path";
 import { rememberProviderModels } from "./deferred-provider-models";
 import { serializeByKey } from "./key-serializer";
 import { llamaCppExtension } from "./pi-sdk-internals";
-import { projectTrustReloadOptions } from "./project-trust";
+import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 
 /**
  * ModelRuntime that also includes providers registered by extensions (an
@@ -47,13 +45,11 @@ export async function createModelRuntimeWithExtensions(): Promise<ModelRuntime> 
 
 /**
  * Build a SettingsManager for `cwd` honoring project trust, without loading
- * extensions or scanning skills/prompts/themes.
+ * extensions or scanning skills/prompts/themes. Trusted by the folder's
+ * decision, as a session's settings are (`startRpcSession()`).
  */
 export function createSettingsManagerForCwd(cwd: string, agentDir = getAgentDir()): SettingsManager {
-  const projectTrusted = !cwd
-    || !hasTrustRequiringProjectResources(cwd)
-    || new ProjectTrustStore(agentDir).get(cwd) === true;
-  return SettingsManager.create(cwd, agentDir, { projectTrusted });
+  return SettingsManager.create(cwd, agentDir, { projectTrusted: getProjectTrustStatus(cwd, agentDir).trusted });
 }
 
 /**
