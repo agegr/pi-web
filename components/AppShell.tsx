@@ -24,7 +24,7 @@ import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
-import { AgentSessionPanel } from "./AgentSessionPanel";
+import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -2707,20 +2707,15 @@ export function AppShell() {
                   {sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
-                    // A fork session points at its origin (#2055 minimal): when the
-                    // parent still exists, offer a way back to it from Session info.
-                    const forkRelation = ws?.relation;
-                    const forkOriginId = forkRelation && forkRelation.kind === "fork"
-                      ? forkRelation.originSessionId ?? ws?.parentSessionId
-                      : undefined;
-                    const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) ?? null : null;
-                    const forkParentTitle = forkParent ? forkParent.name || forkParent.firstMessage || forkParent.id.slice(0, 12) : "";
+                    // A fork links back to its origin while that session still exists.
+                    const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
+                    const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) : undefined;
                     const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
                        ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
-                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: forkParentTitle, copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
+                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
                     const projectRows = [
                       ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
@@ -2841,25 +2836,7 @@ export function AppShell() {
                             <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
                               <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
                               {row.onOpen ? (
-                                <button
-                                  type="button"
-                                  onClick={row.onOpen}
-                                  style={{
-                                    background: "none",
-                                    border: "none",
-                                    padding: 0,
-                                    font: "inherit",
-                                    color: "var(--accent)",
-                                    cursor: "pointer",
-                                    textAlign: "left",
-                                    minWidth: 0,
-                                    overflowWrap: "anywhere",
-                                    wordBreak: "break-word",
-                                    whiteSpace: "normal",
-                                  }}
-                                  onMouseEnter={(e) => { e.currentTarget.style.textDecoration = "underline"; e.currentTarget.style.textUnderlineOffset = "2px"; }}
-                                  onMouseLeave={(e) => { e.currentTarget.style.textDecoration = "none"; }}
-                                >
+                                <button type="button" className="session-info-link" onClick={row.onOpen}>
                                   {row.value}
                                 </button>
                               ) : (
