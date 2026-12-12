@@ -198,7 +198,7 @@ test("an idle session row shows its short time, branch and both actions", () => 
   // Nothing before the title: it gets the room; the time sits at the right.
   // A saved session's title is a real link to it (middle-click, Ctrl/Cmd-click).
   // The branch keeps the upstream icon and type; the tooltip keeps the ⑂ glyph.
-  assert.match(html, /<a class="session-tree-main" href="\?session=idle" title="[^"]*"><span class="session-tree-title">first idle<\/span><span class="session-tree-branch"><svg width="10" height="10"[^>]*class="session-tree-branch-icon" aria-hidden="true">[\s\S]*?<\/svg>feat\/rows<\/span><span class="session-tree-meta">5m<\/span><\/a>/);
+  assert.match(html, /<a class="session-tree-main" href="\?session=idle" title="[^"]*"><span class="session-tree-title" dir="auto">first idle<\/span><span class="session-tree-branch"><svg width="10" height="10"[^>]*class="session-tree-branch-icon" aria-hidden="true">[\s\S]*?<\/svg>feat\/rows<\/span><span class="session-tree-meta">5m<\/span><\/a>/);
   assert.match(html, /title="first idle\n3 msgs · 5 minutes ago · ⑂ feat\/rows"/);
   assert.match(html, /class="session-tree-action session-tree-quick-action" aria-label="Archive" title="Archive"/);
   assert.match(html, /class="session-tree-action session-tree-more-action" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false"/);
@@ -214,7 +214,7 @@ test("a branch chip needs a linked worktree", () => {
 test("a fork's row keeps its name's suffix in view; other titles stay one span", () => {
   const fork = { kind: "fork", originSessionId: "src" };
   const named = rowMarkup(render({ rows: [sessionRow(session("copy", { name: "PR#1030 状态栏命令按钮 · 3f9a", relation: fork }))] }), "session:group:copy");
-  assert.match(named, /<span class="session-tree-title has-fork-suffix"><span class="session-tree-title-base">PR#1030 状态栏命令按钮<\/span><span class="session-tree-title-suffix"> · 3f9a<\/span><\/span><span class="session-tree-meta">/);
+  assert.match(named, /<span class="session-tree-title has-fork-suffix"><span class="session-tree-title-base" dir="auto">PR#1030 状态栏命令按钮<\/span><span class="session-tree-title-suffix"> · 3f9a<\/span><\/span><span class="session-tree-meta">/);
   assert.match(named, /title="PR#1030 状态栏命令按钮 · 3f9a\n/, "the tooltip has the whole name");
   // Not a fork, no suffix, or no name: the title is cut as a whole.
   for (const extra of [
@@ -224,7 +224,7 @@ test("a fork's row keeps its name's suffix in view; other titles stay one span",
   ]) {
     const html = render({ rows: [sessionRow(session("other", extra))] });
     assert.doesNotMatch(html, /has-fork-suffix|session-tree-title-(base|suffix)/);
-    assert.match(html, /<span class="session-tree-title">[^<]+<\/span>/);
+    assert.match(html, /<span class="session-tree-title" dir="auto">[^<]+<\/span>/);
   }
 });
 
@@ -232,7 +232,7 @@ test("a running row shows the labelled spinner and cannot be archived from the r
   const html = rowMarkup(render({ rows: [sessionRow(session("run"), { status: { running: true, unread: true } })] }), "session:group:run");
   // The spinner takes the time's place at the right, and the row says it is running.
   assert.match(html, /class="session-tree-row session-tree-session is-running"/);
-  assert.match(html, /<span class="session-tree-title">first run<\/span><span class="session-tree-meta is-running" title="Agent running…"><svg[^>]*class="sidebar-spin" role="img" aria-label="Agent running…"/);
+  assert.match(html, /<span class="session-tree-title" dir="auto">first run<\/span><span class="session-tree-meta is-running" title="Agent running…"><svg[^>]*class="sidebar-spin" role="img" aria-label="Agent running…"/);
   assert.doesNotMatch(html, /session-tree-slot/);
   assert.doesNotMatch(html, /session-tree-unread/);
   assert.doesNotMatch(html, /aria-label="Archive"/);
@@ -251,7 +251,7 @@ test("an awaiting row shows the amber dot in the spinner's slot", () => {
   // Awaiting wins the slot (it is the one thing worth knowing), and the row is
   // still the running row it is: same class, same actions, no archive button.
   assert.match(html, /class="session-tree-row session-tree-session is-running"/);
-  assert.match(html, /<span class="session-tree-title">first ask<\/span><span class="session-tree-meta is-awaiting" title="Agent waiting for your input"><span class="session-tree-awaiting" role="img" aria-label="Agent waiting for your input"><\/span><\/span>/);
+  assert.match(html, /<span class="session-tree-title" dir="auto">first ask<\/span><span class="session-tree-meta is-awaiting" title="Agent waiting for your input"><span class="session-tree-awaiting" role="img" aria-label="Agent waiting for your input"><\/span><\/span>/);
   assert.doesNotMatch(html, /sidebar-spin/);
   assert.doesNotMatch(html, /session-tree-unread/);
   assert.doesNotMatch(html, /aria-label="Archive"/);
@@ -271,9 +271,9 @@ test("a transient row offers no actions at all", () => {
   assert.doesNotMatch(html, /session-tree-actions/);
   assert.doesNotMatch(html, /More actions/);
   assert.doesNotMatch(html, /aria-label="Archive"/);
-  assert.match(html, /session-tree-title">first tmp</);
+  assert.match(html, /session-tree-title" dir="auto">first tmp</);
   // No file yet, so no link another tab could not load: still a button.
-  assert.match(html, /<button type="button" class="session-tree-main" title="[^"]*"><span class="session-tree-title">first tmp<\/span>/);
+  assert.match(html, /<button type="button" class="session-tree-main" title="[^"]*"><span class="session-tree-title" dir="auto">first tmp<\/span>/);
   assert.doesNotMatch(html, /<a |href=/);
   const selected = rowMarkup(render({ rows: [sessionRow(session("tmp"), { status: { transient: true, selected: true } })] }), "session:group:tmp");
   assert.match(selected, /<button type="button" class="session-tree-main" title="[^"]*" aria-current="true">/);
@@ -375,7 +375,7 @@ test("a summary row without details shows an ellipsis instead of a message count
 test("rename mode swaps the row for a field seeded with the title", () => {
   const html = rowMarkup(render({ rows: [sessionRow(session("r", { name: "Old name" }))], renamingRootId: "r" }), "session:group:r");
   assert.match(html, /class="session-tree-row session-tree-session is-renaming"/);
-  assert.match(html, /<input class="session-tree-rename" aria-label="Rename" value="Old name"\/>/);
+  assert.match(html, /<input class="session-tree-rename" dir="auto" aria-label="Rename" value="Old name"\/>/);
   assert.doesNotMatch(html, /session-tree-actions/);
 });
 
@@ -392,7 +392,7 @@ test("a named project shows its name as plain text in its header, the path as th
 test("a project's rename swaps its header for a name field seeded with the name shown", () => {
   const html = rowMarkup(render({ rows: [groupRow({}, { name: "Thermal Models", customName: "Thermal Models" })], renamingProjectKey: "/work/app" }), "group:/work/app");
   assert.match(html, /^<div class="session-tree-row session-tree-group is-current is-renaming" style="top:0;height:28px" data-row-key="group:\/work\/app">/);
-  assert.match(html, /<input class="session-tree-rename" aria-label="Project name" maxLength="80" value="Thermal Models"\/>/);
+  assert.match(html, /<input class="session-tree-rename" dir="auto" aria-label="Project name" maxLength="80" value="Thermal Models"\/>/);
   assert.doesNotMatch(html, /session-tree-group-toggle|session-tree-group-actions/);
   // Another group, or none being renamed: the header as usual.
   assert.match(rowMarkup(render({ rows: [groupRow()], renamingProjectKey: "/elsewhere" }), "group:/work/app"), /session-tree-group-toggle/);
