@@ -98,8 +98,6 @@ interface Props {
   onClose(restoreFocus: boolean): void;
 }
 
-export { DebugPanelBoundary } from "./DebugPanelBoundary";
-
 export function DebugPanel({ readerRef, selectedSessionId, sessions, onClose }: Props) {
   const { t } = useI18n();
   const selectedRef = useRef(selectedSessionId);

@@ -62,8 +62,6 @@ interface Props {
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
 }
 
-export { SettingsSectionIcon };
-
 type QueueMode = "one-at-a-time" | "all";
 type QueueModes = { steeringMode: QueueMode; followUpMode: QueueMode };
 const QUEUE_MODE_SETTINGS = [

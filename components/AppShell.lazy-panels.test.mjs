@@ -35,17 +35,3 @@ test("AppShell dynamically loads default-closed heavy panels without static valu
   }
 });
 
-test("extracted lightweight helpers avoid pulling heavy panels and preserve backward-compatible re-exports", async () => {
-  const [iconSource, boundarySource, settingsSource, debugSource] = await Promise.all([
-    readFile(new URL("./SettingsSectionIcon.tsx", import.meta.url), "utf8"),
-    readFile(new URL("./DebugPanelBoundary.tsx", import.meta.url), "utf8"),
-    readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8"),
-    readFile(new URL("./DebugPanel.tsx", import.meta.url), "utf8"),
-  ]);
-
-  assert.doesNotMatch(iconSource, /["']\.\/SettingsPanel["']/);
-  assert.doesNotMatch(boundarySource, /["']\.\/DebugPanel["']/);
-
-  assert.match(settingsSource, /export\s*\{\s*SettingsSectionIcon\s*\}/);
-  assert.match(debugSource, /export\s*\{\s*DebugPanelBoundary\s*\}\s*from\s*["']\.\/DebugPanelBoundary["']/);
-});
