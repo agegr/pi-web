@@ -7,9 +7,7 @@ import {
   sessionLeaseShowsActivity,
   type SessionLeaseReply,
 } from "@/lib/agent-event-connection";
-import { AGENT_EVENT_HEARTBEAT_MS, agentEventStreamUrl } from "@/lib/agent-event-wire";
-import type { ToolClocks } from "@/lib/tool-clock";
-import type { ToolResultMessage } from "@/lib/types";
+import { AGENT_EVENT_HEARTBEAT_MS } from "@/lib/agent-event-wire";
 import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
 import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
 import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
@@ -57,15 +55,13 @@ export interface UseSessionEventStreamOptions {
   isCompactingRef: RefObject<boolean>;
   extensionUiCountRef: RefObject<number>;
   onEvent: (event: AgentWireEvent) => void;
-  toolClocks: ToolClocks;
-  activeToolResults: ReadonlyMap<string, ToolResultMessage>;
   /**
    * Reads the server's state at the end of a left session's grace and shows a
    * run it finds. `isCurrent()` turns false once the grace is cancelled: show
    * nothing then. A throw checks again later.
    */
   checkGraceEnd: (sid: string, isCurrent: () => boolean) => Promise<EventStreamGraceCheck>;
-  /** A released stream opened again: read what it missed. */
+  /** A released stream opened again, or a dropped one reconnected: read what it missed. */
   onReattached: (sid: string) => void;
   /** Registers the debug panel's reader of this page's stream and lease. */
   onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
@@ -121,11 +117,17 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
     eventConnectionRef.current = new AgentEventConnection({
       createSource: (sid) => trackEventSource(
         "agent",
-        new EventSource(agentEventStreamUrl(sid, pageId(), callbacksRef.current)),
+        new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}`),
         sid,
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
       onEvent: (event) => callbacksRef.current.onEvent(event),
+      // A dropped stream lost every event sent until it reconnected: a tool's
+      // result, whole assistant messages, a run that settled. Read them as a
+      // released stream that opens again does.
+      onResumed: (sid) => {
+        if (sessionHookMountedRef.current && sessionIdRef.current === sid) callbacksRef.current.onReattached(sid);
+      },
       shouldMaintain: wantsEventStream,
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,

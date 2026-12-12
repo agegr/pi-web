@@ -19,7 +19,7 @@ export interface AgentEventStreamSession {
    * it lost the stream, or from the wrapper this one replaced.
    */
   extensionFrameEvents?(): ServerAgentEvent[];
-  onEvent(listener: (event: ServerAgentEvent) => void, pendingTools?: readonly string[]): () => void;
+  onEvent(listener: (event: ServerAgentEvent) => void): () => void;
 }
 
 /**
@@ -325,8 +325,7 @@ export function createAgentEventStream(
             forwardEvent(event, snapshot);
           };
 
-          const pendingTools = new URL(req.url).searchParams.getAll("pendingTool");
-          const stopListening = session.onEvent(handleEvent, pendingTools);
+          const stopListening = session.onEvent(handleEvent);
           if (closed) {
             stopListening();
             return;

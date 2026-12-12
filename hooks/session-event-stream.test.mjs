@@ -45,8 +45,6 @@ function setup(t, outcomes) {
     selectedSessionId: null,
     idle: true,
     ...refs,
-    toolClocks: new Map(),
-    activeToolResults: new Map(),
     onEvent() {},
     async checkGraceEnd(sid, isCurrent) {
       checks.push(sid);
