@@ -43,6 +43,7 @@ export function SessionReferenceBlock({ reference }: { reference: SessionReferen
             if (openSession?.(reference.id)) event.preventDefault();
           }}
           style={{ ...EXPANDABLE_TITLE_STYLE, color: "var(--accent)", textDecoration: "none" }}
+          dir="auto"
         >
           {title}
         </a>

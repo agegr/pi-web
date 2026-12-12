@@ -2818,6 +2818,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
             <input
               id="session-search-input"
               type="search"
+              dir="auto"
               autoFocus
               value={sessionSearchQuery}
               maxLength={200}
