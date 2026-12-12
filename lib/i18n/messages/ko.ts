@@ -285,6 +285,7 @@ export const koLocale: LocalePlugin = {
     "session.title": "세션 정보",
     "session.load": "세션 정보를 보려면 메시지를 보내거나 /session을 실행하세요",
     "session.infoSection": "세션 정보",
+    "session.forkedFrom": "포크 원본",
     "session.projectSection": "프로젝트 정보",
     "session.messages": "메시지",
     "session.noUsage": "아직 사용 내역 없음",
