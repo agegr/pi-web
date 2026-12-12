@@ -538,6 +538,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompactingRef,
     extensionUiCountRef,
     onEvent: (event) => handleAgentEventRef.current?.(event),
+    toolClocks,
+    activeToolResults,
     checkGraceEnd,
     onReattached: (sid) => readAfterReattachRef.current(sid),
     onDebugSnapshotReaderChange,

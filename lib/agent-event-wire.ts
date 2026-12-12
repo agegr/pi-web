@@ -10,6 +10,7 @@ import type {
 } from "./agent-events";
 import type { AgentSessionLike } from "./pi-types";
 import type { ToolResultMessage } from "./types";
+import type { ToolClocks } from "./tool-clock";
 import { withoutContentSignatures, withoutMessageSignatures } from "./message-signatures";
 import { isRecord } from "./is-record";
 
@@ -28,6 +29,25 @@ type SdkAssistantMessageEvent = SdkEvent<"message_update">["assistantMessageEven
  * (a half-open connection, a proxy that dropped it), and `AgentEventConnection` reconnects.
  */
 export const AGENT_EVENT_HEARTBEAT_MS = 30_000;
+
+/** A reconnect asks for the calls still missing their output before `connected` resets the clocks. */
+export function agentEventStreamUrl(
+  sessionId: string,
+  holder: string,
+  { toolClocks, activeToolResults }: { toolClocks: ToolClocks; activeToolResults: ReadonlyMap<string, ToolResultMessage> },
+): string {
+  let url = `/api/agent/${encodeURIComponent(sessionId)}/events?holder=${encodeURIComponent(holder)}`;
+  for (const [id, clock] of toolClocks) {
+    // A running shell can already have partial output. A finished parallel
+    // sibling with its early result needs no extra copy from history.
+    if ("durationMs" in clock && activeToolResults.has(id)) continue;
+    const hint = `&pendingTool=${encodeURIComponent(id)}`;
+    // A large batch must not make the stream itself fail with HTTP 414.
+    if (url.length + hint.length > 4096) break;
+    url += hint;
+  }
+  return url;
+}
 
 const OMITTED_EVENT_TYPES: ReadonlySet<string> = new Set<OmittedSdkEventType>([
   "turn_start",

@@ -7,7 +7,9 @@ import {
   sessionLeaseShowsActivity,
   type SessionLeaseReply,
 } from "@/lib/agent-event-connection";
-import { AGENT_EVENT_HEARTBEAT_MS } from "@/lib/agent-event-wire";
+import { AGENT_EVENT_HEARTBEAT_MS, agentEventStreamUrl } from "@/lib/agent-event-wire";
+import type { ToolClocks } from "@/lib/tool-clock";
+import type { ToolResultMessage } from "@/lib/types";
 import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
 import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
 import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
@@ -55,6 +57,8 @@ export interface UseSessionEventStreamOptions {
   isCompactingRef: RefObject<boolean>;
   extensionUiCountRef: RefObject<number>;
   onEvent: (event: AgentWireEvent) => void;
+  toolClocks: ToolClocks;
+  activeToolResults: ReadonlyMap<string, ToolResultMessage>;
   /**
    * Reads the server's state at the end of a left session's grace and shows a
    * run it finds. `isCurrent()` turns false once the grace is cancelled: show
@@ -117,7 +121,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
     eventConnectionRef.current = new AgentEventConnection({
       createSource: (sid) => trackEventSource(
         "agent",
-        new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}`),
+        new EventSource(agentEventStreamUrl(sid, pageId(), callbacksRef.current)),
         sid,
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.

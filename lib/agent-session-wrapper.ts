@@ -1380,7 +1380,24 @@ export class AgentSessionWrapper {
     return this.ui.extensionFrameEvents();
   }
 
-  onEvent(listener: EventListener): () => void {
+  // A tool can finish and leave both replay maps while the page is offline.
+  // Recover only the cards that page is still waiting for, from the current
+  // branch. A display end fills the card without appending a second message.
+  private replayStoredToolResults(listener: EventListener, ids: readonly string[]): void {
+    const missing = new Set(ids.filter((id) => !this.activeToolEvents.has(id) && !this.completedToolEvents.has(id)));
+    if (!missing.size) return;
+    const manager = this.inner.sessionManager;
+    let entry = manager.getLeafEntry();
+    while (entry && missing.size) {
+      if (entry.type === "message" && entry.message.role === "toolResult" && missing.delete(entry.message.toolCallId)) {
+        const { toolCallId, toolName, content, details, usage, isError, durationMs } = entry.message;
+        listener({ type: "tool_execution_end", toolCallId, toolName, result: { content, details, usage }, isError, durationMs });
+      }
+      entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+    }
+  }
+
+  onEvent(listener: EventListener, pendingTools?: readonly string[]): () => void {
     if (this.extensionShutdownComplete) {
       listener({ type: "session_ended", sessionId: this.sessionId });
       return () => {};
@@ -1395,6 +1412,7 @@ export class AgentSessionWrapper {
       if (update) listener(update);
     }
     for (const event of this.completedToolEvents.values()) listener(event);
+    if (pendingTools?.length) this.replayStoredToolResults(listener, pendingTools);
     for (const event of this.startupNotices ?? []) listener(event);
     return () => {
       this.listeners.delete(listener);
