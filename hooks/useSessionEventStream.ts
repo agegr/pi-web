@@ -61,7 +61,7 @@ export interface UseSessionEventStreamOptions {
    * nothing then. A throw checks again later.
    */
   checkGraceEnd: (sid: string, isCurrent: () => boolean) => Promise<EventStreamGraceCheck>;
-  /** A released stream opened again: read what it missed. */
+  /** A released stream opened again, or a dropped one reconnected: read what it missed. */
   onReattached: (sid: string) => void;
   /** Registers the debug panel's reader of this page's stream and lease. */
   onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
@@ -122,6 +122,12 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
       onEvent: (event) => callbacksRef.current.onEvent(event),
+      // A dropped stream lost every event sent until it reconnected: a tool's
+      // result, whole assistant messages, a run that settled. Read them as a
+      // released stream that opens again does.
+      onResumed: (sid) => {
+        if (sessionHookMountedRef.current && sessionIdRef.current === sid) callbacksRef.current.onReattached(sid);
+      },
       shouldMaintain: wantsEventStream,
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
