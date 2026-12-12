@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import test, { after } from "node:test";
 import { createJiti } from "jiti";
 
@@ -203,4 +203,48 @@ test("enabling keeps an entry's own settings such as autoload", async () => {
   assert.equal(bulk.status, 200);
 
   assert.deepEqual(await readPackages(), [{ source: alpha, autoload: false }, { source: beta, autoload: false }]);
+});
+
+test("removes a local package stored relative to the agent dir", async () => {
+  const packageDir = await makePackage("local-relative");
+  const other = await makePackage("local-kept");
+  // settings.json keeps a local path relative to its own folder, as pi
+  // writes one, and this cwd resolves it somewhere else.
+  const stored = relative(agentDir, packageDir);
+  await writeFile(settingsPath, JSON.stringify({ packages: [other, stored] }));
+  const nested = join(root, "workspace", "nested-project");
+  await mkdir(nested, { recursive: true });
+  allowFileRoot(nested);
+
+  const response = await postPlugins({ action: "remove", source: stored, scope: "global" }, nested);
+  const body = await response.json();
+
+  assert.equal(response.status, 200, body.error);
+  assert.deepEqual(await readPackages(), [other]);
+  assert.equal(body.packages.some((pkg) => pkg.source === stored), false);
+});
+
+test("remove reports a package the scope does not configure", async () => {
+  const other = await makePackage("local-kept");
+  await writeFile(settingsPath, JSON.stringify({ packages: [other] }));
+
+  const response = await postPlugins({ action: "remove", source: "../gone", scope: "global" });
+
+  assert.equal(response.status, 404);
+  assert.deepEqual(await readPackages(), [other]);
+});
+
+test("updating a local package stored relative to the agent dir succeeds", async () => {
+  const packageDir = await makePackage("local-update");
+  const stored = relative(agentDir, packageDir);
+  await writeFile(settingsPath, JSON.stringify({ packages: [stored] }));
+  const nested = join(root, "workspace", "nested-project");
+  await mkdir(nested, { recursive: true });
+  allowFileRoot(nested);
+
+  const response = await postPlugins({ action: "update", source: stored, scope: "global" }, nested);
+  const body = await response.json();
+
+  assert.equal(response.status, 200, body.error);
+  assert.deepEqual(await readPackages(), [stored]);
 });
