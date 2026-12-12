@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugSessionDetail, DebugSessionSummary, DebugSnapshotResponse } from "@/lib/debug-types";
@@ -96,31 +96,6 @@ interface Props {
   sessions: readonly SessionInfo[];
   /** Escape; `restoreFocus`: focus was inside the panel, so it goes back to the Debug button. */
   onClose(restoreFocus: boolean): void;
-}
-
-/** Keeps a render error in the panel from taking the page down with it. */
-export class DebugPanelBoundary extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: unknown) {
-    console.error("Debug panel failed:", error);
-  }
-
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <div
-        role="status"
-        style={{ padding: "10px 16px", background: "var(--bg-panel)", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 12 }}
-      >
-        {this.props.fallback}
-      </div>
-    );
-  }
 }
 
 export function DebugPanel({ readerRef, selectedSessionId, sessions, onClose }: Props) {
