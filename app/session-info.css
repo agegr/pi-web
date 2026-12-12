@@ -58,6 +58,29 @@
     animation: none;
   }
 }
+.session-info-link {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .session-info-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+.session-info-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .mobile-session-stats {
   container-type: inline-size;
 }

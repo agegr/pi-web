@@ -285,6 +285,7 @@ export const ruLocale: LocalePlugin = {
     "session.title": "Сведения о сеансе",
     "session.load": "Отправьте сообщение или выполните /session, чтобы загрузить сведения о сеансе.",
     "session.infoSection": "Сведения о сеансе",
+    "session.forkedFrom": "Ответвление от",
     "session.projectSection": "Сведения о проекте",
     "session.messages": "Сообщения",
     "session.noUsage": "Пока не использовалась",

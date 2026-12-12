@@ -285,6 +285,7 @@ export const enMessages = {
   "session.title": "Session info",
   "session.load": "Send a message or run /session to load session info",
   "session.infoSection": "Session Info",
+  "session.forkedFrom": "Forked from",
   "session.projectSection": "Project Info",
   "session.messages": "Messages",
   "session.noUsage": "No usage yet",
