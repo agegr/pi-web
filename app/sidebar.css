@@ -1205,7 +1205,7 @@ a.session-tree-main {
    gives way first, and on a row too narrow for the versions they take the
    sidebar's meta size (data-fit 2, which only they reach: "Pi Web" fits
    beside the three cells at the sidebar's 180px minimum; at 11px the
-   versions need 212px, and narrower they push Sort by date past the edge
+   versions need 217px, and narrower they push Sort by date past the edge
    for the few seconds they show). */
 .sidebar-brand {
   flex: none;

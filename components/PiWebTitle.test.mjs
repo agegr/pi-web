@@ -96,7 +96,7 @@ test("the brand's text sits in the chevron column and is never cut", async () =>
   assert.match(brand, /(?:^|\s)font-size: 15px;/);
   assert.match(css, /\.sidebar-header\[data-fit="2"\] \.sidebar-brand \{\s*font-size: 11px;\s*\}/);
   const cells = 3 * 36;
-  const VERSIONS_FIT_WIDTH = 212;
+  const VERSIONS_FIT_WIDTH = 217;
   const box = (text, fontSize) => marginLeft + 2 * paddingLeft + text.length * 0.6 * fontSize;
   assert.ok(box(BRAND_TEXT, 15) <= SIDEBAR_MIN_WIDTH - 1 - cells, "the brand at 15px");
   const piPackage = JSON.parse(await readFile(new URL("../node_modules/@earendil-works/pi-coding-agent/package.json", import.meta.url), "utf8"));
