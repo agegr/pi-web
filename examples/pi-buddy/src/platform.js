@@ -69,18 +69,37 @@ function rails(p) {
   }
 }
 
+function workbench(a) {
+  const { deskTop } = consoleFrame;
+  const enamel = 0x92977a;
+  // The worn top reaches past the keyboard, with room for the cup on the left.
+  block(a, 0x805735, 2.44, 0.106, 2.01, -0.21, deskTop - 0.053, 0.241);
+  block(a, 0xad8252, 2.445, 0.019, 2.015, -0.21, deskTop - 0.018, 0.241);
+  block(a, steel, 2.31, 0.091, 1.876, -0.21, 0.809, 0.234);
+  for (const s of [-1, 1]) {
+    const x = -0.21 + s * 1.018;
+    for (const z of [-0.496, 0.934]) {
+      block(a, enamel, 0.213, 0.751, 0.21, x, 0.432, z);
+      block(a, 0xc2bc97, 0.041, 0.704, 0.019, x + 0.083 * s, 0.425, z + 0.105);
+      block(a, steel, 0.237, 0.116, 0.237, x, 0.108, z);
+      block(a, soot, 0.284, 0.064, 0.28, x, 0.04, z);
+      for (const y of [0.217, 0.69]) drum(a, 0x382d20, 0.025, 0.023, x, y, z + 0.109, 6).rotation.x = PI / 2;
+    }
+    block(a, slate, 0.122, 0.108, 1.38, x, 0.238, 0.219);
+    block(a, enamel, 0.174, 0.181, 1.667, x, 0.707, 0.22);
+  }
+  block(a, slate, 2.06, 0.113, 0.108, -0.21, 0.235, -0.496);
+  block(a, soot, 1.851, 0.167, 0.78, -0.21, 0.687, 0.662);
+  block(a, enamel, 1.794, 0.158, 0.058, -0.21, 0.689, 1.062);
+  for (const x of [-0.372, -0.048]) block(a, soot, 0.061, 0.066, 0.101, x, 0.69, 1.117);
+  block(a, 0xc29b68, 0.389, 0.041, 0.043, -0.21, 0.691, 1.168);
+}
+
 function consoleUnit(p) {
   const { x, z, yaw } = consoleFrame;
   const a = group(p, x, 0, z);
   a.rotation.y = yaw;
-  for (const s of [-1, 1]) {
-    block(a, steel, 0.081, 1.031, 0.467, s * 0.493, 0.528, 0.033);
-    block(a, soot, 0.124, 0.086, 0.652, s * 0.493, 0.057, 0.061);
-    block(a, 0x969984, 0.048, 0.927, 0.488, s * 0.49, 0.518, 0.039);
-  }
-  block(a, 0x686e5c, 1.052, 0.773, 0.294, 0, 0.589, -0.076);
-  block(a, soot, 0.823, 0.289, 0.196, 0, 0.372, 0.061);
-  for (let i = 0; i < 6; i++) block(a, steel, 0.712, 0.019, 0.039, 0, 0.274 + i * 0.041, 0.178);
+  workbench(a);
   const unit = group(p, -0.9, 0, -1.146);
   unit.rotation.y = PI / 2;
   block(unit, 0x414d43, 0.918, 0.192, 0.864, 0, 0.104, 0);
@@ -94,8 +113,8 @@ function consoleUnit(p) {
   block(unit, steel, 0.662, 0.412, 0.564, 0, 2.198, -0.046);
   block(unit, porcelain, 0.68, 0.108, 0.599, 0, 2.447, -0.035);
   cable(a, 0x534b34, 0.024, [
-    [0.47, 0.42, 0.21],
-    [0.723, 0.346, -0.046],
+    [0.47, 0.811, 0.21],
+    [0.623, 0.346, -0.046],
     [0.878, 0.044, -0.611],
     [1.38, 0.15, -0.748],
     [1.309, 1.268, -0.775],
@@ -217,7 +236,7 @@ export function platform(parent) {
   const staticGroup = group(parent);
   rails(staticGroup);
   gantry(staticGroup);
-  const update = consoleUnit(staticGroup);
+  const terminal = consoleUnit(staticGroup);
   batch(staticGroup);
-  return { staticGroup, update };
+  return { staticGroup, terminal };
 }

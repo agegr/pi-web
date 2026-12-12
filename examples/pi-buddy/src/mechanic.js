@@ -311,6 +311,23 @@ function piston(body, paint, r, exposed = false) {
   };
 }
 
+// The base of the chassis is 0.56 above the platform. Plant the hands,
+// lower the chassis, then slide the heels forward, one after the other.
+function sittingPose() {
+  const seat = {};
+  const { smoothstep } = T.MathUtils;
+  return (progress) => {
+    seat.turn = smoothstep(progress, 0, 0.32);
+    seat.brace = smoothstep(progress, 0.15, 0.61);
+    seat.lower = smoothstep(progress, 0.17, 0.69);
+    seat.drop = 0.56 * seat.lower;
+    seat.back = 0.203 * seat.lower;
+    seat.settle = smoothstep(progress, 0.59, 1);
+    seat.fold = smoothstep(progress, 0.08, 0.44) * (1 - seat.settle);
+    return seat;
+  };
+}
+
 function limb(body, brass, s, brush, head) {
   const steel = new T.MeshPhongMaterial({ color: 0x695338, specular: 0xf1cd88, shininess: 21 });
   const upper = piston(body, steel, 0.034),
@@ -337,31 +354,40 @@ function limb(body, brass, s, brush, head) {
   }
   bead(hand, iron, 0.083, 0.014, -0.089);
   const boot = group(body);
+  boot.rotation.order = "YXZ";
   ball(boot, ink, 1, 0, -0.055, 0.046).scale.set(0.129, 0.043, 0.189);
   ball(boot, brass, 1, 0, -0.023, 0.038).scale.set(0.117, 0.075, 0.177);
   drum(boot, iron, 0.075, 0.064, 0, 0.027, 0);
   bead(boot, edge, 0.072, 0.011, 0.059);
   const hip = new T.Vector3(0.151 * s, 0.592, 0);
   const up = new T.Vector3();
-  return (t, step, lift, reach, raise, rest, beat, idle) => {
+  return (t, step, lift, reach, raise, beat, state, seat) => {
+    const { sitting, salute, dip, idle, waiting, failed, keys } = state;
     const { bend, sweep, watch } = idle;
     const sway = (step + idle.gait) * s;
     const stride = 0.14 * step * s + (s < 0 ? idle.left : idle.right);
     const upStep = Math.max(0, s * idle.lift);
+    // Keep both soles grounded through the squat. The far leg stretches
+    // out, heel down and toe up, while the near knee stays bent.
+    const extend = T.MathUtils.smoothstep(sitting, 0.52 + 0.05 * s, 0.93 + 0.05 * s);
+    const toe = extend * (s < 0 ? 1.24 : 0.57);
+    hip.set(0.151 * s, 0.592 + 0.09 * seat.lower, 0.096 * seat.lower);
     boot.position.set(
-      s * (0.267 + 0.065 * rest),
-      0.102 + 0.101 * Math.max(0, step * s) + 0.113 * upStep - idleBob(idle),
-      stride + 0.052 * s,
+      s * (0.267 + 0.095 * extend),
+      0.102 + 0.101 * Math.max(0, step * s) + 0.113 * upStep - idleBob(idle) + seat.drop + 0.045 * toe,
+      T.MathUtils.lerp(stride + 0.052 * s + seat.back, s < 0 ? 0.682 : 0.525, extend),
     );
-    boot.rotation.y = s * 0.316;
-    boot.rotation.x = upStep * 0.21;
+    boot.rotation.y = s * (0.316 + 0.133 * extend);
+    boot.rotation.x = upStep * 0.21 - toe;
     knee.position.lerpVectors(hip, boot.position, 0.47);
-    knee.position.z += 0.086 + Math.abs(stride) * 0.51 + rest * 0.081 + bend * 0.146;
-    knee.position.x += s * 0.05;
+    const tuck = seat.lower * (1 - extend);
+    knee.position.z += 0.086 + Math.abs(stride) * 0.51 + bend * 0.146 + 0.144 * seat.fold * (1 - extend) - 0.075 * extend;
+    knee.position.x += s * (0.05 + 0.079 * tuck);
+    knee.position.y += 0.212 * tuck + (s < 0 ? 0.054 : 0.211) * extend;
     thigh(hip, knee.position);
     shin(knee.position, boot.position);
 
-    shoulder.position.set(0.289 * s, 1.083 + lift, 0.22 * bend);
+    shoulder.position.set(0.289 * s, 1.083 + lift, 0.22 * bend + 0.128 * seat.fold - 0.138 * seat.settle + 0.28 * dip);
     const flick = 0.032 * Math.sin(t * 2.76);
     elbow.position.set((0.57 + flick) * s, 0.965 + lift * 0.72, -0.015 - 0.112 * sway);
     hand.position.set((0.739 + flick * 1.31) * s, 0.682 + lift * 0.44, 0.122 - 0.273 * sway);
@@ -385,12 +411,38 @@ function limb(body, brass, s, brush, head) {
       hand.position.lerp(up.set(0.458, 0.155, 0.496).applyQuaternion(head.quaternion).add(head.position), watch);
       hand.rotation.z -= 2.26 * watch;
     }
+    if (waiting && s > 0) {
+      elbow.position.lerp(up.set(0.535, 0.895, 0.232), waiting);
+      hand.position.lerp(up.set(0.774, 1.19 + 0.052 * beat, 0.452), waiting);
+      hand.rotation.z += waiting * (2.19 + 0.21 * beat);
+    }
+    if (failed) {
+      elbow.position.lerp(up.set(0.433 * s, 0.726, 0.058), failed);
+      hand.position.lerp(up.set(0.481 * s, 0.442, 0.109), failed);
+    }
+    if (seat.brace) {
+      elbow.position.lerp(up.set(0.533 * s, 0.908, -0.34), seat.brace);
+      hand.position.lerp(up.set(0.579 * s, 0.756, -0.227), seat.brace);
+      hand.rotation.x += 0.397 * seat.brace;
+      hand.rotation.z += s * 0.172 * seat.brace;
+    }
+    if (salute) {
+      // The right hand crosses the breastplate before the chassis tips.
+      if (s > 0) {
+        elbow.position.lerp(up.set(0.535, 0.801 + 0.64 * lift, 0.239 + 0.18 * dip), salute);
+        hand.position.lerp(up.set(0.114, 0.97 + lift, 0.409 + 0.195 * dip), salute);
+        hand.rotation.z = T.MathUtils.lerp(hand.rotation.z, -1.71, salute);
+      } else {
+        elbow.position.lerp(up.set(-0.477, 0.798, -0.055), salute);
+        hand.position.lerp(up.set(-0.391, 0.488, -0.016), salute);
+      }
+    }
     if (raise > 0) {
       elbow.position.lerp(up.set(0.706 * s, 1.28 + lift, 0.048), raise);
       hand.position.lerp(up.set((0.86 + 0.138 * Math.sin(t * 14)) * s, 1.699 + lift, 0.156), raise);
     }
     if (reach > 0) {
-      const press = Math.sin(t * 14.7) * s;
+      const press = Math.sin(keys) * s;
       elbow.position.lerp(up.set(0.461 * s, 1.126 + lift, 0.525), reach);
       hand.position.lerp(
         up.set((0.282 + 0.088 * Math.sin(t * 5 + s)) * s, 1.531 + 0.05 * press - 0.011 * beat, 0.996 + 0.035 * beat),
@@ -420,10 +472,12 @@ export function makeMechanic(world) {
   };
   const { head, eyes } = helmet(body, metals);
   const parts = chassis(body, metals);
+  const sit = sittingPose();
   const animateScarf = scarf(parts[2]);
   const brush = new T.Vector3(0, 2, 0);
   const limbs = [-1, 1].map((s) => limb(body, metals.bronze, s, brush, head));
-  const key = light(body, 0xffdfa9, 2.28, 3.67, -1.24, 2.71, 1.31);
+  const key = light(world, 0xffdfa9, 2.28, 3.67);
+  const up = new T.Vector3(0, 1, 0);
   const { x, z, yaw } = consoleFrame;
   const walkTo = new T.Vector3(x + 1.784 * Math.sin(yaw), 0.018, z + 1.784 * Math.cos(yaw));
   const start = new T.Vector3(1.51, 0.018, -0.414);
@@ -432,35 +486,42 @@ export function makeMechanic(world) {
     body,
     brush,
     animate(t, state) {
-      const { typing, cheering, resting, pet, lookX, lookY, idle } = state;
+      const { typing, salute, dip, sitting, waiting, failed, pet, lookX, lookY, idle } = state;
+      const seat = sit(sitting);
       const { bend, watch, sweep, walk } = idle;
-      const wave = Math.sin(pet * PI) * (1 - typing);
-      const jump = Math.max(0, Math.sin(t * 6.34)) * cheering;
+      const wave = Math.sin(pet * PI) * (1 - typing) * (1 - seat.brace) * (1 - salute);
       const steps = Math.max(2, Math.round(Math.abs(walkTo.z - start.z - idle.offset) / 0.284));
       const step = Math.sin(typing * steps * PI);
       const reach = T.MathUtils.smoothstep(typing, 0.78, 1);
       const beat = Math.sin(t * 2.76);
       body.position.lerpVectors(start, walkTo, typing);
       body.position.z += idle.offset * (1 - typing);
-      body.position.y += 0.36 * jump + 0.035 * Math.abs(step) + idleBob(idle);
-      const facing = T.MathUtils.lerp(idle.yaw, homeYaw, Math.max(resting, cheering, wave));
+      body.position.y += 0.035 * Math.abs(step) + idleBob(idle) - seat.drop;
+      const facing = T.MathUtils.lerp(idle.yaw, homeYaw, Math.max(salute, waiting, failed, wave)) + 0.278 * salute;
       // Turn the short way if the agent starts while we're walking back.
       const deskYaw = idle.yaw > yaw ? yaw + PI : yaw - PI;
       const approachDistance = Math.max(0, 1 - idle.offset / (walkTo.z - start.z));
       const approach = T.MathUtils.smoothstep(typing, 0.43 * approachDistance, 0.93);
       const turn = 0.602 * T.MathUtils.smoothstep(typing, 0, 0.3) * approachDistance;
-      body.rotation.y = T.MathUtils.lerp(facing - turn, deskYaw, approach) + 0.12 * jump;
-      const lift = 0.021 * beat + 0.152 * reach - 0.281 * resting + 0.103 * jump + 0.057 * wave - 0.177 * bend;
+      const heading = T.MathUtils.lerp(facing - turn, deskYaw, approach);
+      // Keep the pool of light in place as the robot sits, so it doesn't
+      // sweep across the curved glass of the terminal.
+      key.position.set(-1.24, 2.71 + seat.drop, 1.31).applyAxisAngle(up, heading).add(body.position);
+      body.rotation.y = T.MathUtils.lerp(heading, -0.12, seat.turn);
+      body.translateZ(-seat.back);
+      const lift =
+        0.021 * beat + 0.152 * reach + 0.057 * wave - 0.177 * bend - 0.179 * failed -
+        0.108 * seat.fold - 0.031 * seat.lower - 0.124 * dip;
       const moving = Math.max(walk, Math.sin(typing * PI));
       const glance =
         T.MathUtils.smoothstep(Math.cos(0.41 * t - 3.575), 0.825, 1) *
-        (1 - resting) *
+        (1 - seat.turn) *
         (1 - typing) *
-        (1 - cheering) *
-        (1 - Math.max(bend, walk, watch));
+        (1 - salute) *
+        (1 - Math.max(bend, walk, watch, waiting, failed));
       animateScarf(t, moving, typing);
       // Let the heavy upper plates lag behind the alternating footsteps.
-      const lean = 0.061 + 0.119 * moving + 0.036 * reach + 0.243 * bend;
+      const lean = 0.061 + 0.119 * moving + 0.036 * reach + 0.243 * bend + 0.194 * seat.fold - 0.254 * seat.settle + 0.406 * dip;
       parts.forEach((part, i) => {
         part.position.y = 0.664 + i * (0.192 + lift / 2);
         part.position.z = lean * i * 0.36;
@@ -489,13 +550,19 @@ export function makeMechanic(world) {
         0.137 * lookY +
         0.658 * bend -
         0.343 * idle.look +
-        0.386 * resting -
+        0.38 * seat.fold -
         0.129 * wave;
-      head.rotation.z = 0.034 * Math.sin(t * 1.89) + wave * 0.182 + 0.101 * resting;
+      head.rotation.y += seat.settle * (0.396 + 0.338 * Math.sin(t * 0.53));
+      head.rotation.x -= seat.settle * (0.207 + 0.112 * Math.sin(t * 0.77));
+      head.rotation.y += 0.45 * waiting + 0.23 * failed * Math.sin(t * 6.25);
+      head.rotation.x += 0.407 * failed - 0.121 * waiting;
+      head.rotation.y = T.MathUtils.lerp(head.rotation.y, 0.218, salute);
+      head.rotation.x = T.MathUtils.lerp(head.rotation.x, -0.294 + 0.938 * dip, salute);
+      head.rotation.z = 0.034 * Math.sin(t * 1.89) + wave * 0.182 + 0.074 * seat.settle - 0.164 * waiting;
       const blink = T.MathUtils.smoothstep(Math.cos(1.71 * t - 3.61), 0.977, 1);
-      eyes.forEach((eye, i) => eye(1 - 0.94 * Math.max(blink, resting, i === 1 ? wave ** 5 : 0), lookX, lookY));
+      eyes.forEach((eye, i) => eye(1 - 0.94 * Math.max(blink, i === 1 ? wave ** 5 : 0), lookX, lookY));
       key.intensity = 3.11 - 2.26 * reach;
-      limbs.forEach((move, i) => move(t, step, lift, reach, Math.max(cheering, i ? wave : 0), resting, beat, idle));
+      limbs.forEach((move, i) => move(t, step, lift, reach, i ? wave : 0, beat, state, seat));
     },
   };
 }

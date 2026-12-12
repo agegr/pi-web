@@ -7,14 +7,10 @@ const rust = 0x764126,
   straw = 0xb5a372,
   enamel = 0xceccb0;
 
-function shelf(parent) {
+function accessories(parent) {
   const desk = group(parent, consoleFrame.x, 0, consoleFrame.z);
   desk.rotation.y = consoleFrame.yaw;
-  const tray = group(desk, -1.069, 1.019, 0.478);
-  block(tray, iron, 0.497, 0.082, 0.66, 0, 0, 0);
-  block(tray, 0x67543b, 0.464, 0.033, 0.652, 0, 0.046, 0);
-  block(tray, iron, 0.615, 0.053, 0.069, 0.174, -0.182, 0.212).rotation.z = -0.566;
-  const cup = group(tray, 0, 0.065, 0.054);
+  const cup = group(desk, -1.123, consoleFrame.deskTop, 0.532);
   drum(cup, enamel, 0.123, 0.262, 0, 0.133, 0, 24);
   drum(cup, 0x1e3536, 0.134, 0.032, 0, 0.255, 0, 24);
   drum(cup, 0x4b3926, 0.111, 0.009, 0, 0.271, 0, 24);
@@ -127,11 +123,24 @@ function semaphore(parent) {
       ]);
     }
   }
-  return (t, typing) => {
+  const target = new T.Sphere(signal.localToWorld(new T.Vector3(0, 2.935, 0.31)), 0.43);
+  let testStart = -10;
+  function update(t, typing, mode) {
     const flicker = t % 13.19;
     const outage = (flicker > 6.14 && flicker < 6.212) || (flicker > 6.313 && flicker < 6.452);
-    lamps[0](outage || typing ? 0 : 0.613 + 0.063 * Math.sin(t * 2.331));
-    lamps[1](typing ? 0.95 : 0);
+    const age = t - testStart;
+    const blink = age < 1.6 ? 0.5 - 0.5 * Math.cos(age * Math.PI * 2.5) : 0;
+    const red = mode === "waiting" ? 0.63 + 0.51 * Math.sin(4 * t) : outage ? 0 : 0.613 + 0.063 * Math.sin(t * 2.331);
+    const green = mode === "tool" ? 0.8 + 0.34 * Math.sin(9 * t) : 0.95;
+    lamps[0](typing ? 0 : red * (1 - blink));
+    lamps[1](typing ? green + 0.55 * blink : blink);
+  }
+  return {
+    target,
+    update,
+    blink: (t) => {
+      testStart = t;
+    },
   };
 }
 
@@ -216,7 +225,7 @@ function ballast(parent) {
 export function wayside(world) {
   const fixtures = group(world);
   ballast(fixtures);
-  shelf(fixtures);
+  accessories(fixtures);
   instruments(fixtures);
   const signal = semaphore(fixtures);
   batch(fixtures);

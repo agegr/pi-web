@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { PI, bitmap, block, drum, flat, group, halo, light, mesh, rect } from "./shapes.js";
 
 // The keyboard and the mechanic both use this frame. +Z points at the operator.
-export const consoleFrame = { x: -0.473, z: 0.599, yaw: 1.346 };
+export const consoleFrame = { x: -0.473, z: 0.599, yaw: 1.346, deskTop: 0.954 };
 const biscuit = 0xe2d6b9,
   dark = 0x211a13;
 
@@ -51,9 +51,9 @@ function tube(face) {
   bg.addColorStop(1, "#140f0b");
   const rows = ["$ LINK --rail 07", "> port 3    READY", "> TX    125.0 kHz", "> RX    128.5 kHz", "> ping network"];
   let prev = -1;
-  return (t, typing) => {
+  return (t, typing, mode) => {
     screen.visible = aura.visible = glow.visible = typing;
-    const phase = Math.floor(t * 13);
+    const phase = Math.floor(t * (mode === "tool" ? 21 : 13));
     if (!typing || prev === phase) return;
     prev = phase;
     c.fillStyle = bg;
@@ -63,7 +63,16 @@ function tube(face) {
     c.shadowColor = "#ff9900";
     c.font = "bold 17px monospace";
     c.fillText("PI / STATION 07", 14, 26);
-    rows.forEach((row, i) => c.fillText(i === 4 ? row.slice(0, phase % 20) + "_" : row, 14, 50 + i * 20));
+    if (mode === "compacting") {
+      c.fillText("$ ARCHIVE", 14, 56);
+      // A looping tape transfer, without pretending to know a percentage.
+      for (let i = 0; i < 11; i++) {
+        const inset = Math.abs(i - 5) * (1 + Math.sin(t * 3));
+        c.fillRect(18 + 20 * i, 79 + inset, 14, 38 - 2 * inset);
+      }
+    } else {
+      rows.forEach((row, i) => c.fillText(i === 4 ? row.slice(0, phase % 20) + "_" : row, 14, 50 + i * 20));
+    }
     for (let i = 0; i < 7; i++) {
       const h = 6 + Math.sin(0.57 * phase + i) * 4;
       c.fillRect(196 + i * 6, 25 - h, 4, h);
@@ -94,7 +103,7 @@ function fittings(face) {
 function keyboard(a) {
   const deck = group(a, 0, 1.23, 0.734);
   deck.rotation.x = 0.307;
-  rounded(deck, biscuit, 1.75, 0.13, 0.899, 0.044, 0, -0.064, 0);
+  const base = rounded(deck, biscuit, 1.75, 0.13, 0.899, 0.044, 0, -0.064, 0);
   block(deck, 0x615545, 1.433, 0.025, 0.469, 0, 0.005, 0.044);
   const caps = group(deck);
   function cap(x, z, color, w = 0.088) {
@@ -117,6 +126,7 @@ function keyboard(a) {
   for (let i = 0; i < 4; i++) cap(-0.251 + i * 0.17, -0.24, 0x674933, 0.151);
   cap(-0.64, -0.24, 0xc2b492);
   cap(-0.535, -0.24, 0xc2b492);
+  return base;
 }
 
 export function terminal(a) {
@@ -138,6 +148,5 @@ export function terminal(a) {
   }
   block(a, 0x907b5a, 0.006, 1.266, 0.009, -0.878, 1.746, 0.042).rotation.x = -0.172;
   fittings(face);
-  keyboard(a);
-  return tube(face);
+  return { targets: [chassis, keyboard(a)], update: tube(face) };
 }

@@ -38,7 +38,7 @@ export function makeStation(world, sun, head, brush) {
     pitchSize: { value: 0.013 },
     brush: { value: brush },
   };
-  const { staticGroup, update } = platform(world);
+  const { staticGroup, terminal } = platform(world);
   const signal = wayside(world);
   const field = makeSplats(world, uniforms);
   weathering(staticGroup, field);
@@ -66,6 +66,11 @@ export function makeStation(world, sun, head, brush) {
   sun.shadow.intensity = 0.989;
   return {
     canopy: shade,
+    computer: terminal.targets,
+    signal: signal.target,
+    blink: signal.blink,
+    overButterfly: flutter.overButterfly,
+    callButterfly: flutter.callButterfly,
     setDay(day) {
       daylight = day;
       world.fog.color.set(day ? 0x385548 : 0x1f3543);
@@ -77,13 +82,13 @@ export function makeStation(world, sun, head, brush) {
       views.select(mode);
       shade.visible = mode === 0 || mode === 3;
     },
-    animate(t, typing, pixel) {
+    animate(t, typing, pixel, mode) {
       uniforms.fieldTime.value = t;
       uniforms.pitchSize.value = pixel;
       shade.position.z = -4.8 + 0.073 * Math.sin(t * 0.75) + 0.033 * Math.cos(t * 1.65);
-      signal(t, typing);
-      update(t, typing);
-      flutter(t, daylight);
+      signal.update(t, typing, mode);
+      terminal.update(t, typing, mode);
+      flutter.animate(t, daylight);
       dust(t);
     },
     dispose: () => views.dispose(),

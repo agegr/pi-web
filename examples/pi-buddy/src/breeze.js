@@ -234,15 +234,29 @@ function butterfly(world, head) {
     ].map((p) => new T.Vector3(...p)),
     true,
   );
-  return (t, day) => {
+  const hitArea = new T.Sphere(body.position, 0.211);
+  let land = 0,
+    start = -10,
+    from = 0,
+    to = 0;
+  function call(t, reduced) {
+    start = reduced ? t - 1.36 : t;
+    from = land;
+    to = land > 0.5 ? 0 : 1;
+  }
+  function animate(t, day) {
     body.visible = day;
     if (!day) return;
     const u = t % 21;
-    const land = T.MathUtils.smoothstep(u, 3.15, 5) * (1 - T.MathUtils.smoothstep(u, 7.69, 8.89));
+    const natural = T.MathUtils.smoothstep(u, 3.15, 5) * (1 - T.MathUtils.smoothstep(u, 7.69, 8.89));
+    const age = t - start;
+    const arc = T.MathUtils.smoothstep(age, 0, 1.36);
+    land = T.MathUtils.lerp(T.MathUtils.lerp(from, to, arc), natural, T.MathUtils.smoothstep(age, 3.6, 5.4));
     const flyTime = u - Math.max(0, Math.min(4, u - 4));
     path.getPoint(flyTime / 17, body.position);
     body.position.y += 0.059 * Math.sin(t * 9.043) + 0.056 * Math.cos(t * 4.734);
     body.position.lerp(head.localToWorld(point.set(0.227, 0.494, 0.065)), land);
+    body.position.y += 0.87 * Math.sin(arc * PI);
     body.rotation.set(
       0.15 * Math.cos(t * 6) * (1 - land),
       0.586 + 0.595 * Math.cos(t * 1.121) * (1 - land),
@@ -250,7 +264,8 @@ function butterfly(world, head) {
     );
     const flap = T.MathUtils.lerp(0.631 + 0.755 * Math.sin(t * 31.1), 1.027 + 0.319 * Math.sin(t * 3.47), land);
     for (const { hinge, side } of wings) hinge.rotation.z = flap * side;
-  };
+  }
+  return { animate, call, hit: (ray) => body.visible && ray.intersectsSphere(hitArea) };
 }
 
 export function breeze(world, head, brush) {
@@ -258,10 +273,14 @@ export function breeze(world, head, brush) {
   const falling = fallingLeaves(world);
   const flight = butterfly(world, head);
   const seeds = seedFluff(world, brush);
-  return (t, day) => {
-    wires(t);
-    falling(t);
-    flight(t, day);
-    seeds(t);
+  return {
+    overButterfly: flight.hit,
+    callButterfly: flight.call,
+    animate(t, day) {
+      wires(t);
+      falling(t);
+      flight.animate(t, day);
+      seeds(t);
+    },
   };
 }

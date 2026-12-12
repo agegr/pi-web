@@ -1,8 +1,32 @@
 import { MathUtils } from "three";
+import { bowSeconds } from "./reactions.js";
 
 const { clamp, lerp, smoothstep } = MathUtils;
 export const homeYaw = 0.334;
 const stride = 0.3;
+
+// The legs can either fold or walk. Reverse a partial sit from its current
+// frame, and finish getting up before taking the first step to the terminal.
+export function advancePosture(pose, mode, dt, reduced) {
+  const working = mode === "typing" || mode === "tool" || mode === "compacting";
+  const sit = mode === "sitting";
+  const walk = reduced ? 1 : dt / 0.86;
+  const rise = reduced ? 1 : dt / (mode === "idle" ? 1.35 : 0.78);
+  if (!working) pose.typing = Math.max(0, pose.typing - walk);
+  if (!sit) pose.sitting = Math.max(0, pose.sitting - rise);
+  if (working && !pose.sitting) pose.typing = Math.min(1, pose.typing + walk);
+  if (sit && !pose.typing) pose.sitting = reduced ? 1 : Math.min(1, pose.sitting + dt / 1.65);
+
+  // Leave time to walk back from the keyboard, bow once, and straighten.
+  const greeting = mode === "bowing";
+  pose.bowTime = greeting ? pose.bowTime + dt : 0;
+  const lower = greeting && !pose.typing && !pose.sitting && pose.bowTime < bowSeconds - 0.94;
+  const amount = reduced ? 1 : dt / (greeting ? 0.88 : 0.24);
+  pose.bowing = clamp(pose.bowing + (lower ? amount : -amount), 0, 1);
+  pose.salute = smoothstep(pose.bowing, 0, 0.56);
+  pose.dip = smoothstep(pose.bowing, 0.41, 1);
+  return working;
+}
 
 // A planted boot stays at step i while the other passes it. Start and finish
 // with half strides so both boots meet at the ends of the walk.
@@ -29,7 +53,7 @@ export function idleRoutine() {
   let weight = 1;
   const out = {};
   return (dt, mode, pose, reduced) => {
-    const idle = mode === "idle" && !pose.typing && !pose.pet;
+    const idle = mode === "idle" && !pose.typing && !pose.sitting && !pose.pet;
     if (reduced || pose.typing === 1) clock = 0;
     else if (idle) clock += dt;
     // Stop reaching immediately on a new run, keeping the current location

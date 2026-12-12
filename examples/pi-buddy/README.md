@@ -1,6 +1,16 @@
 # Pi Buddy
 
-An interactive Three.js Web Card featuring a weathered repair robot at an overgrown railway station. In Pi Web the station follows the current agent run. The card gets only a busy flag and makes no model calls.
+An interactive Three.js Web Card for [Pi Web](https://github.com/agegr/pi-web) featuring a weathered repair robot at an overgrown railway station. The extension sends the card only a busy flag and an optional activity label. The animation uses scripted terminal text and never receives prompts, tool arguments, results or error details.
+
+## Install
+
+```sh
+pi install npm:@agegr/pi-buddy
+```
+
+Or add `npm:@agegr/pi-buddy` in Pi Web under Settings › Plugins. Use one installation per session to avoid duplicate commands. The npm package includes the scene bundle and requires a browser with WebGL 2 for the 3D view.
+
+In Pi Web, start a new chat or run `/reload` in an existing idle chat. Click **Pi Buddy** below the message box or run `/buddy` to open the station in a right-panel tab. Close the tab to dismiss it. The terminal CLI shows the status label as plain text. Run `/buddy` there for a text robot that closes with Esc.
 
 ## Install from this checkout
 
@@ -13,19 +23,31 @@ npm run bundle
 pi install "$PWD"
 ```
 
-In Pi Web, run `/buddy` in a new chat or run `/reload` first in an existing idle chat. The station opens in a right-panel tab. Close the tab to dismiss it. The terminal CLI shows a text robot that closes with Esc.
-
 Pi loads this local package in place. Keep the directory and `dist/buddy.mjs` available. After editing the scene, run `npm run bundle` here and reopen the tab. To uninstall, run `pi remove "$PWD"` from this directory.
 
-With the panel open, an agent run makes the robot walk to the keyboard. The railway signal turns green and the computer lights up. The robot returns to idle once the run settles, including after a stop. Choosing a pose manually overrides the current run until the next one. The offline preview uses manual controls.
+## What triggers a reaction
+
+| Pi event | Station |
+| --- | --- |
+| A run starts | The robot walks to the keyboard. The signal turns green and the computer lights up. |
+| A tool runs | The robot types faster and the green light pulses until the last tool finishes. |
+| The `ask_user` tool runs | The robot turns around, tilts its head and raises a hand under a question mark. Other prompts are not detected. |
+| Context compaction | The computer shows an animated archive display. The bars are decorative. |
+| The run finishes normally | The robot turns from the keyboard, puts a hand to its chest and bows once. |
+| Pi ends the run with an error, or a standalone compaction fails | The robot drops its arms and shakes its head under an exclamation mark for 3.6 seconds. |
+| The user stops a run | The robot returns to idle without bowing. |
+| Two minutes on automatic idle | The robot sits on the platform for 20 seconds, stands up and resumes its walks. This cycle repeats until interrupted. A tap on an interactive object or a new run gets it back on its feet early. |
+
+Pi's final run outcome controls the reaction, even after retries. A tool error alone does not trigger it. A normal finish does not verify the result of the user's task. The offline preview supports taps, manual controls and the idle timer.
 
 While idle the robot alternates between two walks. It brushes the wildflowers and watches the seeds drift up, then takes a shorter walk to look along the tracks. Tapping its head pauses the walk for a wave. A new run interrupts either walk at its current position. The walks are disabled when the browser requests reduced motion.
 
 ## Controls
 
-- The controls fade after three seconds of inactivity. Move the pointer, touch the scene or tab to a control to show them again.
+- The bottom bar highlights the current pose. After three seconds without interaction it shrinks to a live indicator showing the pose and whether Pi Buddy is following Pi (自动) or under manual control (手动). Move the pointer, tap the indicator or tab to a control to show the buttons again.
+- Select a pose to preview it without affecting Pi. Sitting (坐下) and bowing (致意) play once and return to automatic control after 20 and 3 seconds respectively. Other poses stay selected until you choose 自动 or a new run starts. Reduced motion skips automatic sitting and bowing.
 - Drag to orbit, scroll or pinch to zoom, and tap the robot's head to say hello.
-- Use the bottom row to idle, walk to the terminal and type, doze, or celebrate. The station computer only displays its amber terminal while the robot types.
+- Tap the computer or keyboard for five seconds of typing while Pi is idle. This makes no model call. Tap the signal to blink the lamps. Tap the daytime butterfly to call it to the helmet or send it flying again.
 - The sun and moon change the lighting. The magnifier toggles a close-up. Reset restores the camera and exits inspection mode.
 - The nine dots cycle through Gaussian centers, surface normals, lighting on neutral materials, and the finished scene.
 

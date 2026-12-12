@@ -1,13 +1,13 @@
 import { contactShading } from "./shading.js";
 import * as T from "three";
 import { makeRobot } from "./robot.js";
-import { idleRoutine } from "./idle.js";
+import { advancePosture, idleRoutine } from "./idle.js";
 import { makeStation } from "./station.js";
 import { at } from "./shapes.js";
 
 const clamp = T.MathUtils.clamp;
 
-export function stage(canvas) {
+export function stage(canvas, onTap) {
   const home = { yaw: 0.861, pitch: 0.389, zoom: 1 };
   const renderer = new T.WebGLRenderer({ canvas, alpha: true });
   renderer.shadowMap.enabled = true;
@@ -23,7 +23,7 @@ export function stage(canvas) {
   const station = makeStation(world, sun, robot.target, robot.brush);
   const wander = idleRoutine();
   let debug = 0;
-  const pose = { typing: 0, resting: 0, cheering: 0, lookX: 0, lookY: 0, pet: 0 };
+  const pose = { typing: 0, sitting: 0, bowing: 0, bowTime: 0, waiting: 0, failed: 0, keys: 0, lookX: 0, lookY: 0, pet: 0 };
   const view = { ...home };
   const target = { ...home, lookX: 0, lookY: 0 };
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -72,11 +72,10 @@ export function stage(canvas) {
     const ease = motion.matches ? 1 : 1 - Math.exp(-dt * 9);
     for (const key of ["yaw", "pitch", "zoom"]) view[key] += (target[key] - view[key]) * ease;
     for (const key of ["lookX", "lookY"]) pose[key] += (target[key] - pose[key]) * 0.189;
-    // Walk to the terminal from wherever the idle routine stopped.
-    const stride = motion.matches ? 1 : dt / 0.86;
-    pose.typing = clamp(pose.typing + (mode === "typing" ? stride : -stride), 0, 1);
-    for (const key of ["resting", "cheering"]) {
-      const amount = Number(mode === key && pose.typing === 0);
+    const working = advancePosture(pose, mode, dt, motion.matches);
+    pose.keys += dt * (mode === "tool" ? 23 : mode === "compacting" ? 7 : 14.7);
+    for (const key of ["waiting", "failed"]) {
+      const amount = Number(mode === key && !pose.typing && !pose.sitting);
       pose[key] += (amount - pose[key]) * ease;
     }
     pose.pet = Math.max(0, pose.pet - dt / 1.664);
@@ -98,7 +97,7 @@ export function stage(canvas) {
     camera.lookAt(cx, cy, cz);
     camera.zoom = (2 * zoom) / span;
     camera.updateProjectionMatrix();
-    station.animate(time, mode === "typing" && pose.typing > 0.93, span / zoom / canvas.height);
+    station.animate(time, working && pose.typing > 0.93, span / zoom / canvas.height, mode);
     shading.draw(world, debug, station.canopy, sun);
   }
   let visible = true;
@@ -113,14 +112,19 @@ export function stage(canvas) {
 
   const pointer = new T.Vector2();
   const ray = new T.Raycaster();
-  function overHead(e) {
+  function hit(e) {
     const bounds = canvas.getBoundingClientRect();
     pointer.set(((e.clientX - bounds.left) / width) * 2 - 1, 1 - ((e.clientY - bounds.top) / height) * 2);
     ray.setFromCamera(pointer, camera);
-    return ray.intersectObject(robot.target).length > 0;
+    if (debug === 1) return;
+    if (station.overButterfly(ray.ray)) return "butterfly";
+    if (ray.intersectObject(robot.target).length) return "head";
+    if (ray.ray.intersectsSphere(station.signal)) return "signal";
+    if (ray.intersectObjects(station.computer, false).length) return "computer";
   }
   const pointers = new Map();
   let dragged = false;
+  let pressed;
   const distance = () => {
     const [a, b] = pointers.values();
     return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -129,11 +133,14 @@ export function stage(canvas) {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
     dragged = pointers.size > 1;
+    // The butterfly can move out from under a fingertip before release.
+    pressed = dragged ? undefined : hit(e);
   };
   canvas.onpointermove = (e) => {
     const last = pointers.get(e.pointerId);
     if (!last) {
-      canvas.style.cursor = overHead(e) ? "pointer" : "grab";
+      const hovered = hit(e);
+      canvas.style.cursor = hovered ? "pointer" : "grab";
       target.lookX = pointer.x;
       target.lookY = pointer.y;
     } else if (pointers.size === 2) {
@@ -152,7 +159,15 @@ export function stage(canvas) {
     }
   };
   canvas.onpointerup = (e) => {
-    if (!dragged && overHead(e)) pose.pet = 1;
+    if (pressed && !dragged && pointers.has(e.pointerId)) {
+      onTap(pressed);
+      if (pressed === "head") pose.pet = 1;
+      if (pressed === "signal") {
+        station.blink(time);
+        if (mode === "idle") pose.pet = 1;
+      }
+      if (pressed === "butterfly") station.callButterfly(time, motion.matches);
+    }
     pointers.delete(e.pointerId);
     canvas.style.cursor = "grab";
   };
@@ -166,12 +181,14 @@ export function stage(canvas) {
   };
   return {
     setNight,
+    reducedMotion: () => motion.matches,
     survey: (mode) => {
       debug = mode;
       station.view(mode);
     },
     pose: (name) => {
       mode = name;
+      if (name === "bowing") pose.bowTime = 0;
     },
     reset: () => Object.assign(target, home),
     focus: () => {

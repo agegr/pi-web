@@ -1,4 +1,5 @@
 import { stage } from "./scene.js";
+import { reactions } from "./reactions.js";
 import css from "./style.css";
 
 const icons = {
@@ -8,18 +9,37 @@ const icons = {
   idle: "M7 0h2v3h5v2h2v7h-2v2H2v-2H0V5h2V3h5zM3 5v7h10V5zM5 7h2v3H5zM9 7h2v3H9z",
   typing:
     "M4 3h2v2H4v2H2v2h2v2h2v2H4v-2H2V9H0V7h2V5h2zM12 3h-2v2h2v2h2v2h-2v2h-2v2h2v-2h2V9h2V7h-2V5h-2zM8 3h1v5H8v5H7V8h1z",
-  resting: "M1 7h8v2H7v2H5v2h4v2H1v-2h2v-2h2V9H1zM9 1h6v2h-2v2h2v2H9V5h2V3H9z",
-  cheering: "M3 1h10v2h3v5h-2v2h-3v1H9v2h3v2H4v-2h3v-2H5v-1H2V8H0V3h3zM2 5v2h2V5zM12 5v2h2V5zM5 3v4h1V3z",
+  tool: "M10 0h3v2h-2v1h-1v2h1v1h2V5h1V3h2v4h-1v1h-1v1h-4v1H9v1H8v1H7v1H6v1H5v1H4v1H1v-1H0v-3h1v-1h1v-1h1V9h1V8h1V7h1V6h1V2h1V1h2zM2 12v2h2v-2z",
+  compacting: "M0 1h16v5h-1v9H1V6H0zM2 3v1h12V3zM3 6v7h10V6zM6 7h4v2H6z",
+  waiting: "M1 1h14v1h1v10h-1v1H7v1H6v1H5v1H3v-3H1v-1H0V2h1zM5 4v2h2V5h2v1H8v1H7v1h2V7h2V4h-1V3H6v1zM7 9v2h2V9z",
+  failed: "M4 0h8v1h2v1h1v2h1v8h-1v2h-1v1h-2v1H4v-1H2v-1H1v-2H0V4h1V2h1V1h2zM7 3v6h2V3zM7 11v2h2v-2z",
+  sitting: "M3 0h4v1h1v3H7v1H3V4H2V1h1zM3 6h4v4h4V9h3v2h-1v2H4v-1H3V9H2v3H0V9h1V7h2zM0 14h16v2H0z",
+  bowing: "M12 1h2v2h2v3h-2v2h-2v2h-2v2H8v2H6v-2H4v-2H2V8H0V5h3v2h2v2h2V7h2V5h2V3h1z",
   focus:
     "M3 1h7v1h1v1h1v7h-1v1h2v1h1v1h1v2h-2v-1h-1v-1h-1v-2h-1v1H3v-1H2v-1H1V3h1V2h1zM4 3v1H3v5h1v1h5V9h1V4H9V3zM6 4h1v2h2v1H7v2H6V7H4V6h2z",
   reset: "M3 1h2v2h6v1h2v2h1v2h1v3h-1v2h-2v1h-2v1H5v-1H3v-2H2v-2h2v1h1v1h2v1h3v-1h2v-2h1V8h-1V6h-2V5H5v2h2v1H1V2h2z",
 };
 
+const poses = {
+  idle: "待机",
+  typing: "敲代码",
+  tool: "执行工具",
+  compacting: "压缩上下文",
+  waiting: "等你答复",
+  bowing: "致意",
+  failed: "出错",
+  sitting: "坐下",
+};
+
+function icon(name) {
+  return `<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+    <path fill-rule="evenodd" d="${icons[name]}"/>
+  </svg>`;
+}
+
 function button(name, label, show = false) {
   return `<button type="button" data-id="${name}" title="${label}" aria-label="${label}">
-    <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-      <path fill-rule="evenodd" d="${icons[name]}"/>
-    </svg>${show ? label : ""}</button>`;
+    ${icon(name)}${show ? label : ""}</button>`;
 }
 
 function wordmark() {
@@ -42,7 +62,10 @@ function wordmark() {
 
 function autoHide(root) {
   let timer;
-  function show() {
+  function show(event) {
+    // Touch browsers hit-test again for the synthesized click. Wait for it
+    // before revealing the buttons underneath a tap on the compact status.
+    if (event?.pointerType === "touch" && event.type !== "click" && root.classList.contains("quiet")) return;
     root.classList.remove("quiet");
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -61,7 +84,7 @@ function autoHide(root) {
 export default function buddy({ el, props }) {
   el.innerHTML = `<style>${css}</style>
   <section class="buddy" aria-label="Pi Buddy">
-    <canvas aria-label="拖动旋转，滚轮或双指缩放，轻点机器人打招呼"></canvas>
+    <canvas aria-label="拖动旋转，滚轮或双指缩放。轻点机器人、电脑、蝴蝶或信号灯互动"></canvas>
     <header>
       <strong>
         <svg viewBox="0 0 20 19" class="logo" aria-hidden="true">
@@ -79,30 +102,36 @@ export default function buddy({ el, props }) {
         ${button("focus", "切换特写")}${button("reset", "重置视角")}
       </div>
     </header>
-    <output aria-live="polite"></output>
-    <nav aria-label="动作">${button("idle", "待机", true)}${button("typing", "敲代码", true)}${button("resting", "打盹", true)}${button("cheering", "庆祝", true)}</nav>
+    <output class="inspection"></output>
+    <nav aria-label="机器人状态">
+      <button type="button" data-id="auto" title="自动跟随 Pi">自动</button>
+      <div class="poses">${Object.entries(poses).map(([id, label]) => button(id, label, true)).join("")}</div>
+    </nav>
+    <output class="current" aria-live="polite" aria-atomic="true"></output>
   </section>`;
   const root = el.querySelector(".buddy");
-  const preview = stage(root.querySelector("canvas"));
+  const preview = stage(root.querySelector("canvas"), (target) => actions.tap(target));
+  const auto = root.querySelector('[data-id="auto"]');
+  const current = root.querySelector(".current");
   let debug = 0;
   function survey(mode) {
     debug = mode;
     root.querySelector('[data-id="survey"]').setAttribute("aria-pressed", String(mode !== 0));
-    root.querySelector("output").textContent = ["", "高斯点云", "表面法线", "光照"][mode];
+    root.querySelector(".inspection").textContent = ["", "高斯点云", "表面法线", "光照"][mode];
     preview.survey(mode);
   }
   function select(group, id) {
     root.querySelectorAll(group + " button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
   }
   const stopHiding = autoHide(root);
-  function pose(name) {
-    select("nav", name);
+  function pose(name, manual) {
+    auto.setAttribute("aria-pressed", String(!manual));
+    select(".poses", name);
+    current.innerHTML = `<span>${manual ? "手动" : "自动"}</span>${icon(name)}${poses[name]}`;
     preview.pose(name);
   }
-  let active = props?.active === true;
-  let following = active;
+  const actions = reactions(props, pose, preview.reducedMotion);
   survey(0);
-  pose(active ? "typing" : "idle");
   select(".lighting", "sun");
   root.querySelectorAll("button").forEach((b) => {
     const id = b.dataset.id;
@@ -116,21 +145,17 @@ export default function buddy({ el, props }) {
         select(".lighting", id);
         preview.setNight(id === "moon");
       } else {
-        following = false;
-        pose(id);
+        actions.select(id);
       }
     };
   });
   return {
     update(next) {
-      const running = next.props?.active === true;
-      if (running === active) return;
-      active = running;
-      if (active) following = true;
-      if (following) pose(active ? "typing" : "idle");
+      actions.update(next.props);
     },
     dispose: () => {
       stopHiding();
+      actions.dispose();
       preview.dispose();
       el.replaceChildren();
     },

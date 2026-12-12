@@ -157,6 +157,10 @@ export function woodland(station, field) {
     const trimmed = x < 1.16 && z > 1.43 && z < 2.76 ? 0.095 : 1;
     const h = trimmed * (rail ? 0.28 : cut) * clear * (0.093 + rng() ** 0.7 * fieldHeight);
     if (rail && (Math.abs(x - 3.421) < 0.145 || Math.abs(x - 4.912) < 0.145 || rng() < 0.51)) continue;
+    // Leave an uneven strip of stone visible along the platform lip.
+    // Still draw the random values so the rest of the meadow stays put.
+    const onLip = !rail && x > 2.29 + 0.13 * Math.sin(z * 3.1);
+    const plant = onLip ? () => {} : field.add;
     const count = 5 + Math.floor(rng() * 6);
     for (let k = 0; k < count; k++) {
       const xx = x + signed() * 0.173,
@@ -166,7 +170,7 @@ export function woodland(station, field) {
         dz = length * (signed() * 0.283 + 0.164);
       const thickness = 0.0056 + rng() * 0.009;
       const wind = length * 0.068;
-      field.add(
+      plant(
         xx + dx * 0.5,
         y + length * 0.46,
         zz + dz * 0.5,
@@ -183,7 +187,7 @@ export function woodland(station, field) {
         0.38 + signed(),
       );
       if (k === 0 && length > 0.3 && rng() < 0.6) {
-        field.add(
+        plant(
           xx + dx,
           y + length,
           zz + dz,
@@ -199,7 +203,7 @@ export function woodland(station, field) {
       }
     }
     // Low mounds of moss give the ground a second scale of detail.
-    field.add(x, y, z, 0.15, 0, signed() * 0.11, 0.091, 0.027, 0x536234, 0.36 + rng() * 0.53);
+    plant(x, y, z, 0.15, 0, signed() * 0.11, 0.091, 0.027, 0x536234, 0.36 + rng() * 0.53);
   }
   for (let i = 0; i < 49; i++) {
     const z = (rng() < 0.55 ? -1 : 1) * (1.806 + rng() * 4.691);

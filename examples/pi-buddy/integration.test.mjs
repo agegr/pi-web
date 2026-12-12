@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   createEventBus,
@@ -21,7 +21,13 @@ const agentDir = await mkdtemp(join(tmpdir(), "pi-buddy-test-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 test.after(() => rm(agentDir, { recursive: true, force: true, maxRetries: 5 }));
 
-const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false });
+const jiti = createJiti(import.meta.url, {
+  interopDefault: true,
+  moduleCache: false,
+  tsconfigPaths: true,
+  jsx: { runtime: "automatic" },
+});
+const { buildExtensionStatusCells } = await jiti.import("../../components/ExtensionStatusBar.tsx");
 const { AgentSessionWrapper } = await jiti.import("../../lib/rpc-manager.ts");
 const { WebPluginHost, readWebCardModule } = await jiti.import("../../lib/web-plugins.ts");
 
@@ -33,7 +39,7 @@ async function waitFor(check) {
   }
 }
 
-test("/buddy follows activity, survives Stop and releases the card on close", async (t) => {
+test("the Pi Buddy button opens /buddy, which follows activity and survives Stop", async (t) => {
   const faux = fauxProvider({ models: [{ id: "buddy-test" }] });
   const modelRuntime = await ModelRuntime.create({
     authPath: join(agentDir, "auth.json"),
@@ -48,6 +54,21 @@ test("/buddy follows activity, survives Stop and releases the card on close", as
   const resourceLoader = new DefaultResourceLoader({
     ...options,
     eventBus,
+    extensionFactories: [
+      (pi) => {
+        for (const name of ["ask_user", "check_station"]) {
+          pi.registerTool({
+            name,
+            label: name,
+            description: name,
+            parameters: { type: "object", properties: {} },
+            async execute() {
+              return { content: [{ type: "text", text: "private result" }] };
+            },
+          });
+        }
+      },
+    ],
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
@@ -71,7 +92,10 @@ test("/buddy follows activity, survives Stop and releases the card on close", as
     if (event.type === "extension_ui_request" && event.method === "custom") requests.push(event);
   });
   const prompt = (message) => wrapper.send({ type: "prompt", message });
-  await prompt("/buddy");
+  const buttons = () => buildExtensionStatusCells(wrapper.ui.getExtensionStatuses());
+  const [launcher] = buttons();
+  assert.deepEqual(launcher, { kind: "command", label: "Pi Buddy", command: "/buddy" });
+  await prompt(launcher.command);
   const { id, webCard, lines } = requests[0];
   assert.equal(lines[0], "Pi Buddy");
   assert.deepEqual(webCard, { placement: "panel", props: { active: false } });
@@ -88,6 +112,10 @@ test("/buddy follows activity, survives Stop and releases the card on close", as
   let pending = false;
   faux.setResponses([
     answer,
+    fauxAssistantMessage(fauxToolCall("check_station", {}, { id: "check" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("ask_user", {}, { id: "ask" }), { stopReason: "toolUse" }),
+    answer,
+    fauxAssistantMessage("", { stopReason: "error", errorMessage: "private error" }),
     async (_context, opts) => {
       pending = true;
       await delay(3000, null, { signal: opts.signal });
@@ -98,18 +126,39 @@ test("/buddy follows activity, survives Stop and releases the card on close", as
   await waitFor(() => requests.length >= 3 && !wrapper.isRunning());
   assert.deepEqual(
     requests.map((event) => event.webCard.props),
-    [{ active: false }, { active: true }, { active: false }],
+    [{ active: false }, { active: true }, { active: false, phase: "completed" }],
   );
+  const beforeTools = requests.length;
+  await prompt("run tools");
+  await waitFor(() => requests.length > beforeTools && !wrapper.isRunning());
+  assert.deepEqual(
+    requests.slice(beforeTools).map((event) => event.webCard.props),
+    [
+      { active: true },
+      { active: true, phase: "tool" },
+      { active: true },
+      { active: true, phase: "waiting" },
+      { active: true },
+      { active: false, phase: "completed" },
+    ],
+  );
+  await prompt("run with an error");
+  await waitFor(() => !wrapper.isRunning());
+  assert.deepEqual(requests.at(-1).webCard.props, { active: false, phase: "failed" });
 
   await prompt("interrupt this run");
   await waitFor(() => pending && requests.at(-1).webCard?.props.active);
   await wrapper.send({ type: "abort" });
   await waitFor(() => requests.at(-1).webCard?.props.active === false && !wrapper.isRunning());
+  assert.deepEqual(requests.at(-1).webCard.props, { active: false });
   assert.ok(wrapper.ui.getCustomUiCardModule(id));
 
   await wrapper.send({ type: "custom_ui_result", id });
   await waitFor(() => requests.at(-1).closed);
   assert.equal(wrapper.ui.getCustomUiCardModule(id), null);
+  assert.deepEqual(buttons(), [launcher]);
+  await wrapper.send({ type: "reload" });
+  assert.deepEqual(buttons(), [launcher]);
   await prompt("/buddy");
   assert.notEqual(requests.at(-1).id, id);
   assert.deepEqual(requests.at(-1).webCard, webCard);

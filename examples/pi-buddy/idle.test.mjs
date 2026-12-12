@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homeYaw, idleRoutine } from "./src/idle.js";
+import { advancePosture, homeYaw, idleRoutine } from "./src/idle.js";
 
 test("idle walks alternate, turn at the verge and keep the supporting foot planted", () => {
   const update = idleRoutine();
@@ -46,8 +46,8 @@ test("a greeting pauses the stroll and a new run interrupts a crouch in place", 
 test("manual poses and reduced motion do not advance the idle clock", () => {
   const update = idleRoutine();
   for (const [mode, reduced] of [
-    ["resting", false],
-    ["cheering", false],
+    ["sitting", false],
+    ["bowing", false],
     ["idle", true],
   ]) {
     for (let i = 0; i < 400; i++) {
@@ -56,4 +56,39 @@ test("manual poses and reduced motion do not advance the idle clock", () => {
       assert.equal(pose.bend + pose.watch, 0);
     }
   }
+});
+
+test("the robot finishes standing before walking, even if interrupted mid-squat", () => {
+  for (const frames of [14, 54]) {
+    const pose = { typing: 0, sitting: 0, bowing: 0, bowTime: 0 };
+    for (let i = 0; i < frames; i++) advancePosture(pose, "sitting", 1 / 30, false);
+    assert.ok(pose.sitting > 0);
+    for (let i = 0; i < 60; i++) {
+      advancePosture(pose, "tool", 1 / 30, false);
+      assert.equal(pose.sitting * pose.typing, 0);
+    }
+    assert.equal(pose.typing, 1);
+    for (let i = 0; i < 90; i++) {
+      advancePosture(pose, "sitting", 1 / 30, false);
+      assert.equal(pose.sitting * pose.typing, 0);
+    }
+    assert.equal(pose.sitting, 1);
+  }
+});
+
+test("a single bow starts after stepping away, hand first, then returns upright", () => {
+  const pose = { typing: 1, sitting: 0, bowing: 0, bowTime: 0 };
+  let dips = 0;
+  for (let i = 0; i < 90; i++) {
+    const lastDip = pose.dip;
+    advancePosture(pose, "bowing", 1 / 30, false);
+    if (pose.typing) assert.equal(pose.salute, 0);
+    if (pose.dip === 1 && lastDip !== 1) {
+      assert.equal(pose.salute, 1);
+      dips++;
+    }
+  }
+  assert.equal(dips, 1);
+  assert.equal(pose.dip, 0);
+  assert.equal(pose.salute, 0);
 });
