@@ -1,0 +1,70 @@
+.buddy {
+  --paper: #0d221ad9;
+  --ink: #f0efd3;
+  --border: #72837255;
+  --shadow: 0 3px 18px #081a122e;
+  position: fixed; inset: 0; isolation: isolate; overflow: hidden;
+  background: #0b211b;
+  font: bold 15px/1.2 "PingFang SC", system-ui, sans-serif;
+  user-select: none; -webkit-user-select: none; color: var(--ink);
+}
+canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; image-rendering: pixelated; }
+header, strong, .toolbar, .lighting, button, nav { display: flex; align-items: center; }
+header { position: absolute; inset: clamp(17px,3vh,32px) clamp(16px,3vw,42px) auto; justify-content: space-between; pointer-events: none; }
+strong { gap: 12px; filter: drop-shadow(0 2px 4px #071910); }
+svg { shape-rendering: crispEdges; }
+.logo { width: 40px; }
+.word { width: 129px; }
+.toolbar { pointer-events: auto; gap: 10px; }
+button {
+  border: 0; font: inherit; cursor: pointer; color: inherit; padding: 0; background: transparent; justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.lighting, .toolbar > button, nav {
+  box-sizing: border-box; border: 1px solid var(--border);
+  background: var(--paper); box-shadow: var(--shadow); border-radius: 2px;
+}
+.toolbar > button, .lighting { height: 42px; }
+.toolbar > button { width: 42px; }
+.lighting { padding: 4px; gap: 4px; }
+.lighting button { width: 31px; height: 30px; }
+nav { position: absolute; bottom: clamp(16px,3.25vh,30px); left: 50%; transform: translateX(-50%); padding: 6px; gap: 5px; }
+nav button { height: 39px; padding: 0 20px; gap: 10px; white-space: nowrap; }
+button svg { width: 19px; height: 19px; flex: none; }
+button:not([aria-pressed=true]):hover { background-color: #89a57d66; }
+button:active { transform: translateY(2px); }
+button:focus-visible { outline: 2px solid #ffc267; outline-offset: 2px; }
+button[aria-pressed=true] { color: #192618; background: #dfebbc; box-shadow: none; }
+@media (max-width: 640px) {
+  header { top: 14px; }
+  .toolbar { gap: 6px; }
+  strong { gap: 7px; }
+  .logo { width: 28px; }
+  .word { width: 86px; }
+  .toolbar > button, .lighting { height: 37px; }
+  .toolbar > button { width: 37px; }
+  .lighting button { width: 25px; height: 25px; }
+  button svg { width: 16px; height: 16px; }
+  nav { width: min(94%, 377px); gap: 2px; padding: 4px; }
+  nav button { padding: 0; flex: 1; height: 40px; font-size: 13px; gap: 5px; }
+}
+@media (max-width: 424px) {
+  .word { display: none; }
+  .toolbar { gap: 4px; }
+}
+@media (max-width: 335px) {
+  nav button { height: 56px; flex-direction: column; }
+}
+@media (max-height: 500px) {
+  header { top: 6px; }
+  nav { bottom: 7px; }
+  nav button { height: 30px; }
+}
+output { position:absolute; top:80px; right:3vw; color:#fff9df; text-shadow:0 1px 3px #111; }
+
+.buddy header, .buddy nav, .buddy output { transition: opacity 360ms ease; }
+.buddy.quiet header, .buddy.quiet nav, .buddy.quiet output { opacity: 0; }
+.buddy.quiet .toolbar, .buddy.quiet nav, .buddy output { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .buddy header, .buddy nav, .buddy output { transition: none; }
+}

@@ -1,0 +1,501 @@
+import { homeYaw } from "./idle.js";
+import { scarf } from "./scarf.js";
+import * as T from "three";
+import { PI, bitmap, block, halo, cable, drum, flat, group, light, mesh, random } from "./shapes.js";
+import { consoleFrame } from "./terminal.js";
+
+// Several scales of noise break the edges of the old enamel into islands.
+// The rim wears through to iron first, leaving ochre primer and verdigris.
+function plate(enamel, seed) {
+  const rng = random(seed);
+  const map = bitmap(512, 256, (c, w, h) => {
+    const pigment = c.createImageData(w, h);
+    const randoms = Float32Array.from({ length: 256 * 256 }, rng);
+    const get = (x, y) => randoms[(x & 255) + (y & 255) * 256];
+    function noise(x, y) {
+      const i = Math.floor(x),
+        j = Math.floor(y);
+      const u = x - i,
+        v = y - j;
+      return (1 - v) * ((1 - u) * get(i, j) + u * get(i + 1, j)) + v * ((1 - u) * get(i, j + 1) + u * get(i + 1, j + 1));
+    }
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const blot = noise(x / 16, y / 21);
+        const stain = noise(x / 7, y / 5);
+        const grain = rng();
+        const edge = Math.max(0, 1 - Math.min(y, h - y) / 19);
+        const wear = 0.32 * blot + 0.24 * stain + 0.27 * noise(x / 2, y / 3) + 0.17 * grain + 0.193 * edge;
+        const rust = blot > 0.88 ? [68, 94, 79] : stain > 0.56 ? [109, 63, 33] : [58, 50, 36];
+        const paint = wear > 0.661 ? rust : wear > 0.633 ? [146, 91, 50] : wear > 0.615 ? [220, 190, 131] : enamel;
+        const shade = 0.522 + noise(x / 59, y / 42) * 0.523 + grain * 0.23 - 0.216 * edge;
+        const offset = (x + w * y) * 4;
+        for (let k = 0; k < 3; k++) pigment.data[offset + k] = paint[k] * shade;
+        pigment.data[offset + 3] = 255;
+      }
+    c.putImageData(pigment, 0, 0);
+    for (let i = 0; i < 220; i++) {
+      const x = rng() * w,
+        y = rng() * h;
+      c.strokeStyle = i % 2 ? "#fce2ad83" : "#271c118a";
+      c.lineWidth = 0.77;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + rng() * 15, y + (rng() - 0.62) * 23);
+      c.stroke();
+    }
+  });
+  map.minFilter = T.LinearMipmapLinearFilter;
+  map.magFilter = T.LinearFilter;
+  map.generateMipmaps = true;
+  return new T.MeshPhongMaterial({ map, specular: 0x46331a, shininess: 18, emissive: 0x100c06 });
+}
+const iron = 0x33271b,
+  rim = 0x865637,
+  edge = 0xbb945d,
+  ink = 0x151714;
+function ball(p, paint, r, x = 0, y = 0, z = 0) {
+  return mesh(p, new T.SphereGeometry(r, 16, 10), paint, x, y, z);
+}
+function turned(p, paint, outline) {
+  return mesh(
+    p,
+    new T.LatheGeometry(
+      outline.map(([r, y]) => new T.Vector2(r, y)),
+      40,
+      -PI,
+    ),
+    paint,
+  );
+}
+function bead(p, paint, r, t, y) {
+  const ring = mesh(p, new T.TorusGeometry(r, t, 7, 36), paint, 0, y, 0);
+  ring.rotation.x = PI / 2;
+  return ring;
+}
+
+function eyepiece(head, s, metals) {
+  const { bronze, paint } = metals;
+  const pivot = group(head, s * 0.263, 0.059, 0.358);
+  pivot.rotation.y = s * 0.305;
+  pivot.scale.setScalar(s === 1 ? 1.02 : 0.866);
+  const housing = group(pivot);
+  housing.rotation.x = PI / 2;
+  turned(housing, ink, [
+    [0.151, -0.128],
+    [0.187, -0.06],
+    [0.181, 0.058],
+    [0.146, 0.174],
+    [0, 0.175],
+  ]);
+  turned(housing, s > 0 ? bronze : paint, [
+    [0.174, -0.053],
+    [0.183, 0.066],
+    [0.153, 0.096],
+    [0.149, 0.184],
+    [0.12, 0.193],
+  ]);
+  bead(housing, iron, 0.171, 0.013, 0.075);
+  bead(housing, rim, 0.149, 0.013, 0.116);
+  bead(housing, ink, 0.154, 0.014, 0.151);
+  bead(housing, s > 0 ? edge : 0xcaaf7a, 0.133, 0.018, 0.18);
+  bead(housing, iron, 0.107, 0.014, 0.18);
+  drum(housing, rim, 0.111, 0.016, 0, 0.172, 0);
+  for (let j = 0; j < 6; j++) {
+    const angle = (2 * PI * j) / 6;
+    ball(housing, iron, 0.011, 0.134 * Math.cos(angle), 0.191, 0.134 * Math.sin(angle));
+  }
+  const glass = group(pivot, 0, 0, 0.189);
+  if (s === 1) {
+    const crack = flat(0x807b63);
+    cable(glass, crack, 0.0036, [
+      [0.091, 0.049, 0.013],
+      [0.052, 0.031, 0.032],
+      [0.057, 0.011, 0.033],
+      [0.021, -0.013, 0.036],
+    ]);
+    cable(glass, crack, 0.003, [
+      [0.056, 0.01, 0.033],
+      [0.089, -0.013, 0.021],
+    ]);
+  }
+  const lens = ball(glass, new T.MeshPhongMaterial({ color: 0x121d1b, specular: 0x40382b, shininess: 33 }), 0.106);
+  lens.scale.z = 0.332;
+  const glint = group(glass, 0, 0, 0.032);
+  const light = ball(glint, flat(0xb7b08c), 0.021, -0.026, 0.029, 0);
+  light.scale.set(1.18, 0.54, 0.52);
+  return (open, x, y) => {
+    glass.scale.y = open;
+    glint.position.x = x * 0.022;
+    glint.position.y = y * 0.022;
+  };
+}
+
+function helmet(body, metals) {
+  const { paint, bronze, green } = metals;
+  const head = group(body);
+  // A pressed steel crown, a rain brim and an inset lower jaw.
+  turned(head, iron, [
+    [0, -0.249],
+    [0.318, -0.241],
+    [0.487, -0.181],
+    [0.497, -0.118],
+    [0.459, -0.065],
+    [0.49, 0],
+  ]);
+  turned(head, green, [
+    [0.106, -0.247],
+    [0.383, -0.233],
+    [0.477, -0.208],
+    [0.511, -0.171],
+    [0.501, -0.117],
+    [0.483, -0.1],
+  ]);
+  bead(head, rim, 0.499, 0.014, -0.119);
+  bead(head, ink, 0.49, 0.014, -0.095);
+  const dome = [
+    [0.494, -0.054],
+    [0.507, -0.034],
+    [0.512, 0.104],
+    [0.506, 0.237],
+    [0.479, 0.291],
+  ];
+  for (let i = 1; i <= 12; i++) {
+    const a = (i * PI) / 24;
+    dome.push([0.479 * Math.cos(a), 0.291 + 0.207 * Math.sin(a)]);
+  }
+  turned(head, paint, dome);
+  bead(head, iron, 0.498, 0.017, -0.056);
+  turned(head, green, [
+    [0.467, 0.219],
+    [0.506, 0.229],
+    [0.508, 0.295],
+    [0.468, 0.342],
+    [0.435, 0.351],
+  ]);
+  bead(head, iron, 0.502, 0.01, 0.291);
+  // The brim projects further over the optical tubes than at the back.
+  const brim = group(head, 0, 0, 0.058);
+  brim.scale.z = 1.114;
+  turned(brim, green, [
+    [0.41, 0.271],
+    [0.55, 0.221],
+    [0.565, 0.237],
+    [0.532, 0.262],
+    [0.453, 0.296],
+  ]);
+  bead(brim, iron, 0.553, 0.015, 0.232);
+  for (const angle of [0, PI / 2, PI, -PI / 2]) {
+    const strip = group(head);
+    strip.rotation.y = angle;
+    cable(
+      strip,
+      0x543921,
+      0.009,
+      dome.map(([r, y]) => [0, y, r + 0.001]),
+    );
+    for (const i of [1, 2, 7, 11]) {
+      const [r, y] = dome[i];
+      ball(strip, iron, 0.017, 0.032, y, r - 0.003);
+      ball(strip, edge, 0.009, 0.032, y + 0.005, r + 0.006);
+    }
+  }
+  for (const s of [-1, 1]) {
+    const ear = group(head, 0.494 * s, 0.061, -0.063);
+    ear.rotation.z = (-s * PI) / 2;
+    drum(ear, iron, 0.14, 0.089, 0, 0, 0, 16);
+    drum(ear, bronze, 0.115, 0.065, 0, 0.056, 0, 18);
+    drum(ear, iron, 0.055, 0.023, 0, 0.098, 0, 6);
+    cable(head, rim, 0.02, [
+      [s * 0.534, 0.061, -0.157],
+      [s * 0.544, -0.172, -0.216],
+      [s * 0.299, -0.276, -0.183],
+    ]);
+  }
+  for (let j = -3; j <= 3; j++) {
+    const strip = group(head);
+    strip.rotation.y = PI + 0.101 * j;
+    block(strip, ink, 0.018, 0.135, 0.022, 0, 0.073, 0.51);
+  }
+  const eyes = [-1, 1].map((s) => eyepiece(head, s, metals));
+  const stem = group(head, -0.174, 0.468, -0.086);
+  stem.rotation.z = 0.161;
+  drum(stem, iron, 0.086, 0.055, 0, 0.026, 0, 8);
+  for (const h of [0.067, 0.105, 0.143]) bead(stem, rim, 0.043, 0.014, h);
+  drum(stem, iron, 0.031, 0.262, 0, 0.164, 0);
+  drum(stem, bronze, 0.059, 0.077, 0, 0.298, 0);
+  bead(stem, iron, 0.055, 0.01, 0.331);
+  ball(stem, flat(0xf7983e), 0.041, 0, 0.337, 0);
+  halo(stem, 0xff6214, 0.28, 0.534, 0, 0.347, 0.023);
+  return { head, eyes };
+}
+
+function chassis(body, { paint, green, bronze }) {
+  drum(body, iron, 0.207, 0.598, 0, 0.865, 0);
+  const sections = [];
+  for (let i = 0; i < 3; i++) {
+    const part = group(body);
+    const r = 0.239 + i * 0.021;
+    turned(part, [green, bronze, paint][i], [
+      [0, -0.108],
+      [r - 0.028, -0.106],
+      [r, -0.077],
+      [r + 0.005, 0.042],
+      [r - 0.003, 0.109],
+      [r - 0.032, 0.126],
+      [0, 0.13],
+    ]);
+    bead(part, iron, r - 0.004, 0.018, -0.072);
+    bead(part, edge, r + 0.002, 0.008, -0.048);
+    for (let j = 0; j < 9; j++) {
+      const a = (j * PI * 2) / 9;
+      ball(part, iron, 0.015, r * Math.sin(a), 0.006, r * Math.cos(a));
+    }
+    sections.push(part);
+  }
+  const collar = sections[2];
+  turned(collar, green, [
+    [0.24, 0.026],
+    [0.307, 0.067],
+    [0.32, 0.138],
+    [0.295, 0.179],
+    [0.174, 0.215],
+    [0, 0.218],
+  ]);
+  bead(collar, iron, 0.314, 0.012, 0.124);
+  drum(collar, iron, 0.132, 0.211, 0, 0.226, 0);
+  bead(collar, edge, 0.144, 0.018, 0.253);
+  // The leather tool roll is bolted to the upper ring, so the cylinders
+  // can still retract below it.
+  const pack = group(collar, 0, 0, -0.306);
+  block(pack, 0x5b321c, 0.452, 0.274, 0.141, 0, -0.063, 0);
+  block(pack, 0x713f24, 0.484, 0.122, 0.175, 0, 0.046, -0.012);
+  drum(pack, 0x745338, 0.081, 0.549, 0, 0.157, -0.028, 14).rotation.z = PI / 2;
+  for (const s of [-1, 1]) {
+    const x = s * 0.156;
+    block(pack, iron, 0.042, 0.285, 0.177, x, -0.029, -0.019);
+    drum(pack, iron, 0.087, 0.046, x, 0.157, -0.028, 14).rotation.z = PI / 2;
+    block(pack, edge, 0.057, 0.053, 0.016, x, -0.014, -0.11);
+  }
+  return sections;
+}
+
+// Each rod runs between joints in body space. The pistons extend with
+// the torso and the wrists can stay planted over the sloped keys.
+function piston(body, paint, r, exposed = false) {
+  const rod = group(body);
+  const axis = new T.Vector3(0, 1, 0),
+    v = new T.Vector3();
+  drum(rod, paint, exposed ? r * 0.68 : r, 1, 0, 0.5, 0);
+  if (exposed) {
+    const coil = [];
+    for (let i = 0; i <= 64; i++) {
+      const a = (i * PI) / 4;
+      coil.push([r * 1.43 * Math.sin(a), 0.33 + 0.009 * i, r * 1.43 * Math.cos(a)]);
+    }
+    cable(rod, 0xbd9166, 0.012, coil);
+    cable(rod, 0x251712, 0.014, [
+      [0, 0.16, 0],
+      [0.085, 0.38, -0.031],
+      [0.091, 0.76, -0.024],
+      [0, 0.97, 0],
+    ]);
+  }
+  drum(rod, iron, r * 1.31, 0.27, 0, 0.16, 0);
+  drum(rod, edge, r * 1.33, 0.052, 0, 0.299, 0);
+  return (a, b) => {
+    v.subVectors(b, a);
+    rod.position.copy(a);
+    rod.scale.y = v.length();
+    rod.quaternion.setFromUnitVectors(axis, v.normalize());
+  };
+}
+
+function limb(body, brass, s, brush, head) {
+  const steel = new T.MeshPhongMaterial({ color: 0x695338, specular: 0xf1cd88, shininess: 21 });
+  const upper = piston(body, steel, 0.034),
+    lower = piston(body, steel, 0.032, s === 1);
+  const thigh = piston(body, steel, 0.044),
+    shin = piston(body, steel, 0.038);
+  const shoulder = ball(body, brass, 0.084);
+  const elbow = ball(body, iron, 0.054);
+  const knee = ball(body, iron, 0.064);
+  const hand = group(body);
+  ball(hand, iron, 0.067);
+  turned(hand, brass, [
+    [0.068, -0.111],
+    [0.097, -0.093],
+    [0.091, -0.017],
+    [0.054, 0.043],
+  ]);
+  for (const side of [-1, 1]) {
+    cable(hand, side > 0 ? edge : rim, 0.024, [
+      [0, -0.068, side * 0.055],
+      [0, -0.124, side * 0.079],
+      [0, -0.183, side * 0.046],
+    ]);
+  }
+  bead(hand, iron, 0.083, 0.014, -0.089);
+  const boot = group(body);
+  ball(boot, ink, 1, 0, -0.055, 0.046).scale.set(0.129, 0.043, 0.189);
+  ball(boot, brass, 1, 0, -0.023, 0.038).scale.set(0.117, 0.075, 0.177);
+  drum(boot, iron, 0.075, 0.064, 0, 0.027, 0);
+  bead(boot, edge, 0.072, 0.011, 0.059);
+  const hip = new T.Vector3(0.151 * s, 0.592, 0);
+  const up = new T.Vector3();
+  return (t, step, lift, reach, raise, rest, beat, idle) => {
+    const { bend, sweep, watch } = idle;
+    const sway = (step + idle.gait) * s;
+    const stride = 0.14 * step * s + (s < 0 ? idle.left : idle.right);
+    const upStep = Math.max(0, s * idle.lift);
+    boot.position.set(
+      s * (0.267 + 0.065 * rest),
+      0.102 + 0.101 * Math.max(0, step * s) + 0.113 * upStep - idleBob(idle),
+      stride + 0.052 * s,
+    );
+    boot.rotation.y = s * 0.316;
+    boot.rotation.x = upStep * 0.21;
+    knee.position.lerpVectors(hip, boot.position, 0.47);
+    knee.position.z += 0.086 + Math.abs(stride) * 0.51 + rest * 0.081 + bend * 0.146;
+    knee.position.x += s * 0.05;
+    thigh(hip, knee.position);
+    shin(knee.position, boot.position);
+
+    shoulder.position.set(0.289 * s, 1.083 + lift, 0.22 * bend);
+    const flick = 0.032 * Math.sin(t * 2.76);
+    elbow.position.set((0.57 + flick) * s, 0.965 + lift * 0.72, -0.015 - 0.112 * sway);
+    hand.position.set((0.739 + flick * 1.31) * s, 0.682 + lift * 0.44, 0.122 - 0.273 * sway);
+    hand.rotation.z = s * (0.23 + flick + raise * 2.53);
+    hand.rotation.x = -0.112;
+    if (bend > 0) {
+      // One arm steadies the torso on the bent knee while the other
+      // skims the seed heads in a shallow arc.
+      if (s > 0) {
+        elbow.position.lerp(up.set(0.542 + 0.084 * sweep, 0.773, 0.566), bend);
+        hand.position.lerp(up.set(0.108 + 0.313 * sweep, 0.623 + 0.045 * sweep ** 2, 0.95 - 0.06 * sweep ** 2), bend);
+        hand.rotation.x -= 0.46 * bend;
+        hand.rotation.z += bend * (-0.65 + 0.25 * sweep);
+      } else {
+        elbow.position.lerp(up.set(-0.536, 0.778, -0.02), bend);
+        hand.position.lerp(up.set(-0.311, 0.649, 0.226), bend);
+      }
+    }
+    if (watch && s > 0) {
+      elbow.position.lerp(up.set(0.788, 1.348, 0.249), watch);
+      hand.position.lerp(up.set(0.458, 0.155, 0.496).applyQuaternion(head.quaternion).add(head.position), watch);
+      hand.rotation.z -= 2.26 * watch;
+    }
+    if (raise > 0) {
+      elbow.position.lerp(up.set(0.706 * s, 1.28 + lift, 0.048), raise);
+      hand.position.lerp(up.set((0.86 + 0.138 * Math.sin(t * 14)) * s, 1.699 + lift, 0.156), raise);
+    }
+    if (reach > 0) {
+      const press = Math.sin(t * 14.7) * s;
+      elbow.position.lerp(up.set(0.461 * s, 1.126 + lift, 0.525), reach);
+      hand.position.lerp(
+        up.set((0.282 + 0.088 * Math.sin(t * 5 + s)) * s, 1.531 + 0.05 * press - 0.011 * beat, 0.996 + 0.035 * beat),
+        reach,
+      );
+      hand.rotation.x -= 0.32 * reach;
+    }
+    upper(shoulder.position, elbow.position);
+    lower(elbow.position, hand.position);
+    if (s > 0) {
+      if (bend > 0) hand.localToWorld(brush.set(0, -0.175, 0));
+      else brush.y = 2;
+    }
+  };
+}
+
+function idleBob(idle) {
+  return 0.032 * Math.abs(idle.lift) - 0.166 * idle.bend;
+}
+
+export function makeMechanic(world) {
+  const body = group(world);
+  const metals = {
+    paint: plate([215, 190, 137], 928),
+    green: plate([90, 108, 87], 241),
+    bronze: plate([165, 115, 65], 129),
+  };
+  const { head, eyes } = helmet(body, metals);
+  const parts = chassis(body, metals);
+  const animateScarf = scarf(parts[2]);
+  const brush = new T.Vector3(0, 2, 0);
+  const limbs = [-1, 1].map((s) => limb(body, metals.bronze, s, brush, head));
+  const key = light(body, 0xffdfa9, 2.28, 3.67, -1.24, 2.71, 1.31);
+  const { x, z, yaw } = consoleFrame;
+  const walkTo = new T.Vector3(x + 1.784 * Math.sin(yaw), 0.018, z + 1.784 * Math.cos(yaw));
+  const start = new T.Vector3(1.51, 0.018, -0.414);
+  return {
+    head,
+    body,
+    brush,
+    animate(t, state) {
+      const { typing, cheering, resting, pet, lookX, lookY, idle } = state;
+      const { bend, watch, sweep, walk } = idle;
+      const wave = Math.sin(pet * PI) * (1 - typing);
+      const jump = Math.max(0, Math.sin(t * 6.34)) * cheering;
+      const steps = Math.max(2, Math.round(Math.abs(walkTo.z - start.z - idle.offset) / 0.284));
+      const step = Math.sin(typing * steps * PI);
+      const reach = T.MathUtils.smoothstep(typing, 0.78, 1);
+      const beat = Math.sin(t * 2.76);
+      body.position.lerpVectors(start, walkTo, typing);
+      body.position.z += idle.offset * (1 - typing);
+      body.position.y += 0.36 * jump + 0.035 * Math.abs(step) + idleBob(idle);
+      const facing = T.MathUtils.lerp(idle.yaw, homeYaw, Math.max(resting, cheering, wave));
+      // Turn the short way if the agent starts while we're walking back.
+      const deskYaw = idle.yaw > yaw ? yaw + PI : yaw - PI;
+      const approachDistance = Math.max(0, 1 - idle.offset / (walkTo.z - start.z));
+      const approach = T.MathUtils.smoothstep(typing, 0.43 * approachDistance, 0.93);
+      const turn = 0.602 * T.MathUtils.smoothstep(typing, 0, 0.3) * approachDistance;
+      body.rotation.y = T.MathUtils.lerp(facing - turn, deskYaw, approach) + 0.12 * jump;
+      const lift = 0.021 * beat + 0.152 * reach - 0.281 * resting + 0.103 * jump + 0.057 * wave - 0.177 * bend;
+      const moving = Math.max(walk, Math.sin(typing * PI));
+      const glance =
+        T.MathUtils.smoothstep(Math.cos(0.41 * t - 3.575), 0.825, 1) *
+        (1 - resting) *
+        (1 - typing) *
+        (1 - cheering) *
+        (1 - Math.max(bend, walk, watch));
+      animateScarf(t, moving, typing);
+      // Let the heavy upper plates lag behind the alternating footsteps.
+      const lean = 0.061 + 0.119 * moving + 0.036 * reach + 0.243 * bend;
+      parts.forEach((part, i) => {
+        part.position.y = 0.664 + i * (0.192 + lift / 2);
+        part.position.z = lean * i * 0.36;
+        part.rotation.x = lean * i * 0.296;
+        part.rotation.z = -(step + idle.gait) * i * 0.034;
+      });
+      head.position.set(-0.051 * (step + idle.gait) - 0.041 * bend, 1.558 + lift, lean);
+
+      head.rotation.order = "YXZ";
+      head.rotation.y =
+        (0.038 +
+          0.218 * lookX +
+          glance * 1.134 -
+          0.213 * moving +
+          0.128 * Math.sin(t * 1.175) +
+          bend * (0.087 + sweep * 0.217) +
+          0.39 * idle.look +
+          0.41 * idle.turn +
+          watch * (0.21 + 0.45 * Math.sin(t * 2.25))) *
+        (1 - typing);
+      head.rotation.x =
+        -0.201 -
+        0.211 * glance +
+        0.059 * Math.cos(t * 2.41) +
+        0.11 * typing -
+        0.137 * lookY +
+        0.658 * bend -
+        0.343 * idle.look +
+        0.386 * resting -
+        0.129 * wave;
+      head.rotation.z = 0.034 * Math.sin(t * 1.89) + wave * 0.182 + 0.101 * resting;
+      const blink = T.MathUtils.smoothstep(Math.cos(1.71 * t - 3.61), 0.977, 1);
+      eyes.forEach((eye, i) => eye(1 - 0.94 * Math.max(blink, resting, i === 1 ? wave ** 5 : 0), lookX, lookY));
+      key.intensity = 3.11 - 2.26 * reach;
+      limbs.forEach((move, i) => move(t, step, lift, reach, Math.max(cheering, i ? wave : 0), resting, beat, idle));
+    },
+  };
+}
