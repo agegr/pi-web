@@ -58,9 +58,14 @@ task or losing the parent's context.
    from the whole file, so the copy of one branch gets the pin written again, or
    going back behind a pin would widen the tools. Extensions, skills and context
    files stay loaded, so extension and subagent tools register and are named
-   (and blocked); pi-web's built-in `codemode`, `tool-search` and `mcp` are not
-   created, so a parent whose loadout includes `codemode`, `tool_search` or MCP
-   tools still sends their removal in the side chat. There is no snapshot:
+   (and blocked). Of pi-web's built-ins only `codemode` is created, in the
+   parent's place: its `prepareLoadout` hook shapes a Code mode parent's
+   requests (under `codemode.mode: "only"` it hides the direct tools'
+   declarations from every request), and it runs when the parent's loadout has
+   it, since its scripts call tools through pi's pipeline and the policy blocks
+   their calls as it blocks direct ones. `tool-search` and `mcp` are not
+   created, so a parent whose loadout includes `tool_search` or MCP tools still
+   sends their removal in the side chat. There is no snapshot:
    reopening reads the same answer from the transcript, and metadata that does not
    parse is refused rather than reopened with the parent's tools.
 
@@ -85,9 +90,12 @@ task or losing the parent's context.
    pi record a removal delta and a prompt section update, which models without
    mid-conversation updates fold into the head (`tools` and `system` both
    change) — the side chat's own turns cached afterwards, but the first one paid
-   the whole inherited history. Remaining gap: a parent with `codemode`,
-   `tool_search` or MCP tools active still loses those in the side chat (pi-web's
-   built-ins are not created there), so on folding providers the head
+   the whole inherited history. Until `codemode` was created in side chats
+   too, a parent under `codemode.mode: "only"` missed on every provider: the
+   side chat declared the tools codemode had hidden, in the head message itself.
+   Remaining gap: a parent with `tool_search` or MCP tools active still loses
+   those in the side chat (`tool-search` and `mcp` are not created there), so on
+   folding providers the head
    differs by exactly those removals; on models with native mid-conversation
    updates (Claude Opus 4.8, 5, 5.5, Sonnet 5.5, Haiku 5.5, Fable; GPT-5.4 and later
    add their tools the same way) the removal is one appended update and the head
