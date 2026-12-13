@@ -1,5 +1,15 @@
 import * as T from "three";
 
+export function splatUniforms() {
+  return {
+    fieldTime: { value: 0 },
+    fieldView: { value: 0 },
+    pitchSize: { value: 0.013 },
+    brush: { value: new T.Vector3(0, 2, 0) },
+    daylight: { value: 1 },
+  };
+}
+
 // Each instance stores a Gaussian in object space. The major axis and surface
 // normal give an orthogonal frame for the three standard deviations. For an
 // orthographic camera the projection is linear everywhere in the scene.
@@ -11,13 +21,18 @@ const varyings = `
 `;
 const projection = `
   vec3 transformed = center;
-  float phase = 1.33 * center.x + 1.62 * center.z + 0.55 * center.y;
-  float gust = sin(fieldTime * 1.44 + phase) + 0.43 * sin(fieldTime * 2.53 - phase * 1.42);
-  float swell = 0.64 + 0.61 * sin(fieldTime * 1.31 + phase*0.22);
-  transformed.xz += vec2(0.27,-1.0) * wind * (swell * (1.31 + gust) + 0.38 * gust);
+  vec3 stem = axis;
+  if (wind > 0.) {
+    float phase = 1.33 * center.x + 1.62 * center.z + 0.55 * center.y;
+    float flutter = sin(fieldTime * 1.44 + phase) + 0.43 * sin(fieldTime * 2.53 - phase * 1.42);
+    float crest = cos(fieldTime * 0.69 - 0.16 * center.x + 0.37 * center.z);
+    float gust = smoothstep(0.59, 1., crest);
+    vec2 sway = vec2(0.27,-1.0) * wind * (0.65 + flutter * 0.6 + gust * (1.55 + flutter * 0.45));
+    transformed.xz += sway;
+    if (center.y < 1.1 && axis.y > 0.04) stem.xz += sway * 0.72;
+  }
   // Bend stems away from the moving claw. The displacement grows from zero
   // at ground level, tilting the long axis while the roots stay put.
-  vec3 stem = axis;
   if (brush.y < 0.52 && wind > 0. && center.y < 1.1) {
     vec2 delta = transformed.xz - brush.xz;
     float contact = (1. - smoothstep(0.12, 0.51, length(delta))) *
@@ -108,6 +123,8 @@ export function makeSplats(parent, uniforms) {
         );
     };
     const cloud = new T.Mesh(geometry, material);
+    cloud.userData.splats = true;
+    cloud.raycast = () => {};
     cloud.frustumCulled = false;
     cloud.receiveShadow = true;
     parent.add(cloud);
@@ -118,7 +135,7 @@ export function makeSplats(parent, uniforms) {
 
 // Show the splat centers on their own, or inspect the lighting normals on
 // both the field and the hard-surface parts of the scene.
-export function survey(world, cloud, uniforms) {
+export function survey(world, uniforms) {
   const normal = new T.MeshNormalMaterial();
   const clay = new T.MeshLambertMaterial({ color: 0xc5c5c5 });
   clay.onBeforeCompile = (shader) => {
@@ -127,7 +144,7 @@ export function survey(world, cloud, uniforms) {
   };
   const surfaces = [];
   world.traverse((node) => {
-    if ((node.isMesh || node.isSprite || node.isPoints) && node !== cloud) surfaces.push({ node, paint: node.material });
+    if ((node.isMesh || node.isSprite || node.isPoints) && !node.userData.splats) surfaces.push({ node, paint: node.material });
   });
   const hidden = new T.MeshBasicMaterial({ visible: false });
   const background = world.background;
@@ -137,7 +154,7 @@ export function survey(world, cloud, uniforms) {
       world.background = view ? new T.Color(0x071011) : background;
       for (const { node, paint } of surfaces) {
         if (view === 0 || paint.colorWrite === false) node.material = paint;
-        else if (!node.isMesh || view === 1) node.material = hidden;
+        else if (!node.isMesh || view === 1 || !paint.depthWrite) node.material = hidden;
         else node.material = view === 2 ? normal : clay;
       }
     },

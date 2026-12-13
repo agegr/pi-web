@@ -1,12 +1,13 @@
 import { homeYaw } from "./idle.js";
 import { scarf } from "./scarf.js";
 import * as T from "three";
-import { PI, bitmap, block, halo, cable, drum, flat, group, light, mesh, random } from "./shapes.js";
+import { PI, bitmap, block, halo, cable, drum, flat, footprint, group, light, mesh, random } from "./shapes.js";
 import { consoleFrame } from "./terminal.js";
+import { patinateRobot } from "./weathering.js";
 
 // Several scales of noise break the edges of the old enamel into islands.
 // The rim wears through to iron first, leaving ochre primer and verdigris.
-function plate(enamel, seed) {
+function plate(enamel, seed, daylight) {
   const rng = random(seed);
   const map = bitmap(512, 256, (c, w, h) => {
     const pigment = c.createImageData(w, h);
@@ -17,7 +18,9 @@ function plate(enamel, seed) {
         j = Math.floor(y);
       const u = x - i,
         v = y - j;
-      return (1 - v) * ((1 - u) * get(i, j) + u * get(i + 1, j)) + v * ((1 - u) * get(i, j + 1) + u * get(i + 1, j + 1));
+      return (
+        (1 - v) * ((1 - u) * get(i, j) + u * get(i + 1, j)) + v * ((1 - u) * get(i, j + 1) + u * get(i + 1, j + 1))
+      );
     }
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -48,7 +51,23 @@ function plate(enamel, seed) {
   map.minFilter = T.LinearMipmapLinearFilter;
   map.magFilter = T.LinearFilter;
   map.generateMipmaps = true;
-  return new T.MeshPhongMaterial({ map, specular: 0x46331a, shininess: 18, emissive: 0x100c06 });
+  const metal = new T.MeshPhongMaterial({ map, specular: 0x46331a, shininess: 18, emissive: 0x100c06 });
+  // The camera is orthographic, so the view direction is +Z in view space.
+  metal.onBeforeCompile = (shader) => {
+    shader.uniforms.daylight = daylight;
+    shader.fragmentShader =
+      "uniform float daylight;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      float grazing = pow(1. - clamp(normal.z, 0., 1.), 2.6);
+      float rim = smoothstep(-0.4, 0.85, dot(normal.xy, vec2(0.72,0.69)));
+      outgoingLight += grazing * rim * mix(vec3(0.17,0.22,0.35),vec3(0.52,0.31,0.105),daylight);
+      #include <opaque_fragment>
+    `,
+      );
+  };
+  return metal;
 }
 const iron = 0x33271b,
   rim = 0x865637,
@@ -354,6 +373,7 @@ function limb(body, brass, s, brush, head) {
   }
   bead(hand, iron, 0.083, 0.014, -0.089);
   const boot = group(body);
+  const shadow = footprint(body, 0.54, 0.68);
   boot.rotation.order = "YXZ";
   ball(boot, ink, 1, 0, -0.055, 0.046).scale.set(0.129, 0.043, 0.189);
   ball(boot, brass, 1, 0, -0.023, 0.038).scale.set(0.117, 0.075, 0.177);
@@ -379,9 +399,12 @@ function limb(body, brass, s, brush, head) {
     );
     boot.rotation.y = s * (0.316 + 0.133 * extend);
     boot.rotation.x = upStep * 0.21 - toe;
+    shadow.position.set(boot.position.x, 0.012 - body.position.y, boot.position.z + 0.033);
+    shadow.material.opacity = 1 - 0.65 * Math.max(upStep, step * s);
     knee.position.lerpVectors(hip, boot.position, 0.47);
     const tuck = seat.lower * (1 - extend);
-    knee.position.z += 0.086 + Math.abs(stride) * 0.51 + bend * 0.146 + 0.144 * seat.fold * (1 - extend) - 0.075 * extend;
+    knee.position.z +=
+      0.086 + Math.abs(stride) * 0.51 + bend * 0.146 + 0.144 * seat.fold * (1 - extend) - 0.075 * extend;
     knee.position.x += s * (0.05 + 0.079 * tuck);
     knee.position.y += 0.212 * tuck + (s < 0 ? 0.054 : 0.211) * extend;
     thigh(hip, knee.position);
@@ -463,18 +486,19 @@ function idleBob(idle) {
   return 0.032 * Math.abs(idle.lift) - 0.166 * idle.bend;
 }
 
-export function makeMechanic(world) {
+export function makeMechanic(world, field) {
   const body = group(world);
   const metals = {
-    paint: plate([215, 190, 137], 928),
-    green: plate([90, 108, 87], 241),
-    bronze: plate([165, 115, 65], 129),
+    paint: plate([215, 190, 137], 928, field.daylight),
+    green: plate([90, 108, 87], 241, field.daylight),
+    bronze: plate([165, 115, 65], 129, field.daylight),
   };
   const { head, eyes } = helmet(body, metals);
   const parts = chassis(body, metals);
   const sit = sittingPose();
-  const animateScarf = scarf(parts[2]);
-  const brush = new T.Vector3(0, 2, 0);
+  patinateRobot(head, parts[0], field);
+  const animateScarf = scarf(parts[2], field);
+  const brush = field.brush.value;
   const limbs = [-1, 1].map((s) => limb(body, metals.bronze, s, brush, head));
   const key = light(world, 0xffdfa9, 2.28, 3.67);
   const up = new T.Vector3(0, 1, 0);
@@ -484,7 +508,6 @@ export function makeMechanic(world) {
   return {
     head,
     body,
-    brush,
     animate(t, state) {
       const { typing, salute, dip, sitting, waiting, failed, pet, lookX, lookY, idle } = state;
       const seat = sit(sitting);
@@ -506,12 +529,21 @@ export function makeMechanic(world) {
       const heading = T.MathUtils.lerp(facing - turn, deskYaw, approach);
       // Keep the pool of light in place as the robot sits, so it doesn't
       // sweep across the curved glass of the terminal.
-      key.position.set(-1.24, 2.71 + seat.drop, 1.31).applyAxisAngle(up, heading).add(body.position);
+      key.position
+        .set(-1.24, 2.71 + seat.drop, 1.31)
+        .applyAxisAngle(up, heading)
+        .add(body.position);
       body.rotation.y = T.MathUtils.lerp(heading, -0.12, seat.turn);
       body.translateZ(-seat.back);
       const lift =
-        0.021 * beat + 0.152 * reach + 0.057 * wave - 0.177 * bend - 0.179 * failed -
-        0.108 * seat.fold - 0.031 * seat.lower - 0.124 * dip;
+        0.021 * beat +
+        0.152 * reach +
+        0.057 * wave -
+        0.177 * bend -
+        0.179 * failed -
+        0.108 * seat.fold -
+        0.031 * seat.lower -
+        0.124 * dip;
       const moving = Math.max(walk, Math.sin(typing * PI));
       const glance =
         T.MathUtils.smoothstep(Math.cos(0.41 * t - 3.575), 0.825, 1) *
@@ -521,7 +553,8 @@ export function makeMechanic(world) {
         (1 - Math.max(bend, walk, watch, waiting, failed));
       animateScarf(t, moving, typing);
       // Let the heavy upper plates lag behind the alternating footsteps.
-      const lean = 0.061 + 0.119 * moving + 0.036 * reach + 0.243 * bend + 0.194 * seat.fold - 0.254 * seat.settle + 0.406 * dip;
+      const lean =
+        0.061 + 0.119 * moving + 0.036 * reach + 0.243 * bend + 0.194 * seat.fold - 0.254 * seat.settle + 0.406 * dip;
       parts.forEach((part, i) => {
         part.position.y = 0.664 + i * (0.192 + lift / 2);
         part.position.z = lean * i * 0.36;
@@ -561,7 +594,7 @@ export function makeMechanic(world) {
       head.rotation.z = 0.034 * Math.sin(t * 1.89) + wave * 0.182 + 0.074 * seat.settle - 0.164 * waiting;
       const blink = T.MathUtils.smoothstep(Math.cos(1.71 * t - 3.61), 0.977, 1);
       eyes.forEach((eye, i) => eye(1 - 0.94 * Math.max(blink, i === 1 ? wave ** 5 : 0), lookX, lookY));
-      key.intensity = 3.11 - 2.26 * reach;
+      key.intensity = (3.18 - 2.31 * reach) * (0.54 + 0.46 * field.daylight.value);
       limbs.forEach((move, i) => move(t, step, lift, reach, i ? wave : 0, beat, state, seat));
     },
   };

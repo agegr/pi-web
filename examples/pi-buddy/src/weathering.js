@@ -1,9 +1,139 @@
 import * as T from "three";
 import { random } from "./shapes.js";
+import { makeSplats } from "./splats.js";
+import { consoleFrame } from "./terminal.js";
+
+// Attach the marks in each joint's local frame so turning the head or
+// telescoping the torso never leaves a trail of paint in world space.
+export function patinateRobot(head, waist, uniforms) {
+  const rng = random(1806);
+  const crown = makeSplats(head, uniforms);
+  const joint = makeSplats(waist, uniforms);
+  for (let i = 0; i < 366; i++) {
+    const a = rng() * Math.PI * 2;
+    const x = Math.sin(a),
+      z = Math.cos(a);
+    const rim = i < 166;
+    const angle = 0.28 + rng() * 1.23;
+    const radius = rim ? 0.551 : 0.481 * Math.cos(angle);
+    const y = rim ? 0.253 + rng() * 0.011 : 0.294 + 0.207 * Math.sin(angle);
+    const scratch = rng() < 0.12;
+    const size = scratch ? 0.023 : 0.004 + rng() * 0.007;
+    const patina = scratch ? 0xe5bc77 : rng() < 0.18 ? 0x627969 : 0x946537;
+    crown.add(
+      x * radius,
+      y,
+      z * radius + (rim ? 0.058 + z * 0.063 : 0),
+      z * size,
+      0,
+      -x * size,
+      scratch ? 0.0017 : 0.004,
+      0.0016,
+      patina,
+      0.57 + rng() * 0.51,
+      0,
+      x,
+      rim ? 0.5 : 2.3 * Math.tan(angle),
+      z,
+    );
+    if (i < 175) {
+      // Grease collects at the seams between the retracting brass rings.
+      joint.add(
+        x * 0.244,
+        (i % 2 ? 0.078 : -0.06) + rng() * 0.024,
+        z * 0.244,
+        z * 0.014,
+        0.002,
+        -x * 0.014,
+        0.006,
+        0.002,
+        0x392714,
+        0.7 + rng(),
+        0,
+        x,
+        0,
+        z,
+      );
+    }
+  }
+  crown.finish();
+  joint.finish();
+}
+
+// Brush marks follow the grain of the bench and the tilted console frame.
+function benchDetails(field) {
+  const rng = random(301);
+  const { x, z, yaw, deskTop, cupX, cupZ } = consoleFrame;
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  function mark(u, y, v, dx, dz, width, color, value) {
+    field.add(
+      x + c * u + s * v,
+      y,
+      z - s * u + c * v,
+      c * dx + s * dz,
+      0,
+      -s * dx + c * dz,
+      width,
+      0.001,
+      color,
+      value,
+      0,
+      0,
+      1,
+      0,
+    );
+  }
+  for (let i = 0; i < 670; i++) {
+    const u = rng() * 2.28 - 1.35,
+      v = rng() * 1.957 - 0.74;
+    if (Math.abs(u) < 0.822 && v < 1.084) continue;
+    mark(
+      u,
+      deskTop + 0.002,
+      v,
+      0.016 + rng() * 0.058,
+      0.002 * Math.sin(7 * u + 32 * v),
+      0.003,
+      i % 4 ? 0x573821 : 0xb9834a,
+      0.63 + rng() * 0.61,
+    );
+  }
+  for (let i = 0; i < 110; i++) {
+    const a = rng() * 5.51,
+      r = 0.12 + rng() * 0.012;
+    mark(
+      cupX + 0.037 + Math.cos(a) * r,
+      deskTop + 0.004,
+      cupZ + 0.192 + Math.sin(a) * r,
+      -0.012 * Math.sin(a),
+      0.012 * Math.cos(a),
+      0.006,
+      0x50311d,
+      0.85 + rng() * 0.38,
+    );
+  }
+  for (let i = 0; i < 465; i++) {
+    const u = rng() * 1.616 - 0.808,
+      v = rng() * 0.79 - 0.64;
+    const vent = v < -0.37 && u < -0.04;
+    mark(
+      u,
+      2.447,
+      v,
+      vent ? 0.002 : 0.008,
+      vent ? 0.012 : 0.003,
+      0.003,
+      vent ? 0x6b573f : 0xc5ae80,
+      0.53 + rng() * 0.6,
+    );
+  }
+}
 
 // Seed small patches of faded paint directly on the actual triangles,
 // including the instanced equipment boxes. Sample before adding the forest.
 export function weathering(station, field) {
+  benchDetails(field);
   const rng = random(8001);
   const instance = new T.Matrix4(),
     matrix = new T.Matrix4(),

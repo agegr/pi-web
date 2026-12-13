@@ -46,10 +46,14 @@ While idle the robot alternates between two walks. It brushes the wildflowers an
 
 - The bottom bar highlights the current pose. After three seconds without interaction it shrinks to a live indicator showing the pose and whether Pi Buddy is following Pi (自动) or under manual control (手动). Move the pointer, tap the indicator or tab to a control to show the buttons again.
 - Select a pose to preview it without affecting Pi. Sitting (坐下) and bowing (致意) play once and return to automatic control after 20 and 3 seconds respectively. Other poses stay selected until you choose 自动 or a new run starts. Reduced motion skips automatic sitting and bowing.
-- Drag to orbit, scroll or pinch to zoom, and tap the robot's head to say hello.
+- Drag to orbit, scroll or pinch to zoom, and tap the robot's head to say hello. Zoom out to see the station clock, waiting bench and freight crates. The magnifier toggles between the workbench close-up and the default framing.
+- The station clock shows the device's local time and updates every minute, regardless of the scene lighting.
 - Tap the computer or keyboard for five seconds of typing while Pi is idle. This makes no model call. Tap the signal to blink the lamps. Tap the daytime butterfly to call it to the helmet or send it flying again.
-- The sun and moon change the lighting. The magnifier toggles a close-up. Reset restores the camera and exits inspection mode.
+- The sun and moon change the lighting. At night a work lamp lights the desk, fireflies drift above the grass and the CRT lights the robot as it types.
+- After 24 seconds of uninterrupted idle the view starts a slow orbit of less than one degree. Dragging, zooming or using the magnifier stops the drift. Reset restores the camera, exits inspection and restarts the idle countdown. Reduced motion disables the drift.
 - The nine dots cycle through Gaussian centers, surface normals, lighting on neutral materials, and the finished scene.
+
+The CRT types a fictional station log in time with the robot's hands. Each shift shuffles 18 kinds of commands and generates new train numbers, times and readings. Replies scroll up the glass. Tool activity speeds up the same feed. Walking away or switching to the archive animation pauses it, so the next visit resumes where the robot left off. None of the displayed commands run.
 
 ## Development
 
@@ -57,6 +61,6 @@ Open `dist/preview.html` in a browser with WebGL 2 to preview the bundled scene 
 
 ## Rendering
 
-The station combines solid meshes for the robot, equipment and tracks with procedurally generated 3D Gaussian splats for vegetation and weathering. The point view isolates these splats. No captured point cloud or external scene files are required.
+The station combines solid meshes for the robot, equipment and tracks with procedurally generated 3D Gaussian splats for vegetation and weathering. Paint wear moves with the helmet and waist, and loose threads follow the edges of the scarf. The point view isolates these splats. No captured point cloud or external scene files are required.
 
-`src/splats.js` projects each Gaussian's covariance onto the orthographic camera plane and uses stochastic coverage for depth testing against the meshes. The shadow map and the light shafts share a moving canopy. The red scarf ripples in the wind and trails behind the robot as it walks. A butterfly lands on the moving helmet. `src/shading.js` adds contact shadows, bloom, grain and color quantization. The card caps rendering at 30 fps and pauses while offscreen.
+`src/splats.js` projects each Gaussian's covariance onto the orthographic camera plane and uses stochastic coverage for depth testing against the meshes. The shadow map and the light shafts share a moving canopy. Gusts travel across the meadow and move the hanging cables. The red scarf ripples in the wind and trails behind the robot as it walks. A butterfly lands on the moving helmet. `src/shading.js` uses the depth buffer to soften the near rails and distant canopy before adding grain and color quantization. The card caps rendering at 30 fps and pauses while offscreen.

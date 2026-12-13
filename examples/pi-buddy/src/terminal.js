@@ -1,14 +1,30 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { PI, bitmap, block, drum, flat, group, halo, light, mesh, rect } from "./shapes.js";
+import { teletype } from "./teletype.js";
 
 // The keyboard and the mechanic both use this frame. +Z points at the operator.
-export const consoleFrame = { x: -0.473, z: 0.599, yaw: 1.346, deskTop: 0.954 };
+export const consoleFrame = { x: -0.473, z: 0.599, yaw: 1.346, deskTop: 0.954, cupX: -1.123, cupZ: 0.532 };
 const biscuit = 0xe2d6b9,
   dark = 0x211a13;
 
 function rounded(p, paint, w, h, d, r, ...position) {
-  return mesh(p, new RoundedBoxGeometry(w, h, d, 2, r), paint, ...position);
+  const part = mesh(p, new RoundedBoxGeometry(w, h, d, 2, r), paint, ...position);
+  if (paint === biscuit) {
+    // Compress the sunlit enamel before the 8-bit colour buffer clips it.
+    part.material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+        float peak = max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+        float over = max(0., peak - 0.43);
+        outgoingLight *= (peak - over + over/(1. + 2.6*over)) / max(peak, 0.0001);
+        #include <opaque_fragment>
+      `,
+      );
+    };
+  }
+  return part;
 }
 
 // The dark curved glass catches light from the canopy. Only the typing
@@ -43,19 +59,25 @@ function tube(face) {
   phosphor.magFilter = T.LinearFilter;
   phosphor.generateMipmaps = true;
   const c = phosphor.image.getContext("2d");
-  const screen = mesh(face, glass, new T.MeshBasicMaterial({ map: phosphor }), 0, 0, 0.064);
+  // Inspection swaps the mesh's material. Animate the phosphor itself even
+  // while a normal or neutral material is being displayed.
+  const phosphorPaint = new T.MeshBasicMaterial({ map: phosphor });
+  const screen = mesh(face, glass, phosphorPaint, 0, 0, 0.064);
   const aura = halo(face, 0xffae22, 1.714, 0.199, 0, 0, 0.138);
-  const glow = light(face, 0xff932a, 0.864, 2.287, 0, 0.046, 0.324);
+  const glow = light(face, 0xff9e39, 0.864, 2.287, 0, 0.046, 0.374);
   const bg = c.createRadialGradient(132, 78, 5, 132, 78, 154);
   bg.addColorStop(0, "#46280c");
   bg.addColorStop(1, "#140f0b");
-  const rows = ["$ LINK --rail 07", "> port 3    READY", "> TX    125.0 kHz", "> RX    128.5 kHz", "> ping network"];
-  let prev = -1;
-  return (t, typing, mode) => {
+  const feed = teletype();
+  return (t, typing, mode, day, keys) => {
     screen.visible = aura.visible = glow.visible = typing;
-    const phase = Math.floor(t * (mode === "tool" ? 21 : 13));
-    if (!typing || prev === phase) return;
-    prev = phase;
+    const text = feed(t, typing && mode !== "compacting" ? keys : undefined);
+    if (!typing) return;
+    const pulse = 0.97 + 0.023 * Math.sin(9.7 * t) + 0.014 * Math.sin(16.2 * t);
+    phosphorPaint.color.setScalar(pulse);
+    glow.intensity = (day ? 0.85 : 2.12) * pulse;
+    aura.material.opacity = (day ? 0.175 : 0.26) * pulse;
+    const phase = t * 15;
     c.fillStyle = bg;
     c.fillRect(0, 0, 256, 152);
     c.fillStyle = "#ffdc3d";
@@ -63,7 +85,7 @@ function tube(face) {
     c.shadowColor = "#ff9900";
     c.font = "bold 17px monospace";
     c.fillText("PI / STATION 07", 14, 26);
-    if (mode === "compacting") {
+    if (!text) {
       c.fillText("$ ARCHIVE", 14, 56);
       // A looping tape transfer, without pretending to know a percentage.
       for (let i = 0; i < 11; i++) {
@@ -71,21 +93,35 @@ function tube(face) {
         c.fillRect(18 + 20 * i, 79 + inset, 14, 38 - 2 * inset);
       }
     } else {
-      rows.forEach((row, i) => c.fillText(i === 4 ? row.slice(0, phase % 20) + "_" : row, 14, 50 + i * 20));
+      c.save();
+      c.beginPath();
+      c.rect(9, 33, 238, 109);
+      c.clip();
+      c.shadowBlur = 4;
+      c.font = "bold 19px monospace";
+      text.lines.forEach((row, i) => {
+        const y = Math.round(50 + (i - 1 + text.offset) * 22);
+        const prompt = row.startsWith("$");
+        c.fillStyle = prompt ? "#ffe867" : "#ffb636";
+        c.fillText(row, 14, y);
+        if (prompt && i === text.lines.length - 1 && t % 0.77 < 0.57) {
+          c.fillRect(15 + c.measureText(row).width, y - 14, 9, 15);
+        }
+      });
+      c.restore();
     }
     for (let i = 0; i < 7; i++) {
       const h = 6 + Math.sin(0.57 * phase + i) * 4;
       c.fillRect(196 + i * 6, 25 - h, 4, h);
     }
     c.shadowBlur = 0;
-    rect(c, "#ffe58120", 0, (phase * 3) % 160, 256, 6);
-    for (let y = 0; y < 152; y += 3) rect(c, "#210f017b", 0, y, 256, 1);
+    rect(c, "#ffe5811b", 0, (phase * 2) % 160, 256, 7);
+    for (let y = 0; y < 152; y += 4) rect(c, "#210f018f", 0, y, 256, 1);
     for (const x of [18, 155]) {
       rect(c, "#fff3bb4a", x, 8, 35, 3);
       rect(c, "#ffefd421", x + 4, 11, 30, 3);
     }
     phosphor.needsUpdate = true;
-    aura.material.opacity = 0.168 + 0.022 * Math.sin(phase * 0.31);
   };
 }
 

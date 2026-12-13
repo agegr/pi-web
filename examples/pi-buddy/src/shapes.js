@@ -124,3 +124,21 @@ export function halo(p, color, size, opacity, ...pos) {
 export function light(p, color, intensity, distance, ...pos) {
   return at(p, new T.PointLight(color, intensity, distance, 1.55), ...pos);
 }
+
+// The platform slabs end at y=0.0075. A soft footprint fills the gap
+// between a narrow foot and its shadow when the sun is behind foliage.
+export function footprint(parent, width, depth, x = 0, z = 0) {
+  const map = bitmap(48, 48, (c) => {
+    const gradient = c.createRadialGradient(24, 24, 0, 24, 24, 24);
+    gradient.addColorStop(0, "#070a06e0");
+    gradient.addColorStop(0.5, "#070a0676");
+    gradient.addColorStop(1, "#070a0600");
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 48, 48);
+  });
+  map.magFilter = T.LinearFilter;
+  const material = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+  const shadow = mesh(parent, new T.PlaneGeometry(width, depth), material, x, 0.012, z);
+  shadow.rotation.x = -PI / 2;
+  return shadow;
+}

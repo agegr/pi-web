@@ -23,7 +23,9 @@ function looseWires(world) {
   }
   return (t) =>
     links.forEach((link, i) => {
-      link.rotation.x = 0.064 * Math.sin(t * 1.31 + i) + 0.017 * Math.sin(t * 2.53 - i);
+      const gust = T.MathUtils.smoothstep(Math.cos(t * 0.69 - 1.1 - i * 0.104), 0.59, 1);
+      link.rotation.x = 0.037 * Math.sin(t * 1.31 + i) + 0.089 * gust + 0.017 * Math.sin(t * 2.53 - i);
+      link.rotation.z = 0.014 * Math.sin(1.53 * t - i) + 0.028 * gust;
     });
 }
 

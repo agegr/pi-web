@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bitmap, cable, random } from "./shapes.js";
+import { batch, bitmap, block, cable, group, random } from "./shapes.js";
 
 // A perforated canopy above the camera casts the same moving pattern of
 // light over the station and vegetation. No background image is needed.
@@ -155,6 +155,7 @@ export function woodland(station, field) {
     const fieldHeight = 0.634 + 0.249 * Math.sin(z * 4 + x * 1.3) + 0.127 * Math.sin(z * 2 - x * 2.493);
     const cut = x > 1.5 && Math.abs(z + 0.346) < 0.83 ? 0.183 : 1;
     const trimmed = x < 1.16 && z > 1.43 && z < 2.76 ? 0.095 : 1;
+    const seat = z < -4.47 && z > -7.84 && x > -0.02 && x < 1.83 ? 0.212 : 1;
     const h = trimmed * (rail ? 0.28 : cut) * clear * (0.093 + rng() ** 0.7 * fieldHeight);
     if (rail && (Math.abs(x - 3.421) < 0.145 || Math.abs(x - 4.912) < 0.145 || rng() < 0.51)) continue;
     // Leave an uneven strip of stone visible along the platform lip.
@@ -165,7 +166,8 @@ export function woodland(station, field) {
     for (let k = 0; k < count; k++) {
       const xx = x + signed() * 0.173,
         zz = z + signed() * 0.173;
-      const length = h * (0.437 + rng() * 0.741);
+      const wildLength = h * (0.437 + rng() * 0.741);
+      const length = wildLength * seat;
       const dx = signed() * length * 0.253,
         dz = length * (signed() * 0.283 + 0.164);
       const thickness = 0.0056 + rng() * 0.009;
@@ -186,7 +188,7 @@ export function woodland(station, field) {
         0.523 + rng(),
         0.38 + signed(),
       );
-      if (k === 0 && length > 0.3 && rng() < 0.6) {
+      if (k === 0 && wildLength > 0.3 && rng() < 0.6) {
         plant(
           xx + dx,
           y + length,
@@ -209,7 +211,125 @@ export function woodland(station, field) {
     const z = (rng() < 0.55 ? -1 : 1) * (1.806 + rng() * 4.691);
     const x = -1.127 + 3.6 * rng();
     if (z > 1.54 && x > -0.37 && z < 3.28) continue;
+    if (z < -4.3 && x > -0.65) continue;
     spray(x, 0.244 + rng() * 0.51, z, 0.315 + rng() * 0.463, 105);
   }
   for (let i = 0; i < 22; i++) spray(-1.524 + rng() * 1.071, 0.22 + rng() * 0.311, 2.004 + 1.787 * rng(), 0.419, 94);
+
+  // Wrap the tree line behind the clock and down the far end of the wall.
+  for (let i = 0; i < 32; i++) {
+    const x = i < 16 ? -5.82 - rng() * 3 : -3.87 + rng() * 5.63;
+    const z = i < 16 ? 8 + rng() * 13 : -10.26 - rng() * 4.77;
+    const h = 8.1 + 6 * rng();
+    const lean = signed() * 1.3;
+    cable(station, 0x1c2c26, 0.096 + 0.237 * rng(), [
+      [x, -0.45, z],
+      [x + lean * 0.36, 5, z],
+      [x + lean, h, z],
+    ]);
+    spray(x + lean, h * 0.68, z, 1.746, 124);
+    spray(x + lean, h, z, 2.33, 147);
+  }
+  for (let i = 0; i < 76; i++) {
+    const z = (i % 2 ? 1 : -1) * (5.64 + rng() * 14.6);
+    const upper = i % 3 === 0;
+    spray(-4.09 + rng() * 1.97, (upper ? 3.49 : 0.37) + rng() * 1.83, z, 0.93 + rng() * 0.624, 128);
+  }
+  // Low undergrowth hides the roots on the forest side of the wall.
+  for (let i = 0; i < 67; i++) {
+    const x = -5.74 - rng() * 7.59,
+      z = 5.26 + rng() * 18.63;
+    spray(x, 0.69 + rng() * 2.72, z, 1.689, 96);
+    spray(x, 0.17, z, 1.347, 75);
+  }
+  embankment(station, field);
+}
+
+// The ground beyond the ballast is visible mainly in the wide shot. Use
+// a low, irregular bank under the taller plants instead of tiling the meadow.
+function embankment(station, field) {
+  const rng = random(97302);
+  const signed = () => rng() * 2 - 1;
+  const moss = [0x394f32, 0x485837, 0x253e30, 0x2a4330, 0x425936];
+  const heath = new T.PlaneGeometry(18, 48, 48, 112);
+  heath.rotateX(-Math.PI / 2);
+  heath.translate(14.62, 0, 0);
+  const vertices = heath.attributes.position;
+  const colors = new T.Float32BufferAttribute(vertices.count * 3, 3);
+  const color = new T.Color();
+  const height = (x, z) =>
+    -0.43 +
+    T.MathUtils.smoothstep(x, 5.62, 9.6) *
+      (0.43 + 0.128 * Math.sin(z * 2.71 - x) + 0.207 * Math.sin(x * 1.4 + z * 0.56));
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i),
+      z = vertices.getZ(i);
+    vertices.setY(i, height(x, z) + signed() * 0.071);
+    color.set(moss[i % moss.length]).multiplyScalar(0.097 + rng() * 0.227);
+    colors.setXYZ(i, color.r, color.g, color.b);
+  }
+  heath.setAttribute("color", colors);
+  heath.computeVertexNormals();
+  const bank = new T.Mesh(heath, new T.MeshLambertMaterial({ vertexColors: true }));
+  bank.receiveShadow = true;
+  station.add(bank);
+
+  // A broken post-and-wire fence runs parallel to the outer rail.
+  const fence = group(station);
+  for (let i = -7; i <= 8; i++) {
+    const z = i * 2.74 + 0.515;
+    if (i === 3 || i === -4) continue;
+    const x = 7.21;
+    const h = 0.921 + signed() * 0.078;
+    block(fence, 0x403327, 0.159, h + 0.18, 0.174, x, (h - 0.18) / 2 - 0.27, z).rotation.x = signed() * 0.069;
+    block(fence, 0x272c26, 0.173, 0.073, 0.19, x, h - 0.37, z);
+    if (i === 2 || i === -5 || i === 8) continue;
+    for (const y of [0.128, 0.42]) {
+      cable(fence, 0x26241d, 0.016, [
+        [x, y, z],
+        [x, y - 0.146 - 0.064 * rng(), z + 1.37],
+        [x, y, z + 2.74],
+      ]);
+    }
+  }
+  batch(fence);
+
+  // Broad sprays closer to the lens read as fern fronds, with dark moss
+  // between them. Fall off to coarser foliage outside the original garden.
+  for (let i = 0; i < 2860; i++) {
+    const near = i < 1540;
+    const x = near ? 5.81 + 13.7 * rng() ** 1.85 : -4.72 + rng() * 6.9;
+    const z = near ? signed() * 18.2 : (i % 2 ? 1 : -1) * (8.23 + rng() * 16.7);
+    const y = near ? height(x, z) : 0.02;
+    const h =
+      (0.23 + 0.269 * rng() + 0.164 * Math.sin(x * 3 + z * 1.47)) *
+      (near ? 0.35 + 0.57 * T.MathUtils.smoothstep(x, 5.86, 7.9) : 1.29);
+    const tint = moss[i % moss.length];
+    const tintScale = near
+      ? (0.31 + rng() * 0.31) * (1 - 0.6 * T.MathUtils.smoothstep(x, 7, 10))
+      : (0.416 + rng() * 0.35) * (1 - 0.64 * T.MathUtils.smoothstep(Math.abs(z), 10, 15));
+    field.add(x, y, z, 0.34, 0, signed() * 0.17, 0.245, h * 0.297, tint, tintScale);
+    for (let j = 0; j < 7; j++) {
+      const a = j * 2.4 + rng() * 0.6;
+      const dx = Math.cos(a) * h * 0.61,
+        dz = Math.sin(a) * h * 0.61;
+      const dy = h * (0.18 + rng() * 0.485);
+      field.add(
+        x + dx,
+        y + dy,
+        z + dz,
+        dx * 0.62,
+        dy * 0.68,
+        dz * 0.62,
+        0.023 + rng() * 0.063,
+        0.025,
+        j % 4 ? tint : 0x88944a,
+        tintScale,
+        0.024,
+        dx,
+        0.67,
+        dz,
+      );
+    }
+  }
 }

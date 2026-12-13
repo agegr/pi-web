@@ -18,7 +18,7 @@
   "scripts": {
     "bundle": "node bundle.mjs",
     "prepack": "npm run bundle",
-    "test": "npm run bundle && node --experimental-strip-types --test idle.test.mjs integration.test.mjs reactions.test.mjs"
+    "test": "npm run bundle && node --experimental-strip-types --test idle.test.mjs integration.test.mjs reactions.test.mjs teletype.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.27.4",

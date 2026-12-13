@@ -1,16 +1,18 @@
 import * as T from "three";
 import { bitmap, mesh, random, rect } from "./shapes.js";
+import { makeSplats } from "./splats.js";
 
 function woven() {
   const rng = random(441);
   const map = bitmap(128, 48, (c, w, h) => {
     rect(c, "#ad3920", 0, 0, w, h);
     for (let i = 0; i < 3; i++) rect(c, i === 1 ? "#f0b460" : "#532515", 104 + i * 5, 0, 2, h);
+    for (let i = 0; i < w; i += 3) rect(c, "#fba06a16", i, 0, 1, h);
     for (let y = 1; y < h; y += 3) rect(c, "#2b140e30", 0, y, w, 1);
     for (let j = 0; j < 1350; j++) rect(c, rng() < 0.6 ? "#220f0e48" : "#ffce953f", rng() * w, rng() * h, 3, 1);
   });
   map.magFilter = map.minFilter = T.LinearFilter;
-  return new T.MeshLambertMaterial({ map, side: T.DoubleSide, emissive: 0x3f0b03 });
+  return new T.MeshLambertMaterial({ map, side: T.DoubleSide, emissive: 0x460c04 });
 }
 
 // A ring of rumpled cloth covers the neck and sits under the lower jaw.
@@ -35,7 +37,7 @@ function wrap(parent, material) {
 
 // Integrate equal-length strips from the knot outwards. The free end
 // follows a gust later than the knot and rolls along the length of the weave.
-function tail(parent, material, short) {
+function tail(parent, material, short, uniforms) {
   const segments = 16,
     rows = 4;
   const cloth = new T.PlaneGeometry(1, 1, segments, rows);
@@ -43,6 +45,37 @@ function tail(parent, material, short) {
   const strip = mesh(parent, cloth, material);
   strip.frustumCulled = false;
   const step = (short ? 0.684 : 1.074) / segments;
+  // Frayed threads follow the moving hem. Interpolate their roots along
+  // the cloth edges and stream only these small position buffers.
+  const rng = random(short ? 710 : 711);
+  const fibers = makeSplats(parent, uniforms);
+  const roots = [];
+  for (let i = 0; i < 74; i++) {
+    const tip = i < 32;
+    const side = i % 2 ? 1 : -1;
+    const start = tip
+      ? segments + Math.floor(rng() * rows) * (segments + 1)
+      : (side > 0 ? 0 : rows * (segments + 1)) + Math.floor(rng() * segments);
+    roots.push({ start, end: start + (tip ? segments + 1 : 1), u: rng() });
+    fibers.add(
+      0,
+      0,
+      0,
+      0.007 + rng() * 0.011,
+      tip ? 0.003 : side * 0.009,
+      -0.01,
+      0.0023,
+      0.0015,
+      i % 5 ? 0x9b311b : 0xe1945f,
+      0.81,
+      0,
+      0.3,
+      0.7,
+      1,
+    );
+  }
+  const centers = fibers.finish().geometry.attributes.center;
+  centers.setUsage(T.DynamicDrawUsage);
   return (t, walk, wind, turn) => {
     let x = 0.321,
       y = 0.177,
@@ -72,14 +105,23 @@ function tail(parent, material, short) {
       }
     }
     p.needsUpdate = true;
+    roots.forEach(({ start, end, u }, i) => {
+      centers.setXYZ(
+        i,
+        T.MathUtils.lerp(p.getX(start), p.getX(end), u),
+        T.MathUtils.lerp(p.getY(start), p.getY(end), u),
+        T.MathUtils.lerp(p.getZ(start), p.getZ(end), u),
+      );
+    });
+    centers.needsUpdate = true;
     cloth.computeVertexNormals();
   };
 }
 
-export function scarf(collar) {
+export function scarf(collar, uniforms) {
   const material = woven();
   wrap(collar, material);
-  const ends = [tail(collar, material, false), tail(collar, material, true)];
+  const ends = [tail(collar, material, false, uniforms), tail(collar, material, true, uniforms)];
   return (time, walk, turn) => {
     const wind = 0.57 + 0.61 * Math.sin(time * 1.31) + 0.26 * Math.sin(time * 2.53);
     for (const animate of ends) animate(time, walk, wind, turn);

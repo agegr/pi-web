@@ -1,14 +1,17 @@
 import { contactShading } from "./shading.js";
 import * as T from "three";
 import { makeRobot } from "./robot.js";
-import { advancePosture, idleRoutine } from "./idle.js";
+import { advancePosture, idleCamera, idleRoutine } from "./idle.js";
 import { makeStation } from "./station.js";
 import { at } from "./shapes.js";
+import { splatUniforms } from "./splats.js";
 
 const clamp = T.MathUtils.clamp;
+const home = { yaw: 0.861, pitch: 0.389, zoom: 0.875 };
+const zoomLimit = (zoom) => clamp(zoom, 0.54, 2.13);
+const radius = 19;
 
 export function stage(canvas, onTap) {
-  const home = { yaw: 0.861, pitch: 0.389, zoom: 1 };
   const renderer = new T.WebGLRenderer({ canvas, alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -19,13 +22,26 @@ export function stage(canvas, onTap) {
   const air = at(world, new T.HemisphereLight());
   const rim = at(world, new T.DirectionalLight(), 2.63, 5, -5);
   const fill = at(world, new T.DirectionalLight(), 4.2, 2, 5.59);
-  const robot = makeRobot(world);
-  const station = makeStation(world, sun, robot.target, robot.brush);
+  const field = splatUniforms();
+  const robot = makeRobot(world, field);
+  const station = makeStation(world, sun, robot.target, field);
   const wander = idleRoutine();
   let debug = 0;
-  const pose = { typing: 0, sitting: 0, bowing: 0, bowTime: 0, waiting: 0, failed: 0, keys: 0, lookX: 0, lookY: 0, pet: 0 };
+  const pose = {
+    typing: 0,
+    sitting: 0,
+    bowing: 0,
+    bowTime: 0,
+    waiting: 0,
+    failed: 0,
+    keys: 0,
+    lookX: 0,
+    lookY: 0,
+    pet: 0,
+  };
   const view = { ...home };
   const target = { ...home, lookX: 0, lookY: 0 };
+  const drift = idleCamera(home, target);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let mode = "idle",
     frame,
@@ -34,15 +50,16 @@ export function stage(canvas, onTap) {
   let height, width, span;
 
   function setNight(dark) {
-    fill.color.set(dark ? 0x798bed : 0xffe4cb);
-    air.color.set(dark ? 0x819ccb : 0xc4e8d2);
-    air.groundColor.set(dark ? 0x42535e : 0x766c49);
-    air.intensity = dark ? 0.447 : 0.469;
-    sun.color.set(dark ? 0x9cbad3 : 0xffeac3);
-    sun.intensity = dark ? 1.46 : 5.33;
-    fill.intensity = dark ? 0.121 : 0.098;
-    rim.color.set(dark ? 0x4776ac : 0x99bc87);
-    rim.intensity = dark ? 0.129 : 0.143;
+    fill.color.set(dark ? 0x829edf : 0xffe4cb);
+    air.color.set(dark ? 0x7496dc : 0xc4e8d2);
+    air.groundColor.set(dark ? 0x3b506b : 0x766c49);
+    air.intensity = dark ? 0.52 : 0.466;
+    sun.color.set(dark ? 0x87b6f9 : 0xffeac3);
+    sun.intensity = dark ? 1.39 : 4.89;
+    fill.intensity = dark ? 0.14 : 0.15;
+    rim.color.set(dark ? 0x78abec : 0xffcc82);
+    rim.intensity = dark ? 0.28 : 0.225;
+    field.daylight.value = dark ? 0 : 1;
     station.setDay(!dark);
   }
   setNight(false);
@@ -70,6 +87,7 @@ export function stage(canvas, onTap) {
     previous = now;
     if (!motion.matches || mode !== "idle" || pose.pet) time += dt;
     const ease = motion.matches ? 1 : 1 - Math.exp(-dt * 9);
+    drift.advance(dt, mode === "idle" && !debug && !motion.matches && !pose.pet);
     for (const key of ["yaw", "pitch", "zoom"]) view[key] += (target[key] - view[key]) * ease;
     for (const key of ["lookX", "lookY"]) pose[key] += (target[key] - pose[key]) * 0.189;
     const working = advancePosture(pose, mode, dt, motion.matches);
@@ -82,7 +100,11 @@ export function stage(canvas, onTap) {
     pose.idle = wander(dt, mode, pose, motion.matches);
     robot.pose(time, pose);
 
-    const { pitch, zoom } = view;
+    const { zoom } = view;
+    const extent = span / zoom;
+    // In a tall panel the lower edge of the orthographic near plane can
+    // cut through the embankment. Keep it above the foreground as we back out.
+    const pitch = Math.max(view.pitch, Math.atan((extent / 2 - 0.8) / (radius - 1)));
     // Show the hands from the side when the mechanic turns to the console.
     const yaw = view.yaw - 0.193 * T.MathUtils.smoothstep(pose.typing, 0, 1);
     const cy = 1.574 - 0.38 * (zoom - 1);
@@ -90,14 +112,14 @@ export function stage(canvas, onTap) {
     const cx = pan * Math.cos(yaw),
       cz = -pan * Math.sin(yaw);
     camera.position.set(
-      cx + 19 * Math.sin(yaw) * Math.cos(pitch),
-      cy + 19 * Math.sin(pitch),
-      cz + 19 * Math.cos(yaw) * Math.cos(pitch),
+      cx + radius * Math.sin(yaw) * Math.cos(pitch),
+      cy + radius * Math.sin(pitch),
+      cz + radius * Math.cos(yaw) * Math.cos(pitch),
     );
     camera.lookAt(cx, cy, cz);
-    camera.zoom = (2 * zoom) / span;
+    camera.zoom = 2 / extent;
     camera.updateProjectionMatrix();
-    station.animate(time, working && pose.typing > 0.93, span / zoom / canvas.height, mode);
+    station.animate(time, working && pose.typing > 0.93, extent / canvas.height, mode, pose.keys);
     shading.draw(world, debug, station.canopy, sun);
   }
   let visible = true;
@@ -144,14 +166,16 @@ export function stage(canvas, onTap) {
       target.lookX = pointer.x;
       target.lookY = pointer.y;
     } else if (pointers.size === 2) {
+      drift.hold();
       const before = distance();
       pointers.set(e.pointerId, e);
-      if (before > 1) target.zoom = clamp((target.zoom * distance()) / before, 0.8, 2.13);
+      if (before > 1) target.zoom = zoomLimit((target.zoom * distance()) / before);
     } else {
       const dx = e.clientX - last.clientX,
         dy = e.clientY - last.clientY;
       if (!dragged && Math.abs(dx) + Math.abs(dy) < 5) return;
       dragged = true;
+      drift.hold();
       target.yaw = clamp(target.yaw - dx * 0.005, 0.48, 1.399);
       target.pitch = clamp(target.pitch + dy * 0.004, 0.266, 0.813);
       canvas.style.cursor = "grabbing";
@@ -177,7 +201,8 @@ export function stage(canvas, onTap) {
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
-    target.zoom = clamp(target.zoom * Math.exp(-e.deltaY * 0.0015), 0.8, 2.13);
+    drift.hold();
+    target.zoom = zoomLimit(target.zoom * Math.exp(-e.deltaY * 0.0015));
   };
   return {
     setNight,
@@ -190,9 +215,10 @@ export function stage(canvas, onTap) {
       mode = name;
       if (name === "bowing") pose.bowTime = 0;
     },
-    reset: () => Object.assign(target, home),
+    reset: drift.reset,
     focus: () => {
-      target.zoom = target.zoom > 1.15 ? 1 : Math.min(1.695, (span * width) / height / 5.074);
+      drift.hold();
+      target.zoom = target.zoom > 1.15 ? home.zoom : Math.min(1.695, (span * width) / height / 5.074);
     },
     dispose() {
       cancelAnimationFrame(frame);

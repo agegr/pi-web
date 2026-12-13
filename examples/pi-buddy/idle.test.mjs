@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advancePosture, homeYaw, idleRoutine } from "./src/idle.js";
+import { advancePosture, homeYaw, idleCamera, idleRoutine } from "./src/idle.js";
+
+test("camera drift waits for continuous idle, respects a manual view and restarts only after reset", () => {
+  const home = { yaw: 0.861, pitch: 0.389, zoom: 1 };
+  const view = { ...home };
+  const drift = idleCamera(home, view);
+  drift.advance(24, true);
+  assert.deepEqual(view, home);
+  drift.advance(9, true);
+  assert.ok(view.yaw !== home.yaw && Math.abs(view.yaw - home.yaw) < Math.PI / 180);
+  assert.ok(Math.abs(view.pitch - home.pitch) < Math.PI / 360);
+  drift.advance(1, false);
+  assert.deepEqual(view, home);
+  drift.hold();
+  const manual = { yaw: 1.28, pitch: 0.53, zoom: 1.37 };
+  Object.assign(view, manual);
+  for (const idle of [true, false, true]) drift.advance(45, idle);
+  assert.deepEqual(view, manual);
+  drift.reset();
+  drift.advance(23, true);
+  assert.deepEqual(view, home);
+  drift.advance(8, true);
+  assert.notEqual(view.pitch, home.pitch);
+});
 
 test("idle walks alternate, turn at the verge and keep the supporting foot planted", () => {
   const update = idleRoutine();

@@ -53,8 +53,10 @@ const occlusion = `
     gl_FragColor = vec4(shade / 13.0, haze, 0.0, 1.0);
   }`;
 
-// Bilateral blur at half resolution keeps the silhouette clean.
+// Keep the station in focus and soften only the near rails and far trees.
+// Reuse the bloom samples for the circle of confusion before adding grain.
 const combine = `
+  uniform float eyeNear;
   float ordered(vec2 pos) {
     vec2 p=mod(floor(pos),2.);
     return 2.*mod(p.x+p.y,2.)+p.y;
@@ -74,19 +76,26 @@ const combine = `
           total += weight;
         }
       }
-      paint.rgb *= exp(-shade / total * vec3(0.61, 0.937, 1.155) * 1.39);
+      paint.rgb *= exp(-shade / total * vec3(0.61, 0.937, 1.155) * 1.57);
     }
+    float distanceToEye = eyeNear + z * range;
+    float foreground = 1. - smoothstep(13.6, 16.75, distanceToEye);
+    float background = smoothstep(20.9, 25.9, distanceToEye);
+    float defocus = max(foreground, background * 0.71);
+    vec3 blur = vec3(0.);
+    vec3 glow = vec3(0.);
+    for (int j=0;j<12;j++) {
+      float phase = float(j)*2.39996;
+      vec2 dir = vec2(cos(phase),sin(phase));
+      vec2 tap = dir * sqrt((float(j)+0.5)/12.) * mix(1.92,1.05,defocus);
+      vec3 light = texture2D(source,vUv + tap*stepSize).rgb;
+      glow += max(vec3(0.), light-0.54);
+      blur += light;
+    }
+    paint.rgb = mix(paint.rgb, blur / 12., defocus * 0.79);
     gl_FragColor = vec4(paint.rgb / max(0.001, paint.a), paint.a);
     #include <colorspace_fragment>
     vec3 rgb = gl_FragColor.rgb;
-    // Small bloom kernel around the sunlit grass and phosphor highlights.
-    vec3 glow = vec3(0.);
-    for(int j=0; j<12; j++) {
-      float phase = float(j)*2.39996;
-      vec2 tap = vec2(cos(phase),sin(phase)) * (0.43 + float(j)*0.387);
-      vec3 light = texture2D(source,vUv + tap*stepSize).rgb;
-      glow += max(vec3(0.), light-0.496);
-    }
     vec3 neighbors = vec3(0.);
     for (int i=0;i<4;i++) {
       vec2 axis=vec2(i%2,i/2);
@@ -94,7 +103,7 @@ const combine = `
       neighbors+=texture2D(source,vUv + tap).rgb;
     }
     rgb=mix(rgb,sqrt(neighbors * 0.25),0.078);
-    rgb+=glow*0.025;
+    rgb+=glow*0.018;
     float gray=dot(rgb,vec3(0.24,0.635,0.125));
     rgb=mix(vec3(gray),rgb,0.735);
     rgb=rgb*vec3(1.015,1.005,0.919)+vec3(0.012,0.049,0.053);
@@ -161,6 +170,7 @@ export function contactShading(renderer, camera) {
     daylight: { value: 0 },
   };
   Object.assign(contact.material.uniforms, atmosphere);
+  output.material.uniforms.eyeNear = atmosphere.eyeNear;
   return {
     resize() {
       target.setSize(renderer.domElement.width, renderer.domElement.height);

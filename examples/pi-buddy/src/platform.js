@@ -1,5 +1,6 @@
 import { consoleFrame, terminal } from "./terminal.js";
-import { PI, batch, bitmap, block, cable, drum, flat, group, halo, picture, pixels, random, rect } from "./shapes.js";
+import { platformEnds } from "./platform-ends.js";
+import { PI, batch, bitmap, block, cable, drum, flat, footprint, group, halo, picture, pixels, random, rect } from "./shapes.js";
 
 const soot = 0x151f1e,
   rust = 0x703e24,
@@ -10,7 +11,7 @@ const patina = 0x496353,
 
 function rails(p) {
   const rng = random(1974);
-  block(p, 0x343c30, 40, 0.6, 52, 0, -0.728, 0);
+  block(p, 0x343c30, 56, 0.6, 56, 0, -0.728, 0);
   block(p, 0x585945, 7.9, 0.362, 49, -1.29, -0.191, 0);
   for (let j = -13; j <= 13; j++) {
     const z = j * 1.841;
@@ -29,7 +30,7 @@ function rails(p) {
     block(p, 0xada784, 0.074, 0.015, 1.813, 2.383, 0.011, z);
     block(p, 0x353b2f, 0.097, 0.105, 1.827, 2.677, -0.288, z);
   }
-  for (let i = -32; i <= 32; i++) {
+  for (let i = -38; i <= 38; i++) {
     const z = i * 0.639;
     block(p, [0x4d3929, 0x483931, 0x372e22, 0x483e32][(i * i) % 4], 2.479, 0.138, 0.247, 4.173, -0.334, z);
     for (const x of [3.421, 4.912]) {
@@ -43,9 +44,9 @@ function rails(p) {
     block(p, 0x8c8574, 0.105, 0.054, 49, x, -0.067, 0);
     block(p, 0xd7c9a1, 0.026, 0.015, 49, x - 0.037, -0.039, 0);
   }
-  for (let i = 0; i < 1413; i++) {
+  for (let i = 0; i < 2310; i++) {
     const x = 2.7 + 3.49 * rng(),
-      z = (rng() - 0.5) * 21.8;
+      z = i < 1413 ? (rng() - 0.5) * 21.8 : (i % 2 ? -1 : 1) * (10.9 + rng() * 10);
     block(
       p,
       [0x394135, 0x8a8064, 0x766d5b, 0x554e3b][i % 4],
@@ -57,7 +58,7 @@ function rails(p) {
       z,
     ).rotation.set(rng() * 0.503, rng() * 3, rng() * 0.371);
   }
-  for (let i = 0; i < 29; i++) {
+  for (let i = 0; i < 33; i++) {
     const z = -19.24 + i * 1.36;
     for (let k = 0; k < 3; k++)
       block(p, [0x48554b, 0x46584d, 0x4c6055][(k + i) % 3], 0.38, 1.036, 1.337, -4.85, k * 1.063 + 0.5, z);
@@ -83,6 +84,7 @@ function workbench(a) {
       block(a, 0xc2bc97, 0.041, 0.704, 0.019, x + 0.083 * s, 0.425, z + 0.105);
       block(a, steel, 0.237, 0.116, 0.237, x, 0.108, z);
       block(a, soot, 0.284, 0.064, 0.28, x, 0.04, z);
+      footprint(a, 0.71, 0.71, x, z);
       for (const y of [0.217, 0.69]) drum(a, 0x382d20, 0.025, 0.023, x, y, z + 0.109, 6).rotation.x = PI / 2;
     }
     block(a, slate, 0.122, 0.108, 1.38, x, 0.238, 0.219);
@@ -236,6 +238,7 @@ export function platform(parent) {
   const staticGroup = group(parent);
   rails(staticGroup);
   gantry(staticGroup);
+  platformEnds(staticGroup);
   const terminal = consoleUnit(staticGroup);
   batch(staticGroup);
   return { staticGroup, terminal };

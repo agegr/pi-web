@@ -1,5 +1,20 @@
 import * as T from "three";
-import { PI, batch, bitmap, block, cable, drum, flat, group, halo, mesh, picture, random, rect } from "./shapes.js";
+import {
+  PI,
+  batch,
+  bitmap,
+  block,
+  cable,
+  drum,
+  flat,
+  footprint,
+  group,
+  halo,
+  mesh,
+  picture,
+  random,
+  rect,
+} from "./shapes.js";
 import { consoleFrame } from "./terminal.js";
 
 const rust = 0x764126,
@@ -7,10 +22,52 @@ const rust = 0x764126,
   straw = 0xb5a372,
   enamel = 0xceccb0;
 
+function steam(cup) {
+  const rows = 18;
+  const veil = bitmap(32, 64, (ctx) => {
+    for (let i = 0; i < 32; i++) {
+      ctx.globalAlpha = Math.sin((i / 31) * PI) ** 2;
+      ctx.fillStyle = "#ffefd3";
+      ctx.fillRect(i, 0, 1, 64);
+    }
+  });
+  const wisps = [0, 1].map(() => {
+    const material = new T.MeshBasicMaterial({
+      map: veil,
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      blending: T.AdditiveBlending,
+    });
+    const ribbon = mesh(cup, new T.PlaneGeometry(1, 1, 1, rows), material);
+    ribbon.frustumCulled = false;
+    return ribbon;
+  });
+  return (t) => {
+    wisps.forEach((wisp, i) => {
+      const age = ((t + 2.45 * i) % 8.74) / 3.64;
+      wisp.visible = age < 1;
+      if (!wisp.visible) return;
+      wisp.material.opacity = 0.15 * Math.sin(age * PI);
+      const positions = wisp.geometry.attributes.position;
+      for (let j = 0; j <= rows; j++) {
+        const u = j / rows;
+        const bend = Math.sin(7.1 * u - 3 * t) * (0.012 + u * 0.069);
+        const width = (0.026 + u * 0.119) * Math.sin(PI * u) ** 0.54;
+        const x = 0.048 * i - 0.02 + bend + u * u * 0.104;
+        const y = 0.252 + 0.48 * age * age + u * (0.31 + 0.33 * age);
+        positions.setXYZ(2 * j, x - width, y, bend * 0.53);
+        positions.setXYZ(2 * j + 1, x + width, y, bend * 0.53);
+      }
+      positions.needsUpdate = true;
+    });
+  };
+}
+
 function accessories(parent) {
   const desk = group(parent, consoleFrame.x, 0, consoleFrame.z);
   desk.rotation.y = consoleFrame.yaw;
-  const cup = group(desk, -1.123, consoleFrame.deskTop, 0.532);
+  const cup = group(desk, consoleFrame.cupX, consoleFrame.deskTop, consoleFrame.cupZ);
   drum(cup, enamel, 0.123, 0.262, 0, 0.133, 0, 24);
   drum(cup, 0x1e3536, 0.134, 0.032, 0, 0.255, 0, 24);
   drum(cup, 0x4b3926, 0.111, 0.009, 0, 0.271, 0, 24);
@@ -22,6 +79,7 @@ function accessories(parent) {
     [-0.097, 0.057, 0],
   ]);
   const kit = group(parent, 0.498, 0.036, 2.338);
+  footprint(kit, 1.49, 0.89).position.y = -0.024;
   kit.rotation.y = 1.146;
   block(kit, 0x703d24, 0.86, 0.314, 0.443, 0, 0.16, 0);
   block(kit, 0x301f18, 0.89, 0.03, 0.451, 0, 0.29, 0);
@@ -42,6 +100,7 @@ function accessories(parent) {
     drum(parent, i % 2 ? rust : iron, 0.067, 0.051, x, 0.056, z, 6);
     drum(parent, 0x1e2118, 0.035, 0.053, x, 0.058, z, 12);
   }
+  return steam(cup);
 }
 
 function instruments(parent) {
@@ -225,9 +284,9 @@ function ballast(parent) {
 export function wayside(world) {
   const fixtures = group(world);
   ballast(fixtures);
-  accessories(fixtures);
+  const vapor = accessories(fixtures);
   instruments(fixtures);
   const signal = semaphore(fixtures);
   batch(fixtures);
-  return signal;
+  return { ...signal, vapor };
 }

@@ -5,6 +5,31 @@ const { clamp, lerp, smoothstep } = MathUtils;
 export const homeYaw = 0.334;
 const stride = 0.3;
 
+// Orbit less than a degree. A drag, zoom or close-up owns the camera
+// until Reset, including when another run starts and finishes.
+export function idleCamera(home, target) {
+  let elapsed = 0;
+  let manual = false;
+  return {
+    advance(dt, idle) {
+      if (manual) return;
+      elapsed = idle ? elapsed + dt : 0;
+      const t = Math.max(0, elapsed - 24);
+      const fade = smoothstep(t, 0, 7);
+      target.yaw = home.yaw + fade * 0.016 * Math.sin(t * 0.16);
+      target.pitch = home.pitch + fade * 0.008 * Math.sin(t * 0.21);
+    },
+    hold() {
+      manual = true;
+    },
+    reset() {
+      manual = false;
+      elapsed = 0;
+      Object.assign(target, home);
+    },
+  };
+}
+
 // The legs can either fold or walk. Reverse a partial sit from its current
 // frame, and finish getting up before taking the first step to the terminal.
 export function advancePosture(pose, mode, dt, reduced) {
