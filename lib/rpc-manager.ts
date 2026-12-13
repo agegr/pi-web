@@ -74,6 +74,7 @@ import {
   SESSION_IDLE_TIMEOUT_MS,
   SESSION_SHUTDOWN_DEADLINE_MS,
   chatOnlyExtensionModelError,
+  isReadOnlyCommand,
   resolveActiveToolNames,
   type RpcSessionStartOptions,
 } from "./agent-session-wrapper";
@@ -256,6 +257,20 @@ export function getRpcSession(sessionId: string): AgentSessionWrapper | undefine
 export function getLiveRpcSession(sessionId: string): AgentSessionWrapper | undefined {
   const rpc = getRpcSession(sessionId);
   return rpc?.isAlive() ? rpc : undefined;
+}
+
+/**
+ * The pi CLI and the page can hold the same session file. The page's reads come from the file
+ * (GET /api/sessions/[id]), while a live wrapper keeps the leaf this process last appended
+ * under: once the CLI pushes the session forward and quits, the wrapper is behind, and a
+ * command sent through it would hang off that stale leaf, making the CLI's turns a dead
+ * branch (the page then regresses to the point it last wrote, #2075). Drop it before a command
+ * that writes, as a ?force=1 read does, so the start that follows opens the file to its end.
+ * A read-only command appends nothing and keeps the wrapper it has.
+ */
+export function evictStaleRpcSession(sessionId: string, commandType: string): boolean {
+  if (isReadOnlyCommand(commandType)) return false;
+  return getLiveRpcSession(sessionId)?.evictIfDiskAhead() === true;
 }
 
 /**
