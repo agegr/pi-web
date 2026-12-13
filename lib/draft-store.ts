@@ -3,7 +3,10 @@ import {
   isBase64ImageWithinLimits,
 } from "./image-attachments";
 import { getBrowserStorage } from "./browser-storage";
-import type { SessionReferenceTarget } from "./session-reference-target";
+import {
+  MAX_SESSION_REFERENCES,
+  type SessionReferenceTarget,
+} from "./session-reference-target";
 
 export interface ChatDraftImage {
   data: string;
@@ -253,21 +256,45 @@ export function mergeRestoredSubmissionText(submitted: string, current: string):
   return `${submitted}\n\n${current}`;
 }
 
+function mergeDraftReferences(
+  first?: SessionReferenceTarget[],
+  second?: SessionReferenceTarget[],
+): SessionReferenceTarget[] | undefined {
+  const merged: SessionReferenceTarget[] = [];
+  const seen = new Set<string>();
+  for (const reference of [...(first ?? []), ...(second ?? [])]) {
+    if (seen.has(reference.id)) continue;
+    seen.add(reference.id);
+    merged.push({ ...reference });
+    if (merged.length >= MAX_SESSION_REFERENCES) break;
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
 export function mergeRestoredSubmissionDraft(
   submittedText: string,
   submittedImages: ChatDraftImage[] | undefined,
   currentText: string,
   currentImages: ChatDraftImage[],
+  submittedReferences?: SessionReferenceTarget[],
+  currentReferences?: SessionReferenceTarget[],
 ): ChatDraft {
   const images = [...(submittedImages ?? []), ...currentImages]
     .filter(isBase64ImageWithinLimits)
     .slice(0, MAX_ATTACHED_IMAGES)
     .map(({ data, mimeType }) => ({ data, mimeType }));
+  const references = mergeDraftReferences(submittedReferences, currentReferences);
 
-  return {
-    value: mergeRestoredSubmissionText(submittedText, currentText),
-    images,
-  };
+  return references
+    ? {
+        value: mergeRestoredSubmissionText(submittedText, currentText),
+        images,
+        references,
+      }
+    : {
+        value: mergeRestoredSubmissionText(submittedText, currentText),
+        images,
+      };
 }
 
 export function restoreDraftSubmission(
@@ -281,6 +308,8 @@ export function restoreDraftSubmission(
     images,
     current.value,
     current.images,
+    undefined,
+    current.references,
   );
   setDraft(key, restored);
   return restored;
@@ -296,13 +325,20 @@ export function rekeyDraft(
   const storedPrevious = getDraft(previousKey);
   const previous = currentDraft && !isEmptyDraft(currentDraft)
     ? cloneDraft(currentDraft)
-    : (storedPrevious ?? (currentDraft ? cloneDraft(currentDraft) : null));
+    : storedPrevious;
   const next = getDraft(nextKey);
   clearDraft(previousKey);
   if (!previous) return next;
 
   const merged = next
-    ? mergeRestoredSubmissionDraft(next.value, next.images, previous.value, previous.images)
+    ? mergeRestoredSubmissionDraft(
+        next.value,
+        next.images,
+        previous.value,
+        previous.images,
+        next.references,
+        previous.references,
+      )
     : previous;
   setDraft(nextKey, merged);
   return cloneDraft(merged);
