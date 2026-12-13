@@ -43,10 +43,10 @@ function steam(cup) {
     ribbon.frustumCulled = false;
     return ribbon;
   });
-  return (t) => {
+  return (t, empty) => {
     wisps.forEach((wisp, i) => {
       const age = ((t + 2.45 * i) % 8.74) / 3.64;
-      wisp.visible = age < 1;
+      wisp.visible = empty && age < 1;
       if (!wisp.visible) return;
       wisp.material.opacity = 0.15 * Math.sin(age * PI);
       const positions = wisp.geometry.attributes.position;
@@ -100,7 +100,7 @@ function accessories(parent) {
     drum(parent, i % 2 ? rust : iron, 0.067, 0.051, x, 0.056, z, 6);
     drum(parent, 0x1e2118, 0.035, 0.053, x, 0.058, z, 12);
   }
-  return steam(cup);
+  return { vapor: steam(cup), cup };
 }
 
 function instruments(parent) {
@@ -284,9 +284,9 @@ function ballast(parent) {
 export function wayside(world) {
   const fixtures = group(world);
   ballast(fixtures);
-  const vapor = accessories(fixtures);
+  const { cup, vapor } = accessories(fixtures);
   instruments(fixtures);
   const signal = semaphore(fixtures);
   batch(fixtures);
-  return { ...signal, vapor };
+  return { ...signal, vapor, cup };
 }

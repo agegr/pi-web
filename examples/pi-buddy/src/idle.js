@@ -55,7 +55,7 @@ export function advancePosture(pose, mode, dt, reduced) {
 
 // A planted boot stays at step i while the other passes it. Start and finish
 // with half strides so both boots meet at the ends of the walk.
-function pace(out, phase, count, returning, weight) {
+export function pace(out, phase, count, returning, weight, length = stride) {
   const i = Math.min(count, Math.floor(phase));
   const f = phase - i;
   const from = Math.max(0, i - 1);
@@ -63,16 +63,16 @@ function pace(out, phase, count, returning, weight) {
   const hip = 0.5 * (i + lerp(from, to, f));
   const foot = lerp(from, to, smoothstep(f, 0, 1));
   const side = i % 2 ? -1 : 1;
-  out.offset = stride * (returning ? count - hip : hip);
-  out.left = ((side === -1 ? foot : i) - hip) * stride * weight;
-  out.right = ((side === 1 ? foot : i) - hip) * stride * weight;
+  out.offset = length * (returning ? count - hip : hip);
+  out.left = ((side === -1 ? foot : i) - hip) * length * weight;
+  out.right = ((side === 1 ? foot : i) - hip) * length * weight;
   out.lift = side * Math.sin(f * Math.PI) ** 2 * weight;
   out.gait = (out.right - out.left) / stride;
 }
 
 // Alternate a trip to the grass with a shorter stroll to watch the tracks.
 // This clock advances only in idle, independently of the canopy and butterfly.
-export function idleRoutine() {
+export function idleRoutine({ yaw = homeYaw, room = Infinity } = {}) {
   let clock = 0;
   let trip = 0;
   let weight = 1;
@@ -86,6 +86,7 @@ export function idleRoutine() {
     weight = reduced ? 0 : clamp(weight + (idle ? 1 : -1) * dt * 4.5, 0, 1);
     const meadow = trip % 2 === 0;
     const count = meadow ? 6 : 4;
+    const reverse = count * stride > room;
     const duration = (count + 1) * 0.365;
     const depart = meadow ? 3.45 : 5.4;
     const arrive = depart + duration;
@@ -94,6 +95,7 @@ export function idleRoutine() {
     const returning = clock >= leave;
     const phase = clamp((clock - (returning ? leave : depart)) / duration, 0, 1);
     pace(out, phase * (count + 1), count, returning, weight);
+    if (reverse) out.offset = -out.offset;
 
     const envelope = (a, b, c, d) => smoothstep(clock, a, b) * (1 - smoothstep(clock, c, d));
     const away = envelope(depart - 0.64, depart, back, back + 1.05);
@@ -107,7 +109,9 @@ export function idleRoutine() {
     out.sweep = Math.sin((pause - 3.15) * 3.72);
     const watch = meadow ? 0 : envelope(arrive + 0.5, arrive + 1.46, arrive + 3.35, arrive + 4.2);
     out.watch = weight * watch;
-    out.yaw = lerp(homeYaw, Math.PI * pivot + 1.04 * watch, away);
+    const facing = lerp(yaw, homeYaw, smoothstep(clock, 0, 0.84));
+    const direction = Math.PI * pivot + 1.04 * watch;
+    out.yaw = lerp(facing, reverse ? Math.PI - direction : direction, away);
     // Small successive foot lifts during the about-face.
     out.lift += weight * 0.68 * (Math.sin(pivot * 4 * Math.PI) + Math.sin(settle * 4 * Math.PI));
     out.turn = weight * (Math.sin(pivot * Math.PI) - Math.sin(settle * Math.PI));

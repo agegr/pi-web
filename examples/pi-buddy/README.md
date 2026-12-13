@@ -40,13 +40,28 @@ Pi loads this local package in place. Keep the directory and `dist/buddy.mjs` av
 
 Pi's final run outcome controls the reaction, even after retries. A tool error alone does not trigger it. A normal finish does not verify the result of the user's task. The offline preview supports taps, manual controls and the idle timer.
 
-While idle the robot alternates between two walks. It brushes the wildflowers and watches the seeds drift up, then takes a shorter walk to look along the tracks. Tapping its head pauses the walk for a wave. A new run interrupts either walk at its current position. The walks are disabled when the browser requests reduced motion.
+While idle the robot alternates between two walks. It brushes the wildflowers and watches the seeds drift up, then takes a shorter walk to look along the tracks. Tap it anywhere to stop for a reaction. It starts its next stroll from that spot and heads back to the computer when Pi needs the keyboard. The walks are disabled when the browser requests reduced motion.
+
+## Playing at the station
+
+Try these while the robot is idle, using a mouse or a finger. The compact status shows what the robot is doing. Playing leaves automatic mode on and restarts the two-minute rest countdown.
+
+| Gesture | Reaction |
+| --- | --- |
+| Tap the robot | The robot waves, gives a high five, straightens its scarf, tips its helmet, hops with both arms up or plays peekaboo. Each round of six taps shows all six reactions in a random order. |
+| Hold the helmet and rub left or right | The robot closes its eyes and a heart appears. |
+| Drag the helmet up or down | The torso extends or compresses while the boots stay planted. Release to let it spring back. |
+| Tap the platform beside its feet | The robot walks there, looks around and stays nearby. Tap another spot to redirect it. The tracks are out of bounds. |
+| Zoom out and tap the bench or clock | The robot sits beside the suitcase and swings its feet, or checks the time. Tap the bench again to stand up early. |
+| Tap the large daisy near the signal or the enamel cup | The robot picks a flower and holds it out. Tap the flower or the robot within nine seconds to keep it. Otherwise it puts the flower back. |
+
+In automatic mode the robot sometimes offers a flower or tilts its head with a sparkle above the helmet, inviting a rub. It can also ask for a rub after bowing at the end of a long run. Reduced motion disables unsolicited invitations. The cup holds up to three flowers until the card closes. A new Pi task interrupts play, keeping any flower already accepted. Gestures and gifts stay in the card and never send input to Pi.
 
 ## Controls
 
 - The bottom bar highlights the current pose. After three seconds without interaction it shrinks to a live indicator showing the pose and whether Pi Buddy is following Pi (自动) or under manual control (手动). Move the pointer, tap the indicator or tab to a control to show the buttons again.
 - Select a pose to preview it without affecting Pi. Sitting (坐下) and bowing (致意) play once and return to automatic control after 20 and 3 seconds respectively. Other poses stay selected until you choose 自动 or a new run starts. Reduced motion skips automatic sitting and bowing.
-- Drag to orbit, scroll or pinch to zoom, and tap the robot's head to say hello. Zoom out to see the station clock, waiting bench and freight crates. The magnifier toggles between the workbench close-up and the default framing.
+- Drag to orbit, scroll or pinch to zoom, and tap the robot to say hello. Zoom out to see the station clock, waiting bench and freight crates. The magnifier toggles between the workbench close-up and the default framing.
 - The station clock shows the device's local time and updates every minute, regardless of the scene lighting.
 - Tap the computer or keyboard for five seconds of typing while Pi is idle. This makes no model call. Tap the signal to blink the lamps. Tap the daytime butterfly to call it to the helmet or send it flying again.
 - The sun and moon change the lighting. At night a work lamp lights the desk, fireflies drift above the grass and the CRT lights the robot as it types.

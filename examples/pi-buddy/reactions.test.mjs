@@ -200,3 +200,16 @@ test("parallel tools, questions and compaction do not overwrite one another", as
   close();
   await mounted;
 });
+
+test("a visit to the bench or a gift restarts the two-minute rest countdown", (t) => {
+  const { modes, controls, tick } = panel(t);
+  tick(119000);
+  controls.tap("bench");
+  tick(119000);
+  controls.tap("flower");
+  tick(119999);
+  assert.deepEqual(modes, ["idle"]);
+  tick(1);
+  assert.equal(modes.at(-1), "sitting");
+  controls.dispose();
+});

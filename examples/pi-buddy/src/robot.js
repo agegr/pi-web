@@ -17,7 +17,7 @@ function marker(body, color, glyph) {
 }
 
 export function makeRobot(world, field) {
-  const { body, head, animate } = makeMechanic(world, field);
+  const { body, head, animate, hands } = makeMechanic(world, field);
   const question = marker(body, "#ffe196", [
     ".#####.",
     "##...##",
@@ -42,6 +42,8 @@ export function makeRobot(world, field) {
   ]);
   return {
     target: head,
+    body,
+    hands,
     pose(t, state) {
       animate(t, state);
       question(t, state.waiting);

@@ -76,7 +76,7 @@ function tail(parent, material, short, uniforms) {
   }
   const centers = fibers.finish().geometry.attributes.center;
   centers.setUsage(T.DynamicDrawUsage);
-  return (t, walk, wind, turn) => {
+  return function animate(t, walk, wind, turn, tug) {
     let x = 0.321,
       y = 0.177,
       z = -0.123;
@@ -84,12 +84,14 @@ function tail(parent, material, short, uniforms) {
       const u = i / segments;
       const phase = 3.81 * t - u * 5.24 + (short ? 1.53 : 0);
       const roll = 0.39 + 0.72 * Math.sin(phase * 0.62);
-      const slope = -0.288 - 0.718 * u + 0.328 * Math.sin(phase) + 0.365 * wind + 0.241 * walk - (short ? 0.534 : 0);
+      const breeze = 0.328 * Math.sin(phase) + 0.365 * wind + 0.241 * walk;
+      const slope = -0.288 - 0.718 * u + breeze - (short ? 0.534 : 0) + (short ? 0.53 : 0.91) * tug * (0.65 + u);
       const angle = 0.637 + 0.895 * turn + 0.284 * Math.sin(t * 1.334 - u * 4) + 0.431 * walk + (short ? 0.286 : 0);
       if (i) {
-        x += step * Math.cos(angle) * Math.cos(slope);
-        z -= step * Math.sin(angle) * Math.cos(slope);
+        const horizontal = step * Math.cos(slope);
+        x += horizontal * Math.cos(angle);
         y += step * Math.sin(slope);
+        z -= horizontal * Math.sin(angle);
       }
       for (let j = 0; j <= rows; j++) {
         const v = j / rows - 0.5;
@@ -122,8 +124,8 @@ export function scarf(collar, uniforms) {
   const material = woven();
   wrap(collar, material);
   const ends = [tail(collar, material, false, uniforms), tail(collar, material, true, uniforms)];
-  return (time, walk, turn) => {
+  return (time, walk, turn, tug) => {
     const wind = 0.57 + 0.61 * Math.sin(time * 1.31) + 0.26 * Math.sin(time * 2.53);
-    for (const animate of ends) animate(time, walk, wind, turn);
+    for (const end of ends) end(time, walk, wind, turn, tug);
   };
 }

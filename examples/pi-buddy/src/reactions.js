@@ -9,17 +9,21 @@ export function reactions(props, show, reducedMotion) {
   let timer;
   let current;
 
+  function scheduleRest() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!reducedMotion()) play("sitting");
+    }, 120000);
+  }
+
   function play(mode, seconds = 0) {
     clearTimeout(timer);
     current = mode;
     show(mode, !!manual);
-    if (mode === "sitting" || mode === "bowing") timer = setTimeout(follow, mode === "sitting" ? 20000 : bowSeconds * 1000);
+    if (mode === "sitting" || mode === "bowing")
+      timer = setTimeout(follow, mode === "sitting" ? 20000 : bowSeconds * 1000);
     else if (seconds) timer = setTimeout(() => play(manual ?? "idle"), seconds * 1000);
-    else if (mode === "idle" && !active && !manual) {
-      timer = setTimeout(() => {
-        if (!reducedMotion()) play("sitting");
-      }, 120000);
-    }
+    else if (mode === "idle" && !active && !manual) scheduleRest();
   }
 
   function follow() {
@@ -55,6 +59,7 @@ export function reactions(props, show, reducedMotion) {
     tap(target) {
       if (current === "sitting") follow();
       if (target === "computer" && !active) play("typing", 5);
+      else if (current === "idle" && !manual && !active) scheduleRest();
     },
     dispose() {
       clearTimeout(timer);

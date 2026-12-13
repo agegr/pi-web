@@ -80,6 +80,7 @@ export function makeStation(world, sun, head, uniforms) {
   sun.shadow.intensity = 0.989;
   return {
     canopy: shade,
+    cup: signal.cup,
     computer: terminal.targets,
     signal: signal.target,
     blink: signal.blink,
@@ -96,14 +97,14 @@ export function makeStation(world, sun, head, uniforms) {
       views.select(mode);
       shade.visible = mode === 0 || mode === 3;
     },
-    animate(t, typing, pixel, mode, keys) {
+    animate(t, typing, pixel, mode, keys, flowers) {
       uniforms.fieldTime.value = t;
       uniforms.pitchSize.value = pixel;
       const gust = T.MathUtils.smoothstep(Math.cos(t * 0.69), 0.59, 1);
       shade.position.x = 6.4 + 0.12 * Math.sin(t * 0.48) + 0.11 * gust;
       shade.position.z = -4.8 + 0.141 * Math.sin(t * 0.75) + 0.061 * Math.cos(t * 1.65) - 0.086 * gust;
       signal.update(t, typing, mode);
-      signal.vapor(t);
+      signal.vapor(t, !flowers);
       terminal.update(t, typing, mode, daylight, keys);
       flutter.animate(t, daylight);
       glow(t, daylight, pixel);

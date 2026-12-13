@@ -3,7 +3,8 @@ import { reactions } from "./reactions.js";
 import css from "./style.css";
 
 const icons = {
-  survey: "M1 1h3v3H1zM7 1h2v2H7zM12 1h3v3h-3zM1 7h2v2H1zM6 6h4v4H6zM13 7h2v2h-2zM1 12h3v3H1zM7 13h2v2H7zM12 12h3v3h-3z",
+  survey:
+    "M1 1h3v3H1zM7 1h2v2H7zM12 1h3v3h-3zM1 7h2v2H1zM6 6h4v4H6zM13 7h2v2h-2zM1 12h3v3H1zM7 13h2v2H7zM12 12h3v3h-3z",
   sun: "M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2zM6 4h4v1h1v1h1v4h-1v1h-1v1H6v-1H5v-1H4V6h1V5h1z",
   moon: "M6 1h2v2H6v4h1v2h2v1h4V8h2v3h-1v1h-1v1h-2v1H5v-1H3v-2H2V9H1V5h1V4h1V3h1V2h2zM11 1h1v2h2v1h-2v2h-1V4H9V3h2z",
   idle: "M7 0h2v3h5v2h2v7h-2v2H2v-2H0V5h2V3h5zM3 5v7h10V5zM5 7h2v3H5zM9 7h2v3H9z",
@@ -29,6 +30,31 @@ const poses = {
   bowing: "致意",
   failed: "出错",
   sitting: "坐下",
+};
+
+// Only the compact idle caption changes. The controls still show the Pi
+// state, and playing with the robot never selects a manual pose.
+const activities = {
+  invite: "等你摸头",
+  wave: "挥手",
+  five: "击掌",
+  tip: "扶帽点头",
+  hop: "欢呼",
+  peek: "捂眼偷看",
+  stroke: "摸摸头",
+  content: "摸摸头",
+  stretch: "伸缩身体",
+  rebound: "弹回原样",
+  tidy: "整理围巾",
+  bench: "坐长椅",
+  clock: "看时间",
+  walk: "走动",
+  explore: "四处看看",
+  pick: "摘花",
+  offer: "点花收下",
+  thanks: "送给你",
+  place: "插花",
+  replace: "把花放回去",
 };
 
 function icon(name) {
@@ -84,7 +110,7 @@ function autoHide(root) {
 export default function buddy({ el, props }) {
   el.innerHTML = `<style>${css}</style>
   <section class="buddy" aria-label="Pi Buddy">
-    <canvas aria-label="拖动旋转，滚轮或双指缩放。轻点机器人、电脑、蝴蝶或信号灯互动"></canvas>
+    <canvas aria-label="拖动旋转，滚轮或双指缩放。轻点机器人，它会在原地随机挥手、击掌、整理围巾、扶帽点头、欢呼或捂眼偷看。按住头盔左右揉出爱心，向上拉长，向下压短，松手弹回。点地面散步，点长椅休息，点野花摘花，点机器人收花。电脑、蝴蝶、站钟和信号灯也可互动"></canvas>
     <header>
       <strong>
         <svg viewBox="0 0 20 19" class="logo" aria-hidden="true">
@@ -105,14 +131,25 @@ export default function buddy({ el, props }) {
     <output class="inspection"></output>
     <nav aria-label="机器人状态">
       <button type="button" data-id="auto" title="自动跟随 Pi">自动</button>
-      <div class="poses">${Object.entries(poses).map(([id, label]) => button(id, label, true)).join("")}</div>
+      <div class="poses">${Object.entries(poses)
+        .map(([id, label]) => button(id, label, true))
+        .join("")}</div>
     </nav>
     <output class="current" aria-live="polite" aria-atomic="true"></output>
   </section>`;
   const root = el.querySelector(".buddy");
-  const preview = stage(root.querySelector("canvas"), (target) => actions.tap(target));
   const auto = root.querySelector('[data-id="auto"]');
   const current = root.querySelector(".current");
+  const caption = document.createTextNode("");
+  let activityLabel = poses.idle;
+  const preview = stage(
+    root.querySelector("canvas"),
+    (target) => actions.tap(target),
+    (activity) => {
+      activityLabel = activities[activity] ?? poses.idle;
+      if (current.dataset.pose === "idle") caption.data = activityLabel;
+    },
+  );
   let debug = 0;
   function survey(mode) {
     debug = mode;
@@ -121,14 +158,19 @@ export default function buddy({ el, props }) {
     preview.survey(mode);
   }
   function select(group, id) {
-    root.querySelectorAll(group + " button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
+    root
+      .querySelectorAll(group + " button")
+      .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
   }
   const stopHiding = autoHide(root);
   function pose(name, manual) {
     auto.setAttribute("aria-pressed", String(!manual));
     select(".poses", name);
-    current.innerHTML = `<span>${manual ? "手动" : "自动"}</span>${icon(name)}${poses[name]}`;
-    preview.pose(name);
+    current.dataset.pose = name;
+    current.innerHTML = `<span>${manual ? "手动" : "自动"}</span>${icon(name)}`;
+    caption.data = name === "idle" ? activityLabel : poses[name];
+    current.append(caption);
+    preview.pose(name, manual);
   }
   const actions = reactions(props, pose, preview.reducedMotion);
   survey(0);

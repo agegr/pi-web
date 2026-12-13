@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bench as seat, clock as clockCenter } from "./companion.js";
 import { PI, bitmap, block, cable, drum, footprint, group, mesh, rect } from "./shapes.js";
 
 const iron = 0x283831,
@@ -8,7 +9,7 @@ const iron = 0x283831,
 // The platform runs along Z. Keep the walkway between the furniture and
 // the edge clear, with the backs of the seats towards the retaining wall.
 function waitingArea(p) {
-  const bench = group(p, 0.674, 0, -6.14);
+  const bench = group(p, seat.x, 0, seat.z);
   bench.rotation.y = PI / 2;
   footprint(bench, 4, 1.42);
   for (let i = 0; i < 4; i++) {
@@ -89,7 +90,7 @@ function clockFace(rim) {
 }
 
 function clock(p) {
-  const post = group(p, -1.264, 0, -7.04);
+  const post = group(p, clockCenter.x, 0, clockCenter.z);
   post.rotation.y = 0.944;
   footprint(post, 1.4, 1.4);
   drum(post, iron, 0.113, 3.83, 0, 1.93, 0);
@@ -110,7 +111,7 @@ function clock(p) {
       [s * 0.44, 3.84, 0],
     ]);
   }
-  const rim = group(post, 0, 4.261, 0);
+  const rim = group(post, 0, clockCenter.y, 0);
   drum(rim, iron, 0.754, 0.307, 0, 0, 0, 40).rotation.x = PI / 2;
   drum(rim, brass, 0.69, 0.349, 0, 0, 0, 40).rotation.x = PI / 2;
   drum(rim, iron, 0.653, 0.372, 0, 0, 0, 40).rotation.x = PI / 2;
