@@ -1525,6 +1525,13 @@ pre, code {
 }
 .markdown-body p { margin: 0 0 8px; }
 .markdown-body p:last-child { margin-bottom: 0; }
+/* An extension dialog's title keeps the header's compact type; its Markdown
+   still uses the chat styles for headings, lists, tables and code. */
+.extension-dialog-title {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.extension-dialog-title > :first-child { margin-top: 0; }
 /* A reply ending in a list, code block or table kept that block's bottom
    margin, so its stats line sat further down than under a paragraph. */
 .markdown-body > :last-child,
