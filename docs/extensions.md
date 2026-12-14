@@ -22,10 +22,16 @@ You can also install from a terminal: `pi install npm:@agegr/pi-ask-user`.
 
 Updating, disabling and removing plugins is also under **Settings › Plugins**.
 
-Two examples to try:
+## Plugins with web cards
 
-- `npm:@agegr/pi-ask-user`: the agent asks you questions in a card.
-- `npm:@agegr/pi-tic-tac-toe`: play tic-tac-toe against the agent.
+These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-and-commands) in Pi Web and keep their TUI in the pi command line.
+
+| Plugin | What it draws |
+| --- | --- |
+| `npm:@agegr/pi-ask-user` | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
+| `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`: a board you play against the agent |
+| `npm:@agegr/pi-buddy` | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
+| `npm:pi-context-view` | `/context`: context usage and the hidden system prompt, tools and injections |
 
 ## Where plugins show up
 

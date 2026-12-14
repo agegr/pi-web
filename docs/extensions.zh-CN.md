@@ -22,10 +22,16 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 
 更新、停用、移除插件也在 **设置 › 插件**。
 
-想试试，可以装这两个示例：
+## 带网页卡片的插件
 
-- `npm:@agegr/pi-ask-user`：AI 用卡片向你提问。
-- `npm:@agegr/pi-tic-tac-toe`：和 AI 下井字棋。
+这些插件在 Pi Web 里画成[网页卡片](./integrations.md#web-cards-for-extension-tools-and-commands)，在命令行的 pi 里仍是原来的 TUI。
+
+| 插件 | 显示什么 |
+| --- | --- |
+| `npm:@agegr/pi-ask-user` | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
+| `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
+| `npm:@agegr/pi-buddy` | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
+| `npm:pi-context-view` | `/context`：上下文用量，以及平时看不到的系统提示词、工具定义和注入内容 |
 
 ## 插件显示在哪里
 
