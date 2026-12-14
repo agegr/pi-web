@@ -27,7 +27,9 @@ export const TOOL_NAME = "ask_user";
 const WAITING = { kind: "question" as const, message: "Waiting for your answer" };
 
 const OptionSchema = Type.Object({
-  label: Type.String({ description: "The choice itself, 1 to 5 words" }),
+  label: Type.String({
+    description: "The choice itself, 1 to 5 words. On the option you recommend, if any, end it with \"(Recommended)\" in the user's language",
+  }),
   description: Type.String({ description: "What picking it means, or what it implies" }),
   preview: Type.Optional(
     Type.String({ description: "A code snippet or plain-text mockup shown while this option is focused" }),
@@ -42,7 +44,9 @@ const QuestionSchema = Type.Object({
     maxItems: 4,
     description: "2 to 4 distinct choices. Do not add an \"Other\" choice: the person can always write their own answer",
   }),
-  multiSelect: Type.Optional(Type.Boolean({ description: "Let the person pick several options" })),
+  multiSelect: Type.Optional(
+    Type.Boolean({ description: "Let the person pick several options; phrase the question so it says several may apply" }),
+  ),
 });
 
 const Parameters = Type.Object({
@@ -58,12 +62,17 @@ export default function askUser(pi: ExtensionAPI) {
       + "ambiguous or underspecified and the answer changes what you do next: unclear requirements, a choice "
       + "between approaches with real trade-offs, or a preference only the user can state. Give each question 2 to "
       + "4 concrete options with a short description of what each implies, and a preview (a code snippet or a "
-      + "plain-text mockup) where seeing it helps the choice. The user can always answer in their own words instead. "
-      + "Do not use it for facts you can find out yourself, or to ask permission for routine steps.",
+      + "plain-text mockup) where seeing it helps the choice. If one option is your recommendation, list it first and "
+      + "end its label with \"(Recommended)\". Write the questions, headers and options in the language the user writes "
+      + "in. Make each question stand on its own: the user may see only the questions, so name what you are asking "
+      + "about in the question itself. The user can always answer in their own words instead. If they decline, stop "
+      + "and wait for them; do not ask again or guess. Do not use it for facts you can find out yourself, for choices "
+      + "with a conventional default, or to ask permission for routine steps.",
     promptSnippet: "Ask the user multiple-choice questions when a request is ambiguous and the choice is theirs",
     promptGuidelines: [
       "Use ask_user instead of guessing when a request is ambiguous and the answer changes what you do; ask related questions together in one call.",
       "Use ask_user only for decisions that are the user's to make, not for facts you can find out with your other tools.",
+      "Write ask_user's questions and options in the user's language, and mark the option you recommend, if any, as described in the tool.",
     ],
     parameters: Parameters,
     // It waits for a person, so the model calls it and a codemode script never does: a script's

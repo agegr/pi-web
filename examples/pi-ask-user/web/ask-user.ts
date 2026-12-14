@@ -55,7 +55,7 @@ const CSS = `
 .label { font-weight: 500; }
 .description { color: var(--text-muted); font-size: 12px; }
 .key { flex: none; min-width: 18px; text-align: center; font-family: var(--card-mono); font-size: 11px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; margin-top: 1px; }
-.other-input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin-top: 4px; width: 100%; box-sizing: border-box; display: block; resize: none; overflow-y: auto; line-height: 1.45; max-height: 200px; }
+.other-input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin-top: 4px; width: 100%; box-sizing: border-box; display: block; resize: none; overflow-y: hidden; line-height: 1.45; }
 .preview { margin: 0; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-family: var(--card-mono); font-size: 12px; line-height: 1.45; white-space: pre; overflow: auto; max-height: 320px; color: var(--text); }
 .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hint { color: var(--text-dim); font-size: 11px; margin-right: auto; }
@@ -71,16 +71,22 @@ const CSS = `
 .summary summary .state { flex: none; color: var(--success, var(--accent)); font-weight: 600; }
 .summary .answers { min-width: 0; }
 .summary summary b { color: var(--text); font-weight: 500; }
-.summary dl { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--border); animation: enter 160ms ease-out; }
-.summary dt { color: var(--text-muted); font-size: 12px; }
-.summary dd { margin: 0 0 6px; }
-.declined { display: flex; gap: 8px; color: var(--text-muted); }
-.declined .state { color: var(--text-dim); font-weight: 600; }
+.summary .chevron { flex: none; width: 10px; color: var(--text-dim); transition: transform 140ms ease; }
+.summary[open] .chevron { transform: rotate(90deg); }
+.summary summary.declined .state { color: var(--text-dim); }
+.review { margin: 8px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 10px; animation: enter 160ms ease-out; }
+.review-question { color: var(--text); margin-bottom: 2px; }
+.review-option { display: flex; gap: 6px; color: var(--text-dim); font-size: 13px; }
+.review-option.chosen { color: var(--text); font-weight: 500; }
+.review-mark { flex: none; width: 12px; color: var(--success, var(--accent)); }
+.review-own { white-space: pre-wrap; }
 .muted { color: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) { .ask *, .summary * { animation: none !important; transition: none !important; } }
 `;
 
 const OTHER_KEY_LABEL = "Other";
+/** The own-answer field's tallest, in pixels; longer text scrolls inside it. */
+const MAX_FIELD_HEIGHT = 200;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -200,24 +206,42 @@ export default function askUserCard(initial: Card) {
       card.el.replaceChildren(el("div", "muted", "Not shown: no interactive UI."));
       return;
     }
-    if (!given) {
-      const declined = el("div", "declined");
-      declined.append(el("span", "state", "✕"), "Declined");
-      card.el.replaceChildren(declined);
-      return;
-    }
+    // One line with the answers (or Declined); opened, every question with all its options and
+    // the ones picked, so what was asked stays readable after the answer.
     const box = el("details", "summary");
     box.open = summaryOpen;
     box.ontoggle = () => { summaryOpen = box.open; };
     const line = el("summary");
-    const answersLine = el("span", "answers");
+    line.append(el("span", "chevron", "›"));
+    if (given) {
+      const answersLine = el("span", "answers");
+      questions.forEach((question, i) => {
+        if (i > 0) answersLine.append(" · ");
+        answersLine.append(`${question.header ?? `Q${i + 1}`}: `, el("b", undefined, answerText(given[i])));
+      });
+      line.append(el("span", "state", "✓"), answersLine);
+    } else {
+      line.classList.add("declined");
+      line.append(el("span", "state", "✕"), "Declined");
+    }
+    const list = el("div", "review");
     questions.forEach((question, i) => {
-      if (i > 0) answersLine.append(" · ");
-      answersLine.append(`${question.header ?? `Q${i + 1}`}: `, el("b", undefined, answerText(given[i])));
+      const answer = given?.[i];
+      const item = el("div", "review-item");
+      item.append(el("div", "review-question", question.question));
+      for (const option of question.options) {
+        const chosen = !!answer?.selected.includes(option.label);
+        const row = el("div", chosen ? "review-option chosen" : "review-option");
+        row.append(el("span", "review-mark", chosen ? "✓" : ""), el("span", undefined, option.label));
+        item.append(row);
+      }
+      if (answer?.other) {
+        const row = el("div", "review-option chosen");
+        row.append(el("span", "review-mark", "✓"), el("span", "review-own", answer.other));
+        item.append(row);
+      }
+      list.append(item);
     });
-    line.append(el("span", "state", "✓"), answersLine);
-    const list = el("dl");
-    questions.forEach((question, i) => list.append(el("dt", undefined, question.question), el("dd", undefined, answerText(given[i]))));
     box.append(line, list);
     card.el.replaceChildren(box);
   }
@@ -297,9 +321,15 @@ export default function askUserCard(initial: Card) {
     input.maxLength = 2000;
     input.value = other[tab];
     input.dataset.index = String(question.options.length);
+    // Grows with its lines up to a limit, then scrolls. The border counts in its height
+    // (border-box), and scrollHeight leaves it out, so it is added back: without it one line
+    // overflows by the border's 2px and shows a scrollbar.
     const fit = () => {
       input.style.height = "auto";
-      input.style.height = `${input.scrollHeight}px`;
+      const border = input.offsetHeight - input.clientHeight;
+      const height = input.scrollHeight + border;
+      input.style.height = `${Math.min(height, MAX_FIELD_HEIGHT)}px`;
+      input.style.overflowY = height > MAX_FIELD_HEIGHT ? "auto" : "hidden";
     };
     input.oninput = () => {
       fit();
@@ -337,7 +367,9 @@ export default function askUserCard(initial: Card) {
     root.append(stage);
 
     const bar = el("div", "bar");
-    const keys = questions.length > 1 ? "1–9 pick · ←→ questions · Esc cancel" : "1–9 pick · Esc cancel";
+    // The number keys are the ones on the rows above: the options, then Other.
+    const choose = `Press 1–${question.options.length + 1} to choose`;
+    const keys = questions.length > 1 ? `${choose} · ← → between questions · Esc to cancel` : `${choose} · Esc to cancel`;
     bar.append(el("span", "hint", keys));
     const cancel = el("button", "button", "Cancel");
     cancel.type = "button";
