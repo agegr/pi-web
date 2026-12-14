@@ -92,66 +92,36 @@ function shiftSiblings(
     if (!next || !next.indent.startsWith(item.indent)) break;
     if (next.indent !== item.indent) continue; // A nested list keeps its own numbers.
     if (next.delimiter !== item.delimiter || next.number === null || Number(next.number) !== expected) break;
-    if (start < edit.end) {
-      // Another whole sibling in the deletion, not a number to rewrite.
-      delta--;
-    } else {
-      const digits = start + next.indent.length;
-      const width = next.number.startsWith("0") ? next.number.length : item.number.length;
-      text += value.slice(end, digits) + String(expected + delta).padStart(width, "0");
-      end = digits + next.number.length;
-    }
+    const digits = start + next.indent.length;
+    const width = next.number.startsWith("0") ? next.number.length : item.number.length;
+    text += value.slice(end, digits) + String(expected + delta).padStart(width, "0");
+    end = digits + next.number.length;
     expected++;
   }
   return { ...edit, end, text };
 }
 
-function deleteItems(value: string, start: number, end: number): TextareaEdit | null {
-  // Select whole lines, with the separator on either side or neither. Taking
-  // both separators joins the surrounding lines and is a normal text edit.
-  const leadingBreak = value[start] === "\n";
-  const trailingBreak = value[end - 1] === "\n";
-  if (leadingBreak && trailingBreak) return null;
-  if (!leadingBreak && start > 0 && value[start - 1] !== "\n") return null;
-  if (!trailingBreak && value[end] !== "\n") return null;
-  const lineStart = leadingBreak ? start + 1 : start;
-  const lineEnd = endOfLine(value, lineStart);
-  const item = parseListItemPrefix(value.slice(lineStart, lineEnd));
-  if (!item || item.number === null || isInsideFencedCode(value.slice(0, lineStart))) return null;
-  const edit = shiftSiblings(value, lineEnd, item, { start, end, text: "", caret: start }, -1);
-  return edit.end > end ? edit : null;
-}
-
-/** Only take over a native deletion when it also changes later numbers. */
-export function getMarkdownListEdit(
+/**
+ * Returns the edit a line break should make in a Markdown list item: start the
+ * next item, or clear an empty item so the list ends. Following numbers that
+ * were consecutive shift with it, so inserting a step never repeats a number
+ * and clearing the step again gives it back. Returns null when the line break
+ * should be inserted unchanged.
+ */
+export function getMarkdownListContinuation(
   value: string,
   selectionStart: number,
   selectionEnd: number,
-  inputType: string,
 ): TextareaEdit | null {
-  const backspace = inputType === "deleteContentBackward";
-  if (selectionStart !== selectionEnd) {
-    if (backspace || inputType === "deleteContentForward" || inputType === "deleteByCut") {
-      return deleteItems(value, selectionStart, selectionEnd);
-    }
-    return null;
-  }
-  if (inputType !== "insertLineBreak" && !(backspace && value[selectionStart] === "\n")) return null;
+  if (selectionStart !== selectionEnd) return null;
   const lineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
   const lineEnd = endOfLine(value, selectionStart);
   const line = value.slice(lineStart, lineEnd);
   const item = parseListItemPrefix(line);
   if (!item || selectionStart - lineStart < item.length) return null;
-  const empty = line.slice(item.length).trim() === "";
-  if (backspace && !empty) return null;
   if (isInsideFencedCode(value.slice(0, lineStart))) return null;
-  if (empty) {
-    // Enter ends the list on a blank line. Backspace on a newly inserted
-    // empty step removes that line as well, returning to the previous step.
-    const start = backspace && lineStart > 0 ? lineStart - 1 : lineStart;
-    const end = backspace && lineStart === 0 ? lineEnd + 1 : lineEnd;
-    const edit = shiftSiblings(value, lineEnd, item, { start, end, text: "", caret: start }, -1);
-    return backspace && edit.end === end ? null : edit;
+  if (line.slice(item.length).trim() === "") {
+    return shiftSiblings(value, lineEnd, item, { start: lineStart, end: lineEnd, text: "", caret: lineStart }, -1);
   }
   const text = `\n${nextListItemPrefix(item)}`;
   return shiftSiblings(value, lineEnd, item, {

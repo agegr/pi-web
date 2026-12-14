@@ -42,7 +42,7 @@ import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
-import { getMarkdownListEdit } from "@/lib/markdown-list-continuation";
+import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
@@ -986,13 +986,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    // Native line breaks (including mobile Enter) and deletions share one
-    // undoable replacement with the numbers they change further down.
-    const editList = (event: InputEvent) => {
-      if (!event.cancelable || event.defaultPrevented || event.isComposing || isComposingRef.current) return;
-      if (event.inputType !== "insertLineBreak" && !event.inputType.startsWith("delete")) return;
+    // Shift+Enter on desktop, Enter on mobile keyboards: every newline the
+    // textarea inserts arrives here, while IME confirmations and sends do not.
+    // The new item and the numbers it shifts further down are one undoable edit.
+    const continueList = (event: InputEvent) => {
+      if (event.inputType !== "insertLineBreak" || !event.cancelable || event.defaultPrevented) return;
+      if (event.isComposing || isComposingRef.current) return;
       const { selectionStart, selectionEnd } = ta;
-      const edit = getMarkdownListEdit(ta.value, selectionStart, selectionEnd, event.inputType);
+      const edit = getMarkdownListContinuation(ta.value, selectionStart, selectionEnd);
       if (!edit) return;
       ta.setSelectionRange(edit.start, edit.end);
       if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) {
@@ -1002,8 +1003,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       event.preventDefault();
       ta.setSelectionRange(edit.caret, edit.caret);
     };
-    ta.addEventListener("beforeinput", editList);
-    return () => ta.removeEventListener("beforeinput", editList);
+    ta.addEventListener("beforeinput", continueList);
+    return () => ta.removeEventListener("beforeinput", continueList);
   }, []);
 
   useEffect(() => {
