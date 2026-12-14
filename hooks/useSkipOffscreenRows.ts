@@ -72,7 +72,7 @@ export function skipOffscreenRows(rows: HTMLElement): (() => void) | null {
     visible.forEach(unskip);
   };
   const onScroll = () => {
-    if (scrollFrame !== null) return;
+    if (scrollFrame !== null || skipped.size === 0) return;
     scrollFrame = requestAnimationFrame(layOutVisibleRows);
   };
   scroller.addEventListener("scroll", onScroll, { passive: true });
