@@ -11,7 +11,7 @@ import {
   preferUserBashExtension,
   preferUserPowerShellExtension,
 } from "./project-command-env";
-import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionPathCache, resolveSessionPath } from "./session-reader";
+import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, resolveSessionPath } from "./session-reader";
 import { realPathOrResolved } from "./paths";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { notifySessionComplete } from "./web-push";
@@ -117,7 +117,11 @@ function getRegistry(): Map<string, AgentSessionWrapper> {
 function registerRpcWrapper(wrapper: AgentSessionWrapper): void {
   const registry = getRegistry();
   const sessionId = wrapper.sessionId;
-  if (wrapper.sessionFile) cacheSessionPath(sessionId, wrapper.sessionFile);
+  if (wrapper.sessionFile) {
+    cacheSessionPath(sessionId, wrapper.sessionFile);
+    // A history read can refill the preview while async startup is in progress.
+    invalidateSessionManagerCache(wrapper.sessionFile);
+  }
   // A closing wrapper reports itself dead while extensions shut down, so the
   // next request registers a replacement under the same id. Finishing later,
   // the closing wrapper must not unregister that replacement.
@@ -741,6 +745,9 @@ export async function startRpcSession(
       invalidateSessionListCache();
       throw refusal("Session not found", 404);
     }
+    // Release the read-only preview before parsing a separate writable copy.
+    // Existing readers keep their snapshot until they finish.
+    invalidateSessionManagerCache(sessionFile);
     sessionManager = SessionManager.open(sessionFile, undefined);
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");
