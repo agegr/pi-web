@@ -1889,6 +1889,27 @@ pre, code {
 .extension-dialog-measuring .markdown-code-line-text {
   white-space: pre;
 }
+/* An extension dialog's title keeps the header's tighter line height, and its
+   paragraphs the line indents keepTextLayout restores (a tree, aligned columns).
+   Its opening paragraph is the question and stays bold, as a plain title was;
+   a table or list after it reads at normal weight. */
+.markdown-body.extension-dialog-title {
+  line-height: 1.45;
+}
+.extension-dialog-title p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* A blank line between paragraphs stays a line high, as in the TUI. */
+.extension-dialog-title p + p {
+  margin-top: 1.45em;
+}
+.extension-dialog-title > :first-child {
+  margin-top: 0;
+}
+.extension-dialog-title > p:first-child {
+  font-weight: 650;
+}
 .markdown-code-header {
   padding: 5px 10px;
   background: var(--bg-panel);

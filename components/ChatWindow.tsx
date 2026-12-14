@@ -1798,6 +1798,7 @@ function ExtensionDialog({
   // fit (a code block or table that would scroll sideways), so no extension has to ask
   // for room. The maximize button is the user's own override for this dialog (#947).
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [fitWidth, setFitWidth] = useState<number | null>(null);
   const [full, setFull] = useState(false);
@@ -1812,19 +1813,21 @@ function ExtensionDialog({
   useLayoutEffect(() => {
     if (collapsed) return;
     const dialog = dialogRef.current;
+    const title = titleRef.current;
     const body = bodyRef.current;
-    if (!dialog || !body) return;
+    if (!dialog || !title || !body) return;
     let disposed = false;
     const fit = () => {
       if (disposed) return;
-      const blocks = body.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap");
+      // The title is Markdown too, and `select` has no message: its table or fence is often there.
+      const blocks = [title, body].flatMap((part) => Array.from(part.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap")));
       if (blocks.length === 0) return;
       // Code fences wrap their long lines; measured unwrapped, they still widen
       // the dialog as far as the screen allows and wrap only past that. The
       // class is an attribute change, which the observer below does not watch.
-      body.classList.add("extension-dialog-measuring");
-      const overflows = Array.from(blocks, (block) => block.scrollWidth - block.clientWidth);
-      body.classList.remove("extension-dialog-measuring");
+      dialog.classList.add("extension-dialog-measuring");
+      const overflows = blocks.map((block) => block.scrollWidth - block.clientWidth);
+      dialog.classList.remove("extension-dialog-measuring");
       const needed = fitExtensionDialogWidth(dialog.offsetWidth, overflows);
       // Only ever grow: shrinking again would make the dialog jump while it is read.
       if (needed !== null) setFitWidth((prev) => (prev !== null && prev >= needed ? prev : needed));
@@ -1832,7 +1835,9 @@ function ExtensionDialog({
     fit();
     // Highlighted code replaces its plain fallback after the first paint, and a web
     // font can change glyph widths once it arrives.
+    // Not the whole dialog: its header's countdown changes every second.
     const mutations = new MutationObserver(fit);
+    mutations.observe(title, { childList: true, subtree: true, characterData: true });
     mutations.observe(body, { childList: true, subtree: true, characterData: true });
     void document.fonts?.ready.then(fit);
     return () => {
@@ -1943,9 +1948,12 @@ function ExtensionDialog({
       >
         <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "50vh", overflowY: "auto" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
-                separate message field, so extensions put multi-line text here. */}
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>
+            {/* select/input/editor have no separate message field, so extensions put
+                multi-line text, tables and fences here. Markdown like the confirm message
+                and the options, with every line break and indent kept as pi's TUI shows them. */}
+            <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
+              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               <ExtensionWaitingCount count={waitingCount} />
