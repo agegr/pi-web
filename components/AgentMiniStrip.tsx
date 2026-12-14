@@ -182,7 +182,7 @@ function Chip({ label, title, current, tabStop, icon, running, onFocus, onClick 
       <span style={{ display: "grid", placeItems: "center", flexShrink: 0, color: running || current ? "var(--accent)" : "var(--text-dim)" }}>
         {icon}
       </span>
-      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+      <span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
     </button>
   );
 }

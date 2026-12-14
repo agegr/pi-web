@@ -166,14 +166,14 @@ test("renders long expanded thinking in pieces and short thinking as one text no
       null,
       React.createElement(ThinkingBlock, { block: { type: "thinking", thinking }, blockIndex: 0 }),
     ));
-    return html.match(/overflow-wrap:anywhere">([\s\S]*)<\/div><\/div>$/)[1];
+    return html.match(/overflow-wrap:anywhere[^"]*">([\s\S]*)<\/div><\/div>$/)[1];
   };
   const piecesOf = (thinking) => {
     const content = contentOf(thinking);
-    const pieces = [...content.matchAll(/<div>([^<]*)<\/div>/g)].map((match) => match[1]);
-    assert.equal(pieces.map((piece) => `<div>${piece}</div>`).join(""), content);
-    assert.ok(pieces.length > 1);
-    return pieces;
+    const matches = [...content.matchAll(/<div style="[^"]*">([^<]*)<\/div>/g)];
+    assert.equal(matches.map((match) => match[0]).join(""), content);
+    assert.ok(matches.length > 1);
+    return matches.map((match) => match[1]);
   };
   try {
     assert.equal(contentOf("First <b>line</b>\n\nSecond line."), "First &lt;b&gt;line&lt;/b&gt;\n\nSecond line.");

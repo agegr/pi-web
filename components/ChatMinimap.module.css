@@ -128,6 +128,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   line-clamp: 4;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 .user:hover {
@@ -201,7 +203,7 @@
   letter-spacing: 0;
   line-height: 18px;
   overflow: hidden;
-  text-align: left;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
