@@ -50,7 +50,9 @@ that do the same thing.
 | Decline | Esc | Esc, or Cancel |
 
 A single-select pick moves on to the next unanswered question. With only one
-question, it submits. Every question needs an answer before Submit.
+question, it submits. Every question needs an answer before Submit. Once
+answered or declined, the card folds to one line; open it to see every
+question with its options and what you picked.
 
 In an RPC host, a single-select question is a list of its options plus
 "Other", which asks for your own words. A multi-select question asks for the
@@ -78,9 +80,14 @@ option numbers, such as `1,3`, and takes your own words after a semicolon:
 - 1 to 4 questions, each with 2 to 4 options. `preview` is optional: a code
   snippet or plain-text mockup shown beside the options while that option is
   focused.
+- The model asks in your language, puts the option it recommends first with
+  "(Recommended)" on its label, and words each question so it stands on its
+  own.
 - The model never adds "Other": every question has it. Two questions with the
   same text, or two options with the same label, are sent back for the model to
   fix.
+- If you decline, the model is told to stop and wait for you, not to guess or
+  ask again.
 - The model reads the answers as text. `details` carries the questions and the
   answers, each `{ selected: string[], other?: string }`, or `null` when you
   declined.

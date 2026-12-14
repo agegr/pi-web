@@ -95,7 +95,10 @@ export function normalizeAnswers(questions: readonly Question[], value: unknown)
   return answers;
 }
 
-export const DECLINED = "The user declined to answer the questions.";
+/** A decline: the person chose not to answer, so the model stops instead of guessing or asking again. */
+export const DECLINED =
+  "The user declined to answer the questions. Do not guess the answers or ask them again: stop here and wait for "
+  + "the user to say how to go on.";
 
 /** When the questions could not be shown at all: not a decline, so the model asks in the chat. */
 export const NOT_SHOWN =
