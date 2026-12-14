@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { AnsiUp } from "ansi_up";
-import { TUI_CURSOR_MARKER_RE } from "@/lib/ansi";
+import { resolveTuiCursorMarkers, splitReverseVideo } from "@/lib/ansi";
 
 /**
  * Renders ANSI SGR escape sequences (as emitted by pi extension widgets such
@@ -22,14 +22,24 @@ import { TUI_CURSOR_MARKER_RE } from "@/lib/ansi";
  * OSC 8 hyperlinks open in a new tab, like the links in chat Markdown, so a
  * click never navigates away from the session (#1374). `ansi_up` only emits
  * http(s) links, and with HTML escaped, `<a href="` can only come from it.
+ *
+ * ansi_up ignores reverse video (SGR 7), which is how a terminal input draws its
+ * cursor: pi-tui's fake cursor and inputs that write `\x1b[7m` themselves. A
+ * reversed run comes out of `splitReverseVideo()` with its colours already on
+ * the other plane, and `.ansi-reverse` swaps the default ones.
  */
 
 export function AnsiText({ text }: { text: string }) {
   const html = useMemo(() => {
     const ansiUp = new AnsiUp();
     ansiUp.use_classes = true;
-    const cleanText = text.replace(TUI_CURSOR_MARKER_RE, "");
-    return ansiUp.ansi_to_html(cleanText).replaceAll('<a href="', '<a target="_blank" rel="noopener noreferrer" href="');
+    let html = "";
+    // One AnsiUp for every run: it carries the colours and styles from one run to the next.
+    for (const run of splitReverseVideo(resolveTuiCursorMarkers(text))) {
+      const part = ansiUp.ansi_to_html(run.text);
+      html += run.reverse && part ? `<span class="ansi-reverse">${part}</span>` : part;
+    }
+    return html.replaceAll('<a href="', '<a target="_blank" rel="noopener noreferrer" href="');
   }, [text]);
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }

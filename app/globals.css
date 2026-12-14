@@ -582,6 +582,9 @@ html.dark {
 .ansi-bright-magenta-bg { background-color: var(--ansi-bright-magenta); }
 .ansi-bright-cyan-bg { background-color: var(--ansi-bright-cyan); }
 .ansi-bright-white-bg { background-color: var(--ansi-bright-white); }
+/* Reverse video (SGR 7): the default colours swapped. A reversed run's own
+   colours are already on the other plane (splitReverseVideo() in lib/ansi.ts). */
+.ansi-reverse { color: var(--bg); background-color: var(--text); }
 
 /* Scroll-edge fades: a scroller with more content past an edge fades its last
    pixels there, so a cut row or column reads as "more this way". A

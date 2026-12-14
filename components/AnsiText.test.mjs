@@ -83,11 +83,23 @@ test("styles do not leak between complete widget snapshots", () => {
   assert.equal(toHtml("plain"), "<span>plain</span>");
 });
 
-test("strips pi-tui internal cursor and fake cursor markers", () => {
+test("draws pi-tui's fake cursor in reverse video and drops its markers", () => {
   const html = toHtml("> \x1b_pi:c\x07\x1b_pi:fc\x07中\x1b_pi:/fc\x07");
-  assert.equal(html, "<span>&gt; 中</span>");
+  assert.equal(html, '<span>&gt; <span class="ansi-reverse">中</span></span>');
   assert.doesNotMatch(html, /_pi:/);
   assert.doesNotMatch(html, /\x07/);
+});
+
+test("reverse video swaps the run's colours (an input's own cursor)", () => {
+  assert.equal(toHtml("hel\x1b[7ml\x1b[27mo"), '<span>hel<span class="ansi-reverse">l</span>o</span>');
+  assert.equal(
+    toHtml("\x1b[35mab\x1b[7m \x1b[27m\x1b[39m"),
+    '<span><span class="ansi-magenta-fg">ab</span><span class="ansi-reverse"><span class="ansi-magenta-bg"> </span></span></span>',
+  );
+  assert.equal(
+    toHtml("\x1b[31;44mA\x1b[7mB\x1b[27mC"),
+    '<span><span class="ansi-red-fg ansi-blue-bg">A</span><span class="ansi-reverse"><span class="ansi-blue-fg ansi-red-bg">B</span></span><span class="ansi-red-fg ansi-blue-bg">C</span></span>',
+  );
 });
 
 test("an unterminated pi-tui marker never swallows the following lines", () => {
