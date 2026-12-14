@@ -3,6 +3,12 @@
 
 export const ANCHORED_MENU_GAP = 8;
 
+// A bare / or # can show an empty catalogue. Once the user types a query,
+// a settled miss (a path, issue number or tag) is ordinary draft text.
+export function showCompletionMenu(query: string | null, count: number, loading = false): boolean {
+  return query !== null && (query === "" || loading || count > 0);
+}
+
 export function getUpwardMenuMaxHeight(menuBottom: number, visibleTop: number, gap = ANCHORED_MENU_GAP): number {
   return Math.max(0, Math.floor(menuBottom - visibleTop - gap));
 }
