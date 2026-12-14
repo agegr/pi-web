@@ -9,3 +9,21 @@ export function quoteSeparator(before: string): string {
   if (!before.trim() || before.endsWith("\n\n")) return "";
   return before.endsWith("\n") ? "\n" : "\n\n";
 }
+
+/**
+ * Q quotes the selection while the popover offers it, as in DeepWiki (#2073):
+ * the letter alone, never typed into a field, so it follows the keyboard layout.
+ */
+export function isQuoteKey(event: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  repeat: boolean;
+  target: EventTarget | null;
+}): boolean {
+  if (event.key !== "q" && event.key !== "Q") return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return false;
+  const target = event.target as { closest?: (selector: string) => unknown } | null;
+  return !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+}
