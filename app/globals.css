@@ -1889,6 +1889,14 @@ pre, code {
 .extension-dialog-measuring .markdown-code-line-text {
   white-space: pre;
 }
+/* An extension dialog's title keeps the header's tighter line height, and its
+   paragraphs the line indents keepTextLayout restores (a tree, aligned columns). */
+.markdown-body.extension-dialog-title {
+  line-height: 1.45;
+}
+.extension-dialog-title p {
+  white-space: pre-wrap;
+}
 .markdown-code-header {
   padding: 5px 10px;
   background: var(--bg-panel);
