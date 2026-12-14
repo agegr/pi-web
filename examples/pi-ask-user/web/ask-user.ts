@@ -5,13 +5,13 @@
 type QuestionOption = { label: string; description?: string; preview?: string };
 type Question = { question: string; header?: string; options: QuestionOption[]; multiSelect?: boolean };
 type Answer = { selected: string[]; other?: string };
-type Details = { questions?: Question[]; answers?: Answer[] | null };
+type Details = { questions?: Question[]; answers?: Answer[] | null; notShown?: boolean };
 
 type Card = {
   el: HTMLElement;
   tool: {
     toolCallId: string;
-    args: { questions?: Question[] } | undefined;
+    args: { questions?: Question[] | string } | undefined;
     status: "running" | "done" | "error";
     result?: { content?: unknown; details?: unknown };
   };
@@ -55,7 +55,7 @@ const CSS = `
 .label { font-weight: 500; }
 .description { color: var(--text-muted); font-size: 12px; }
 .key { flex: none; min-width: 18px; text-align: center; font-family: var(--card-mono); font-size: 11px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; margin-top: 1px; }
-.other-input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin-top: 4px; width: 100%; box-sizing: border-box; }
+.other-input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; margin-top: 4px; width: 100%; box-sizing: border-box; display: block; resize: none; overflow-y: auto; line-height: 1.45; max-height: 200px; }
 .preview { margin: 0; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-family: var(--card-mono); font-size: 12px; line-height: 1.45; white-space: pre; overflow: auto; max-height: 320px; color: var(--text); }
 .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hint { color: var(--text-dim); font-size: 11px; margin-right: auto; }
@@ -91,14 +91,33 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 
 function questionsOf(card: Card): Question[] {
   const details = card.tool.result?.details as Details | undefined;
-  const questions = details?.questions ?? card.tool.args?.questions;
-  return Array.isArray(questions) ? questions : [];
+  let questions: unknown = details?.questions ?? card.tool.args?.questions;
+  // Some models send the list as a JSON string; the extension decodes it the same way.
+  if (typeof questions === "string") {
+    try {
+      questions = JSON.parse(questions);
+    } catch {
+      questions = [];
+    }
+  }
+  return Array.isArray(questions) ? (questions as Question[]).map((question) => ({ ...question, options: optionsOf(question.options) })) : [];
+}
+
+function optionsOf(options: unknown): QuestionOption[] {
+  if (typeof options === "string") {
+    try {
+      options = JSON.parse(options);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(options) ? options : [];
 }
 
 function answerText(answer: Answer | undefined): string {
   if (!answer) return "—";
   const parts = answer.selected.slice();
-  if (answer.other) parts.push(`“${answer.other}”`);
+  if (answer.other) parts.push(`“${answer.other.replace(/\s*\n\s*/g, " ⏎ ")}”`);
   return parts.join(", ");
 }
 
@@ -175,6 +194,10 @@ export default function askUserCard(initial: Card) {
       const content = card.tool.result?.content;
       const text = Array.isArray(content) ? content.map((block: { text?: string }) => block.text ?? "").join("\n") : "";
       card.el.replaceChildren(el("div", "muted", text || "The questions could not be asked."));
+      return;
+    }
+    if (!given && details?.notShown) {
+      card.el.replaceChildren(el("div", "muted", "Not shown: no interactive UI."));
       return;
     }
     if (!given) {
@@ -267,13 +290,19 @@ export default function askUserCard(initial: Card) {
     otherRow.setAttribute("aria-checked", String(other[tab].trim() !== ""));
     const otherText = el("span", "text");
     otherText.append(el("span", "label", OTHER_KEY_LABEL));
-    const input = el("input", "other-input");
-    input.type = "text";
+    // Several lines are allowed: Shift+Enter starts a new one, Enter moves on or submits.
+    const input = el("textarea", "other-input");
+    input.rows = 1;
     input.placeholder = "Type your own answer";
     input.maxLength = 2000;
     input.value = other[tab];
     input.dataset.index = String(question.options.length);
+    const fit = () => {
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight}px`;
+    };
     input.oninput = () => {
+      fit();
       const before = answered(tab);
       setOther(input.value);
       otherRow.setAttribute("aria-checked", String(input.value.trim() !== ""));
@@ -283,6 +312,7 @@ export default function askUserCard(initial: Card) {
       if (before !== answered(tab)) updateBar();
     };
     otherText.append(input);
+    requestAnimationFrame(fit);
     otherRow.append(el("span", "mark"), otherText, el("span", "key", String(question.options.length + 1)));
     options.append(otherRow);
 
@@ -345,13 +375,16 @@ export default function askUserCard(initial: Card) {
 
   function onKey(event: KeyboardEvent) {
     if (!card.waiting || card.tool.result || questions.length === 0) return;
-    const inInput = (event.target as HTMLElement | null)?.tagName === "INPUT";
+    // Enter that confirms an IME composition (Chinese, Japanese, …) is the input method's, not ours.
+    if (event.isComposing || event.keyCode === 229) return;
+    const inInput = (event.target as HTMLElement | null)?.tagName === "TEXTAREA";
     if (event.key === "Escape") {
       event.preventDefault();
       if (inInput) (event.target as HTMLElement).blur();
       else card.cancel();
       return;
     }
+    if (event.key === "Enter" && inInput && event.shiftKey) return;
     if (event.key === "Enter" && (inInput || event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       if (complete()) submit();
@@ -377,7 +410,7 @@ export default function askUserCard(initial: Card) {
     if (Number.isInteger(digit) && digit >= 1 && digit <= question.options.length + 1) {
       event.preventDefault();
       if (digit <= question.options.length) pick(digit - 1);
-      else card.el.querySelector<HTMLInputElement>(".other-input")?.focus();
+      else card.el.querySelector<HTMLTextAreaElement>(".other-input")?.focus();
     }
   }
 

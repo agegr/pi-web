@@ -22,14 +22,52 @@ export interface Answer {
 
 export const MAX_OTHER_CHARS = 2000;
 
+/** The row every question gets for the person's own words: never one of the model's options. */
+export const OTHER = "Other";
+
 /** Why these questions cannot be asked, for the model to fix; undefined when they can. */
 export function questionsProblem(questions: readonly Question[]): string | undefined {
+  const texts = questions.map((question) => question.question.trim());
+  if (new Set(texts).size !== texts.length) return "Two questions are the same; ask each one once.";
   for (const [index, question] of questions.entries()) {
     const labels = question.options.map((option) => option.label.trim());
     if (labels.some((label) => !label)) return `Question ${index + 1} has an option without a label.`;
     if (new Set(labels).size !== labels.length) return `Question ${index + 1} repeats an option label.`;
+    if (labels.some((label) => label.toLowerCase() === OTHER.toLowerCase())) {
+      return `Question ${index + 1} has an "${OTHER}" option. Leave it out: the person can always answer in their own words.`;
+    }
   }
   return undefined;
+}
+
+/**
+ * The tool's arguments as the model sent them, with a list it encoded as a JSON string decoded
+ * again: some models send `questions`, or a question's `options`, as a string. Anything else
+ * is left for the schema to reject.
+ */
+export function prepareArguments(args: unknown): unknown {
+  if (!args || typeof args !== "object") return args;
+  const record = args as Record<string, unknown>;
+  const questions = decodeList(record.questions);
+  if (!Array.isArray(questions)) return args;
+  return {
+    ...record,
+    questions: questions.map((question: unknown) => {
+      if (!question || typeof question !== "object") return question;
+      const fields = question as Record<string, unknown>;
+      return "options" in fields ? { ...fields, options: decodeList(fields.options) } : fields;
+    }),
+  };
+}
+
+function decodeList(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : value;
+  } catch {
+    return value;
+  }
 }
 
 /**
@@ -58,6 +96,11 @@ export function normalizeAnswers(questions: readonly Question[], value: unknown)
 }
 
 export const DECLINED = "The user declined to answer the questions.";
+
+/** When the questions could not be shown at all: not a decline, so the model asks in the chat. */
+export const NOT_SHOWN =
+  "The questions could not be shown: this session has no interactive UI. The user has not seen them, so this is not "
+  + "a decline. Ask them as plain text in your reply instead, without this tool.";
 
 /** The tool result the model reads. */
 export function formatAnswers(questions: readonly Question[], answers: readonly Answer[]): string {
