@@ -266,6 +266,14 @@ function commandRule(type: string): CommandRule {
   return Object.hasOwn(COMMAND_RULES, type) ? COMMAND_RULES[type] : {};
 }
 
+/**
+ * True for a command that only reads or answers the page: it appends nothing to the session
+ * file and branches from nothing, so it cannot leave another process's entries behind.
+ */
+export function isReadOnlyCommand(type: string): boolean {
+  return commandRule(type).readOnly === true;
+}
+
 export interface RpcSessionStartOptions {
   toolNames?: string[];
   initialModel?: { provider: string; modelId: string };
