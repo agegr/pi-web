@@ -42,7 +42,7 @@ import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
-import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
+import { getMarkdownListEdit } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
@@ -986,20 +986,24 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    // Shift+Enter on desktop, Enter on mobile keyboards: every newline the
-    // textarea inserts arrives here, while IME confirmations and sends do not.
-    const continueList = (event: InputEvent) => {
-      if (event.inputType !== "insertLineBreak" || event.isComposing) return;
-      const edit = getMarkdownListContinuation(ta.value, ta.selectionStart, ta.selectionEnd);
+    // Native line breaks (including mobile Enter) and deletions share one
+    // undoable replacement with the numbers they change further down.
+    const editList = (event: InputEvent) => {
+      if (!event.cancelable || event.defaultPrevented || event.isComposing || isComposingRef.current) return;
+      if (event.inputType !== "insertLineBreak" && !event.inputType.startsWith("delete")) return;
+      const { selectionStart, selectionEnd } = ta;
+      const edit = getMarkdownListEdit(ta.value, selectionStart, selectionEnd, event.inputType);
       if (!edit) return;
-      event.preventDefault();
       ta.setSelectionRange(edit.start, edit.end);
-      // insertText keeps the edit on the native undo stack and fires the input
-      // event that updates the controlled value.
-      document.execCommand(edit.text ? "insertText" : "delete", false, edit.text);
+      if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) {
+        ta.setSelectionRange(selectionStart, selectionEnd);
+        return; // The browser can still perform the original edit.
+      }
+      event.preventDefault();
+      ta.setSelectionRange(edit.caret, edit.caret);
     };
-    ta.addEventListener("beforeinput", continueList);
-    return () => ta.removeEventListener("beforeinput", continueList);
+    ta.addEventListener("beforeinput", editList);
+    return () => ta.removeEventListener("beforeinput", editList);
   }, []);
 
   useEffect(() => {
