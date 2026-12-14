@@ -66,22 +66,16 @@ const CSS = `
 .button.primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent)); }
 .button:disabled { opacity: 0.45; cursor: default; }
 @media (hover: none) { .key, .hint { display: none; } .bar .button { flex: 1; padding: 8px 14px; } }
-.summary summary { cursor: pointer; color: var(--text-muted); list-style: none; display: flex; gap: 8px; align-items: baseline; }
-.summary summary::-webkit-details-marker { display: none; }
-.summary summary .state { flex: none; color: var(--success, var(--accent)); font-weight: 600; }
-.summary .answers { min-width: 0; }
-.summary summary b { color: var(--text); font-weight: 500; }
-.summary .chevron { flex: none; width: 10px; color: var(--text-dim); transition: transform 140ms ease; }
-.summary[open] .chevron { transform: rotate(90deg); }
-.summary summary.declined .state { color: var(--text-dim); }
-.review { margin: 8px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 10px; animation: enter 160ms ease-out; }
+.declined { display: flex; gap: 8px; color: var(--text-muted); margin-bottom: 8px; }
+.declined .state { color: var(--text-dim); font-weight: 600; }
+.review { display: flex; flex-direction: column; gap: 10px; }
 .review-question { color: var(--text); margin-bottom: 2px; }
 .review-option { display: flex; gap: 6px; color: var(--text-dim); font-size: 13px; }
 .review-option.chosen { color: var(--text); font-weight: 500; }
 .review-mark { flex: none; width: 12px; color: var(--success, var(--accent)); }
 .review-own { white-space: pre-wrap; }
 .muted { color: var(--text-muted); }
-@media (prefers-reduced-motion: reduce) { .ask *, .summary * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ask * { animation: none !important; transition: none !important; } }
 `;
 
 const OTHER_KEY_LABEL = "Other";
@@ -120,13 +114,6 @@ function optionsOf(options: unknown): QuestionOption[] {
   return Array.isArray(options) ? options : [];
 }
 
-function answerText(answer: Answer | undefined): string {
-  if (!answer) return "—";
-  const parts = answer.selected.slice();
-  if (answer.other) parts.push(`“${answer.other.replace(/\s*\n\s*/g, " ⏎ ")}”`);
-  return parts.join(", ");
-}
-
 export default function askUserCard(initial: Card) {
   let card = initial;
   const questions = questionsOf(card);
@@ -136,8 +123,6 @@ export default function askUserCard(initial: Card) {
   // The option whose preview shows: the focused or hovered one, else the picked one.
   let previewIndex: number | null = null;
   let focusAfterRender: number | null = null;
-  // Kept across updates, which redraw the card: an expanded summary stays expanded.
-  let summaryOpen = false;
   // The question last drawn, so a redraw of the same one does not ease in again.
   let shownTab = -1;
 
@@ -206,23 +191,13 @@ export default function askUserCard(initial: Card) {
       card.el.replaceChildren(el("div", "muted", "Not shown: no interactive UI."));
       return;
     }
-    // One line with the answers (or Declined); opened, every question with all its options and
-    // the ones picked, so what was asked stays readable after the answer.
-    const box = el("details", "summary");
-    box.open = summaryOpen;
-    box.ontoggle = () => { summaryOpen = box.open; };
-    const line = el("summary");
-    line.append(el("span", "chevron", "›"));
-    if (given) {
-      const answersLine = el("span", "answers");
-      questions.forEach((question, i) => {
-        if (i > 0) answersLine.append(" · ");
-        answersLine.append(`${question.header ?? `Q${i + 1}`}: `, el("b", undefined, answerText(given[i])));
-      });
-      line.append(el("span", "state", "✓"), answersLine);
-    } else {
-      line.classList.add("declined");
-      line.append(el("span", "state", "✕"), "Declined");
+    // Every question with all its options and the ones picked, so what was asked stays readable
+    // after the answer. Pi Web folds the card itself, so nothing here folds again.
+    const root = el("div");
+    if (!given) {
+      const declined = el("div", "declined");
+      declined.append(el("span", "state", "✕"), "Declined");
+      root.append(declined);
     }
     const list = el("div", "review");
     questions.forEach((question, i) => {
@@ -242,8 +217,8 @@ export default function askUserCard(initial: Card) {
       }
       list.append(item);
     });
-    box.append(line, list);
-    card.el.replaceChildren(box);
+    root.append(list);
+    card.el.replaceChildren(root);
   }
 
   function renderPending() {

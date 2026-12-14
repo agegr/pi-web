@@ -51,8 +51,8 @@ that do the same thing.
 
 A single-select pick moves on to the next unanswered question. With only one
 question, it submits. Every question needs an answer before Submit. Once
-answered or declined, the card folds to one line; open it to see every
-question with its options and what you picked.
+answered or declined, the card shows every question with its options and what
+you picked.
 
 In an RPC host, a single-select question is a list of its options plus
 "Other", which asks for your own words. A multi-select question asks for the
