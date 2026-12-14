@@ -862,6 +862,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // content box is the gutter, fractional where zoom makes it so.
   const chatRootRef = useRef<HTMLDivElement | null>(null);
   const transcriptShown = !loading && !error && !isEmptyNew;
+  const showsMinimapRail = !isMobile && !isEmptyNew;
   useLayoutEffect(() => {
     const root = chatRootRef.current;
     const container = scrollContainerRef.current;
@@ -1460,22 +1461,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         </div>
         {/* The minimap's room is kept while it hides (a transcript that does
             not scroll yet, a scroll restore): the column stays put when it
-            shows, and the composer's 52px keeps matching it (#1991). */}
-        {isMobile ? null : (
-          <div style={{ display: "flex", width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }}>
-            {pendingScrollRestore ? null : (
-              <ChatMinimap
-                messages={messages}
-                getStreamingMessage={getStreamingMessage}
-                scrollContainer={scrollContainerRef}
-                messageRefs={messageRefs}
-                onRevealHistory={revealHistoryForMinimap}
-                turnsBefore={earlierTurnCount}
-                turnAnchors={turnAnchors}
-              />
-            )}
-          </div>
-        )}
+            shows, and the composer's 52px keeps matching it (#1991). The
+            minimap itself is the chat's full-height rail below. */}
+        {isMobile ? null : <div aria-hidden="true" style={{ width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }} />}
         </>}
       </div>
 
@@ -1541,14 +1529,35 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           </div>
         )}
         {chatInputElement}
-        <ExtensionStatusBar
-          statuses={extensionStatuses}
-          widgets={extensionWidgets}
-          footer={extensionFooter}
-          onCommand={handleSend}
-          commandsDisabled={sessionBusy}
-        />
+        {/* The status shelf ends at the minimap's rail, as the composer does. */}
+        <div style={{ flexShrink: 0, minWidth: 0, marginRight: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>
+          <ExtensionStatusBar
+            statuses={extensionStatuses}
+            widgets={extensionWidgets}
+            footer={extensionFooter}
+            onCommand={handleSend}
+            commandsDisabled={sessionBusy}
+          />
+        </div>
       </div>
+      {/* The minimap's rail runs the chat's full height, beside the composer
+          as well as the transcript (#2088): the composer's right padding and
+          the transcript's spacer above keep its room. */}
+      {showsMinimapRail && (
+        <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, display: "flex", width: CHAT_MINIMAP_WIDTH }}>
+          {pendingScrollRestore ? null : (
+            <ChatMinimap
+              messages={messages}
+              getStreamingMessage={getStreamingMessage}
+              scrollContainer={scrollContainerRef}
+              messageRefs={messageRefs}
+              onRevealHistory={revealHistoryForMinimap}
+              turnsBefore={earlierTurnCount}
+              turnAnchors={turnAnchors}
+            />
+          )}
+        </div>
+      )}
       {isEmptyNew && <div className="min-h-0 flex-1" />}
       {forkPickerOpen && (
         <DirectoryPicker
