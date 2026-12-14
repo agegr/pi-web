@@ -1897,7 +1897,15 @@ pre, code {
   line-height: 1.45;
 }
 .extension-dialog-title p {
+  margin: 0;
   white-space: pre-wrap;
+}
+/* A blank line between paragraphs stays a line high, as in the TUI. */
+.extension-dialog-title p + p {
+  margin-top: 1.45em;
+}
+.extension-dialog-title > :first-child {
+  margin-top: 0;
 }
 .extension-dialog-title > p:first-child {
   font-weight: 650;
