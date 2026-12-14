@@ -83,7 +83,7 @@ export default function (pi) {
 ```
 
 [`examples/pi-ask-user`](../examples/pi-ask-user) is a complete one: a TUI
-questionnaire for the CLI, and its card.
+questionnaire for the CLI, the host's own dialogs in RPC mode, and its card.
 
 The card is a module whose default export is called like a `ctx.ui.custom`
 factory:
