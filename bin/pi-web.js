@@ -127,10 +127,14 @@ function startServer({ port, hostname, openBrowser }) {
   // Nothing is sent over the IPC channel: the OS closes it however this
   // launcher ends, SIGKILL included, and the server then shuts itself down
   // instead of running on with nobody to stop it (lib/server-process.ts).
+  // windowsHide: a launcher without a console (pm2, a Scheduled Task) would
+  // otherwise give the server a visible console window of its own, and closing
+  // it kills the server. Started from a terminal, the server still shares it.
   const child = spawn(process.execPath, getNextNodeArgs(nextBin, nextArgs), {
     cwd: pkgDir,
     stdio: ["inherit", "pipe", "inherit", "ipc"],
     env: { ...process.env, PI_WEB_HOSTNAME: hostname, PI_WEB_LAUNCHER_IPC: "1" },
+    windowsHide: true,
   });
   wireChildProcessLifecycle(child);
 
