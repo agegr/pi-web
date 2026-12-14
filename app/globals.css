@@ -2005,11 +2005,12 @@ pre, code {
   height: auto;
 }
 /* An SVG with only a viewBox has a ratio but no size, so it would fill the
-   column: cap its height like a diagram's. */
+   column: cap its height at a Mermaid preview's (.mermaid-preview-button), so a
+   tall diagram is not shrunk below what a Mermaid one of the same shape gets. */
 .svg-block-image {
   width: auto;
   max-width: 100%;
-  max-height: min(360px, 50dvh);
+  max-height: min(600px, 60dvh);
 }
 .svg-block-image.is-unsized {
   width: 100%;
