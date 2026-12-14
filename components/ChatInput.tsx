@@ -988,15 +988,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (!ta) return;
     // Shift+Enter on desktop, Enter on mobile keyboards: every newline the
     // textarea inserts arrives here, while IME confirmations and sends do not.
+    // The new item and the numbers it shifts further down are one undoable edit.
     const continueList = (event: InputEvent) => {
-      if (event.inputType !== "insertLineBreak" || event.isComposing) return;
-      const edit = getMarkdownListContinuation(ta.value, ta.selectionStart, ta.selectionEnd);
+      if (event.inputType !== "insertLineBreak" || !event.cancelable || event.defaultPrevented) return;
+      if (event.isComposing || isComposingRef.current) return;
+      const { selectionStart, selectionEnd } = ta;
+      const edit = getMarkdownListContinuation(ta.value, selectionStart, selectionEnd);
       if (!edit) return;
-      event.preventDefault();
       ta.setSelectionRange(edit.start, edit.end);
-      // insertText keeps the edit on the native undo stack and fires the input
-      // event that updates the controlled value.
-      document.execCommand(edit.text ? "insertText" : "delete", false, edit.text);
+      if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) {
+        ta.setSelectionRange(selectionStart, selectionEnd);
+        return; // The browser can still perform the original edit.
+      }
+      event.preventDefault();
+      ta.setSelectionRange(edit.caret, edit.caret);
     };
     ta.addEventListener("beforeinput", continueList);
     return () => ta.removeEventListener("beforeinput", continueList);
