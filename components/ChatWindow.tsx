@@ -1951,7 +1951,7 @@ function ExtensionDialog({
             {/* select/input/editor have no separate message field, so extensions put
                 multi-line text, tables and fences here. Markdown like the confirm message
                 and the options, with every line break and indent kept as pi's TUI shows them. */}
-            <div ref={titleRef} style={{ color: "var(--text)", fontWeight: 650, overflowWrap: "anywhere" }}>
+            <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
               <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
