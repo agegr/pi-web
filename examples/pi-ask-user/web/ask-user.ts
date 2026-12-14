@@ -48,7 +48,7 @@ const CSS = `
 .mark::after { content: ""; position: absolute; transform: scale(0); transition: transform 140ms ease-out; }
 .radio .mark::after { inset: 3px; border-radius: 50%; background: var(--accent-contrast, #fff); }
 .check .mark::after { left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--accent-contrast, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); }
-.option[aria-checked="true"] .mark { border-color: var(--accent); background: var(--accent); }
+[aria-checked="true"] > .mark { border-color: var(--accent); background: var(--accent); }
 .radio[aria-checked="true"] .mark::after { transform: scale(1); }
 .check[aria-checked="true"] .mark::after { transform: rotate(45deg) scale(1); }
 .text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
@@ -68,11 +68,11 @@ const CSS = `
 @media (hover: none) { .key, .hint { display: none; } .bar .button { flex: 1; padding: 8px 14px; } }
 .declined { display: flex; gap: 8px; color: var(--text-muted); margin-bottom: 8px; }
 .declined .state { color: var(--text-dim); font-weight: 600; }
-.review { display: flex; flex-direction: column; gap: 10px; }
-.review-question { color: var(--text); margin-bottom: 2px; }
-.review-option { display: flex; gap: 6px; color: var(--text-dim); font-size: 13px; }
-.review-option.chosen { color: var(--text); font-weight: 500; }
-.review-mark { flex: none; width: 12px; color: var(--success, var(--accent)); }
+.review { display: flex; flex-direction: column; gap: 12px; }
+.review-item { display: flex; flex-direction: column; gap: 4px; }
+.review-option { display: flex; gap: 10px; align-items: flex-start; padding: 0 10px; color: var(--text-muted); }
+.review-option[aria-checked="true"] { color: var(--text); }
+.review-option[aria-checked="true"] .label { font-weight: 600; }
 .review-own { white-space: pre-wrap; }
 .muted { color: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) { .ask * { animation: none !important; transition: none !important; } }
@@ -199,22 +199,27 @@ export default function askUserCard(initial: Card) {
       declined.append(el("span", "state", "✕"), "Declined");
       root.append(declined);
     }
+    // The rows of the question as it was asked, the same marks (round for one pick, square for
+    // several), filled where picked: the card's two states read as one card.
     const list = el("div", "review");
     questions.forEach((question, i) => {
       const answer = given?.[i];
       const item = el("div", "review-item");
-      item.append(el("div", "review-question", question.question));
-      for (const option of question.options) {
-        const chosen = !!answer?.selected.includes(option.label);
-        const row = el("div", chosen ? "review-option chosen" : "review-option");
-        row.append(el("span", "review-mark", chosen ? "✓" : ""), el("span", undefined, option.label));
-        item.append(row);
-      }
-      if (answer?.other) {
-        const row = el("div", "review-option chosen");
-        row.append(el("span", "review-mark", "✓"), el("span", "review-own", answer.other));
-        item.append(row);
-      }
+      item.append(el("p", "question", question.question));
+      const row = (label: string, checked: boolean, own?: string) => {
+        const line = el("div", `review-option ${question.multiSelect ? "check" : "radio"}`);
+        line.setAttribute("role", question.multiSelect ? "checkbox" : "radio");
+        line.setAttribute("aria-checked", String(checked));
+        line.setAttribute("aria-disabled", "true");
+        const text = el("span", "text");
+        text.append(el("span", "label", label));
+        if (own) text.append(el("span", "review-own", own));
+        line.append(el("span", "mark"), text);
+        item.append(line);
+      };
+      for (const option of question.options) row(option.label, !!answer?.selected.includes(option.label));
+      // Own words sit under "Other", as they were written in the field there.
+      if (answer?.other) row(OTHER_KEY_LABEL, true, answer.other);
       list.append(item);
     });
     root.append(list);
