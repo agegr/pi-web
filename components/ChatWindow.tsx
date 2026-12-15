@@ -1408,18 +1408,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </>
               );
             })()}
-            {session && !sessionRunning && !sessionBusy && !extensionUiWaiting
-              && !isStreaming && !isCompacting && !retryInfo
-              && !editEntryId && !missingCwd && !modelSwitching && entryIds[messages.length - 1]
-              && isInterruptedTail(messages.at(-1)) && (
-                <button
-                  type="button"
-                  className="self-start rounded-lg border border-current/20 px-3 py-1.5 text-sm hover:bg-current/5"
-                  onClick={() => void handleResumeTurn(entryIds[messages.length - 1])}
-                >
-                  {t("chat.resumeTurn")}
-                </button>
-              )}
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
             )}
@@ -1541,6 +1529,27 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         )}
+        {/* Keep continuation reachable even when the transcript restores an earlier scroll position. */}
+        {session && !sessionRunning && !sessionBusy && !extensionUiWaiting
+          && !isStreaming && !isCompacting && !retryInfo
+          && !editEntryId && !missingCwd && !modelSwitching && entryIds[messages.length - 1]
+          && isInterruptedTail(messages.at(-1)) && (
+            <div
+              className="flex shrink-0 justify-center py-2"
+              style={{ marginRight: `calc(${isMobile ? 0 : CHAT_MINIMAP_WIDTH}px + var(--chat-scrollbar, 0px))` }}
+            >
+              <button
+                type="button"
+                className="flex min-h-9 items-center gap-1.5 rounded-full border border-current/20 px-4 text-sm font-medium hover:bg-current/5"
+                onClick={() => void handleResumeTurn(entryIds[messages.length - 1])}
+              >
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M4 2.5v11L13 8z" />
+                </svg>
+                {t("chat.resumeTurn")}
+              </button>
+            </div>
+          )}
         {chatInputElement}
         {/* The status shelf ends at the minimap's rail, as the composer does. */}
         <div style={{ flexShrink: 0, minWidth: 0, marginRight: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>

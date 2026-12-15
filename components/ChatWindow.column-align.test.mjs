@@ -50,3 +50,11 @@ test("the minimap's rail runs the chat's full height, beside the composer too (#
   // An extension's status shelf spans the chat's width: it stops at the rail.
   assert.match(chatWindow, /marginRight: showsMinimapRail \? CHAT_MINIMAP_WIDTH : 0 \}\}>\s*<ExtensionStatusBar/);
 });
+
+test("continue task stays above the composer outside the scrolling transcript", () => {
+  const transcriptEnd = chatWindow.indexOf("ref={promptAnchorSpacerRef}");
+  const jump = chatWindow.indexOf("onClick={scrollToLatest}");
+  const resume = chatWindow.indexOf('t("chat.resumeTurn")');
+  const composer = chatWindow.indexOf("{chatInputElement}");
+  assert.ok(transcriptEnd >= 0 && transcriptEnd < jump && jump < resume && resume < composer);
+});
