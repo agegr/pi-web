@@ -32,6 +32,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`: a board you play against the agent |
 | `npm:@agegr/pi-buddy` | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
 | `npm:pi-context-view` | `/context`: context usage and the hidden system prompt, tools and injections |
+| `npm:@quintinshaw/pi-dynamic-workflows` | `/workflows`: running and saved workflows in a tab on the right, with their phases and agent results |
 
 ## Where plugins show up
 
