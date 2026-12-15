@@ -30,6 +30,8 @@ test("the phone turn navigator is a full-screen panel like the file panel", () =
   assert.match(panel, /focusModalPanel\(document, panelRef\.current, \{ restoreTextEntry: false \}\)/);
   assert.match(panel, /listenForStackedDialogEscape\(document, onClose\)/);
   assert.match(panel, /data-turn-active=/);
+  assert.match(panel, /data-turn-assistant=/);
+  assert.match(panel, /chatMinimap\.locateAssistant/);
   assert.match(panel, /<AssistantOutline[\s\S]*?touch/);
   const panelRule = panelCss.slice(panelCss.indexOf(".panel {"), panelCss.indexOf("}", panelCss.indexOf(".panel {")));
   assert.match(panelRule, /position: fixed;/);

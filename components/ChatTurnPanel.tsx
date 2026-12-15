@@ -172,19 +172,36 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
                 </span>
               </button>
               {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
-                <AssistantOutline
+                <div
                   key={assistantIndex}
-                  touch
-                  markdown={assistant.markdown}
-                  onAnswerClick={() => {
-                    scrollToAssistant(node, assistantIndex);
-                    onClose();
-                  }}
-                  onHeadingClick={(headingIndex) => {
-                    scrollToHeading(node, assistantIndex, headingIndex);
-                    onClose();
-                  }}
-                />
+                  className={styles.assistant}
+                  data-turn-assistant={`${node.index}-${assistantIndex}`}
+                >
+                  <button
+                    type="button"
+                    className={styles.assistantJump}
+                    onClick={() => {
+                      scrollToAssistant(node, assistantIndex);
+                      onClose();
+                    }}
+                    aria-label={t("chatMinimap.locateAssistant")}
+                    title={t("chatMinimap.locateAssistant")}
+                  >
+                    A
+                  </button>
+                  <AssistantOutline
+                    touch
+                    markdown={assistant.markdown}
+                    onAnswerClick={() => {
+                      scrollToAssistant(node, assistantIndex);
+                      onClose();
+                    }}
+                    onHeadingClick={(headingIndex) => {
+                      scrollToHeading(node, assistantIndex, headingIndex);
+                      onClose();
+                    }}
+                  />
+                </div>
               ))}
             </div>
           );

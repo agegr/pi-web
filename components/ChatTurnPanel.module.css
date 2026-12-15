@@ -201,3 +201,40 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
+
+/* A reply's own jump target, matching the desktop preview's "A" button. */
+.assistant {
+  position: relative;
+  border-top: 1px solid color-mix(in srgb, var(--border) 52%, transparent);
+}
+
+.assistantJump {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assistantJump:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.assistantJump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
