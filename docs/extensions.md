@@ -112,6 +112,7 @@ Pi Web runs pi's SDK and adds no options to the extension API. Follow these and 
 6. Give every shortcut (`registerShortcut`) and startup flag (`registerFlag`) a command too.
 7. Do not call `tui.stop()`, and do not make blocking synchronous calls.
 8. An idle session is closed and restarted. Save what must survive into the session. With background work you can [keep the session open](./integrations.md#extension-session-liveness).
+9. To spawn Pi as a subprocess (e.g. RPC mode), use `process.env.PI_WEB_PI_CLI`, not `process.argv[1]`. Pi Web runs Pi in-process, so `argv[1]` is the web server binary, not the pi CLI. `PI_WEB_PI_CLI` holds the CLI entry of the exact Pi build Pi Web embeds; under the pi CLI it is unset and `argv[1]` is the CLI.
 
 What `ctx.ui` does in Pi Web:
 

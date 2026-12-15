@@ -112,6 +112,7 @@ Pi Web 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 6. 快捷键（`registerShortcut`）和启动参数（`registerFlag`）都要有对应的命令。
 7. 不要调用 `tui.stop()`，不要用阻塞的同步调用。
 8. 会话空闲后会关闭再重启。要保留的状态写进会话。有后台任务时可以[保持会话打开](./integrations.md#extension-session-liveness)。
+9. 需要把 pi 作为子进程启动（如 RPC 模式）时，用 `process.env.PI_WEB_PI_CLI`，不要用 `process.argv[1]`。Pi Web 在进程内运行 pi，`argv[1]` 指向的是网站服务器而不是 pi CLI。`PI_WEB_PI_CLI` 是 Pi Web 内嵌的那个 pi 版本的 CLI 入口；在 pi CLI 下该变量未设置，`argv[1]` 就是 CLI 本身。
 
 `ctx.ui` 在 Pi Web 里的表现：
 

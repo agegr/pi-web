@@ -1,13 +1,63 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { configureHttpDispatcherFromSettings } from "@/lib/http-dispatcher";
 import { closeAllAgentEventStreams } from "@/lib/agent-event-stream";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
+
+const PI_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
+
+/**
+ * Pi runs in-process in this server, so `process.argv[1]` is the Next.js
+ * binary, not the Pi CLI. Extensions that spawn Pi as a subprocess cannot
+ * discover the CLI from argv, and hosts that guess from `argv[1]` spawn the
+ * Next.js binary instead (for example pi-ralph-loop dies on iteration 1 with
+ * "error: unknown option '--mode'"). Export the CLI entry of the exact Pi
+ * build this server embeds so extensions can spawn the same version. The
+ * package is ESM-only and its `exports` map hides the bin path, so locate the
+ * package by walking up from the entry script like Node module resolution.
+ * Best effort: sessions run fine without it, and extensions keep their own
+ * fallbacks.
+ */
+function exposeBundledPiCli(): void {
+  if (process.env.PI_WEB_PI_CLI) return;
+  const entryScript = process.argv[1];
+  if (!entryScript) return;
+  let dir = dirname(entryScript);
+  for (let i = 0; i < 8; i++) {
+    const pkgDir = join(dir, "node_modules", PI_PACKAGE_NAME);
+    const pkgPath = join(pkgDir, "package.json");
+    if (existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+          bin?: string | Record<string, string>;
+        };
+        const binSpec = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.pi;
+        if (binSpec) {
+          const cli = join(pkgDir, binSpec);
+          if (existsSync(cli)) {
+            process.env.PI_WEB_PI_CLI = cli;
+            return;
+          }
+        }
+      } catch {
+        // Unreadable package.json: keep walking up.
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
+}
 
 export function registerNodeInstrumentation(): void {
   // Before anything else: a dead stdout or stderr must not become an
   // uncaughtException loop, and a server whose launcher is gone shuts down.
   ignoreClosedOutput();
   exitWithLauncher();
+
+  // Before any session or extension can resolve a Pi CLI to spawn.
+  exposeBundledPiCli();
 
   // Before any session can run a codemode script (lib/codemode-workers.ts).
   applyCodemodeWorkerDefault();
