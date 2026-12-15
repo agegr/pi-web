@@ -16,6 +16,9 @@
 - Select and Go are disabled while they check, which drops focus to `<body>`, where Escape stops the running agent (`handleGlobalEscape()`) instead of closing the picker: a refusal puts focus back in the path field.
 - Never browse the field as it is typed (#461 declined, #1550 shrunk to the above): that sends a request and shows an error for every paused prefix (`/U`, `/Us`…), and its answers race the explicit moves.
 
+## The home folder in server code
+- Server code that builds a path from the home folder calls `runtimeHome()` (`lib/runtime-home.ts`), not `os.homedir()` (#2083). Next's file tracer evaluates a direct `homedir()` inside a path expression, so `path.resolve(homedir(), input)` makes `next build` glob the whole home folder; on Windows with the checkout on another drive than the profile that ran the build out of memory. `lib/runtime-home.test.mjs` traces `lib/directory-browser.ts` to hold it.
+
 ## File access allow-list
 - `/api/files` is not a general filesystem browser. Allowed roots: session cwds, their resolved project roots, and roots added with `allowFileRoot()`, which `/api/cwd/validate` and `/api/worktrees` call when they make a location browsable. "Use default directory" too: `/api/default-cwd` only creates `~/pi-cwd/YYYYMMDD`, and the sidebar selects it through `/api/cwd/validate`.
 - `isPathWithinRoots()` (`lib/path-security.ts`) is the single implementation behind `isFilePathAllowed()` and is the security boundary: keep it the only one. It re-resolves and case-folds both sides, so either path form authorizes; roots are stored slash-normalized only as a Set-key convention.

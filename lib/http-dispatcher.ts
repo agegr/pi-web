@@ -1,9 +1,9 @@
 import { EventEmitter } from "node:events";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as undici from "undici";
 import { readRegularFileText } from "./regular-file";
+import { runtimeHome } from "./runtime-home";
 
 export const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000;
 
@@ -60,14 +60,14 @@ export function parseHttpProxy(value: unknown): string | undefined {
  */
 export function defaultAgentDir(): string {
   let configured = process.env.PI_CODING_AGENT_DIR;
-  if (!configured) return join(homedir(), ".pi", "agent");
+  if (!configured) return join(runtimeHome(), ".pi", "agent");
 
   // pi's normalizePath(): Git Bash, MSYS, Cygwin and WSL drive paths on
   // Windows, then `~`, then file: URLs. The value is not trimmed.
   if (process.platform === "win32") configured = windowsShellPath(configured);
-  if (configured === "~") return homedir();
+  if (configured === "~") return runtimeHome();
   if (configured.startsWith("~/") || (process.platform === "win32" && configured.startsWith("~\\"))) {
-    return join(homedir(), configured.slice(2));
+    return join(runtimeHome(), configured.slice(2));
   }
   if (/^file:\/\//.test(configured)) return fileURLToPath(configured);
   return configured;
