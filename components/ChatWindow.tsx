@@ -1,4 +1,5 @@
 "use client";
+import { isInterruptedTail } from "@/lib/interrupted-turn";
 import type { Translate } from "@/lib/i18n/types";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
@@ -391,7 +392,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     isNew,
     editEntryId,
     sessionIdRef, agentRunningRef,
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
+    handleSend, handleResumeTurn, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
@@ -1407,6 +1408,18 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 </>
               );
             })()}
+            {session && !sessionRunning && !sessionBusy && !extensionUiWaiting
+              && !isStreaming && !isCompacting && !retryInfo
+              && !editEntryId && !missingCwd && !modelSwitching && entryIds[messages.length - 1]
+              && isInterruptedTail(messages.at(-1)) && (
+                <button
+                  type="button"
+                  className="self-start rounded-lg border border-current/20 px-3 py-1.5 text-sm hover:bg-current/5"
+                  onClick={() => void handleResumeTurn(entryIds[messages.length - 1])}
+                >
+                  {t("chat.resumeTurn")}
+                </button>
+              )}
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
             )}

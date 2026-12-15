@@ -843,6 +843,7 @@ export const enMessages = {
   "chat.queued": "Queued · {count}",
   "chat.recall": "Recall to input",
   "chat.recallTitle": "Remove all queued messages and put them back into the input box for editing",
+  "chat.resumeTurn": "Continue task",
   "chat.retrying": "Retrying ({attempt}/{max})…",
   "chat.loadingCommands": "Loading commands...",
   "chat.slashCommands": "Slash commands · {label}",

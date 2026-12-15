@@ -843,6 +843,7 @@ export const koLocale: LocalePlugin = {
     "chat.queued": "전송 대기 · {count}",
     "chat.recall": "입력창으로 회수",
     "chat.recallTitle": "대기 중인 메시지를 모두 취소하고 다시 수정할 수 있게 입력창으로 가져옵니다",
+    "chat.resumeTurn": "작업 계속하기",
     "chat.retrying": "재시도 중 ({attempt}/{max})…",
     "chat.loadingCommands": "명령어 불러오는 중...",
     "chat.slashCommands": "슬래시 명령어 · {label}",

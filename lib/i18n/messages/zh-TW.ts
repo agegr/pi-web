@@ -843,6 +843,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.queued": "已排入佇列 · {count}",
     "chat.recall": "移回輸入框",
     "chat.recallTitle": "將所有佇列中的訊息移回輸入框以便編輯",
+    "chat.resumeTurn": "繼續執行",
     "chat.retrying": "正在重試（{attempt}/{max}）…",
     "chat.loadingCommands": "正在載入命令...",
     "chat.slashCommands": "斜線命令 · {label}",

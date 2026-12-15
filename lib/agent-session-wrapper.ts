@@ -1,3 +1,4 @@
+import { isInterruptedTail } from "./interrupted-turn";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { PiWebAgentEvent, ServerAgentEvent } from "./agent-events";
 import { getAgentDir, SessionManager, type AgentSessionEvent, type ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -245,6 +246,7 @@ type CommandRule = {
 };
 
 const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
+  resume_turn: { waitsForExtensions: true },
   prompt: { waitsForExtensions: true, carriesImages: true },
   steer: { waitsForExtensions: true, carriesImages: true },
   follow_up: { waitsForExtensions: true, carriesImages: true },
@@ -1478,7 +1480,7 @@ export class AgentSessionWrapper {
     if (tracksMutation) this.activeMutatingCommands += 1;
     // A prompt counts from its arrival: a `!` sent right after it must not start
     // while it waits on the extensions or its admission, and then refuse it.
-    let arrivingPrompt = type === "prompt";
+    let arrivingPrompt = type === "prompt" || type === "resume_turn";
     if (arrivingPrompt) this.arrivingPromptCount += 1;
     const promptCounted = () => {
       if (!arrivingPrompt) return;
@@ -1505,7 +1507,7 @@ export class AgentSessionWrapper {
       // instead; refuse as /api/agent/new does, and the composer offers the fork.
       // (A `!` command already refuses.) Typed, so the route names the folder for
       // the composer (#1422).
-      if (type === "prompt" && !existsSync(this.cwd)) {
+      if (arrivingPrompt && !existsSync(this.cwd)) {
         throw cwdMissingError(this.cwd);
       }
 
@@ -1513,6 +1515,12 @@ export class AgentSessionWrapper {
       // releases what the command holds (its arrival, the session-command count),
       // and a returned promise would run it before the command ends.
       switch (type) {
+      case "resume_turn":
+        return await this.runPrompt({
+          type, entryId: command.entryId,
+          message: "Continue the interrupted task from the last confirmed step in the user's language. Check the outcome of any unfinished operation before repeating it.",
+        }, promptCounted);
+
       case "prompt":
         return await this.runPrompt(command, promptCounted);
 
@@ -1798,12 +1806,42 @@ export class AgentSessionWrapper {
   }
 
   /** `prompt`: admits the submission, expands its session references, parks it behind a manual compaction, and either starts a run or joins the one streaming. */
+  private async resumeTurn(entryId: unknown, content: string, accept: () => void): Promise<void> {
+    // Recheck after MCP preparation. A streaming SDK would steer the message
+    // into another run, and an old tab must never continue a newer turn.
+    if (this.inner.isStreaming || this.inner.isCompacting || this.inner.isRetrying
+      || this.inner.pendingMessageCount || this.shellRunning || this.manualCompactionWork.size) {
+      throw refusal("The session is busy", 409);
+    }
+    const tail = this.inner.sessionManager.getBranch().reverse().find((entry) =>
+      entry.type === "message" || entry.type === "custom_message"
+      || entry.type === "compaction" || entry.type === "branch_summary");
+    if (!entryId || tail?.type !== "message" || tail.id !== entryId || !isInterruptedTail(tail.message)) {
+      throw refusal("This turn can no longer be continued. Refresh the session.", 409);
+    }
+    // Custom messages have no prompt preflight callback. Release admission
+    // on agent_start so the user can still steer the resumed run.
+    const unsubscribe = this.inner.subscribe((event) => {
+      if (event.type !== "agent_start") return;
+      unsubscribe();
+      this.recordModelOnBranch();
+      accept();
+    });
+    try {
+      await this.inner.sendCustomMessage({ customType: "pi-web:resume", content, display: false }, { triggerTurn: true });
+    } finally {
+      unsubscribe();
+    }
+  }
+
   private async runPrompt(command: Record<string, unknown>, promptCounted: () => void): Promise<unknown> {
     // Serialize only admission. Once the preceding prompt has either
     // passed or failed preflight, the SDK can atomically decide whether
     // this submission starts a run or joins its streaming queue.
     const releaseAdmission = await this.acquirePromptAdmission();
     try {
+      const resuming = command.type === "resume_turn";
+      if (resuming && this.isRunning()) throw refusal("The session is busy", 409);
       // The composer's # session references (`[title](#session:uuid)`) expand
       // here, once: the model, a parked prompt and the transcript all see the
       // same expanded content (lib/session-reference.ts). Protected tokens
@@ -1936,10 +1974,14 @@ export class AgentSessionWrapper {
       });
       let prompt: Promise<void>;
       try {
-        const command = this.extensionCommandForPrompt(promptMessage);
-        prompt = command
-          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
-          : runPrompt();
+        if (resuming) {
+          prompt = this.resumeTurn(command.entryId, promptMessage, acceptPreflight);
+        } else {
+          const command = this.extensionCommandForPrompt(promptMessage);
+          prompt = command
+            ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
+            : runPrompt();
+        }
       } catch (error) {
         finishPrompt();
         throw error;
@@ -1960,7 +2002,7 @@ export class AgentSessionWrapper {
         // still runs: the SDK executes commands before it refuses. The parked
         // prompt keeps this admission's count outstanding until it settles,
         // so the wrapper cannot idle out from under it.
-        if (!preflightAccepted && isCompactionInProgressError(error)) {
+        if (!resuming && !preflightAccepted && isCompactionInProgressError(error)) {
           this.parkDuringCompaction({
             message: promptMessage,
             images: promptImages,

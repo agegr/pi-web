@@ -1965,6 +1965,30 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent]);
 
+  const handleResumeTurn = useCallback(async (entryId: string) => {
+    if (!session || !entryId || agentRunningRef.current || bashRunningRef.current) return;
+    const sid = session.id;
+    const runId = ++promptRunIdRef.current;
+    cancelEventStreamGrace();
+    agentRunningRef.current = true;
+    rpcPromptPendingRef.current = true;
+    setAgentRunning(true);
+    setAgentPhase({ kind: "waiting_model" });
+    dispatch({ type: "start" });
+    try {
+      await ensureEventsConnected(sid);
+      if (sessionIdRef.current !== sid || promptRunIdRef.current !== runId) return;
+      await sendAgentCommand(sid, { type: "resume_turn", entryId });
+      void waitForPromptSettlement(sid, runId);
+    } catch (e) {
+      if (sessionIdRef.current !== sid || promptRunIdRef.current !== runId) return;
+      rpcPromptPendingRef.current = false;
+      if (e instanceof AgentCommandError && e.missingCwd) setPromptMissingCwd(e.missingCwd);
+      else addNotice({ type: "error", message: e instanceof Error ? e.message : String(e) });
+      void reconcileAgentState(sid);
+    }
+  }, [session, cancelEventStreamGrace, dispatch, ensureEventsConnected, waitForPromptSettlement, addNotice, reconcileAgentState]);
+
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
     const inputText = `${excludeFromContext ? "!!" : "!"}${command}`;
@@ -2687,7 +2711,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // Refs
     sessionIdRef, agentRunningRef,
     // Actions
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
+    handleSend, handleResumeTurn, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,

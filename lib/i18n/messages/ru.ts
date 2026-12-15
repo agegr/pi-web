@@ -843,6 +843,7 @@ export const ruLocale: LocalePlugin = {
     "chat.queued": "В очереди · {count}",
     "chat.recall": "Вернуть в ввод",
     "chat.recallTitle": "Убрать все сообщения из очереди и вернуть их в поле ввода для редактирования",
+    "chat.resumeTurn": "Продолжить задачу",
     "chat.retrying": "Повторная попытка ({attempt}/{max})…",
     "chat.loadingCommands": "Загрузка команд…",
     "chat.slashCommands": "Slash-команды · {label}",
