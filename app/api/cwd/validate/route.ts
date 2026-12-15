@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { statSync, type Stats } from "fs";
-import { homedir } from "os";
 import { isAbsolute, resolve } from "path";
+import { runtimeHome } from "@/lib/runtime-home";
 import { isHomeRelative } from "@/lib/directory-browser";
 import { allowFileRoot } from "@/lib/file-access";
 import { errorMessage } from "@/lib/errors";
@@ -10,8 +10,8 @@ import { projectIdentityKey } from "@/lib/project-identity";
 import { resolveProject } from "@/lib/worktree";
 
 function normalizeCwd(cwd: string): string {
-  if (cwd === "~") return homedir();
-  if (isHomeRelative(cwd)) return resolve(homedir(), cwd.slice(2));
+  if (cwd === "~") return runtimeHome();
+  if (isHomeRelative(cwd)) return resolve(runtimeHome(), cwd.slice(2));
   return isAbsolute(cwd) ? cwd : resolve(cwd);
 }
 
