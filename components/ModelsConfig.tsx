@@ -1791,7 +1791,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
 // ── API Key detail ────────────────────────────────────────────────────────────
 
 // pi's default router address (`/login llama.cpp`, docs/llama-cpp.md).
-const DEFAULT_LLAMA_ROUTER_URL = "http://127.0.0.1:8080";
+const DEFAULT_LLAMA_ROUTER_URL = "http://127.0.0.1:9931";
 
 function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   provider: ApiKeyProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
