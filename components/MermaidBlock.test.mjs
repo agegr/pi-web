@@ -8,7 +8,16 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { MermaidBlock, CodeBlock, downloadMermaidSvg } = await jiti.import("./MermaidBlock.tsx");
+const {
+  MermaidBlock,
+  CodeBlock,
+  downloadMermaidSvg,
+  mermaidSvgCacheKey,
+  getCachedMermaidSvg,
+  cacheMermaidSvg,
+  clearMermaidSvgCache,
+  renderMermaidSvg,
+} = await jiti.import("./MermaidBlock.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 
@@ -156,6 +165,159 @@ test("CodeBlock renders plain text without tokenization while streaming", () => 
   assert.match(pre, /white-space:pre-wrap/);
   assert.match(pre, /overflow-wrap:anywhere/);
   assert.doesNotMatch(pre, /overflow-x/);
+});
+
+test("MermaidBlock renders a cached SVG immediately without flashing the loading box", () => {
+  clearMermaidSvgCache();
+  try {
+    const svg = '<svg data-cached="yes"><text>Alice</text></svg>';
+    cacheMermaidSvg(mermaidSvgCacheKey(false, mermaidSrc), svg);
+
+    const html = renderMermaid({ code: mermaidSrc, defaultPreview: true });
+    assert.match(html, /data-cached="yes"/);
+    assert.match(html, />SVG</);
+    assert.doesNotMatch(html, /mermaid-block-loading/);
+
+    // A different theme or source misses the cache and stays on the loading box.
+    const other = renderMermaid({ code: "graph TD\nA-->B", defaultPreview: true });
+    assert.match(other, /mermaid-block-loading/);
+    assert.doesNotMatch(other, /data-cached="yes"/);
+  } finally {
+    clearMermaidSvgCache();
+  }
+});
+
+test("Mermaid SVG cache is keyed by theme + source and evicts the oldest entry past its bound", () => {
+  clearMermaidSvgCache();
+  try {
+    const lightKey = mermaidSvgCacheKey(false, "graph TD\nA-->B");
+    const darkKey = mermaidSvgCacheKey(true, "graph TD\nA-->B");
+    assert.notEqual(lightKey, darkKey);
+
+    cacheMermaidSvg(lightKey, "<svg>light</svg>");
+    cacheMermaidSvg(darkKey, "<svg>dark</svg>");
+    assert.equal(getCachedMermaidSvg(lightKey), "<svg>light</svg>");
+    assert.equal(getCachedMermaidSvg(darkKey), "<svg>dark</svg>");
+
+    // Refresh lightKey so darkKey becomes the oldest entry before filling past the 64-entry bound.
+    cacheMermaidSvg(lightKey, "<svg>light</svg>");
+    for (let i = 0; i < 63; i += 1) {
+      cacheMermaidSvg(mermaidSvgCacheKey(false, `graph TD\nN${i}-->M${i}`), `<svg>${i}</svg>`);
+    }
+    assert.equal(getCachedMermaidSvg(darkKey), undefined);
+    assert.equal(getCachedMermaidSvg(lightKey), "<svg>light</svg>");
+  } finally {
+    clearMermaidSvgCache();
+  }
+});
+
+test("renderMermaidSvg deduplicates in-flight renders for the same theme + source", async () => {
+  clearMermaidSvgCache();
+  try {
+    let releaseRender;
+    const renderGate = new Promise((resolve) => {
+      releaseRender = resolve;
+    });
+    let renderCalls = 0;
+    const stub = async () => ({
+      initialize() {},
+      async parse() {
+        return true;
+      },
+      async render() {
+        renderCalls += 1;
+        await renderGate;
+        return { svg: "<svg>once</svg>" };
+      },
+    });
+
+    // A remount arriving before the first render resolves joins the existing promise.
+    const first = renderMermaidSvg(mermaidSrc, false, stub);
+    const second = renderMermaidSvg(mermaidSrc, false, stub);
+    assert.equal(first, second);
+
+    releaseRender();
+    const [svg1, svg2] = await Promise.all([first, second]);
+    assert.equal(svg1, "<svg>once</svg>");
+    assert.equal(svg2, "<svg>once</svg>");
+    assert.equal(renderCalls, 1);
+    assert.equal(getCachedMermaidSvg(mermaidSvgCacheKey(false, mermaidSrc)), "<svg>once</svg>");
+  } finally {
+    clearMermaidSvgCache();
+  }
+});
+
+test("renderMermaidSvg serializes theme initialization so concurrent theme switches cannot poison the cache", async () => {
+  clearMermaidSvgCache();
+  try {
+    let releaseLightParse;
+    const lightParseGate = new Promise((resolve) => {
+      releaseLightParse = resolve;
+    });
+    let activeTheme = "unset";
+    let parseCount = 0;
+
+    const stub = async () => ({
+      initialize(config) {
+        activeTheme = config.theme;
+      },
+      async parse() {
+        parseCount += 1;
+        if (parseCount === 1) await lightParseGate;
+        return true;
+      },
+      async render() {
+        return { svg: `<svg data-theme="${activeTheme}"></svg>` };
+      },
+    });
+
+    const lightPromise = renderMermaidSvg(mermaidSrc, false, stub);
+    const darkPromise = renderMermaidSvg(mermaidSrc, true, stub);
+
+    // Give the event loop a turn so both calls have entered the queue before releasing light's parse.
+    await Promise.resolve();
+    releaseLightParse();
+
+    const [lightSvg, darkSvg] = await Promise.all([lightPromise, darkPromise]);
+    assert.equal(lightSvg, '<svg data-theme="default"></svg>');
+    assert.equal(darkSvg, '<svg data-theme="dark"></svg>');
+    assert.equal(getCachedMermaidSvg(mermaidSvgCacheKey(false, mermaidSrc)), '<svg data-theme="default"></svg>');
+    assert.equal(getCachedMermaidSvg(mermaidSvgCacheKey(true, mermaidSrc)), '<svg data-theme="dark"></svg>');
+  } finally {
+    clearMermaidSvgCache();
+  }
+});
+
+test("renderMermaidSvg does not cache failures and keeps the queue usable afterwards", async () => {
+  clearMermaidSvgCache();
+  try {
+    const failing = async () => ({
+      initialize() {},
+      async parse() {
+        return false;
+      },
+      async render() {
+        return { svg: "<svg/>" };
+      },
+    });
+    const succeeding = async () => ({
+      initialize() {},
+      async parse() {
+        return true;
+      },
+      async render() {
+        return { svg: "<svg>recovered</svg>" };
+      },
+    });
+
+    await assert.rejects(() => renderMermaidSvg("bad", false, failing), /Invalid Mermaid diagram/);
+    assert.equal(getCachedMermaidSvg(mermaidSvgCacheKey(false, "bad")), undefined);
+
+    const svg = await renderMermaidSvg(mermaidSrc, false, succeeding);
+    assert.equal(svg, "<svg>recovered</svg>");
+  } finally {
+    clearMermaidSvgCache();
+  }
 });
 
 test("MermaidBlock handles Chinese characters in diagram", () => {

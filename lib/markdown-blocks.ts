@@ -62,15 +62,16 @@ const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$/;
 
 /**
  * A streaming block that is one fenced code block and nothing else: its
- * language and code, as react-markdown would hand them to the `code`
- * renderer (no trailing newline). A fence still being written has no closing
- * line yet. MarkdownBody renders such a block straight, so a long fence is
- * not run through the markdown parser again on every chunk. Anything else
- * (an indented fence, text after the closing line, a ```math fence, CR line
+ * language, code (as react-markdown would hand them to the `code` renderer,
+ * with no trailing newline), and whether its closing fence line has arrived.
+ * A fence still being written has no closing line yet (`closed: false`).
+ * MarkdownBody renders such a block straight, so a long fence is not run
+ * through the markdown parser again on every chunk. Anything else (an
+ * indented fence, text after the closing line, a ```math fence, CR line
  * endings, an info string with escapes or entities the parser decodes) is
  * null and parsed as usual.
  */
-export function parseFenceBlock(block: string): { lang: string; code: string } | null {
+export function parseFenceBlock(block: string): { lang: string; code: string; closed: boolean } | null {
   // The parser takes \r\n and \r as line endings, and decodes `\+` and
   // `&amp;` in the info string.
   if (block.includes("\r")) return null;
@@ -90,6 +91,7 @@ export function parseFenceBlock(block: string): { lang: string; code: string } |
   if (lang === "math") return null;
   // A closed fence's code is every line up to the closing one, a blank last
   // line included; an open fence's ends before the block's final line break.
-  const end = close !== -1 ? close : lines.length > 1 && lines[lines.length - 1] === "" ? lines.length - 1 : lines.length;
-  return { lang, code: lines.slice(1, end).join("\n") };
+  const closed = close !== -1;
+  const end = closed ? close : lines.length > 1 && lines[lines.length - 1] === "" ? lines.length - 1 : lines.length;
+  return { lang, code: lines.slice(1, end).join("\n"), closed };
 }
