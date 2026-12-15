@@ -1,0 +1,203 @@
+/* The phone's turn navigator: a full-screen panel like the file panel at the
+   same 640px breakpoint, rather than a hover rail squeezed beside the chat. */
+.panel {
+  position: fixed;
+  top: 0;
+  right: env(safe-area-inset-right);
+  bottom: 0;
+  left: env(safe-area-inset-left);
+  z-index: 250;
+  display: flex;
+  flex-direction: column;
+  height: var(--app-viewport-height, 100dvh);
+  background: var(--bg);
+  color: var(--text);
+  animation: chat-turns-in 0.2s var(--motion-ease);
+}
+
+.panel:focus {
+  outline: none;
+}
+
+@keyframes chat-turns-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: calc(var(--top-bar-height) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: 16px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--top-bar-height);
+  height: var(--top-bar-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.earlier {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border) 82%, transparent);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.earlier:hover {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.earlier:focus-visible {
+  outline: 0;
+  box-shadow: inset 2px 0 0 var(--text-muted);
+}
+
+.empty {
+  padding: 24px 16px;
+  color: var(--text-dim);
+  font-size: 14px;
+  text-align: center;
+}
+
+.turn {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.turn[data-turn-active] {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.turnButton {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px 10px 12px;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.turnButton:hover {
+  background: var(--bg-hover);
+}
+
+.turnButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.number {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  flex-shrink: 0;
+  width: 34px;
+  padding-top: 1px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn[data-turn-active] .number {
+  color: var(--accent);
+}
+
+.toolBadge {
+  display: block;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--tool-bg);
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.turn[data-turn-active] .toolBadge {
+  color: var(--text);
+}
+
+.userText {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}

@@ -282,3 +282,75 @@
   height: 30px;
   transform: translateX(-50%);
 }
+
+/* The phone turn sheet reuses AssistantOutline's headings and paragraphs at
+   finger size; the compact preview above stays as it is. */
+.sheetHeading,
+.sheetParagraph {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 11px 16px 11px 56px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.sheetHeading {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetHeading[data-level="1"] {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sheetHeading[data-level="2"] {
+  padding-left: 64px;
+  color: color-mix(in srgb, var(--text) 88%, var(--text-muted));
+  font-weight: 500;
+}
+
+.sheetHeading[data-level="3"] {
+  padding-left: 72px;
+}
+
+.sheetParagraph {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.sheetHeading:hover,
+.sheetParagraph:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sheetHeading:focus-visible,
+.sheetParagraph:focus-visible {
+  outline: 0;
+  background: var(--bg-hover);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--text-muted);
+}
