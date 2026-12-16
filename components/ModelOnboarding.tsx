@@ -38,36 +38,43 @@ export function ModelOnboarding({ onOpenModelsSettings }: Props) {
       <ul className="model-onboarding-grid">
         {providers.map((provider) => (
           <li key={provider.id} className="model-onboarding-provider">
-            <ProviderIcon id={provider.id} size={18} />
-            <span className="model-onboarding-name">{provider.name}</span>
-            {provider.oauth && (
-              <button
-                type="button"
-                className="model-onboarding-action"
-                aria-label={`${provider.name}: ${t("i18n.login")}`}
-                onClick={() => onOpenModelsSettings({ type: "oauth", providerId: provider.id })}
-              >
-                {t("i18n.login")}
-              </button>
-            )}
-            {provider.apiKey && (
-              <button
-                type="button"
-                className="model-onboarding-action"
-                aria-label={`${provider.name}: API key`}
-                onClick={() => onOpenModelsSettings({ type: "apikey", providerId: provider.id })}
-              >
-                API key
-              </button>
-            )}
+            <span className="model-onboarding-head">
+              <span className="model-onboarding-icon"><ProviderIcon id={provider.id} size={22} /></span>
+              <span className="model-onboarding-name">{provider.name}</span>
+            </span>
+            <span className="model-onboarding-actions">
+              {provider.oauth && (
+                <button
+                  type="button"
+                  className="model-onboarding-action"
+                  aria-label={`${provider.name}: ${t("i18n.login")}`}
+                  onClick={() => onOpenModelsSettings({ type: "oauth", providerId: provider.id })}
+                >
+                  {t("i18n.login")}
+                </button>
+              )}
+              {provider.apiKey && (
+                <button
+                  type="button"
+                  className="model-onboarding-action"
+                  aria-label={`${provider.name}: API key`}
+                  onClick={() => onOpenModelsSettings({ type: "apikey", providerId: provider.id })}
+                >
+                  API key
+                </button>
+              )}
+            </span>
           </li>
         ))}
-        <li className="model-onboarding-provider">
+        <li className="model-onboarding-more-cell">
           <button
             type="button"
             className="model-onboarding-more"
             onClick={() => onOpenModelsSettings({ type: "add-provider" })}
           >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
             {t("chat.modelOnboardingAll")}
           </button>
         </li>

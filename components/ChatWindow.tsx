@@ -853,6 +853,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [messages.length]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
+  // While no model is available the fresh page offers providers in place of the project bar and composer.
+  const offerProviders = isEmptyNew && Boolean(onOpenSettings)
+    && showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -1002,7 +1005,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  const chatInputElement = (
+  // Nothing can be sent without a model: while the providers show, they are the page's one step.
+  const chatInputElement = offerProviders ? null : (
     <ChatInput
       ref={chatInputRef}
       onSend={handleSend}
@@ -1526,10 +1530,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   </span>
                 </div>
               </div>
-              {onOpenSettings && showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd }) && (
-                <ModelOnboarding onOpenModelsSettings={(target) => onOpenSettings("models", target)} />
-              )}
-              {newSessionContextBar}
+              {offerProviders ? (
+                <ModelOnboarding onOpenModelsSettings={(target) => onOpenSettings?.("models", target)} />
+              ) : newSessionContextBar}
             </div>
           </div>
         )}
