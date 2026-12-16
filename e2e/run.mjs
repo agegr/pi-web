@@ -163,6 +163,15 @@ try {
     + "## E2E compacted heading\n\n"
     + "E2E compacted answer paragraph.\n\n".repeat(20),
   }]));
+  // pi writes usage on every assistant message, and reads it for the context use
+  // after a compaction once the session has a model.
+  for (const entry of compactedEntries) {
+    if (entry.message?.role !== "assistant") continue;
+    entry.message.usage = {
+      input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+  }
   writeSession(COMPACTED, compactedEntries);
   writeSession(APPEND, [
     message("root", null, "user", "E2E wrapper root"),
