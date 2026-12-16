@@ -123,11 +123,10 @@ What `ctx.ui` does in Pi Web:
 | `setWidget` | An entry in the status bar; click to open |
 | `setFooter` | Under the input box, in place of the status bar. The footer reads the statuses from `footerData` and draws them |
 | `setHeader` | Above the first message |
-| `setTitle` | The browser tab's title |
 | `custom` | A panel above the input box; keys go to the component |
 | `setEditorText` | Replaces the draft |
 | `pasteToEditor` | Inserts at the caret |
-| `setWorkingMessage`, `setWorkingIndicator`, `setEditorComponent`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
+| `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `setEditorComponent`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
 
 Other limits:
 
