@@ -422,6 +422,19 @@ test("the draft takes its text's direction", () => {
   assert.match(html, /<textarea[^>]*\bdir="auto"/);
 });
 
+test("the composer textarea hides horizontal overflow so Safari does not draw a horizontal scrollbar over the placeholder", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {},
+    })),
+  );
+
+  const textareaTag = html.match(/<textarea\b[^>]*>/)?.[0] ?? "";
+  assert.match(textareaTag, /overflow-x:hidden/);
+  assert.match(textareaTag, /overflow-y:hidden/);
+  assert.doesNotMatch(textareaTag, /overflow:auto/);
+});
+
 test("ignores a pointer click that reaches Stop's slot just as the run ends", () => {
   assert.equal(isRunEndStrayClick(1, 0), true);
   assert.equal(isRunEndStrayClick(2, RUN_END_CLICK_GUARD_MS - 1), true);
