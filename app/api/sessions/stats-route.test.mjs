@@ -11,6 +11,7 @@ const jiti = createJiti(import.meta.url, {
   moduleCache: false,
 });
 const { POST: sessionStatsRoute } = await jiti.import("./stats/route.ts");
+const { MAX_SESSION_STATS_IDS, SESSION_STATS_BATCH_SIZE } = await jiti.import("../../../lib/session-stats.ts");
 const { invalidateSessionListCache, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
 const { SessionManager } = await jiti.import("@earendil-works/pi-coding-agent");
 
@@ -148,10 +149,28 @@ test("reads a live manager's selected branch and refreshes settings when only it
   assert.equal(manager.getEntries().length, count, "stats reads never write or start an agent");
 });
 
+test("yields between every fixed-size group in longer stats requests", async () => {
+  const originalSetImmediate = globalThis.setImmediate;
+  for (const count of [1, SESSION_STATS_BATCH_SIZE - 1, SESSION_STATS_BATCH_SIZE, SESSION_STATS_BATCH_SIZE + 1, SESSION_STATS_BATCH_SIZE * 2, SESSION_STATS_BATCH_SIZE * 2 + 1, SESSION_STATS_BATCH_SIZE * 3 + 7]) {
+    const ids = Array.from({ length: count }, (_, i) => `missing-${i}`);
+    let yields = 0;
+    globalThis.setImmediate = (callback, ...args) => {
+      yields++;
+      return originalSetImmediate(callback, ...args);
+    };
+    try {
+      assert.equal((await post({ ids })).status, 200);
+    } finally {
+      globalThis.setImmediate = originalSetImmediate;
+    }
+    assert.equal(yields, Math.floor((count - 1) / SESSION_STATS_BATCH_SIZE), `count=${count}`);
+  }
+});
+
 test("refuses malformed requests", async () => {
   assert.equal((await post({ ids: [] })).status, 400);
   assert.equal((await post({ ids: ["../etc"] })).status, 400);
-  assert.equal((await post({ ids: Array.from({ length: 201 }, (_, i) => `s${i}`) })).status, 400);
+  assert.equal((await post({ ids: Array.from({ length: MAX_SESSION_STATS_IDS + 1 }, (_, i) => `s${i}`) })).status, 400);
   assert.equal((await post("{")).status, 400);
   assert.equal((await post({ ids: ["a"] }, { host: "localhost", "Content-Type": "text/plain" })).status, 415);
 });
