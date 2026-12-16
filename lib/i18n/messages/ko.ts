@@ -98,6 +98,7 @@ export const koLocale: LocalePlugin = {
     "skills.groupSwitchOn": "모델 프롬프트에서 {group}의 모든 스킬을 숨깁니다. / 명령으로 직접 호출은 계속 가능합니다.",
     "skills.bulkFailed": "{total}개 스킬 중 {count}개를 변경하지 못했습니다:",
     "skills.readOnly": "스킬 파일이 읽기 전용입니다",
+    "skills.nameCollision": "이름이 \"{name}\"인 스킬이 여러 개입니다. 사용: {kept}, 건너뜀: {skipped}",
     "skills.instructions": "지침",
     "skills.noInstructions": "이 스킬에는 작성된 지침이 없습니다.",
     "skills.documentBack": "뒤로",
