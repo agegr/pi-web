@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { showSidebarFiles } from "./sidebar.mjs";
 
-export const filePanelFixture = `<!doctype html><html><head><script>
+// Loaded by the page by a relative URL, as a page opened from disk loads it.
+export const filePanelStylesheet = "body { background-color: rgb(1, 2, 3); }";
+
+export const filePanelFixture = `<!doctype html><html><head><link rel="stylesheet" href="preview.css"><script>
 localStorage.setItem("number", 42);
 sessionStorage.setItem("flag", true);
 localStorage.setItem("remove", "gone");
@@ -28,8 +31,8 @@ document.documentElement.setAttribute("data-storage-result", JSON.stringify({
 <p>HTML preview state must survive layout changes.</p>
 <script>window.previewInstance = Math.random();</script></body></html>`;
 
-// Over 256 KB so the preview must use the full-file download rather than the
-// source view's first chunk. The first script precedes any explicit head.
+// Over 256 KB: the source view loads its first chunk, while the preview loads
+// the whole page from the preview route. The first script precedes any explicit head.
 export const largeStorageFixture = `<!doctype html><!-- <head> in a comment --><html lang="en">
 <script>
 localStorage.setItem("large", "ready");
@@ -54,7 +57,14 @@ export async function checkFilePanel(page, filePath) {
   await iframe.waitFor();
   let frame = await (await iframe.elementHandle()).contentFrame();
   await frame.locator("#notes").waitFor();
-  assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
+  const sandbox = (await iframe.getAttribute("sandbox")).split(" ");
+  assert.ok(sandbox.includes("allow-scripts") && !sandbox.includes("allow-same-origin"), "the preview runs scripts in an opaque origin");
+  assert.match(await iframe.getAttribute("src"), /^\/api\/html-preview\/[^/]+\/preview\.html$/, "the page loads from the preview route");
+  assert.equal(
+    await frame.evaluate(() => getComputedStyle(document.body).backgroundColor),
+    "rgb(1, 2, 3)",
+    "the page's relative stylesheet loads",
+  );
   assert.deepEqual(JSON.parse(await frame.locator("html").getAttribute("data-storage-result")), {
     local: "42", session: "true", separate: null, removed: null, length: 1, key: "number",
     named: "property value", parentDenied: true, origin: "null",
@@ -124,14 +134,14 @@ export async function checkLargeHtmlStorage(page, filePath) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   if (await showSidebar.isVisible()) await showSidebar.click();
   await showSidebarFiles(page);
-  const download = page.waitForResponse((response) => {
+  const served = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.pathname.endsWith("/large-storage.html") && url.searchParams.get("type") === "download";
+    return url.pathname.startsWith("/api/html-preview/") && url.pathname.endsWith("/large-storage.html");
   });
   await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
-  assert.equal((await download).status(), 200);
+  assert.equal((await served).status(), 200);
   const panel = page.locator("#file-panel");
-  const iframe = panel.locator('iframe[sandbox="allow-scripts"]:visible');
+  const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
   await iframe.waitFor();
   const frame = await (await iframe.elementHandle()).contentFrame();
   await frame.getByText("Large HTML preview ready", { exact: true }).waitFor();
