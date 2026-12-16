@@ -900,6 +900,8 @@ export const enMessages = {
   "chat.changeModel": "Change model",
   "chat.noAvailableModels": "No available models",
   "chat.noMatchingModels": "No matching models",
+  "chat.modelOnboardingTitle": "Connect a model provider",
+  "chat.modelOnboardingAll": "All providers…",
   "chat.saveDefaultModel": "Use and save as default for new chats",
   "chat.defaultModel": "Default model for new chats",
   "chat.saveDefaultThinking": "Use and save as default reasoning level",

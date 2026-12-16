@@ -2592,6 +2592,111 @@ pre, code {
   margin: 0 0 6px -6px;
 }
 
+/* The providers offered while no model is available (ModelOnboarding), between the brand and
+   the bar. Each row is the provider and the ways it signs in; the last opens Add provider. */
+.model-onboarding {
+  margin-bottom: 20px;
+}
+
+/* The same providers under "Get started", before a project is picked; that hint ignores the
+   pointer, the providers take it. */
+.model-onboarding-start {
+  width: min(560px, calc(100vw - 88px));
+  margin-top: 16px;
+  pointer-events: auto;
+  user-select: text;
+}
+
+.model-onboarding-start .model-onboarding {
+  margin-bottom: 0;
+}
+
+.model-onboarding-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.model-onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-onboarding-provider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+}
+
+.model-onboarding-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-onboarding-action,
+.model-onboarding-more {
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.model-onboarding-action {
+  padding: 3px 8px;
+  border-color: var(--border);
+}
+
+/* Fills its row, so the whole cell is the button. */
+.model-onboarding-more {
+  flex: 1;
+  align-self: stretch;
+  margin: 0 -6px 0 -10px;
+  padding: 0 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.model-onboarding-action:hover,
+.model-onboarding-more:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.model-onboarding-action:focus-visible,
+.model-onboarding-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .model-onboarding-provider {
+    min-height: 44px;
+  }
+
+  .model-onboarding-action {
+    padding: 7px 10px;
+  }
+}
+
 @media (max-width: 640px) {
   .new-session-brand {
     margin-bottom: 16px;
@@ -3411,7 +3516,8 @@ span.token.table {
     padding-bottom: 6px !important;
   }
   /* Tapping it would close the keyboard anyway. */
-  html[data-keyboard-open] .new-session-context {
+  html[data-keyboard-open] .new-session-context,
+  html[data-keyboard-open] .model-onboarding {
     display: none !important;
   }
 }
