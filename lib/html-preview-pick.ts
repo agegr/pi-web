@@ -26,7 +26,7 @@ interface Located {
     startLine: number;
     endLine: number;
     endOffset: number;
-    startTag?: { startOffset: number; endLine: number };
+    startTag?: { startOffset: number; endOffset: number; endLine: number };
     endTag?: { endLine: number };
   } | null;
 }
@@ -49,17 +49,22 @@ export function tagHtmlSourceLines(html: string): string {
       const location = child.sourceCodeLocation;
       if (child.tagName && location?.startTag) {
         // An element closed by an implied end tag ends where the next token
-        // starts, often at the start of a later line.
+        // starts, often at the start of a later line, or past the `</body>`
+        // that closed it.
         const endLine = location.endTag
           ? location.endTag.endLine
           : Math.max(
             location.startTag.endLine,
-            location.endLine - lineBreaks(/\s*$/.exec(html.slice(location.startTag.startOffset, location.endOffset))?.[0] ?? ""),
+            location.endLine - lineBreaks(
+              /(?:\s|<\/(?:body|html)\s*>)*$/i.exec(html.slice(location.startTag.startOffset, location.endOffset))?.[0] ?? "",
+            ),
           );
         const lines = endLine > location.startLine ? `${location.startLine}-${endLine}` : String(location.startLine);
-        const at = location.startTag.startOffset + 1 + child.tagName.length;
+        // The name as written: parse5 renames some (`<image>` becomes `img`).
+        const written = /^<[^\s/>]+/.exec(html.slice(location.startTag.startOffset, location.startTag.endOffset));
+        const at = written ? location.startTag.startOffset + written[0].length : -1;
         // A reopened formatting element shares its tag with the first one.
-        if (!inserts.has(at)) inserts.set(at, ` ${HTML_PICK_ATTRIBUTE}="${lines}"`);
+        if (at > 0 && !inserts.has(at)) inserts.set(at, ` ${HTML_PICK_ATTRIBUTE}="${lines}"`);
       }
       visit(child);
       if (child.content) visit(child.content);

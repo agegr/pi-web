@@ -41,7 +41,10 @@ function urlSegments(pathname: string): string[] | null {
  * which a link inside the preview may have changed from the file the viewer
  * opened. Both URLs live under one token, so the page sits at the same
  * relative place from the opened file's folder as from its URL's folder.
- * Null when the page is not under the opened file's token.
+ * Null when the page is not under the opened file's token, or is not a name
+ * the frame could show a page from: the frame says which page it is, so a
+ * hostile page could otherwise name `.env`, or break out of the mention with
+ * a quote or a line break and put its own words in the composer.
  */
 export function pickedPagePath(entryFile: string, entryUrl: string, pagePathname: unknown): string | null {
   if (typeof pagePathname !== "string") return null;
@@ -51,7 +54,8 @@ export function pickedPagePath(entryFile: string, entryUrl: string, pagePathname
   if (!pagePathname.startsWith(prefix)) return null;
   const entry = urlSegments(entryUrl.slice(prefix.length));
   const page = urlSegments(pagePathname.slice(prefix.length));
-  if (!entry || !page || page.some((segment) => !segment || segment === "." || segment === "..")) return null;
+  if (!entry || !page || page.some((segment) => !segment || segment === "." || segment === ".." || /[\0-\x1f\x7f"]/.test(segment))) return null;
+  if (!/\.html?$/i.test(page[page.length - 1])) return null;
   const entryDir = entry.slice(0, -1);
   let shared = 0;
   while (shared < entryDir.length && shared < page.length - 1 && entryDir[shared] === page[shared]) shared++;
