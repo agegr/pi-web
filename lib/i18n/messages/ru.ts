@@ -98,6 +98,7 @@ export const ruLocale: LocalePlugin = {
     "skills.groupSwitchOn": "Скрывать все навыки {group} из промпта модели. Они остаются доступны для ручного вызова.",
     "skills.bulkFailed": "Не удалось изменить {count} из {total} навыков:",
     "skills.readOnly": "Файл навыка доступен только для чтения",
+    "skills.nameCollision": "Несколько навыков с именем «{name}»: оставлен {kept}, пропущен {skipped}",
     "skills.instructions": "Инструкции",
     "skills.noInstructions": "У этого навыка нет инструкций.",
     "skills.documentBack": "Назад",
