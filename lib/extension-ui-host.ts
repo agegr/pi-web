@@ -940,14 +940,9 @@ export class ExtensionUiHost {
         factory,
         (header) => (tui, theme) => header(tui, theme),
       ),
-      setTitle: (title) => {
-        this.options.emit({
-          type: "extension_ui_request",
-          id: randomUUID(),
-          method: "setTitle",
-          title,
-        });
-      },
+      // The tab shows the project, which AppShell keeps in place; a title per session
+      // would be state of its own (#1534, not merged), so this does nothing, as documented.
+      setTitle: () => {},
       custom: <T = unknown>(factory: unknown, options?: unknown) => this.requestExtensionCustomUi<T>(factory, options),
       // pi's RPC mode has no paste and sends set_editor_text; its TUI inserts at the
       // caret. The page is the TUI's editor here, so it gets an event of its own.
