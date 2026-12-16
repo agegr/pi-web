@@ -102,7 +102,13 @@ const AWAITING_INPUT_PUSH_DELAY_MS = 20_000;
  * in the panel calls `release`: the prompt is handed back, so the session is idle beside the
  * card, as pi's TUI reports it, instead of running until the UI closes.
  */
-type CommandPromptScope = { wrapper: AgentSessionWrapper; command: McpCommandCandidate; release: () => void };
+type CommandPromptScope = {
+  wrapper: AgentSessionWrapper;
+  command: McpCommandCandidate;
+  release: () => void;
+  /** The command was typed while an agent run was going: its own dialogs are not that run's. */
+  duringRun: boolean;
+};
 const commandPromptScope = new AsyncLocalStorage<CommandPromptScope>();
 
 type ExtensionCommandContextActionsLike = {
@@ -1283,6 +1289,10 @@ export class AgentSessionWrapper {
    */
   private scheduleAwaitingInputPush(request: BlockingExtensionUiRequest): void {
     if (!this.onAwaitingInput || this.suppressCompletionNotifications || !this.inner.isStreaming) return;
+    // pi runs a command typed mid-run at once, so `isStreaming` alone would count its dialog as the
+    // run's. A run the command starts itself (sendUserMessage while idle) still counts.
+    const command = commandPromptScope.getStore();
+    if (command?.wrapper === this && command.duringRun) return;
     if (this.awaitingInputPushes.has(request.id)) return;
     if ("expiresAt" in request && request.expiresAt !== undefined) return;
     if (this.ui.blockedMessage(request) === undefined) return;
@@ -1985,7 +1995,7 @@ export class AgentSessionWrapper {
       try {
         const command = this.extensionCommandForPrompt(promptMessage);
         prompt = command
-          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt }, runPrompt)
+          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt, duringRun: this.inner.isStreaming }, runPrompt)
           : runPrompt();
       } catch (error) {
         finishPrompt();
