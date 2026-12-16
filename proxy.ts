@@ -7,6 +7,7 @@ import {
 import {
   isApiRequestAllowed,
   isApiRequestHostAllowed,
+  isHtmlPreviewRequest,
 } from "@/lib/request-security";
 import { pageFramingHeaders } from "@/lib/frame-ancestors";
 import {
@@ -41,6 +42,14 @@ export function proxy(request: NextRequest) {
 }
 
 function routeRequest(request: NextRequest): NextResponse {
+  // The HTML preview's page and files: its token, not the origin or the
+  // cookie, authorizes them. The Host check still guards against rebinding.
+  if (isHtmlPreviewRequest(request)) {
+    return isApiRequestHostAllowed(request)
+      ? NextResponse.next()
+      : NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
+  }
+
   const isApiRequest = isApiPath(request.nextUrl.pathname);
   const isTrustedRequest = isApiRequest
     ? isApiRequestAllowed(request)

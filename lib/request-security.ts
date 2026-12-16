@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { HTML_PREVIEW_PATH_PREFIX } from "./html-preview-sandbox";
 
 function normalizeHostname(value: string): string {
   const unbracketed = value.startsWith("[") && value.endsWith("]")
@@ -164,6 +165,22 @@ export function isApiRequestOriginAllowed(request: Request): boolean {
 
 export function shouldCheckApiRequestOrigin(request: Request): boolean {
   return request.headers.has("origin") || request.headers.has("sec-fetch-site");
+}
+
+/**
+ * A read of the HTML preview route (`lib/html-preview.ts`). The previewed page
+ * runs in an opaque origin, so its own CSS, scripts and fetches arrive
+ * cross-site, with `Origin: null` and without Pi Web's cookie: the route's
+ * token authorizes them instead, and every answer carries its own sandbox
+ * policy, so nothing it serves runs in the Pi Web origin.
+ */
+export function isHtmlPreviewRequest(request: Request): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  try {
+    return new URL(request.url).pathname.startsWith(HTML_PREVIEW_PATH_PREFIX);
+  } catch {
+    return false;
+  }
 }
 
 export function isApiRequestAllowed(

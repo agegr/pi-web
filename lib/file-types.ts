@@ -93,3 +93,42 @@ export function isVideoPath(filePath: string): boolean {
 export function isDocumentPreviewPath(filePath: string): boolean {
   return documentPreviewKind(filePath) !== null;
 }
+
+// What a page's own files are served as in the HTML preview, by extension as
+// a browser opening them from disk decides. No charset: like a file opened
+// from disk, a page names its own (`<meta charset>`) and its scripts and
+// stylesheets follow it.
+const WEB_ASSET_EXT_TO_MIME: Record<string, string> = {
+  html: "text/html",
+  htm: "text/html",
+  xhtml: "application/xhtml+xml",
+  css: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  cjs: "text/javascript",
+  json: "application/json",
+  map: "application/json",
+  webmanifest: "application/manifest+json",
+  wasm: "application/wasm",
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  xml: "application/xml",
+  vtt: "text/vtt",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  eot: "application/vnd.ms-fontobject",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+};
+
+export function getWebAssetMime(filePath: string): string {
+  const ext = getFileExt(filePath);
+  for (const table of [WEB_ASSET_EXT_TO_MIME, IMAGE_EXT_TO_MIME, AUDIO_EXT_TO_MIME, VIDEO_EXT_TO_MIME, DOCUMENT_EXT_TO_MIME]) {
+    if (Object.hasOwn(table, ext)) return (table as Record<string, string>)[ext];
+  }
+  return "application/octet-stream";
+}

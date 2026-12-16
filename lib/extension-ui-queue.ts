@@ -15,7 +15,7 @@ import type { BlockingExtensionUiRequest, ExtensionUiRequest, WebCardOnRequest }
 /**
  * A request whose answer gates the run: pi's select / confirm / input / editor,
  * or a custom overlay that has not been closed. Everything else (notify,
- * setStatus, setWidget, setTitle, …) only tells the UI something. The TUI blocks
+ * setStatus, setWidget, …) only tells the UI something. The TUI blocks
  * on exactly these methods, so a host can tell a session parked on a person from
  * one that is only working. A command's web card placed in the right panel is
  * not one: it stays open beside the chat (a game the agent plays in turn).
