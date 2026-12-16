@@ -2,12 +2,11 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { AgentMessage, CustomMessage } from "@/lib/types";
-import { isHiddenCustomMessage } from "@/lib/message-display";
+import type { AgentMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
-import { getUserPreview, useTurnNavigation } from "@/hooks/useTurnNavigation";
+import { useTurnNavigation } from "@/hooks/useTurnNavigation";
 import { focusModalPanel, listenForStackedDialogEscape } from "@/lib/stacked-dialog";
-import { AssistantOutline } from "./ChatMinimap";
+import { ChatTurnList } from "./ChatTurnList";
 import styles from "./ChatTurnPanel.module.css";
 
 interface Props {
@@ -26,7 +25,7 @@ interface Props {
 
 /**
  * A phone's full-screen turn navigator. The desktop minimap is a hover/drag rail;
- * a finger gets the same turns and answer outline in a screen-sized list.
+ * a finger gets the same preview list in a screen-sized panel.
  */
 export const ChatTurnPanel = memo(function ChatTurnPanel({
   open,
@@ -43,7 +42,6 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const activeRowRef = useRef<HTMLDivElement | null>(null);
   const {
     allNodes,
     activeIndex,
@@ -77,9 +75,9 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
 
   // Start at the turn the reader is on, like the hover preview's auto-centering.
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || activeIndex === null) return;
     const body = bodyRef.current;
-    const item = activeRowRef.current;
+    const item = body?.querySelector<HTMLElement>(`[data-turn-index="${activeIndex}"]`);
     if (!body || !item) return;
     const targetTop = item.offsetTop - (body.clientHeight - item.offsetHeight) / 2;
     body.scrollTop = Math.max(0, targetTop);
@@ -113,99 +111,29 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
         </button>
       </div>
       <div ref={bodyRef} className={styles.body}>
-        {turnsBefore > 0 && (
-          <button
-            type="button"
-            className={styles.earlier}
-            data-turn-earlier=""
-            onClick={() => {
-              scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
-              onClose();
-            }}
-          >
-            {t("chatMinimap.earlierTurns", { count: turnsBefore })}
-          </button>
-        )}
-        {allNodes.length === 0 ? (
-          <div className={styles.empty}>{t("chatTurns.empty")}</div>
-        ) : allNodes.map((node) => {
-          const isActive = activeIndex === node.index;
-          const hidden = isHiddenCustomMessage(node.targetTurn.userMessage);
-          return (
-            <div
-              key={node.index}
-              ref={isActive ? activeRowRef : undefined}
-              className={styles.turn}
-              data-turn-index={node.index}
-              data-turn-active={isActive ? "" : undefined}
-            >
-              <button
-                type="button"
-                className={styles.turnButton}
-                aria-current={isActive ? "location" : undefined}
-                onClick={() => {
-                  scrollToNode(node, "smooth");
-                  onClose();
-                }}
-              >
-                <span className={styles.number}>
-                  <span aria-hidden="true">
-                    {String(turnsBefore + node.index + 1).padStart(2, "0")}
-                  </span>
-                  {node.targetTurn.toolCount > 0 && (
-                    <span
-                      className={styles.toolBadge}
-                      role="img"
-                      title={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                      aria-label={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
-                    >
-                      {node.targetTurn.toolCount > 99 ? "99+" : node.targetTurn.toolCount}
-                    </span>
-                  )}
-                </span>
-                <span className={styles.userText}>
-                  {hidden
-                    ? t("chatMinimap.extensionTurn", {
-                      type: (node.targetTurn.userMessage as CustomMessage).customType,
-                    })
-                    : getUserPreview(node.targetTurn.userMessage)}
-                </span>
-              </button>
-              {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
-                <div
-                  key={assistantIndex}
-                  className={styles.assistant}
-                  data-turn-assistant={`${node.index}-${assistantIndex}`}
-                >
-                  <button
-                    type="button"
-                    className={styles.assistantJump}
-                    onClick={() => {
-                      scrollToAssistant(node, assistantIndex);
-                      onClose();
-                    }}
-                    aria-label={t("chatMinimap.locateAssistant")}
-                    title={t("chatMinimap.locateAssistant")}
-                  >
-                    A
-                  </button>
-                  <AssistantOutline
-                    touch
-                    markdown={assistant.markdown}
-                    onAnswerClick={() => {
-                      scrollToAssistant(node, assistantIndex);
-                      onClose();
-                    }}
-                    onHeadingClick={(headingIndex) => {
-                      scrollToHeading(node, assistantIndex, headingIndex);
-                      onClose();
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          );
-        })}
+        <ChatTurnList
+          touch
+          nodes={allNodes}
+          turnsBefore={turnsBefore}
+          activeIndex={activeIndex}
+          emptyLabel={t("chatTurns.empty")}
+          onEarlier={() => {
+            scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+            onClose();
+          }}
+          onSelectTurn={(node) => {
+            scrollToNode(node, "smooth");
+            onClose();
+          }}
+          onSelectAssistant={(node, assistantIndex) => {
+            scrollToAssistant(node, assistantIndex);
+            onClose();
+          }}
+          onSelectHeading={(node, assistantIndex, headingIndex) => {
+            scrollToHeading(node, assistantIndex, headingIndex);
+            onClose();
+          }}
+        />
       </div>
     </div>,
     portalTarget,
