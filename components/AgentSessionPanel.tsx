@@ -4,7 +4,7 @@ import type { Translate } from "@/lib/i18n/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { canDeleteFamilyMember, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
-import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
+import { SESSION_STATS_BATCH_SIZE, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { DeleteConfirm } from "./SessionTree";
@@ -30,10 +30,9 @@ interface Props {
 const STATS_POLL_MS = 3000;
 
 /**
- * Every id's usage, read in batches the stats route accepts (#1728): a family
- * past MAX_SESSION_STATS_IDS sent in one request got a 400 and every row lost
- * its numbers. Batches go one after another; null when any of them fails, so
- * rows keep their last numbers rather than half the family dropping out.
+ * Read every id's usage in small sequential batches, letting other requests run
+ * between them. A family past the server cap still gets all its usage (#1728).
+ * Return null if any batch fails so rows keep their last complete numbers.
  */
 export async function fetchAgentUsage(
   ids: readonly string[],
@@ -41,11 +40,11 @@ export async function fetchAgentUsage(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Record<string, SessionUsageSummary> | null> {
   const stats: Record<string, SessionUsageSummary> = {};
-  for (let start = 0; start < ids.length; start += MAX_SESSION_STATS_IDS) {
+  for (let start = 0; start < ids.length; start += SESSION_STATS_BATCH_SIZE) {
     const res = await fetchImpl("/api/sessions/stats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: ids.slice(start, start + MAX_SESSION_STATS_IDS) }),
+      body: JSON.stringify({ ids: ids.slice(start, start + SESSION_STATS_BATCH_SIZE) }),
       signal,
       cache: "no-store",
     });
