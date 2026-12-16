@@ -10,6 +10,8 @@ const jiti = createJiti(import.meta.url, {
   tsconfigPaths: true,
 });
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { cacheMermaidSvg, clearMermaidSvgCache, mermaidSvgCacheKey } = await jiti.import("./MermaidBlock.tsx");
+const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 const { normalizeDisplayMath, markdownPreviewRemarkPlugins, markdownPreviewRehypePlugins, markdownRemarkPlugins, markdownRehypePlugins } = await jiti.import("../lib/markdown.ts");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
@@ -305,12 +307,17 @@ test("previews completed Mermaid diagrams by default", () => {
   assert.doesNotMatch(html, /A --&gt; B/);
 });
 
-test("keeps Mermaid source visible while the response is streaming", () => {
-  const html = renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```", { isStreaming: true });
+test("keeps an open Mermaid fence as source while streaming, and previews it once closed", () => {
+  const open = renderMarkdown("```mermaid\ngraph TD\n  A --> B", { isStreaming: true });
 
-  assert.doesNotMatch(html, /mermaid-block-loading/);
-  assert.match(html, />Preview</);
-  assert.match(html, /A --&gt; B/);
+  assert.doesNotMatch(open, /mermaid-block-loading/);
+  assert.match(open, />Preview</);
+  assert.match(open, /A --&gt; B/);
+
+  const closed = renderMarkdown("```mermaid\ngraph TD\n  A --> B\n```", { isStreaming: true });
+  assert.match(closed, /mermaid-block-loading/);
+  assert.match(closed, />Source</);
+  assert.doesNotMatch(closed, /A --&gt; B/);
 });
 
 test("opens markdown images in the shared image preview", () => {
@@ -540,4 +547,78 @@ test("renders bracket display math inside a blockquote", () => {
   assert.match(html, /<blockquote[ >]/);
   assert.match(html, /class="katex-display"/);
   assert.doesNotMatch(html, /katex-error/);
+});
+
+test("closed diagram fences preview while a reply streams, without turning Prism on for code fences", async () => {
+  await loadPrismLanguage("javascript");
+  clearMermaidSvgCache();
+  const originalDOMParser = globalThis.DOMParser;
+  globalThis.DOMParser = class {
+    parseFromString(source) {
+      const tag = source.match(/<([a-zA-Z][\w:-]*)([^>]*)>/);
+      const xmlns = tag?.[2].match(/\sxmlns="([^"]*)"/)?.[1];
+      return {
+        getElementsByTagName: () => [],
+        documentElement: tag ? {
+          localName: tag[1],
+          namespaceURI: xmlns || null,
+          hasAttribute: (name) => name === "xmlns" && xmlns !== undefined,
+        } : null,
+      };
+    }
+  };
+
+  try {
+    const mermaidSrc = "graph TD\nA-->B";
+    cacheMermaidSvg(mermaidSvgCacheKey(false, mermaidSrc), '<svg data-diagram="mermaid"></svg>');
+
+    const streamingReply = [
+      "Intro paragraph.",
+      "",
+      "```svg",
+      '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect/></svg>',
+      "```",
+      "",
+      "```mermaid",
+      mermaidSrc,
+      "```",
+      "",
+      "```plantuml",
+      "@startuml",
+      "A -> B",
+      "@enduml",
+      "```",
+      "",
+      "```javascript",
+      "const finishedCode = 1;",
+      "```",
+      "",
+      "```svg",
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect',
+    ].join("\n");
+
+    const html = renderMarkdown(streamingReply, { isStreaming: true });
+    // Closed svg and mermaid fences preview straight away.
+    assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,/);
+    assert.match(html, /data-diagram="mermaid"/);
+    // Closed plantuml fence enables its Render on plantuml.com button (not disabled).
+    assert.match(html, /<button[^>]*>Render on plantuml\.com<\/button>/);
+    assert.doesNotMatch(html, /<button[^>]*disabled=""[^>]*>Render on plantuml\.com<\/button>/);
+    // Open svg fence stays as source with a disabled Preview button.
+    assert.match(html, /<button[^>]*disabled=""[^>]*>Preview<\/button>/);
+    assert.match(html, /&lt;svg xmlns=&quot;http:\/\/www\.w3\.org\/2000\/svg&quot;&gt;&lt;rect/);
+    // Closed regular code fence still skips Prism highlighting while streaming (#433).
+    assert.match(html, /const finishedCode = 1;/);
+    assert.doesNotMatch(html, /class="token/);
+
+    // Once streaming ends, the finished message highlights the code fence and reuses the cached Mermaid SVG.
+    const finished = renderMarkdown(streamingReply.replace('<svg xmlns="http://www.w3.org/2000/svg"><rect', '<svg xmlns="http://www.w3.org/2000/svg"/>\n```'), { isStreaming: false });
+    assert.match(finished, /class="token/);
+    assert.match(finished, /data-diagram="mermaid"/);
+    assert.doesNotMatch(finished, /mermaid-block-loading/);
+  } finally {
+    clearMermaidSvgCache();
+    if (originalDOMParser === undefined) delete globalThis.DOMParser;
+    else globalThis.DOMParser = originalDOMParser;
+  }
 });

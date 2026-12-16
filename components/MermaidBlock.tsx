@@ -42,47 +42,136 @@ type RenderState =
   | { key: string; status: "error" }
   | { key: string; status: "ready"; svg: string };
 
+type MermaidApi = {
+  initialize(config: {
+    startOnLoad: boolean;
+    securityLevel: "strict";
+    suppressErrorRendering: boolean;
+    theme: "dark" | "default";
+  }): void;
+  parse(code: string, options: { suppressErrors: boolean }): Promise<unknown>;
+  render(id: string, code: string): Promise<{ svg: string }>;
+};
+
+const MERMAID_SVG_CACHE_LIMIT = 64;
+const mermaidSvgCache = new Map<string, string>();
+const mermaidInFlight = new Map<string, Promise<string>>();
+let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
+
+async function loadMermaid(): Promise<MermaidApi> {
+  const { default: mermaid } = await import("mermaid");
+  return mermaid as unknown as MermaidApi;
+}
+
+/** Key for a Mermaid diagram's rendered SVG: theme plus source. */
+export function mermaidSvgCacheKey(isDark: boolean, code: string): string {
+  return `${isDark ? "dark" : "light"}\n${code}`;
+}
+
+export function getCachedMermaidSvg(key: string): string | undefined {
+  return mermaidSvgCache.get(key);
+}
+
+export function cacheMermaidSvg(key: string, svg: string): void {
+  if (mermaidSvgCache.has(key)) mermaidSvgCache.delete(key);
+  mermaidSvgCache.set(key, svg);
+  if (mermaidSvgCache.size > MERMAID_SVG_CACHE_LIMIT) {
+    const oldest = mermaidSvgCache.keys().next().value;
+    if (oldest !== undefined) mermaidSvgCache.delete(oldest);
+  }
+}
+
+export function clearMermaidSvgCache(): void {
+  mermaidSvgCache.clear();
+  mermaidInFlight.clear();
+  mermaidRenderQueue = Promise.resolve();
+}
+
+/**
+ * Render a Mermaid diagram to SVG, reusing a cached SVG or an in-flight render
+ * for the same theme + source. Initialize, parse and render are serialized on a
+ * single queue because mermaid.initialize mutates shared theme configuration.
+ */
+export function renderMermaidSvg(code: string, isDark: boolean, getMermaid: () => Promise<MermaidApi> = loadMermaid): Promise<string> {
+  const key = mermaidSvgCacheKey(isDark, code);
+  const cached = mermaidSvgCache.get(key);
+  if (cached !== undefined) {
+    cacheMermaidSvg(key, cached);
+    return Promise.resolve(cached);
+  }
+  const pending = mermaidInFlight.get(key);
+  if (pending) return pending;
+
+  const run = mermaidRenderQueue.then(async () => {
+    const mermaid = await getMermaid();
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      suppressErrorRendering: true,
+      theme: isDark ? "dark" : "default",
+    });
+
+    const parsed = await mermaid.parse(code, { suppressErrors: true });
+    if (!parsed) throw new Error("Invalid Mermaid diagram");
+
+    const id =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? `mermaid-${crypto.randomUUID()}`
+        : `mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const result = await mermaid.render(id, code);
+    cacheMermaidSvg(key, result.svg);
+    return result.svg;
+  });
+
+  mermaidRenderQueue = run.then(() => undefined, () => undefined);
+
+  const tracked = run.finally(() => {
+    if (mermaidInFlight.get(key) === tracked) {
+      mermaidInFlight.delete(key);
+    }
+  });
+  mermaidInFlight.set(key, tracked);
+  return tracked;
+}
+
 export function MermaidBlock({ code, isStreaming, defaultPreview = false }: MermaidBlockProps) {
   const { isDark } = useTheme();
   const { t } = useI18n();
   const [showPreview, setShowPreview] = useState(defaultPreview);
-  const [renderState, setRenderState] = useState<RenderState | null>(null);
+  const currentKey = mermaidSvgCacheKey(isDark, code);
+  const previewVisible = showPreview && !isStreaming;
+  const cachedSvg = previewVisible ? mermaidSvgCache.get(currentKey) : undefined;
+  const [renderState, setRenderState] = useState<RenderState | null>(() =>
+    cachedSvg !== undefined ? { key: currentKey, status: "ready", svg: cachedSvg } : null,
+  );
   const [zoomOpen, setZoomOpen] = useState(false);
   const previewRef = useRef<HTMLButtonElement>(null);
-  const currentKey = `${isDark ? "dark" : "light"}\n${code}`;
-  const previewVisible = showPreview && !isStreaming;
 
   useEffect(() => {
     if (!previewVisible) return;
 
+    const hit = mermaidSvgCache.get(currentKey);
+    if (hit !== undefined) {
+      cacheMermaidSvg(currentKey, hit);
+      setRenderState((previous) =>
+        previous?.key === currentKey && previous.status === "ready" && previous.svg === hit
+          ? previous
+          : { key: currentKey, status: "ready", svg: hit },
+      );
+      return;
+    }
+
     let cancelled = false;
     setRenderState({ key: currentKey, status: "loading" });
 
-    const render = async () => {
-      const { default: mermaid } = await import("mermaid");
-      mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        suppressErrorRendering: true,
-        theme: isDark ? "dark" : "default",
-      });
-
-      const parsed = await mermaid.parse(code, { suppressErrors: true });
-      if (!parsed) throw new Error("Invalid Mermaid diagram");
-
-      const id =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? `mermaid-${crypto.randomUUID()}`
-          : `mermaid-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const result = await mermaid.render(id, code);
-      if (!cancelled) {
-        setRenderState({ key: currentKey, status: "ready", svg: result.svg });
-      }
-    };
-
-    render().catch(() => {
-      if (!cancelled) setRenderState({ key: currentKey, status: "error" });
-    });
+    renderMermaidSvg(code, isDark).then(
+      (svg) => {
+        if (!cancelled) setRenderState({ key: currentKey, status: "ready", svg });
+      },
+      () => {
+        if (!cancelled) setRenderState({ key: currentKey, status: "error" });
+      },
+    );
 
     return () => {
       cancelled = true;
@@ -102,11 +191,9 @@ export function MermaidBlock({ code, isStreaming, defaultPreview = false }: Merm
     return <CodeBlock code={code} lang="mermaid" headerAction={previewButton} isStreaming={isStreaming} />;
   }
 
-  const body = renderState?.key === currentKey && renderState.status === "error" ? (
-      <div className="mermaid-block mermaid-block-error">{t("i18n.invalidMermaid")}</div>
-    ) : renderState?.key !== currentKey || renderState.status !== "ready" ? (
-      <div className="mermaid-block mermaid-block-loading" aria-label={t("i18n.renderingMermaid")} />
-    ) : (
+  const readySvg =
+    cachedSvg ?? (renderState?.key === currentKey && renderState.status === "ready" ? renderState.svg : undefined);
+  const body = readySvg !== undefined ? (
       <>
         {!zoomOpen && (
           <button
@@ -116,15 +203,19 @@ export function MermaidBlock({ code, isStreaming, defaultPreview = false }: Merm
             title={t("i18n.openMermaidViewer")}
             aria-label={t("i18n.openMermaidViewer")}
             onClick={() => setZoomOpen(true)}
-            dangerouslySetInnerHTML={{ __html: renderState.svg }}
+            dangerouslySetInnerHTML={{ __html: readySvg }}
           />
         )}
         {zoomOpen && (
           <DiagramZoomDialog title={t("i18n.mermaidDiagram")} label={t("i18n.mermaidViewer")} onClose={() => setZoomOpen(false)}>
-            <div dangerouslySetInnerHTML={{ __html: renderState.svg }} />
+            <div dangerouslySetInnerHTML={{ __html: readySvg }} />
           </DiagramZoomDialog>
         )}
       </>
+    ) : renderState?.key === currentKey && renderState.status === "error" ? (
+      <div className="mermaid-block mermaid-block-error">{t("i18n.invalidMermaid")}</div>
+    ) : (
+      <div className="mermaid-block mermaid-block-loading" aria-label={t("i18n.renderingMermaid")} />
     );
 
   return (
@@ -132,7 +223,7 @@ export function MermaidBlock({ code, isStreaming, defaultPreview = false }: Merm
       lang="mermaid"
       actions={
         <>
-          {renderState?.key === currentKey && renderState.status === "ready" && (
+          {readySvg !== undefined && (
             <SvgDownloadButton
               onClick={() => {
                 const svg = previewRef.current?.querySelector("svg");
