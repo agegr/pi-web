@@ -94,6 +94,8 @@ export function useSessionModels(options: SessionModelsOptions) {
 
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [modelList, setModelList] = useState<ModelEntry[]>([]);
+  // Whether a load has answered, so an empty list before it is not read as "no models".
+  const [modelsListed, setModelsListed] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
   // The session's or composer's folder, once a route said it no longer exists (#1422).
   // Kept apart by source: a model list read from a removed worktree's main repo
@@ -323,6 +325,7 @@ export function useSessionModels(options: SessionModelsOptions) {
     setModelThinkingLevelMaps(d.thinkingLevelMaps ?? {});
     const nextModelList = d.modelList ?? [];
     setModelList(nextModelList);
+    setModelsListed(true);
     const displayDefaultModel = d.defaultModel
       ? nextModelList.find((m) => m.id === d.defaultModel?.modelId && m.provider === d.defaultModel?.provider)
       : undefined;
@@ -502,7 +505,7 @@ export function useSessionModels(options: SessionModelsOptions) {
   }, [loadModels, modelsRefreshKey]);
 
   return {
-    modelNames, modelList, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
+    modelNames, modelList, modelsListed, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
     modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, newSessionThinkingLevel,
     newSessionDefaultModel, savedDefaultThinkingLevel, currentModel, displayModel, displayThinkingLevel, modelSwitching,
     newSessionModelOverrideRef, thinkingLevelOverrideRef,

@@ -93,6 +93,14 @@ process.once("SIGTERM", interrupt);
 
 try {
   // Seed before startup so the first catalogue scan sees every fixture.
+  // One available model, as a user who has signed in has: with none, a fresh
+  // composer gives way to the provider list (`ModelOnboarding`). No check sends a
+  // prompt to it, and its URL answers nothing.
+  writeFileSync(join(agentDir, "models.json"), JSON.stringify({
+    providers: {
+      e2e: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "e2e", models: [{ id: "e2e-model", name: "E2E Model" }] },
+    },
+  }));
   mkdirSync(join(agentDir, "extensions"));
   writeFileSync(join(agentDir, "extensions", "e2e-dialog.js"), extensionSource);
   mkdirSync(join(agentDir, "extensions", "e2e-web"));
@@ -167,6 +175,15 @@ try {
     + "## E2E compacted heading\n\n"
     + "E2E compacted answer paragraph.\n\n".repeat(20),
   }]));
+  // pi writes usage on every assistant message, and reads it for the context use
+  // after a compaction once the session has a model.
+  for (const entry of compactedEntries) {
+    if (entry.message?.role !== "assistant") continue;
+    entry.message.usage = {
+      input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+  }
   writeSession(COMPACTED, compactedEntries);
   writeSession(APPEND, [
     message("root", null, "user", "E2E wrapper root"),

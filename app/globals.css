@@ -2592,6 +2592,161 @@ pre, code {
   margin: 0 0 6px -6px;
 }
 
+/* The providers offered while no model is available (ModelOnboarding), below the brand in
+   place of the project bar and composer. Tiles of the provider and the ways it signs in, four
+   or two to a row by the room the column has; the last opens Add provider. */
+.model-onboarding {
+  container-type: inline-size;
+  margin-bottom: 20px;
+}
+
+.model-onboarding-title {
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.model-onboarding-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (max-width: 680px) {
+  .model-onboarding-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 280px) {
+  .model-onboarding-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.model-onboarding-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.model-onboarding-provider:hover,
+.model-onboarding-provider:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+.model-onboarding-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.model-onboarding-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.model-onboarding-name {
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.model-onboarding-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.model-onboarding-action {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.model-onboarding-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.model-onboarding-more-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.model-onboarding-more {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 64px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.model-onboarding-more:hover {
+  border-color: var(--accent);
+  background: var(--bg-subtle);
+  color: var(--accent);
+}
+
+.model-onboarding-action:focus-visible,
+.model-onboarding-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .model-onboarding-action {
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-onboarding-provider,
+  .model-onboarding-action,
+  .model-onboarding-more {
+    transition: none;
+  }
+}
+
 @media (max-width: 640px) {
   .new-session-brand {
     margin-bottom: 16px;

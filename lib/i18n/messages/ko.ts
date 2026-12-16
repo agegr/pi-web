@@ -901,6 +901,8 @@ export const koLocale: LocalePlugin = {
     "chat.changeModel": "모델 변경",
     "chat.noAvailableModels": "사용 가능한 모델 없음",
     "chat.noMatchingModels": "일치하는 모델 없음",
+    "chat.modelOnboardingTitle": "모델 프로바이더를 연결하면 바로 대화를 시작할 수 있어요",
+    "chat.modelOnboardingAll": "더 많은 프로바이더…",
     "chat.saveDefaultModel": "선택 및 새 세션 기본 모델로 지정",
     "chat.defaultModel": "새 세션 기본 모델",
     "chat.saveDefaultThinking": "선택 및 기본 추론 강도로 지정",

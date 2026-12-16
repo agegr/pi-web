@@ -45,6 +45,8 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
 import { DirectoryPicker } from "./DirectoryPicker";
+import { ModelOnboarding } from "./ModelOnboarding";
+import { showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
@@ -69,7 +71,7 @@ import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
-import type { SettingsSection } from "@/lib/settings-navigation";
+import type { ModelsSettingsTarget, SettingsSection } from "@/lib/settings-navigation";
 import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
 import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
@@ -127,7 +129,7 @@ interface Props {
   onLongLivedUiFeed?: (feed: LongLivedUiFeed | null) => void;
   onSessionStatsPanelOpen?: () => void;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
-  onOpenSettings?: (section: SettingsSection) => void;
+  onOpenSettings?: (section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Files dropped onto the chat were written into the working directory. */
   onFilesUploaded?: () => void;
@@ -411,7 +413,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
@@ -887,6 +889,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [messages.length]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
+  // While no model is available the fresh page offers providers in place of the project bar and composer.
+  const offerProviders = isEmptyNew && Boolean(onOpenSettings)
+    && showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -1036,7 +1041,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  const chatInputElement = (
+  // Nothing can be sent without a model: while the providers show, they are the page's one step.
+  const chatInputElement = offerProviders ? null : (
     <ChatInput
       ref={chatInputRef}
       onSend={handleSend}
@@ -1560,7 +1566,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   </span>
                 </div>
               </div>
-              {newSessionContextBar}
+              {offerProviders ? (
+                <ModelOnboarding onOpenModelsSettings={(target) => onOpenSettings?.("models", target)} />
+              ) : newSessionContextBar}
             </div>
           </div>
         )}

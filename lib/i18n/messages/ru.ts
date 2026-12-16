@@ -901,6 +901,8 @@ export const ruLocale: LocalePlugin = {
     "chat.changeModel": "Изменить модель",
     "chat.noAvailableModels": "Нет доступных моделей",
     "chat.noMatchingModels": "Нет подходящих моделей",
+    "chat.modelOnboardingTitle": "Подключите провайдера моделей — и можно начинать",
+    "chat.modelOnboardingAll": "Другие провайдеры…",
     "chat.saveDefaultModel": "Использовать и сохранить как модель по умолчанию для новых чатов",
     "chat.defaultModel": "Модель по умолчанию для новых чатов",
     "chat.saveDefaultThinking": "Использовать и сохранить как уровень рассуждения по умолчанию",

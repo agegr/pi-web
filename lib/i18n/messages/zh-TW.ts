@@ -901,6 +901,8 @@ export const zhTWLocale: LocalePlugin = {
     "chat.changeModel": "更換模型",
     "chat.noAvailableModels": "沒有可用模型",
     "chat.noMatchingModels": "找不到相符的模型",
+    "chat.modelOnboardingTitle": "選一個模型服務，就能開始對話了",
+    "chat.modelOnboardingAll": "更多模型服務…",
     "chat.saveDefaultModel": "使用並設為新工作階段預設模型",
     "chat.defaultModel": "新工作階段預設模型",
     "chat.saveDefaultThinking": "使用並設為新工作階段預設推理層級",
