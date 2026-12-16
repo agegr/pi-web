@@ -200,6 +200,12 @@ export async function checkElementPick(page, filePath) {
   const pick = panel.getByRole("button", { name: "Pick an element", exact: true });
   const composer = page.locator(".chat-input-textarea");
   const pressed = () => pick.getAttribute("aria-pressed");
+  // A pick reaches the composer through a message from the frame, a task after the click.
+  const expectComposer = async (value, message) => {
+    await page.waitForFunction((expected) => document.querySelector(".chat-input-textarea")?.value === expected, value, { timeout: 5_000 })
+      .catch(() => {});
+    assert.equal(await composer.inputValue(), value, message);
+  };
   await composer.fill("");
   await pick.click();
   assert.equal(await pressed(), "true");
@@ -207,7 +213,7 @@ export async function checkElementPick(page, filePath) {
   if (page.viewportSize().width <= 640) {
     // A phone has no hover: a tap picks, and the panel gives way to the chat.
     await frame.locator("#p1").click();
-    assert.equal(await composer.inputValue(), "@pick.html:9 ");
+    await expectComposer("@pick.html:9 ");
     await pick.waitFor({ state: "hidden" });
     await composer.fill("");
     console.log(`PASS: HTML preview element pick at ${page.viewportSize().width}px`);
@@ -216,26 +222,26 @@ export async function checkElementPick(page, filePath) {
 
   await frame.locator("#press").click();
   assert.equal(await frame.evaluate(() => document.title), "Pick test", "the page never sees a click while picking");
-  assert.equal(await composer.inputValue(), "@pick.html:10 ");
+  await expectComposer("@pick.html:10 ");
   assert.equal(await pressed(), "false", "one pick ends picking");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#made").click();
-  assert.equal(await composer.inputValue(), "@pick.html:13 ", "a script-made element names its nearest tagged ancestor");
+  await expectComposer("@pick.html:13 ", "a script-made element names its nearest tagged ancestor");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#p1").click({ modifiers: ["Shift"] });
   assert.equal(await pressed(), "true", "Shift keeps picking");
   await frame.locator("#first").click({ position: { x: 3, y: 3 } });
-  assert.equal(await composer.inputValue(), "@pick.html:9 @pick.html:8-11 ");
+  await expectComposer("@pick.html:9 @pick.html:8-11 ");
   assert.equal(await pressed(), "false");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#loose").click();
-  assert.equal(await composer.inputValue(), "@pick.html:12 ", "an implied end tag ends on the element's own line");
+  await expectComposer("@pick.html:12 ", "an implied end tag ends on the element's own line");
 
   // Escape in the page and in Pi Web both leave picking.
   await pick.click();
@@ -252,7 +258,7 @@ export async function checkElementPick(page, filePath) {
   await composer.fill("");
   await pick.click();
   await frame.locator("#other").click();
-  assert.equal(await composer.inputValue(), "@pick-other.html:3 ");
+  await expectComposer("@pick-other.html:3 ");
   await composer.fill("");
 
   await panel.getByRole("button", { name: "Source", exact: true }).click();
