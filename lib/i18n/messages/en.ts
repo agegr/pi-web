@@ -702,6 +702,7 @@ export const enMessages = {
   "files.hiddenExcluded": "Hidden by default (generated or dependency folder)",
   "files.insertPath": "Insert path into chat",
   "files.mention": "mention",
+  "files.pickElement": "Pick an element",
   "files.download": "Download file",
   "files.more": "More actions",
   "files.downloadItem": "Download",

@@ -16,6 +16,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { injectSandboxedHtmlPolyfill } from "./html-sandbox-polyfill";
+import { HTML_PREVIEW_PICK_SCRIPT, tagHtmlSourceLines } from "./html-preview-pick";
 import { HTML_PREVIEW_PATH_PREFIX } from "./html-preview-sandbox";
 import { hasWindowsStreamSegment, isPathWithinRoots, resolveRealRoots } from "./path-security";
 
@@ -197,16 +198,19 @@ export function htmlPreviewCharset(bytes: Buffer): string | null {
 }
 
 /**
- * The page's bytes with the storage shim added, everything else as stored. The
- * shim is ASCII and lands between ASCII tags, so working on the bytes as
- * latin1 keeps any ASCII-compatible encoding (UTF-8, GBK, Shift_JIS) intact.
- * UTF-16 has no ASCII tags to find and goes out untouched.
+ * The page's bytes as the preview serves them: each start tag carries the
+ * element's source lines, and the storage shim and the element picker go in
+ * ahead of the page's scripts (lib/html-preview-pick.ts). Both are ASCII and
+ * land between ASCII tags, so working on the bytes as latin1 keeps any
+ * ASCII-compatible encoding (UTF-8, GBK, Shift_JIS) intact; line numbers count
+ * line breaks, which those encodings share. UTF-16 has no ASCII tags to find
+ * and goes out untouched.
  */
-export function withHtmlPreviewPolyfill(bytes: Buffer): Buffer {
+export function htmlPreviewPage(bytes: Buffer): Buffer {
   if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) return bytes;
   const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   const html = bytes.subarray(bom).toString("latin1");
-  const injected = injectSandboxedHtmlPolyfill(html);
-  if (injected === html) return bytes;
-  return Buffer.concat([bytes.subarray(0, bom), Buffer.from(injected, "latin1")]);
+  const page = injectSandboxedHtmlPolyfill(tagHtmlSourceLines(html), HTML_PREVIEW_PICK_SCRIPT);
+  if (page === html) return bytes;
+  return Buffer.concat([bytes.subarray(0, bom), Buffer.from(page, "latin1")]);
 }

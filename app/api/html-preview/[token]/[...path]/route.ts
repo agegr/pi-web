@@ -2,7 +2,7 @@ import fs from "fs";
 import { NextRequest } from "next/server";
 import { streamFile } from "@/lib/file-stream-response";
 import { getWebAssetMime, HTML_PREVIEW_MAX_BYTES } from "@/lib/file-types";
-import { htmlPreviewCharset, lookupHtmlPreview, resolveHtmlPreviewFile, withHtmlPreviewPolyfill } from "@/lib/html-preview";
+import { htmlPreviewCharset, htmlPreviewPage, lookupHtmlPreview, resolveHtmlPreviewFile } from "@/lib/html-preview";
 import { HTML_PREVIEW_SANDBOX } from "@/lib/html-preview-sandbox";
 
 // A previewed page and the files it loads (lib/html-preview.ts). The frame is
@@ -47,9 +47,10 @@ export async function GET(
   const contentType = getWebAssetMime(filePath);
   if (contentType === "text/html" && stat.size <= HTML_PREVIEW_MAX_BYTES) {
     // The storage shim goes into every page, as the viewer's frame cannot
-    // grant real storage; the file on disk is never changed.
+    // grant real storage, and so does the element picker with each tag's
+    // source lines; the file on disk is never changed.
     const bytes = fs.readFileSync(filePath);
-    const body = withHtmlPreviewPolyfill(bytes);
+    const body = htmlPreviewPage(bytes);
     const charset = htmlPreviewCharset(bytes);
     return new Response(new Uint8Array(body), {
       headers: {

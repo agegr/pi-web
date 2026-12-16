@@ -151,3 +151,113 @@ export async function checkLargeHtmlStorage(page, filePath) {
   await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
   console.log(`PASS: full-file sandboxed HTML storage preview at ${page.viewportSize().width}px`);
 }
+
+// Picking an element in the preview (lib/html-preview-pick.ts). Line numbers
+// below are this page's: keep them in step when editing it.
+export const elementPickFixture = `<!doctype html>
+<html>
+<head>
+  <title>Pick test</title>
+</head>
+<body>
+  <!-- <div class="card">commented out</div> -->
+  <div class="card" id="first" style="padding:12px">
+    <p id="p1">First card</p>
+    <button id="press" onclick="document.title='clicked'">Press</button>
+  </div>
+  <p id="loose">loose
+  <div id="mount"></div>
+  <a id="link" href="pick-other.html">other</a>
+  <script>
+    var made = document.createElement("button");
+    made.id = "made"; made.textContent = "Made by a script";
+    document.getElementById("mount").appendChild(made);
+    window.sawLineAttributes = document.querySelectorAll("[data-pi-l]").length;
+  </script>
+</body>
+</html>
+`;
+
+export const elementPickOtherFixture = `<!doctype html>
+<html><body>
+<h1 id="other">Other page</h1>
+</body></html>
+`;
+
+export async function checkElementPick(page, filePath) {
+  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+  if (await showSidebar.isVisible()) await showSidebar.click();
+  await showSidebarFiles(page);
+  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  const panel = page.locator("#file-panel");
+  const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
+  await iframe.waitFor();
+  const frame = await (await iframe.elementHandle()).contentFrame();
+  await frame.locator("#first").waitFor();
+  assert.equal(await frame.evaluate(() => window.sawLineAttributes), 0, "the page's scripts never see the line attributes");
+  assert.equal(await frame.evaluate(() => document.querySelectorAll("[data-pi-l]").length), 0);
+
+  const pick = panel.getByRole("button", { name: "Pick an element", exact: true });
+  const composer = page.locator(".chat-input-textarea");
+  const pressed = () => pick.getAttribute("aria-pressed");
+  await composer.fill("");
+  await pick.click();
+  assert.equal(await pressed(), "true");
+
+  if (page.viewportSize().width <= 640) {
+    // A phone has no hover: a tap picks, and the panel gives way to the chat.
+    await frame.locator("#p1").click();
+    assert.equal(await composer.inputValue(), "@pick.html:9 ");
+    await pick.waitFor({ state: "hidden" });
+    await composer.fill("");
+    console.log(`PASS: HTML preview element pick at ${page.viewportSize().width}px`);
+    return;
+  }
+
+  await frame.locator("#press").click();
+  assert.equal(await frame.evaluate(() => document.title), "Pick test", "the page never sees a click while picking");
+  assert.equal(await composer.inputValue(), "@pick.html:10 ");
+  assert.equal(await pressed(), "false", "one pick ends picking");
+
+  await composer.fill("");
+  await pick.click();
+  await frame.locator("#made").click();
+  assert.equal(await composer.inputValue(), "@pick.html:13 ", "a script-made element names its nearest tagged ancestor");
+
+  await composer.fill("");
+  await pick.click();
+  await frame.locator("#p1").click({ modifiers: ["Shift"] });
+  assert.equal(await pressed(), "true", "Shift keeps picking");
+  await frame.locator("#first").click({ position: { x: 3, y: 3 } });
+  assert.equal(await composer.inputValue(), "@pick.html:9 @pick.html:8-11 ");
+  assert.equal(await pressed(), "false");
+
+  await composer.fill("");
+  await pick.click();
+  await frame.locator("#loose").click();
+  assert.equal(await composer.inputValue(), "@pick.html:12 ", "an implied end tag ends on the element's own line");
+
+  // Escape in the page and in Pi Web both leave picking.
+  await pick.click();
+  await frame.locator("body").press("Escape");
+  await page.waitForFunction(() => document.querySelector('#file-panel [aria-label="Pick an element"]')?.getAttribute("aria-pressed") === "false");
+  await pick.click();
+  await page.locator("body").press("Escape");
+  assert.equal(await pressed(), "false");
+
+  // After a link inside the preview, a pick names the page shown now.
+  await frame.locator("#link").click();
+  await frame.waitForURL(/pick-other\.html$/);
+  await frame.locator("#other").waitFor();
+  await composer.fill("");
+  await pick.click();
+  await frame.locator("#other").click();
+  assert.equal(await composer.inputValue(), "@pick-other.html:3 ");
+  await composer.fill("");
+
+  await panel.getByRole("button", { name: "Source", exact: true }).click();
+  assert.equal(await pick.count(), 0, "no pick key outside the preview");
+  await panel.getByRole("button", { name: "Preview", exact: true }).click();
+  await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
+  console.log(`PASS: HTML preview element pick at ${page.viewportSize().width}px`);
+}

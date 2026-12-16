@@ -702,6 +702,7 @@ export const ruLocale: LocalePlugin = {
     "files.hiddenExcluded": "Скрыто по умолчанию (созданная или зависимая папка)",
     "files.insertPath": "Вставить путь в чат",
     "files.mention": "упомянуть",
+    "files.pickElement": "Выбрать элемент",
     "files.download": "Скачать файл",
     "files.more": "Ещё действия",
     "files.downloadItem": "Скачать",

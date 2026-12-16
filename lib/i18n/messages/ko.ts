@@ -702,6 +702,7 @@ export const koLocale: LocalePlugin = {
     "files.hiddenExcluded": "기본 숨김 폴더(빌드 산출물 또는 의존성)",
     "files.insertPath": "채팅창에 경로 멘션(@) 삽입",
     "files.mention": "멘션",
+    "files.pickElement": "요소 선택",
     "files.download": "파일 다운로드",
     "files.more": "더보기",
     "files.downloadItem": "다운로드",

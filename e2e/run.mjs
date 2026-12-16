@@ -9,7 +9,16 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, filePanelStylesheet, largeStorageFixture } from "./file-panel.mjs";
+import {
+  checkElementPick,
+  checkFilePanel,
+  checkLargeHtmlStorage,
+  elementPickFixture,
+  elementPickOtherFixture,
+  filePanelFixture,
+  filePanelStylesheet,
+  largeStorageFixture,
+} from "./file-panel.mjs";
 import { cardModuleSource, checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
@@ -43,6 +52,9 @@ writeFileSync(previewFile, filePanelFixture);
 writeFileSync(join(project, "preview.css"), filePanelStylesheet);
 const largeStorageFile = join(project, "large-storage.html");
 writeFileSync(largeStorageFile, largeStorageFixture);
+const elementPickFile = join(project, "pick.html");
+writeFileSync(elementPickFile, elementPickFixture);
+writeFileSync(join(project, "pick-other.html"), elementPickOtherFixture);
 mkdirSync(sessionDir, { recursive: true });
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
@@ -642,6 +654,7 @@ try {
     await page.locator(".markdown-code-block pre").waitFor();
     await checkFilePanel(page, previewFile);
     await checkLargeHtmlStorage(page, largeStorageFile);
+    await checkElementPick(page, elementPickFile);
     await checkExtensionDialogs(page, artifacts, viewport.width);
     await checkExtensionDialogSizing(page, viewport.width);
     await checkComposerFocus(page, { base, sessionId: RICH });
