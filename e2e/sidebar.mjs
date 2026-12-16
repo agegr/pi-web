@@ -29,6 +29,45 @@ export async function showSidebarSessions(page) {
   await page.locator("#session-sidebar-panel-sessions").waitFor({ state: "visible" });
 }
 
+/** A resize sets the starting size for fresh tabs, not for a reload of another tab (#2111). */
+export async function checkPanelSizes({ browser, base, project }) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  const handle = (page, name) => page.locator(`[data-resize-handle="${name}"]`);
+  const sizes = (page) => Promise.all(["sidebar-files", "sidebar", "right-panel"].map(
+    (name) => handle(page, name).getAttribute("aria-valuenow"),
+  ));
+  const load = async (page) => {
+    if (page) await page.reload({ waitUntil: "domcontentloaded" });
+    else {
+      page = await context.newPage();
+      await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+    }
+    // Let the project open before toggling the right panel: a project switch can close it.
+    await page.locator(".new-session-hero").waitFor();
+    await page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    return page;
+  };
+  try {
+    const a = await load();
+    const b = await load();
+    const initial = await sizes(b);
+    await handle(a, "sidebar-files").press("ArrowUp");
+    await handle(a, "sidebar").press("ArrowRight");
+    await handle(a, "right-panel").press("ArrowLeft");
+    const resized = await sizes(a);
+    resized.forEach((size, i) => assert.notEqual(size, initial[i]));
+    await load(b);
+    assert.deepEqual(await sizes(b), initial, "even an untouched tab keeps its sizes on reload");
+    const fresh = await load();
+    assert.deepEqual(await sizes(fresh), resized, "a fresh tab inherits the last explicit sizes");
+    await handle(b, "sidebar-files").press("Enter");
+    await load(a);
+    assert.deepEqual(await sizes(a), resized, "a reset in another tab does not undo the resize");
+  } finally {
+    await context.close();
+  }
+}
+
 /**
  * On a desktop both regions show by default; "Separate tab" brings the tabs
  * back and "Below sessions" returns, the file tree mounted throughout: its

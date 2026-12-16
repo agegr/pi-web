@@ -69,14 +69,17 @@ function mount({ storedHeight, persistClamp, room }) {
   return { view, resize, key, shown: () => view.result.width, saved: () => stored.get(KEY) };
 }
 
-test("by default a window too short for the stored size saves the smaller one (both AppShell panels)", () => {
+test("by default a clamp sticks in this window without changing the browser default", () => {
   const panel = mount({ storedHeight: 400, room: 300 });
   assert.equal(panel.shown(), 300);
-  assert.equal(panel.saved(), "300");
+  assert.equal(panel.saved(), "400");
   panel.resize(250);
-  assert.equal(panel.saved(), "250");
+  assert.equal(panel.shown(), 250);
+  assert.equal(panel.saved(), "400");
   panel.resize(600);
-  assert.equal(panel.shown(), 250, "the stored size was lost");
+  assert.equal(panel.shown(), 250);
+  panel.key("ArrowDown");
+  assert.equal(panel.saved(), "262", "an explicit resize updates the browser default");
 });
 
 test("without persistClamp a short window shows less, saves nothing and grows back", () => {
