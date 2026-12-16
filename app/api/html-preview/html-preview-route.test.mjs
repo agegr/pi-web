@@ -67,7 +67,7 @@ test("the page and its files come back sandboxed, the page with the storage shim
   assert.equal(page.headers.get("content-security-policy"), `sandbox ${HTML_PREVIEW_SANDBOX}`);
   assert.equal(page.headers.get("access-control-allow-origin"), "*");
   assert.equal(page.headers.get("x-content-type-options"), "nosniff");
-  assert.match(await page.text(), /^<!doctype html><html><head><script data-pi-web-polyfill="storage">[\s\S]*<link rel=stylesheet href=style.css>/);
+  assert.match(await page.text(), /^<!doctype html><html data-pi-l="1"><head data-pi-l="1"><script data-pi-web-polyfill="storage">[\s\S]*<script data-pi-web-polyfill="pick">[\s\S]*<link data-pi-l="1" rel=stylesheet href=style.css>/);
   assert.equal(fs.readFileSync(path.join(project, "site/index.html"), "utf8").includes("polyfill"), false);
 
   const css = await serve(body.url.replace("index.html", "style.css"));

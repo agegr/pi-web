@@ -85,8 +85,11 @@ function matchEnd(pattern: RegExp, html: string, from: number): number {
   return pattern.exec(html) ? pattern.lastIndex : from;
 }
 
-/** Add the shim to preview HTML only, without changing the file on disk. */
-export function injectSandboxedHtmlPolyfill(html: string): string {
+/**
+ * Add the shim to preview HTML only, without changing the file on disk.
+ * `after` goes in right behind it (the preview route's element picker).
+ */
+export function injectSandboxedHtmlPolyfill(html: string, after = ""): string {
   if (!html || html.includes(SANDBOX_STORAGE_POLYFILL_SCRIPT)) return html;
   // Only match a head in the document prologue: a later match could be inside
   // a comment or script, or after a script that already needs storage.
@@ -96,5 +99,5 @@ export function injectSandboxedHtmlPolyfill(html: string): string {
   // Without an explicit head, the browser creates one for this script. Keep
   // the doctype ahead of it so standards-mode documents stay in standards mode.
   const pos = afterHead > afterHtml ? afterHead : prologue;
-  return html.slice(0, pos) + SANDBOX_STORAGE_POLYFILL_SCRIPT + html.slice(pos);
+  return html.slice(0, pos) + SANDBOX_STORAGE_POLYFILL_SCRIPT + after + html.slice(pos);
 }
