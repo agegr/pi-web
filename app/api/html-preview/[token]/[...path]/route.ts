@@ -2,7 +2,7 @@ import fs from "fs";
 import { NextRequest } from "next/server";
 import { streamFile } from "@/lib/file-stream-response";
 import { getWebAssetMime, HTML_PREVIEW_MAX_BYTES } from "@/lib/file-types";
-import { lookupHtmlPreview, resolveHtmlPreviewFile, withHtmlPreviewPolyfill } from "@/lib/html-preview";
+import { htmlPreviewCharset, lookupHtmlPreview, resolveHtmlPreviewFile, withHtmlPreviewPolyfill } from "@/lib/html-preview";
 import { HTML_PREVIEW_SANDBOX } from "@/lib/html-preview-sandbox";
 
 // A previewed page and the files it loads (lib/html-preview.ts). The frame is
@@ -48,9 +48,15 @@ export async function GET(
   if (contentType === "text/html" && stat.size <= HTML_PREVIEW_MAX_BYTES) {
     // The storage shim goes into every page, as the viewer's frame cannot
     // grant real storage; the file on disk is never changed.
-    const body = withHtmlPreviewPolyfill(fs.readFileSync(filePath));
+    const bytes = fs.readFileSync(filePath);
+    const body = withHtmlPreviewPolyfill(bytes);
+    const charset = htmlPreviewCharset(bytes);
     return new Response(new Uint8Array(body), {
-      headers: { ...PREVIEW_HEADERS, "Content-Type": contentType, "Content-Length": String(body.length) },
+      headers: {
+        ...PREVIEW_HEADERS,
+        "Content-Type": charset ? `${contentType}; charset=${charset}` : contentType,
+        "Content-Length": String(body.length),
+      },
     });
   }
   return streamFile(filePath, stat, contentType, request.headers.get("range"), false, PREVIEW_HEADERS);

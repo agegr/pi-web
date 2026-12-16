@@ -5,12 +5,15 @@
 // without Pi Web's cookie, so the token in the path is what authorizes them.
 //
 // A token grants reading one folder: the deepest allowed root holding the
-// HTML file, so `../` up to the project works. Dot entries below it stay out
-// (`.env`, `.git`, `.ssh`), apart from the dot folders the HTML file itself is
-// in. Grants live in memory: a server restart or 30 idle minutes ends them,
+// HTML file, so `../` up to the project works. A root holding the home folder
+// (a session in `~` or `/`) would hand the page every file there, so such a
+// page gets only its own folder, or no grant when that holds home too. Dot
+// entries below the root stay out (`.env`, `.git`, `.ssh`), apart from the
+// page's own folder when it sits in a dot folder. Grants live in memory: a server restart or 30 idle minutes ends them,
 // and the viewer asks for a new one when it loads the page again.
 import crypto from "crypto";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { injectSandboxedHtmlPolyfill } from "./html-sandbox-polyfill";
 import { HTML_PREVIEW_PATH_PREFIX } from "./html-preview-sandbox";
@@ -84,14 +87,29 @@ export function lookupHtmlPreview(token: string, now = Date.now()): HtmlPreviewG
   return grant;
 }
 
-/** The deepest allowed root holding the (canonical) file, canonical too. */
-export function htmlPreviewRoot(realFile: string, allowedRoots: Set<string>): string | null {
+function realHome(): string | null {
+  try {
+    return fs.realpathSync(os.homedir());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The deepest allowed root holding the (canonical) file, canonical too. A root
+ * holding the home folder gives way to the file's own folder, and to no grant
+ * when that holds home too.
+ */
+export function htmlPreviewRoot(realFile: string, allowedRoots: Set<string>, home = realHome()): string | null {
   let best: string | null = null;
   for (const realRoot of resolveRealRoots(allowedRoots)) {
     if (!isPathWithinRoots(realFile, new Set([realRoot]))) continue;
     if (best === null || realRoot.length > best.length) best = realRoot;
   }
-  return best;
+  const holdsHome = (folder: string) => home !== null && isPathWithinRoots(home, new Set([folder]));
+  if (best === null || !holdsHome(best)) return best;
+  const own = path.dirname(realFile);
+  return holdsHome(own) ? null : own;
 }
 
 function relativeSegments(root: string, target: string): string[] {
@@ -105,9 +123,10 @@ function sameSegment(a: string, b: string): boolean {
 
 /**
  * Whether a path below the root names a dot entry the grant does not cover.
- * The dot folders on the way to the HTML file are covered (a report written
- * to `.pi/out/` loads its own `style.css`); any other dot segment is not, and
- * `.git` never is.
+ * Inside the HTML file's own folder, the dot folders on the way to it are
+ * covered (a report written to `.pi/out/` loads its own `style.css`); outside
+ * it they are not (`.pi/mcp.json` beside it, `~/.pi/agent/auth.json` above a
+ * package's docs page), any other dot segment never is, and `.git` never is.
  */
 function isHiddenBelowRoot(segments: string[], entrySegments: string[]): boolean {
   let shared = 0;
@@ -116,8 +135,9 @@ function isHiddenBelowRoot(segments: string[], entrySegments: string[]): boolean
     && shared < entrySegments.length
     && sameSegment(segments[shared], entrySegments[shared])
   ) shared++;
+  const inEntryDir = shared === entrySegments.length;
   return segments.some((segment, index) =>
-    segment.toLowerCase() === ".git" || (index >= shared && segment.startsWith(".")),
+    segment.toLowerCase() === ".git" || (segment.startsWith(".") && !(inEntryDir && index < shared)),
   );
 }
 
@@ -150,6 +170,30 @@ export function resolveHtmlPreviewFile(grant: HtmlPreviewGrant, segments: string
 export function htmlPreviewUrl(token: string, root: string, realFile: string): string {
   const segments = relativeSegments(root, realFile).map(encodeURIComponent);
   return `${HTML_PREVIEW_PATH_PREFIX}${token}/${segments.join("/")}`;
+}
+
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * The charset the page's answer names, read from the file as stored. The shim
+ * (about 3 KB) goes in ahead of a `<meta charset>`, past the 1,024 bytes a
+ * browser prescans for it, and an unlabelled UTF-8 page would be read in the
+ * locale's legacy encoding, which a `srcDoc` string never was. So the header
+ * carries the page's own label, else UTF-8 when the bytes are valid UTF-8, else
+ * none. A BOM wins over the header, so a page with one needs none.
+ */
+export function htmlPreviewCharset(bytes: Buffer): string | null {
+  if ((bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+    || (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) return null;
+  const declared = /<meta\b[^>]*?charset\s*=\s*["']?\s*([A-Za-z0-9._:-]+)/i
+    .exec(bytes.subarray(0, 1024).toString("latin1"));
+  if (declared) return declared[1];
+  try {
+    UTF8.decode(bytes);
+    return "utf-8";
+  } catch {
+    return null;
+  }
 }
 
 /**

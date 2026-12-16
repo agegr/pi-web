@@ -63,7 +63,7 @@ test("the page and its files come back sandboxed, the page with the storage shim
   const { body } = await grantUrl(path.join(project, "site/index.html"));
   const page = await serve(body.url);
   assert.equal(page.status, 200);
-  assert.equal(page.headers.get("content-type"), "text/html");
+  assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
   assert.equal(page.headers.get("content-security-policy"), `sandbox ${HTML_PREVIEW_SANDBOX}`);
   assert.equal(page.headers.get("access-control-allow-origin"), "*");
   assert.equal(page.headers.get("x-content-type-options"), "nosniff");
