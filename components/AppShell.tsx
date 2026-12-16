@@ -457,17 +457,16 @@ export function AppShell() {
 
   // The full-screen turn panel and the other phone panels never stack.
   useEffect(() => {
-    if (sidebarOpen || rightPanelOpen || activeTopPanel) setMobileTurnsOpen(false);
-  }, [sidebarOpen, rightPanelOpen, activeTopPanel]);
+    if (sidebarOpen || rightPanelOpen || activeTopPanel || mobileToolbarMoreOpen) {
+      setMobileTurnsOpen(false);
+    }
+  }, [sidebarOpen, rightPanelOpen, activeTopPanel, mobileToolbarMoreOpen]);
 
   const toggleTopPanel = useCallback((
     panel: "agents" | "branches" | "system" | "tools" | "session" | "debug",
     keepMobileToolbarOpen = false,
   ) => {
-    if (isMobile) {
-      setSidebarOpen(false);
-      setMobileTurnsOpen(false);
-    }
+    if (isMobile) setSidebarOpen(false);
     setActiveTopPanel((cur) => cur === panel ? null : panel);
     if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
   }, [isMobile, isNarrowMobile]);
@@ -496,7 +495,6 @@ export function AppShell() {
   const openSessionStatsPanel = useCallback(() => {
     if (isMobile) setSidebarOpen(false);
     setMobileToolbarMoreOpen(false);
-    setMobileTurnsOpen(false);
     setActiveTopPanel("session");
   }, [isMobile]);
 
@@ -511,7 +509,6 @@ export function AppShell() {
     if (isMobile) {
       setActiveTopPanel(null);
       setMobileToolbarMoreOpen(false);
-      setMobileTurnsOpen(false);
     }
     setSidebarOpen((open) => {
       const next = toggleSidebarOpen({ open, desktopOpen: desktopSidebarOpenRef.current }, isMobile);
@@ -523,7 +520,6 @@ export function AppShell() {
   const handleMobileToolbarMoreToggle = useCallback(() => {
     setSidebarOpen(false);
     setActiveTopPanel(null);
-    setMobileTurnsOpen(false);
     setMobileToolbarMoreOpen((open) => !open);
   }, []);
 
@@ -532,7 +528,6 @@ export function AppShell() {
       setSidebarOpen(false);
       setActiveTopPanel(null);
       setMobileToolbarMoreOpen(false);
-      setMobileTurnsOpen(false);
     }
     setRightPanelOpen((open) => !open);
   }, [isMobile]);

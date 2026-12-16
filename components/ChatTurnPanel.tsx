@@ -6,7 +6,7 @@ import type { AgentMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import { useTurnNavigation } from "@/hooks/useTurnNavigation";
 import { focusModalPanel, listenForStackedDialogEscape } from "@/lib/stacked-dialog";
-import { ChatTurnList } from "./ChatTurnList";
+import { ChatTurnList } from "./ChatMinimap";
 import styles from "./ChatTurnPanel.module.css";
 
 interface Props {
