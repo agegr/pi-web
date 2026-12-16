@@ -23,6 +23,52 @@ export function restoreScrollTop(scrollHeight: number, savedDistance: number): n
   return Math.max(0, scrollHeight - savedDistance);
 }
 
+/**
+ * Where the reader is while rows are about to land above them: the entry row at
+ * the top of the view, named by its entry id rather than its DOM node, and its
+ * offset from the view's top. A page that lands brings the turn's missing anchor
+ * and merges a leading segment into it, so React rebuilds that segment's DOM
+ * row; the entry id finds the row wherever it is. A reader at the tail (rows
+ * keep landing below them) falls back to the distance from the bottom, and so
+ * does a view with no entry row in it.
+ */
+export interface ScrollAnchor {
+  entryId: string | null;
+  offset: number;
+  distance: number;
+}
+
+/** The reader's place in the transcript, to put back once rows land above it. */
+export function captureScrollAnchor(container: Element, rows: Element): ScrollAnchor {
+  const { scrollTop, clientHeight, scrollHeight } = container;
+  const distance = captureScrollDistance(scrollHeight, scrollTop);
+  const fromTheBottom = { entryId: null, offset: 0, distance };
+  if (isScrollAtTail(scrollTop, clientHeight, scrollHeight)) return fromTheBottom;
+  const viewportTop = container.getBoundingClientRect().top;
+  for (const row of Array.from(rows.children)) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom <= viewportTop + 1) continue;
+    const entryId = (row as HTMLElement).dataset.entryId;
+    if (entryId) return { entryId, offset: rect.top - viewportTop, distance };
+  }
+  return fromTheBottom;
+}
+
+/** Puts the reader back where they were: their entry row, else by the distance from the bottom. */
+export function restoreScrollAnchor(container: Element, rows: Element, anchor: ScrollAnchor): void {
+  const row = anchor.entryId
+    ? Array.from(rows.children).find((child) => (child as HTMLElement).dataset.entryId === anchor.entryId)
+    : undefined;
+  if (row) {
+    container.scrollTop = Math.max(
+      0,
+      row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - anchor.offset,
+    );
+    return;
+  }
+  container.scrollTop = restoreScrollTop(container.scrollHeight, anchor.distance);
+}
+
 export function isScrollAtTail(
   scrollTop: number,
   clientHeight: number,
@@ -99,9 +145,9 @@ export function forgetRequestedCursor(requestedCursorRef: { current: string | nu
 
 /** What the sentinel at the top of the message list acts on when it comes into view. */
 export interface HistorySentinelState {
-  container: { scrollHeight: number; scrollTop: number };
   loadingOlderRef: { current: boolean };
-  prevScrollDistanceRef: { current: number | null };
+  /** Notes where the reader is, to put them back once rows land above them. */
+  captureScrollAnchor: () => void;
   requestedCursorRef: { current: string | null };
   hasEarlierMessages: boolean;
   historyCursor: string | null | undefined;
@@ -113,7 +159,7 @@ export interface HistorySentinelState {
 
 /** The sentinel's IntersectionObserver report: widen the window, or load the next page of older messages. */
 export function onHistorySentinel(entries: readonly { isIntersecting: boolean }[], state: HistorySentinelState): void {
-  const { container, loadingOlderRef, prevScrollDistanceRef } = state;
+  const { loadingOlderRef } = state;
   if (!entries[0]?.isIntersecting) return;
   // Skip while a page is already loading.
   if (loadingOlderRef.current) return;
@@ -122,7 +168,7 @@ export function onHistorySentinel(entries: readonly { isIntersecting: boolean }[
     // more rows than the window holds (an answer and its thinking are
     // two), so widen the window. The observer is renewed with it, in case
     // the sentinel stays in view.
-    prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    state.captureScrollAnchor();
     state.setVisibleCount((current) => getNextVisibleCount(current));
     return;
   }
@@ -134,7 +180,7 @@ export function onHistorySentinel(entries: readonly { isIntersecting: boolean }[
   const sid = state.sessionId();
   if (!sid) return;
   loadingOlderRef.current = true;
-  prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+  state.captureScrollAnchor();
   void state.loadOlderPage(sid, oldestId).finally(() => {
     loadingOlderRef.current = false;
   });
