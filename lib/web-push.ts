@@ -33,7 +33,21 @@ export interface WebPushNotifier {
   addSubscription: (subscription: PushSubscriptionRecord) => void;
   /** `sessionName` titles the notification; without one it reads "Session complete". */
   notifySessionComplete: (sessionId: string, sessionName?: string) => Promise<void>;
+  /**
+   * A run waits on a dialog: the session's name titles it (else "Pi needs your attention"),
+   * what the dialog asks is the body (else "An extension is waiting for your input.").
+   */
+  notifySessionWaiting: (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => Promise<void>;
 }
+
+/**
+ * What the service worker shows. `renotify: false`: the tag names one event, so a notification
+ * already showing it (the page's own, from its stream) is replaced without a second alert.
+ */
+type PushPayload = { title: string; body: string; url: string; tag: string; renotify?: false };
+
+/** Longest body sent: a notification shows a line or two, and a push payload is capped at 4 KB. */
+const MAX_PUSH_BODY_CHARS = 160;
 
 function stateFilePath(): string {
   return join(getAgentDir(), "web-push.json");
@@ -101,11 +115,11 @@ function pushStatusCode(error: unknown): number | undefined {
  * Locale lookup for push payloads. The browser reports its UI locale when it
  * subscribes; unknown locales fall back to English.
  */
-export function localeText(locale: string, key: "sessionComplete" | "taskFinished"): string {
-  const localized = getLocalePlugin(locale)?.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
-  if (localized) return localized;
-  const message = enLocale.messages[key === "sessionComplete" ? "i18n.sessionComplete" : "i18n.taskFinished"];
-  return message ?? (key === "sessionComplete" ? "Session complete" : "Task finished.");
+type PushTextKey = "sessionComplete" | "taskFinished" | "attentionNeeded" | "extensionInputNeeded";
+
+export function localeText(locale: string, key: PushTextKey): string {
+  const messageKey = `i18n.${key}` as const;
+  return getLocalePlugin(locale)?.messages[messageKey] || enLocale.messages[messageKey];
 }
 
 export function createWebPushNotifier(environment: WebPushEnvironment): WebPushNotifier {
@@ -130,34 +144,48 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
       ];
       saveState();
     },
-    async notifySessionComplete(sessionId, sessionName) {
-      if (state.subscriptions.length === 0) return;
-      const payloadFor = (locale: string) => ({
+    notifySessionComplete(sessionId, sessionName) {
+      return sendAll((locale) => ({
         title: sessionName ?? localeText(locale, "sessionComplete"),
         body: localeText(locale, "taskFinished"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         tag: `pi-session-complete:${sessionId}`,
-      });
-
-      let pruned = false;
-      for (const subscription of [...state.subscriptions]) {
-        try {
-          await environment.send(
-            subscription,
-            JSON.stringify(payloadFor(subscription.locale)),
-            state.vapidKeys,
-          );
-        } catch (error) {
-          const statusCode = pushStatusCode(error);
-          if (statusCode === 404 || statusCode === 410) {
-            state.subscriptions = state.subscriptions.filter((s) => s.endpoint !== subscription.endpoint);
-            pruned = true;
-          }
-        }
-      }
-      if (pruned) saveState();
+      }));
+    },
+    notifySessionWaiting(sessionId, sessionName, requestId, message) {
+      return sendAll((locale) => ({
+        title: sessionName ?? localeText(locale, "attentionNeeded"),
+        body: message.trim().slice(0, MAX_PUSH_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
+        url: `/?session=${encodeURIComponent(sessionId)}`,
+        // The page's own notification for this dialog (AppShell's handleAttentionNeeded) has the
+        // same tag: one question, one alert.
+        tag: `pi-extension-ui:${requestId}`,
+        renotify: false,
+      }));
     },
   };
+
+  /** One push per subscription, in its locale; a subscription the push service no longer knows is dropped. */
+  async function sendAll(payloadFor: (locale: string) => PushPayload): Promise<void> {
+    if (state.subscriptions.length === 0) return;
+    let pruned = false;
+    for (const subscription of [...state.subscriptions]) {
+      try {
+        await environment.send(
+          subscription,
+          JSON.stringify(payloadFor(subscription.locale)),
+          state.vapidKeys,
+        );
+      } catch (error) {
+        const statusCode = pushStatusCode(error);
+        if (statusCode === 404 || statusCode === 410) {
+          state.subscriptions = state.subscriptions.filter((s) => s.endpoint !== subscription.endpoint);
+          pruned = true;
+        }
+      }
+    }
+    if (pruned) saveState();
+  }
 }
 
 declare global {
@@ -182,4 +210,9 @@ export function addSubscription(subscription: PushSubscriptionRecord): Promise<v
 export async function notifySessionComplete(sessionId: string, sessionName?: string): Promise<void> {
   const notifier = await getNotifier();
   await notifier.notifySessionComplete(sessionId, sessionName);
+}
+
+export async function notifySessionWaiting(sessionId: string, sessionName: string | undefined, requestId: string, message: string): Promise<void> {
+  const notifier = await getNotifier();
+  await notifier.notifySessionWaiting(sessionId, sessionName, requestId, message);
 }

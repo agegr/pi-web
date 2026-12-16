@@ -110,6 +110,21 @@ test("push alerts again over an earlier task's notification (#701)", async () =>
   assert.equal(event.shown[0].options.renotify, true);
 });
 
+test("a dialog's push replaces the page's notification of that dialog quietly, however old", async () => {
+  const listed = [];
+  const event = dispatchPush(
+    { title: "Fix CI", body: "Delete build/?", url: "/?session=s1", tag: "pi-extension-ui:req-7", renotify: false },
+    [],
+    async (filter) => { listed.push(filter); return []; },
+  );
+  await event.pending;
+
+  assert.equal(event.shown.length, 1);
+  assert.equal(event.shown[0].options.tag, "pi-extension-ui:req-7");
+  assert.equal(event.shown[0].options.renotify, false);
+  assert.deepEqual(listed, [], "no lookup: the tag names one dialog");
+});
+
 test("push alerts when the browser cannot list notifications", async () => {
   const event = dispatchPush(completionPush, [], async () => { throw new Error("unsupported"); });
   await event.pending;
