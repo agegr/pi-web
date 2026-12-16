@@ -38,6 +38,8 @@ Coverage:
 - On a desktop the sidebar shows the files below the sessions; Settings ›
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
+- The Files height and both panel widths survive a reload independently in
+  each browser tab. A fresh tab starts with the last sizes the user chose.
 - Unknown sessions and paths outside the fixture project are rejected.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
