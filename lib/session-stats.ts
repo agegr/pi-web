@@ -16,9 +16,9 @@ export interface SessionFileStats {
   cost: number;
 }
 
-/** Server accepts the established request limit for already-open pages. */
+/** Most session ids one POST /api/sessions/stats takes; the agent switcher sends a larger family in batches. */
 export const MAX_SESSION_STATS_IDS = 200;
-/** Sessions per client request and per group before the server yields to other work. */
+/** Sessions the stats route reads before it yields the event loop to other requests. */
 export const SESSION_STATS_BATCH_SIZE = 20;
 
 /** One session's totals for the agent switcher (POST /api/sessions/stats). */
