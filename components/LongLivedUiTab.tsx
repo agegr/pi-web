@@ -134,7 +134,7 @@ function LongLivedUiLines({ feed, requestId, request }: { feed: LongLivedUiFeed;
       >
         <AnsiText text={displayLines.join("\n")} />
       </pre>
-      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+      {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} enterKey />}
     </div>
   );
 }
