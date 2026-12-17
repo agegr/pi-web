@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "fs";
-import { homedir } from "os";
+import { runtimeHome } from "./runtime-home";
 import path from "path";
 import { DEFAULT_CWD_PARENT, STARTER_DIR } from "./default-cwd-name";
 
@@ -69,7 +69,7 @@ export const STARTER_FILES: Readonly<Record<string, string>> = {
   "notes.md": NOTES_MD,
 };
 
-export function starterProjectPath(home = homedir()): string {
+export function starterProjectPath(home = runtimeHome()): string {
   return path.join(home, DEFAULT_CWD_PARENT, STARTER_DIR);
 }
 
@@ -78,7 +78,7 @@ export function starterProjectPath(home = homedir()): string {
  * when the folder is new: a folder already there is the user's, edits and
  * deletions included, and opens as it is.
  */
-export function ensureStarterProject(home = homedir()): string {
+export function ensureStarterProject(home = runtimeHome()): string {
   const dir = starterProjectPath(home);
   mkdirSync(path.dirname(dir), { recursive: true });
   try {
