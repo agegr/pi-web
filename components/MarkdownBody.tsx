@@ -150,10 +150,10 @@ const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, url
 });
 
 /** A fenced block: a diagram's block for mermaid, svg and plantuml, else a code block. */
-function renderFence(lang: string, code: string, isStreaming: boolean | undefined) {
-  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={isStreaming} defaultPreview />;
-  if (lang === "svg") return <SvgBlock code={code} isStreaming={isStreaming} />;
-  if (isPlantUmlLang(lang)) return <PlantUmlBlock code={code} lang={lang} isStreaming={isStreaming} />;
+function renderFence(lang: string, code: string, isStreaming: boolean | undefined, diagramStreaming = isStreaming) {
+  if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={diagramStreaming} defaultPreview />;
+  if (lang === "svg") return <SvgBlock code={code} isStreaming={diagramStreaming} />;
+  if (isPlantUmlLang(lang)) return <PlantUmlBlock code={code} lang={lang} isStreaming={diagramStreaming} />;
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 
@@ -270,9 +270,10 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
       {blocks.map((block, index) => {
         // While streaming, a block that is only a code fence skips the markdown
         // parser: a long fence grows every chunk, and parsing all of it again
-        // each time was most of a streamed reply's work.
+        // each time was most of a streamed reply's work. A closed diagram fence
+        // previews straight away while code blocks keep skipping Prism (#433).
         const fence = isStreaming ? parseFenceBlock(block) : null;
-        if (fence) return <Fragment key={index}>{renderFence(fence.lang, fence.code, true)}</Fragment>;
+        if (fence) return <Fragment key={index}>{renderFence(fence.lang, fence.code, true, !fence.closed)}</Fragment>;
         return (
         <MarkdownBlock
           key={index}

@@ -448,7 +448,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Set once loadSession exists below: a model switch reloads the session.
   const loadSessionRef = useRef<(sid: string, showLoading?: boolean, includeState?: boolean) => Promise<unknown>>(async () => false);
   const {
-    modelNames, modelList, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
+    modelNames, modelList, modelsListed, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
     modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, newSessionThinkingLevel,
     newSessionDefaultModel, savedDefaultThinkingLevel, currentModel, displayModel, displayThinkingLevel, modelSwitching,
     newSessionModelOverrideRef, thinkingLevelOverrideRef,
@@ -2671,7 +2671,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,

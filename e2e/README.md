@@ -13,7 +13,9 @@ The script starts and stops its own Turbopack dev server on an available
 loopback port. Run it in a checkout without an active dev server; Next.js
 shares `.next/dev/lock` within a checkout. All fixtures are created before
 startup in a temporary `PI_CODING_AGENT_DIR` and removed on completion.
-No model credentials or existing Pi sessions are needed. Git is required for
+No model credentials or existing Pi sessions are needed: the agent dir's
+`models.json` gives one model that is never called, so fresh composers show
+as they do for a user with a model rather than the provider list. Git is required for
 the linked-worktree fixture.
 
 CI runs lint, type checking, and unit tests in one job. A separate job builds
@@ -38,6 +40,8 @@ Coverage:
 - On a desktop the sidebar shows the files below the sessions; Settings ›
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
+- The Files height and both panel widths survive a reload independently in
+  each browser tab. A fresh tab starts with the last sizes the user chose.
 - Unknown sessions and paths outside the fixture project are rejected.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and

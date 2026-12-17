@@ -18,6 +18,8 @@ export interface SessionFileStats {
 
 /** Most session ids one POST /api/sessions/stats takes; the agent switcher sends a larger family in batches. */
 export const MAX_SESSION_STATS_IDS = 200;
+/** Sessions the stats route reads before it yields the event loop to other requests. */
+export const SESSION_STATS_BATCH_SIZE = 20;
 
 /** One session's totals for the agent switcher (POST /api/sessions/stats). */
 export interface SessionUsageSummary {

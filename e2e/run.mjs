@@ -9,7 +9,16 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
+import {
+  checkElementPick,
+  checkFilePanel,
+  checkLargeHtmlStorage,
+  elementPickFixture,
+  elementPickOtherFixture,
+  filePanelFixture,
+  filePanelStylesheet,
+  largeStorageFixture,
+} from "./file-panel.mjs";
 import { cardModuleSource, checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
@@ -20,7 +29,7 @@ import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
-import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
+import { checkFilesPlacement, checkPanelSizes, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
@@ -40,8 +49,12 @@ const sessionDir = join(agentDir, "sessions", "e2e");
 mkdirSync(project);
 const previewFile = join(project, "preview.html");
 writeFileSync(previewFile, filePanelFixture);
+writeFileSync(join(project, "preview.css"), filePanelStylesheet);
 const largeStorageFile = join(project, "large-storage.html");
 writeFileSync(largeStorageFile, largeStorageFixture);
+const elementPickFile = join(project, "pick.html");
+writeFileSync(elementPickFile, elementPickFixture);
+writeFileSync(join(project, "pick-other.html"), elementPickOtherFixture);
 mkdirSync(sessionDir, { recursive: true });
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
@@ -80,6 +93,14 @@ process.once("SIGTERM", interrupt);
 
 try {
   // Seed before startup so the first catalogue scan sees every fixture.
+  // One available model, as a user who has signed in has: with none, a fresh
+  // composer gives way to the provider list (`ModelOnboarding`). No check sends a
+  // prompt to it, and its URL answers nothing.
+  writeFileSync(join(agentDir, "models.json"), JSON.stringify({
+    providers: {
+      e2e: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "e2e", models: [{ id: "e2e-model", name: "E2E Model" }] },
+    },
+  }));
   mkdirSync(join(agentDir, "extensions"));
   writeFileSync(join(agentDir, "extensions", "e2e-dialog.js"), extensionSource);
   mkdirSync(join(agentDir, "extensions", "e2e-web"));
@@ -154,6 +175,15 @@ try {
     + "## E2E compacted heading\n\n"
     + "E2E compacted answer paragraph.\n\n".repeat(20),
   }]));
+  // pi writes usage on every assistant message, and reads it for the context use
+  // after a compaction once the session has a model.
+  for (const entry of compactedEntries) {
+    if (entry.message?.role !== "assistant") continue;
+    entry.message.usage = {
+      input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+  }
   writeSession(COMPACTED, compactedEntries);
   writeSession(APPEND, [
     message("root", null, "user", "E2E wrapper root"),
@@ -536,7 +566,7 @@ try {
       await page.getByText(text, { exact: false }).waitFor();
     }
     assert.equal(thinkingRequests.length, 3);
-    const processText = await processDetails.locator("..").innerText();
+    const processText = await page.locator("[data-process-details]").filter({ has: processDetails }).innerText();
     assert.ok(processText.indexOf("E2E intermediate reasoning") < processText.indexOf("echo E2E tool output"));
     assert.ok(processText.indexOf("echo E2E tool output") < processText.indexOf("E2E follow-up reasoning"));
     assert.ok(processText.indexOf("E2E follow-up reasoning") < processText.indexOf("E2E process note"));
@@ -641,6 +671,7 @@ try {
     await page.locator(".markdown-code-block pre").waitFor();
     await checkFilePanel(page, previewFile);
     await checkLargeHtmlStorage(page, largeStorageFile);
+    await checkElementPick(page, elementPickFile);
     await checkExtensionDialogs(page, artifacts, viewport.width);
     await checkExtensionDialogSizing(page, viewport.width);
     await checkComposerFocus(page, { base, sessionId: RICH });
@@ -699,6 +730,7 @@ try {
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
+  await checkPanelSizes({ browser, base, project });
   await checkThemes({ browser, base, artifacts });
 } catch (error) {
   console.error(error);

@@ -78,7 +78,7 @@ self.addEventListener("push", (event) => {
   } catch {
     // Ignore malformed or missing push payloads.
   }
-  const { title, body, url, tag } = payload;
+  const { title, body, url, tag, renotify } = payload;
   if (typeof title !== "string" || !title || typeof body !== "string" || !body) return;
 
   // Always surface a system notification. iOS revokes the push subscription
@@ -87,7 +87,7 @@ self.addEventListener("push", (event) => {
   // subscription in the background-delivery case. Notifications sharing a tag
   // replace each other instead of stacking, so a visible window merely sees
   // the completion notification re-appear.
-  event.waitUntil(showPushNotification(title, body, url, tag));
+  event.waitUntil(showPushNotification(title, body, url, tag, renotify !== false));
 });
 
 // An open page announces a completion itself from its event stream, and the
@@ -96,15 +96,17 @@ self.addEventListener("push", (event) => {
 // second time (#1515). A same-tag notification shown this recently is that
 // completion's, so the push replaces it quietly. An older one belongs to an
 // earlier task and the push alerts again (#701).
+// A push that says `renotify: false` has a tag naming one event (a dialog's request id): a
+// notification already showing it, however old, is that event's, so it is replaced quietly.
 const RECENT_NOTIFICATION_MS = 10000;
 
-async function showPushNotification(title, body, url, tag) {
+async function showPushNotification(title, body, url, tag, tagMayRepeat) {
   const shownAt = Date.now();
   const data = { url: typeof url === "string" && url ? url : "/", shownAt };
   if (typeof tag !== "string" || !tag) {
     return self.registration.showNotification(title, { body, data });
   }
-  const renotify = !(await hasRecentNotification(tag, shownAt));
+  const renotify = tagMayRepeat && !(await hasRecentNotification(tag, shownAt));
   return self.registration.showNotification(title, { body, data, tag, renotify });
 }
 

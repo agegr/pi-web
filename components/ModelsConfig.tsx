@@ -16,6 +16,7 @@ import type { ModelContextSettings } from "./ModelContextWindow";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
+  type ModelsSettingsTarget,
 } from "@/lib/settings-navigation";
 import {
   hasModelCostDraftValue,
@@ -2092,8 +2093,10 @@ function AddProviderPicker({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyChange }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTarget = null, onDirtyChange }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
+  /** The pane to open on instead of the remembered one, or the Add provider picker. */
+  initialTarget?: ModelsSettingsTarget | null;
   /** Reports whether closing Settings would discard a models.json draft. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -2112,7 +2115,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
   // would not contain the file's providers, and a save replaces the whole file.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
-  const [selection, setSelection] = useState<Selection | null>(readRememberedSelection);
+  const [selection, setSelection] = useState<Selection | null>(() => initialTarget && initialTarget.type !== "add-provider"
+    ? { type: initialTarget.type, providerId: initialTarget.providerId }
+    : readRememberedSelection());
   const [oauthProviders, setOauthProviders] = useState<OAuthProvider[]>([]);
   const [apiKeyProviders, setApiKeyProviders] = useState<ApiKeyProvider[]>([]);
   /** Runtime display names of every provider, including ones with no chat models. */
@@ -2121,7 +2126,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
   const [savedNames, setSavedNames] = useState<Map<string, string>>(() => new Map());
   /** Set once the provider lists have answered; until then an overrides-only entry may be a managed provider's. */
   const [authListed, setAuthListed] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(initialTarget?.type === "add-provider");
+  // A provider's pane asked for is the detail, on a phone too, as a row's click opens it.
+  const openTargetDetailRef = useRef(initialTarget !== null && initialTarget.type !== "add-provider");
+  useEffect(() => {
+    if (!openTargetDetailRef.current) return;
+    openTargetDetailRef.current = false;
+    openDetail();
+  }, [openDetail]);
   /** Provider ids as models.json has them on disk, and where renames moved them. */
   const savedProvidersRef = useRef<Set<string>>(new Set());
   const renamesRef = useRef<Map<string, string>>(new Map());

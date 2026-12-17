@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { createLoginOptions, createModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import { errorMessage } from "@/lib/errors";
+import { hasAvailableModel, saveProviderDefaultAfterAuth } from "@/lib/provider-default-model";
 
 export const dynamic = "force-dynamic";
 
@@ -136,6 +137,7 @@ export async function GET(
 
       const loginOptions = createLoginOptions();
       try {
+        const hadModel = await hasAvailableModel(modelRuntime);
         await modelRuntime.login(provider, "oauth", {
           prompt: async (prompt: AuthPrompt) => {
             const request = prompt.type === "manual_code"
@@ -190,8 +192,10 @@ export async function GET(
           signal: abort.signal,
         }, loginOptions.options);
 
+        // login() refreshed this runtime's catalog with the new credential.
+        const defaultModel = await saveProviderDefaultAfterAuth(modelRuntime, provider, hadModel);
         invalidateModelsCache();
-        send(controller, { type: "success" });
+        send(controller, { type: "success", ...(defaultModel ? { defaultModel } : {}) });
       } catch (err) {
         const msg = errorMessage(err);
         if (msg !== "Login cancelled") {

@@ -101,9 +101,6 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
           request.widgetPlacement,
         ));
         break;
-      case "setTitle":
-        if (request.title) document.title = stripAnsi(request.title);
-        break;
       case "set_editor_text":
         // pi's editor setText(): the draft is replaced (an empty text clears it).
         chatInputRef?.current?.setText(stripAnsi(request.text));

@@ -123,11 +123,10 @@ Pi Web 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 | `setWidget` | 状态栏里的入口，点击展开 |
 | `setFooter` | 输入框下方，取代状态栏。状态由 footer 从 `footerData` 读取并绘制 |
 | `setHeader` | 第一条消息上方 |
-| `setTitle` | 浏览器标签页标题 |
 | `custom` | 输入框上方的面板，按键传给组件 |
 | `setEditorText` | 替换草稿 |
 | `pasteToEditor` | 在光标处插入 |
-| `setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
+| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
 
 其他限制：
 
