@@ -33,6 +33,22 @@ export const extensionSource = `export default function (pi) {
           handleInput: (data) => { if (data === "\\x1b") done("closed"); },
           invalidate() {},
         }), { overlay: true, overlayOptions: { width: 140 } });
+      } else if (mode === "panel-wrap") {
+        // Word-wrapped to the width it is given, so most lines end short of it.
+        const words = "Wrap these words to the width the panel gives, as a question with its answers would. ".repeat(12).trim().split(" ");
+        result = await ctx.ui.custom((tui, theme, keybindings, done) => ({
+          render: (width) => {
+            const lines = ["E2E panel-wrap " + width];
+            for (const word of words) {
+              const last = lines.length > 1 ? lines[lines.length - 1] : null;
+              if (last !== null && last.length + 1 + word.length <= width) lines[lines.length - 1] = last + " " + word;
+              else lines.push(word);
+            }
+            return lines;
+          },
+          handleInput: (data) => { if (data === "\\x1b") done("closed"); },
+          invalidate() {},
+        }), { overlay: true, overlayOptions: { width: 118 } });
       } else if (mode === "card") {
         // A command's web card placed in the panel (ADR 0008), as pi-tic-tac-toe opens its board.
         let count = 0;
@@ -271,7 +287,7 @@ export async function checkExtensionDialogSizing(page, width) {
     return dialog;
   };
   const close = async (dialog, mode, result) => {
-    await dialog.getByRole("button", { name: mode === "panel" ? "Close" : "Cancel", exact: true }).click();
+    await dialog.getByRole("button", { name: mode.startsWith("panel") ? "Close" : "Cancel", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.getByText(`E2E ${mode} result: ${result}`, { exact: true }).waitFor();
     await page.getByRole("button", { name: "Stop agent", exact: true }).waitFor({ state: "hidden" });
@@ -309,14 +325,39 @@ export async function checkExtensionDialogSizing(page, width) {
   assert.equal(await scrollsSideways(huge), false, "Code wider than the screen wraps instead of scrolling sideways");
   await close(huge, "huge", "false");
 
-  // A custom panel shows its lines whole when they are wider than 920px and the screen allows.
+  // A custom panel shows its lines whole when they are wider than 920px and the screen allows;
+  // where it does not (a phone), the component renders again to the columns the panel holds,
+  // as pi's TUI clamps an overlay to its terminal.
   const panel = await start("panel", null);
+  await page.waitForFunction(() => {
+    const pre = document.querySelector(".extension-custom-panel pre");
+    return pre && pre.scrollWidth - pre.clientWidth <= 1;
+  });
   const panelWidth = await settledWidth(page, panel);
   const panelAvailable = await availableWidth(panel);
   assert.ok(panelWidth <= panelAvailable + 1, "The panel stays inside the content region");
-  if (panelWidth < panelAvailable - 1) assert.equal(await scrollsSideways(panel), false, "A panel that is not capped shows its lines whole");
+  assert.equal(await scrollsSideways(panel), false, "The panel shows its lines whole");
   assert.ok(panelWidth >= Math.min(920, panelAvailable) - 1, "The panel is never narrower than before");
   await close(panel, "panel", "closed");
+
+  // Word-wrapped lines end short of the width. The panel is as wide as its lines, so it must
+  // report the width it could take, not its own: else each render narrows the next.
+  const wrapped = await start("panel-wrap", null);
+  const renderedWidth = await wrapped.locator("pre").evaluate((pre) => new Promise((resolve) => {
+    const read = () => Number(/^E2E panel-wrap (\d+)/.exec(pre.textContent ?? "")?.[1]);
+    let last = read();
+    let steady = 0;
+    const timer = setInterval(() => {
+      const now = read();
+      steady = now === last ? steady + 1 : 0;
+      last = now;
+      if (steady >= 6) { clearInterval(timer); resolve(now); }
+    }, 150);
+  }));
+  if (width > 600) assert.equal(renderedWidth, 118, "A panel with room renders at the width asked for");
+  else assert.ok(renderedWidth < 118, `A phone's panel renders narrower, got ${renderedWidth}`);
+  assert.equal(await scrollsSideways(wrapped), false, "The wrapped panel shows its lines whole");
+  await close(wrapped, "panel-wrap", "closed");
 
   console.log(`PASS: ${width}px extension dialogs fit their content (prose ${Math.round(proseWidth)}px, code ${Math.round(codeWidth)}px, panel ${Math.round(panelWidth)}px of ${Math.round(available)}px)`);
 }
