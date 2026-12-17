@@ -701,6 +701,8 @@ export const koLocale: LocalePlugin = {
     "files.hiddenIgnored": "Git에서 무시됨(.gitignore)",
     "files.hiddenExcluded": "기본 숨김 폴더(빌드 산출물 또는 의존성)",
     "files.insertPath": "채팅창에 경로 멘션(@) 삽입",
+    "files.copyPath": "절대 경로 복사",
+    "files.copiedPath": "경로가 복사되었습니다",
     "files.mention": "멘션",
     "files.pickElement": "요소 선택",
     "files.download": "파일 다운로드",

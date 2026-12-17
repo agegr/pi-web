@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, {
+  jsx: { runtime: "automatic" },
+  tsconfigPaths: true,
+});
+const { buildFileMenuItems } = await jiti.import("./FileExplorer.tsx");
+const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
+const { translateMessage } = await jiti.import("@/lib/i18n/format.ts");
+
+const t = (key, params) => translateMessage("en", key, { en: enLocale.messages }, params);
+
+function makeOptions(node, overrides = {}) {
+  return {
+    node,
+    cwd: "/repo",
+    t,
+    onAtMention() {},
+    onCopyPath() {},
+    onDownload() {},
+    fileManager: null,
+    onRevealFailure() {},
+    onRename() {},
+    onNewFolder() {},
+    onDelete() {},
+    ...overrides,
+  };
+}
+
+test("file menu includes Copy absolute path with shortcut C and passes the full path", () => {
+  const copied = [];
+  const items = buildFileMenuItems(makeOptions(
+    { name: "index.ts", fullPath: "/repo/src/index.ts", isDir: false },
+    { onCopyPath: (path) => copied.push(path) },
+  ));
+  const ids = items.map((item) => item.id);
+  assert.deepEqual(ids, ["mention", "copy-path", "download", "separator-edit", "rename", "separator-delete", "delete"]);
+
+  const copyItem = items.find((item) => item.id === "copy-path");
+  assert.equal(copyItem.label, "Copy absolute path");
+  assert.equal(copyItem.shortcut, "C");
+
+  copyItem.onSelect({ shiftKey: false, keepOpen() {} });
+  assert.deepEqual(copied, ["/repo/src/index.ts"]);
+});
+
+test("folder menu also includes Copy absolute path and works without onAtMention", () => {
+  const copied = [];
+  const items = buildFileMenuItems(makeOptions(
+    { name: "src", fullPath: "/repo/src", isDir: true },
+    { onAtMention: undefined, onCopyPath: (path) => copied.push(path) },
+  ));
+  const ids = items.map((item) => item.id);
+  assert.deepEqual(ids, ["copy-path", "separator-edit", "rename", "new-folder", "separator-delete", "delete"]);
+
+  const copyItem = items.find((item) => item.id === "copy-path");
+  copyItem.onSelect({ shiftKey: false, keepOpen() {} });
+  assert.deepEqual(copied, ["/repo/src"]);
+});

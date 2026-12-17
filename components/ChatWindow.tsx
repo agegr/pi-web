@@ -2254,9 +2254,11 @@ function ExtensionCustomPanel({
   // CSI arrows (`ESC [ A`), as a hardware arrow key does here (toTerminalKeyData).
   const sendExtraKey = (key: TerminalExtraKey) => onInput(request, terminalExtraKeySequence(key, consumeModifiers(), false));
 
+  // On a phone the extra keys navigate; focusing the input would open the soft keyboard
+  // over the panel. A tap on the panel still focuses it for typing.
   useEffect(() => {
-    if (!collapsed && !card) inputRef.current?.focus();
-  }, [card, collapsed]);
+    if (!collapsed && !card && !showExtraKeys) inputRef.current?.focus();
+  }, [card, collapsed, showExtraKeys]);
 
   return (
     <div
