@@ -166,7 +166,7 @@ export const AssistantOutline = memo(function AssistantOutline({
   );
 });
 
-interface ChatTurnListProps {
+interface ChatMinimapTurnsListProps {
   nodes: readonly NodeInfo[];
   turnsBefore: number;
   activeIndex: number | null;
@@ -178,7 +178,7 @@ interface ChatTurnListProps {
   onSelectHeading: (node: NodeInfo, assistantIndex: number, headingIndex: number) => void;
 }
 
-export const ChatTurnList = memo(function ChatTurnList({
+export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
   nodes,
   turnsBefore,
   activeIndex,
@@ -188,7 +188,7 @@ export const ChatTurnList = memo(function ChatTurnList({
   onSelectTurn,
   onSelectAssistant,
   onSelectHeading,
-}: ChatTurnListProps) {
+}: ChatMinimapTurnsListProps) {
   const { t } = useI18n();
   const preview = !touch;
   return (
@@ -586,7 +586,7 @@ export const ChatMinimap = memo(function ChatMinimap({
           onMouseDown={(event) => event.stopPropagation()}
           onMouseMove={(event) => event.stopPropagation()}
         >
-          <ChatTurnList
+          <ChatMinimapTurnsList
             nodes={allNodes}
             turnsBefore={turnsBefore}
             activeIndex={nearestNodeIndex}

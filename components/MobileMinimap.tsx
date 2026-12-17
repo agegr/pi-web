@@ -6,8 +6,8 @@ import type { AgentMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import { useTurnNavigation } from "@/hooks/useTurnNavigation";
 import { focusModalPanel, listenForStackedDialogEscape } from "@/lib/stacked-dialog";
-import { ChatTurnList } from "./ChatMinimap";
-import styles from "./ChatTurnPanel.module.css";
+import { ChatMinimapTurnsList } from "./ChatMinimap";
+import styles from "./MobileMinimap.module.css";
 
 interface Props {
   open: boolean;
@@ -24,10 +24,10 @@ interface Props {
 }
 
 /**
- * A phone's full-screen turn navigator. The desktop minimap is a hover/drag rail;
+ * A phone's full-screen minimap. The desktop minimap is a hover/drag rail;
  * a finger gets the same preview list in a screen-sized panel.
  */
-export const ChatTurnPanel = memo(function ChatTurnPanel({
+export const MobileMinimap = memo(function MobileMinimap({
   open,
   onClose,
   messages,
@@ -87,22 +87,22 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
 
   return createPortal(
     <div
-      id="chat-turns-panel"
+      id="chat-minimap-panel"
       ref={panelRef}
       className={styles.panel}
       role="dialog"
       aria-modal="true"
-      aria-label={t("chatTurns.title")}
+      aria-label={t("chatMinimap.title")}
       tabIndex={-1}
     >
       <div className={styles.header}>
-        <div className={styles.title}>{t("chatTurns.title")}</div>
+        <div className={styles.title}>{t("chatMinimap.title")}</div>
         <button
           type="button"
           className={styles.close}
           onClick={onClose}
-          title={t("chatTurns.close")}
-          aria-label={t("chatTurns.close")}
+          title={t("chatMinimap.close")}
+          aria-label={t("chatMinimap.close")}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <line x1="5" y1="5" x2="19" y2="19" />
@@ -111,12 +111,12 @@ export const ChatTurnPanel = memo(function ChatTurnPanel({
         </button>
       </div>
       <div ref={bodyRef} className={styles.body}>
-        <ChatTurnList
+        <ChatMinimapTurnsList
           touch
           nodes={allNodes}
           turnsBefore={turnsBefore}
           activeIndex={activeIndex}
-          emptyLabel={t("chatTurns.empty")}
+          emptyLabel={t("chatMinimap.empty")}
           onEarlier={() => {
             scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
             onClose();

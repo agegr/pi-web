@@ -1,6 +1,6 @@
-/* The phone's turn navigator: a full-screen panel like the file panel at the
+/* The phone's minimap: a full-screen panel like the file panel at the
    same 640px breakpoint, rather than a hover rail squeezed beside the chat.
-   Its list and row styles belong to ChatTurnList, shared with the desktop preview. */
+   Its list and row styles belong to ChatMinimapTurnsList, shared with the desktop preview. */
 .panel {
   position: fixed;
   top: 0;
@@ -13,14 +13,14 @@
   height: var(--app-viewport-height, 100dvh);
   background: var(--bg);
   color: var(--text);
-  animation: chat-turns-in 0.2s var(--motion-ease);
+  animation: chat-minimap-in 0.2s var(--motion-ease);
 }
 
 .panel:focus {
   outline: none;
 }
 
-@keyframes chat-turns-in {
+@keyframes chat-minimap-in {
   from {
     transform: translateX(100%);
   }

@@ -22,7 +22,7 @@ export interface ChatToolbarState {
   systemInfoLoading: boolean;
   sessionStats: SessionStatsInfo | null;
   contextUsage: ChatContextUsage | null;
-  /** The chat has at least one turn the phone's turn panel can list. */
+  /** The chat has at least one turn the phone's minimap can list. */
   hasTurns: boolean;
 }
 
