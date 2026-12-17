@@ -76,7 +76,7 @@ export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines:
   if (!lines || lines.every(isBlankAnsiLine)) return null;
   return (
     <pre className="extension-header">
-      <AnsiText text={lines.join("\n")} />
+      <AnsiText text={lines.join("\n")} cells />
     </pre>
   );
 });
@@ -142,7 +142,7 @@ export function ExtensionStatusBar({
       {widgets.length > 0 ? <ExtensionWidgets widgets={widgets}>{statusLine}</ExtensionWidgets> : statusLine}
       {footerText && (
         <pre className="extension-footer">
-          <AnsiText text={footerText} />
+          <AnsiText text={footerText} cells />
         </pre>
       )}
     </div>

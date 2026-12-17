@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
+import { normalizeCustomPanelLines, stripAnsi, terminalWidth } from "@/lib/ansi";
 import { longLivedUiLabel, type LongLivedUiFeed, type LongLivedUiRequest } from "@/lib/long-lived-ui-feed";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import { AnsiText } from "./AnsiText";
@@ -12,16 +12,6 @@ import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } 
 /** The largest and smallest font a long-lived UI is drawn in when it shrinks to fit. */
 const FONT_PX = 13;
 const MIN_FONT_PX = 9;
-
-/** Terminal cells a line takes: East Asian wide and fullwidth characters take two. */
-export function terminalColumns(line: string): number {
-  let columns = 0;
-  for (const char of line) {
-    const code = char.codePointAt(0) ?? 0;
-    columns += code >= 0x1100 && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿＀-￯]/u.test(char) ? 2 : 1;
-  }
-  return columns;
-}
 
 /**
  * The font size that fits `columns` terminal cells in the element's content box, between the
@@ -88,7 +78,7 @@ function LongLivedUiLines({ feed, requestId, request }: { feed: LongLivedUiFeed;
   const linesRef = useRef<HTMLPreElement>(null);
   const [focused, setFocused] = useState(false);
   const displayLines = normalizeCustomPanelLines(request?.lines ?? []);
-  const columns = Math.max(1, ...displayLines.map((line) => terminalColumns(stripAnsi(line))));
+  const columns = Math.max(1, ...displayLines.map((line) => terminalWidth(stripAnsi(line))));
   const fontSize = useFitTerminalFont(linesRef, columns);
   // A phone's soft keyboard has no arrows or Esc, which most components navigate with.
   const showExtraKeys = useTerminalExtraKeysVisible();
@@ -132,7 +122,7 @@ function LongLivedUiLines({ feed, requestId, request }: { feed: LongLivedUiFeed;
           whiteSpace: "pre",
         }}
       >
-        <AnsiText text={displayLines.join("\n")} />
+        <AnsiText text={displayLines.join("\n")} cells />
       </pre>
       {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} enterKey />}
     </div>

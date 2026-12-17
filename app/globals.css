@@ -585,6 +585,10 @@ html.dark {
 /* Reverse video (SGR 7): the default colours swapped. A reversed run's own
    colours are already on the other plane (splitReverseVideo() in lib/ansi.ts). */
 .ansi-reverse { color: var(--bg); background-color: var(--text); }
+/* A character in pi's terminal columns takes exactly its cells (`wrapTerminalCells()`). */
+.ansi-cell-1, .ansi-cell-2 { display: inline-block; text-align: center; text-decoration: inherit; }
+.ansi-cell-1 { width: 1ch; }
+.ansi-cell-2 { width: 2ch; }
 
 /* Scroll-edge fades: a scroller with more content past an edge fades its last
    pixels there, so a cut row or column reads as "more this way". A

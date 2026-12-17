@@ -134,7 +134,7 @@ export function ExtensionWidgets({ widgets, children }: { widgets: ExtensionWidg
                 aria-labelledby={triggerId}
               >
                 <pre className="extension-widget-content">
-                  <AnsiText text={formatExtensionWidgetContent(widget.lines)} />
+                  <AnsiText text={formatExtensionWidgetContent(widget.lines)} cells />
                 </pre>
               </section>
             );
