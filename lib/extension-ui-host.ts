@@ -13,7 +13,7 @@ import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
 import {
   rememberWebCards,
   resolveWebCardModule,
@@ -57,7 +57,10 @@ type ActiveExtensionWidget = {
 
 type ActiveCustomUi = {
   component: CustomUiComponent;
+  /** The width the extension asked for, or the default. */
   width: number;
+  /** The columns the page's panel holds, once it said: the component renders to the narrower. */
+  pageColumns?: number;
   resolve: (value: unknown) => void;
   settled: boolean;
   /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
@@ -531,14 +534,34 @@ export class ExtensionUiHost {
     if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
     const width = (resolved as { width?: unknown }).width;
     return typeof width === "number" && Number.isFinite(width)
-      ? Math.max(40, Math.min(140, Math.round(width)))
-      : 92;
+      ? Math.max(40, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.round(width)))
+      : DEFAULT_CUSTOM_UI_COLUMNS;
+  }
+
+  /** As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. */
+  private customUiRenderWidth(custom: ActiveCustomUi): number {
+    return custom.pageColumns === undefined ? custom.width : Math.min(custom.width, custom.pageColumns);
+  }
+
+  /**
+   * The page's panel holds `columns` terminal cells: an open custom UI renders again to fit, as
+   * pi's TUI renders again when its terminal is resized.
+   */
+  resizeCustomUi(id: unknown, columns: unknown): void {
+    if (typeof id !== "string" || typeof columns !== "number" || !Number.isFinite(columns)) return;
+    const custom = this.activeCustomUis.get(id);
+    if (!custom || custom.settled) return;
+    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.floor(columns)));
+    if (custom.pageColumns === pageColumns) return;
+    const before = this.customUiRenderWidth(custom);
+    custom.pageColumns = pageColumns;
+    if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
   }
 
   private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
     let lines: string[];
     try {
-      lines = custom.component.render(custom.width);
+      lines = custom.component.render(this.customUiRenderWidth(custom));
     } catch (error) {
       lines = [`Extension custom UI render failed: ${error instanceof Error ? error.message : String(error)}`];
     }
@@ -729,7 +752,10 @@ export class ExtensionUiHost {
           const custom = this.activeCustomUis.get(id);
           if (custom) this.emitCustomUiRender(id, custom);
         },
-        width,
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          return custom ? this.customUiRenderWidth(custom) : width;
+        },
       );
       const finish = (value: T) => {
         if (completed) return;

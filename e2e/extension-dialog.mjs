@@ -309,12 +309,18 @@ export async function checkExtensionDialogSizing(page, width) {
   assert.equal(await scrollsSideways(huge), false, "Code wider than the screen wraps instead of scrolling sideways");
   await close(huge, "huge", "false");
 
-  // A custom panel shows its lines whole when they are wider than 920px and the screen allows.
+  // A custom panel shows its lines whole when they are wider than 920px and the screen allows;
+  // where it does not (a phone), the component renders again to the columns the panel holds,
+  // as pi's TUI clamps an overlay to its terminal.
   const panel = await start("panel", null);
+  await page.waitForFunction(() => {
+    const pre = document.querySelector(".extension-custom-panel pre");
+    return pre && pre.scrollWidth - pre.clientWidth <= 1;
+  });
   const panelWidth = await settledWidth(page, panel);
   const panelAvailable = await availableWidth(panel);
   assert.ok(panelWidth <= panelAvailable + 1, "The panel stays inside the content region");
-  if (panelWidth < panelAvailable - 1) assert.equal(await scrollsSideways(panel), false, "A panel that is not capped shows its lines whole");
+  assert.equal(await scrollsSideways(panel), false, "The panel shows its lines whole");
   assert.ok(panelWidth >= Math.min(920, panelAvailable) - 1, "The panel is never narrower than before");
   await close(panel, "panel", "closed");
 
