@@ -256,7 +256,17 @@ export function normalizeCustomPanelLines(lines: string[]): string[] {
 // A wide character takes two terminal columns, but a page's monospace font
 // draws it at its own width: a CJK fallback face gives 1em where two columns
 // are 1.2em, so every CJK line of a boxed panel ends short of its border.
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// Firefox ships Intl.Segmenter from 125 and the build targets 111 (package.json
+// browserslist): there, code points stand in for graphemes, so a ZWJ emoji or a
+// combining mark counts and boxes apart, and nothing throws at load.
+let graphemeSegmenter: Intl.Segmenter | null | undefined;
+function graphemes(text: string): Iterable<string> {
+  if (graphemeSegmenter === undefined) {
+    graphemeSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  }
+  if (!graphemeSegmenter) return Array.from(text);
+  return Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment);
+}
 const NON_ASCII_RE = /[^\x00-\x7E]/;
 const LEADING_NON_PRINTING_RE = /^[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{M}]+/u;
 const SYMBOL_RE = /^\p{S}/u;
@@ -279,7 +289,7 @@ export function graphemeCells(grapheme: string): number {
 export function terminalWidth(text: string): number {
   if (!NON_ASCII_RE.test(text)) return text.length;
   let columns = 0;
-  for (const { segment } of GRAPHEMES.segment(text)) columns += graphemeCells(segment);
+  for (const segment of graphemes(text)) columns += graphemeCells(segment);
   return columns;
 }
 
@@ -310,7 +320,7 @@ export function wrapTerminalCells(html: string): string {
   return html.split(/(<[^>]*>)/).map((part, index) => {
     if (index % 2 === 1 || !NON_ASCII_RE.test(part)) return part;
     let out = "";
-    for (const { segment } of GRAPHEMES.segment(part)) {
+    for (const segment of graphemes(part)) {
       const cells = NON_ASCII_RE.test(segment) ? boxedCells(segment) : 0;
       out += cells ? `<span class="ansi-cell-${cells}">${segment}</span>` : segment;
     }
