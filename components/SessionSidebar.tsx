@@ -306,6 +306,8 @@ export interface SessionSidebarControl {
   openFolderForNewSession(onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null): void;
   /** "Use default directory": today's ~/pi-cwd folder, validated as the folder picker's, goes to `onPicked`. */
   openDefaultDirectoryForNewSession(onPicked: (target: NewSessionTarget) => void): void;
+  /** The no-project page's "Starter project": ~/pi-cwd/starter, created if missing, validated as above. */
+  openStarterProjectForNewSession(onPicked: (target: NewSessionTarget) => void): void;
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
   /** Creates a worktree of `project` and lists it at once; the caller starts the session in it. */
@@ -718,6 +720,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     openForNewSession: openFolderForNewSession,
     openDefaultDirectory,
     openDefaultDirectoryForNewSession,
+    openStarterProjectForNewSession,
     cancel: cancelCustomPath,
     rememberProject,
   } = useCustomProjectPath({ onSelectCwd: setSelectedCwd, focusAfterCommit: focusOpenerAfterCommit });
@@ -1267,9 +1270,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     openSession: (sessionId) => openSessionRef.current(sessionId),
     openFolderForNewSession,
     openDefaultDirectoryForNewSession,
+    openStarterProjectForNewSession,
     refreshWorktrees: reloadWorktrees,
     createWorktree,
-  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees]);
+  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, openStarterProjectForNewSession, reloadWorktrees]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd is known to be a removed worktree, its folder gone (#1875)

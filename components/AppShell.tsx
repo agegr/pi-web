@@ -10,7 +10,8 @@ import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl }
 import { ChatWindow } from "./ChatWindow";
 import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
-import { ModelOnboarding, useNoModelsAvailable } from "./ModelOnboarding";
+import { GetStarted } from "./GetStarted";
+import { useNoModelsAvailable } from "./ModelOnboarding";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { TabBar, type Tab } from "./TabBar";
 import { LongLivedUiTab } from "./LongLivedUiTab";
@@ -1689,6 +1690,20 @@ export function AppShell() {
   const handleDefaultDirectoryForNewSession = useCallback(() => {
     sidebarControlRef.current?.openDefaultDirectoryForNewSession((target) => pickNewSessionContextRef.current(target, "project"));
   }, []);
+  // The page shown before a project is picked: each choice starts a new
+  // session in its folder, as a group's "+" does.
+  const startNewSessionHere = useCallback((target: NewSessionTarget) => {
+    sidebarControlRef.current?.startNewSessionIn(target);
+  }, []);
+  const handleStarterProject = useCallback(() => {
+    sidebarControlRef.current?.openStarterProjectForNewSession(startNewSessionHere);
+  }, [startNewSessionHere]);
+  const handleEmptyProject = useCallback(() => {
+    sidebarControlRef.current?.openDefaultDirectoryForNewSession(startNewSessionHere);
+  }, [startNewSessionHere]);
+  const handleOpenFolderProject = useCallback((opener: HTMLElement) => {
+    sidebarControlRef.current?.openFolderForNewSession(startNewSessionHere, opener);
+  }, [startNewSessionHere]);
   const handleRefreshNewSessionWorktrees = useCallback(() => {
     sidebarControlRef.current?.refreshWorktrees();
   }, []);
@@ -1720,8 +1735,8 @@ export function AppShell() {
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   // While restoring initial session from URL, don't show the placeholder
   const showPlaceholder = initialSessionRestored && !showChat;
-  // Before a project is picked, the providers take the place of "add models" while none is available.
-  const offerProviders = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
+  // "Get started" before a project is picked: the model step's grey title while none is available.
+  const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
   // The Debug button shows with a chat only: without one, its panel would have nothing to close it.
   useEffect(() => {
@@ -3104,22 +3119,16 @@ export function AppShell() {
                  {translate("workspace.selectSession")}
               </div>
             ) : (
-              <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "flex-start", gap: 8, userSelect: "none", pointerEvents: "none" }}>
-                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.7, flexShrink: 0 }}>
-                  <line x1="20" y1="12" x2="4" y2="12" /><polyline points="10 6 4 12 10 18" />
-                </svg>
-                <div>
-                   <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>{translate("workspace.getStarted")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.8 }}>
-                     <span style={{ color: "var(--text-dim)", marginRight: 6 }}>1.</span>{translate("workspace.selectProject")}<br />
-                     {!offerProviders && <><span style={{ color: "var(--text-dim)", marginRight: 6 }}>2.</span>{translate("workspace.addModels")}</>}
-                  </div>
-                  {offerProviders && (
-                    <div className="model-onboarding-start">
-                      <ModelOnboarding onOpenModelsSettings={(target) => openSettingsSection("models", target)} />
-                    </div>
-                  )}
-                </div>
+              <div className="project-onboarding-page">
+                <GetStarted
+                  project={{
+                    kind: "choose",
+                    onStarterProject: handleStarterProject,
+                    onEmptyProject: handleEmptyProject,
+                    onOpenFolder: handleOpenFolderProject,
+                  }}
+                  model={noModelsAvailable ? "pending" : "hidden"}
+                />
               </div>
             )
           ) : null}

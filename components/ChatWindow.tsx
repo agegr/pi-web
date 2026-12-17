@@ -45,8 +45,8 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
 import { DirectoryPicker } from "./DirectoryPicker";
-import { ModelOnboarding } from "./ModelOnboarding";
-import { showsModelOnboarding } from "@/lib/model-onboarding";
+import { GetStarted } from "./GetStarted";
+import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
@@ -899,9 +899,17 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [hasTurns, toolbarFeed]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
-  // While no model is available the fresh page offers providers in place of the project bar and composer.
-  const offerProviders = isEmptyNew && Boolean(onOpenSettings)
-    && showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
+  // While no model is available the fresh page is "Get started" at its model step, in place of the
+  // brand and composer. Until this folder's list answers, the page's last answer stands in, so a
+  // user with no model never sees the composer flash before the providers.
+  const [expectsNoModels] = useState(lastSeenNoModels);
+  const noModelsListed = showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
+  useEffect(() => {
+    if (modelsListed) recordModelAvailability(noModelsListed);
+  }, [modelsListed, noModelsListed]);
+  const offerProviders = isEmptyNew && Boolean(onOpenSettings) && showsModelOnboarding({
+    modelsListed, modelCount: modelList.length, modelError, missingCwd, expectsNone: expectsNoModels,
+  });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -1565,21 +1573,29 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         {isEmptyNew && (
           <div className="new-session-hero" style={{ paddingLeft: 16, paddingRight: isMobile ? 16 : 52 }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
-              <div className="new-session-brand">
-                <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
-                <div className="new-session-brand-text">
-                  <span className="new-session-brand-name">Pi Web</span>
-                  <span className="new-session-meta">
-                    <span>web v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</span>
-                    <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
-                    <span aria-hidden="true">·</span>
-                    <span className="new-session-meta-pi">pi v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</span>
-                  </span>
-                </div>
-              </div>
               {offerProviders ? (
-                <ModelOnboarding onOpenModelsSettings={(target) => onOpenSettings?.("models", target)} />
-              ) : newSessionContextBar}
+                // "Get started" goes on here: the folder is picked, a model is the step left.
+                <GetStarted
+                  project={{ kind: "done", folder: newSessionContextBar }}
+                  model={{ onOpenModelsSettings: (target) => onOpenSettings?.("models", target) }}
+                />
+              ) : (
+                <>
+                  <div className="new-session-brand">
+                    <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
+                    <div className="new-session-brand-text">
+                      <span className="new-session-brand-name">Pi Web</span>
+                      <span className="new-session-meta">
+                        <span>web v{process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0"}</span>
+                        <NewSessionUpdateLink label={(version) => t("appUpdate.releaseNotes", { version })} />
+                        <span aria-hidden="true">·</span>
+                        <span className="new-session-meta-pi">pi v{process.env.NEXT_PUBLIC_PI_VERSION ?? "0.0.0"}</span>
+                      </span>
+                    </div>
+                  </div>
+                  {newSessionContextBar}
+                </>
+              )}
             </div>
           </div>
         )}
