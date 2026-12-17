@@ -66,3 +66,21 @@ test("counts no tool calls for non-assistant or string-content messages", () => 
   assert.equal(countToolCalls({ role: "assistant", content: "plain string" }), 0);
   assert.equal(countToolCalls({ role: "assistant" }), 0);
 });
+
+test("the shared outline renders headings and first paragraphs as jump buttons", () => {
+  const headings = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "# Heading",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(headings, /class="heading"/);
+  assert.match(headings, /data-preview-heading-index="0"/);
+  const paragraph = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "Paragraph text",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(paragraph, /class="paragraph"/);
+});

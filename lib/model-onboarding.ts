@@ -44,12 +44,32 @@ export function onboardingProviders(response: AuthProvidersResponse): Onboarding
 /**
  * Whether the new-session page offers the providers: once the model list has loaded and is
  * empty. A models.json error or a missing folder has its own banner, which names the cause.
+ * Before the list answers, `expectsNone` decides: what the page last learned
+ * (`lastSeenNoModels()`), so a user with no model does not see the composer flash first.
  */
 export function showsModelOnboarding(state: {
   modelsListed: boolean;
   modelCount: number;
   modelError: string | null | undefined;
   missingCwd: string | null | undefined;
+  expectsNone?: boolean;
 }): boolean {
-  return state.modelsListed && state.modelCount === 0 && !state.modelError && !state.missingCwd;
+  // A failed load sets these without listing: its banner wins over the guess too.
+  if (state.modelError || state.missingCwd) return false;
+  if (!state.modelsListed) return Boolean(state.expectsNone);
+  return state.modelCount === 0;
+}
+
+// The page's last answer to "is no model available?": the no-project page's
+// check, then each new-session page's list. A new-session page opens on it
+// while its own list loads, so picking a folder with no model goes straight
+// to the providers. Page memory only: a wrong guess lasts one load.
+let noModelsSeen = false;
+
+export function recordModelAvailability(noModels: boolean): void {
+  noModelsSeen = noModels;
+}
+
+export function lastSeenNoModels(): boolean {
+  return noModelsSeen;
 }

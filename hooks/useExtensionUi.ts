@@ -158,6 +158,17 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     }
   }, [sessionIdRef]);
 
+  // The panel's width in terminal cells: the component renders again to fit it.
+  const resizeExtensionCustomUi = useCallback(async (requestId: string, columns: number) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "extension_ui_resize", id: requestId, columns });
+    } catch (e) {
+      console.error("Failed to send extension custom UI size:", e);
+    }
+  }, [sessionIdRef]);
+
   // A web card's `done(value)` or `cancel()` (ADR 0008): the server settles the claimed request.
   const answerWebCard = useCallback(async (requestId: string, value: unknown) => {
     const sid = sessionIdRef.current;
@@ -228,6 +239,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     dropExtensionUiRequests,
     applyExtensionDisplays,
     sendExtensionCustomInput,
+    resizeExtensionCustomUi,
     answerWebCard,
     messageWebCard,
     fallBackWebCard,

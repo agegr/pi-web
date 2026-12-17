@@ -11,6 +11,9 @@ import type { NewSessionTarget } from "@/lib/new-session-context";
 // (a validated folder, a pick that named its project), which projectForCwd()
 // prefers for that cwd.
 
+/** The routes that create a folder to open: today's ~/pi-cwd folder, the starter project. */
+type CreatedDirectoryEndpoint = "/api/default-cwd" | "/api/starter-project";
+
 /** Who opened the folder picker: the files' project menu, or the composer's bar. */
 export type CustomPathPurpose = "files" | "new-session";
 
@@ -131,10 +134,13 @@ export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomPr
     setOpen("new-session");
   }, []);
 
-  /** "Use default directory": today's ~/pi-cwd folder, validated as a picked one. */
-  const openDefaultDirectory = useCallback(async (purpose: CustomPathPurpose = "files") => {
+  /**
+   * A folder the server creates (today's ~/pi-cwd folder, the starter project),
+   * validated as a picked one.
+   */
+  const openCreatedDirectory = useCallback(async (endpoint: CreatedDirectoryEndpoint, purpose: CustomPathPurpose) => {
     try {
-      const res = await fetch("/api/default-cwd", { method: "POST" });
+      const res = await fetch(endpoint, { method: "POST" });
       const data = await res.json() as { cwd?: string; error?: string };
       // Select it like any other directory, so validation, project identity and
       // the file allow-list all go through /api/cwd/validate. It is not a path
@@ -144,15 +150,27 @@ export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomPr
       // ignore
     }
   }, [commit]);
+  /** "Use default directory": today's ~/pi-cwd folder. */
+  const openDefaultDirectory = useCallback(
+    (purpose: CustomPathPurpose = "files") => openCreatedDirectory("/api/default-cwd", purpose),
+    [openCreatedDirectory],
+  );
   // The composer's bar asks through the sidebar's handle, which is made once.
-  const openDefaultDirectoryRef = useRef(openDefaultDirectory);
-  openDefaultDirectoryRef.current = openDefaultDirectory;
+  const openCreatedDirectoryRef = useRef(openCreatedDirectory);
+  openCreatedDirectoryRef.current = openCreatedDirectory;
 
   /** The composer bar's "Use default directory": the validated folder goes to `onPicked`. */
   const openDefaultDirectoryForNewSession = useCallback((onPicked: (target: NewSessionTarget) => void) => {
     folderPickRef.current = onPicked;
     folderReturnFocusRef.current = null;
-    void openDefaultDirectoryRef.current("new-session");
+    void openCreatedDirectoryRef.current("/api/default-cwd", "new-session");
+  }, []);
+
+  /** The no-project page's "Starter project": the validated folder goes to `onPicked`. */
+  const openStarterProjectForNewSession = useCallback((onPicked: (target: NewSessionTarget) => void) => {
+    folderPickRef.current = onPicked;
+    folderReturnFocusRef.current = null;
+    void openCreatedDirectoryRef.current("/api/starter-project", "new-session");
   }, []);
 
   /** The picker's Cancel. */
@@ -187,6 +205,7 @@ export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomPr
     openForNewSession,
     openDefaultDirectory,
     openDefaultDirectoryForNewSession,
+    openStarterProjectForNewSession,
     cancel,
     rememberProject,
   };

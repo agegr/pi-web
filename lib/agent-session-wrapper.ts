@@ -270,6 +270,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   get_tools: { readOnly: true },
   extension_ui_response: { readOnly: true },
   extension_ui_input: { readOnly: true },
+  extension_ui_resize: { readOnly: true },
   custom_ui_result: { readOnly: true },
   custom_ui_message: { readOnly: true },
   fork: { copiesSession: true },
@@ -1812,6 +1813,11 @@ export class AgentSessionWrapper {
 
       case "extension_ui_input": {
         this.ui.handleExtensionUiInput(command.id as string, command.data as string);
+        return null;
+      }
+
+      case "extension_ui_resize": {
+        this.ui.resizeCustomUi(command.id, command.columns);
         return null;
       }
 

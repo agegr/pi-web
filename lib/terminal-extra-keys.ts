@@ -1,6 +1,7 @@
 export type TerminalExtraKey =
   | "Escape" | "/" | "-" | "Home" | "ArrowUp" | "End" | "PageUp"
-  | "Tab" | "ArrowLeft" | "ArrowDown" | "ArrowRight" | "PageDown";
+  | "Tab" | "ArrowLeft" | "ArrowDown" | "ArrowRight" | "PageDown"
+  | "Enter";
 
 export type TerminalModifier = "ctrl" | "alt";
 
@@ -61,5 +62,7 @@ export function terminalExtraKeySequence(
   if (tilde) return modified ? `\x1b[${tilde};${modifierParam(modifiers)}~` : `\x1b[${tilde}~`;
   if (key === "Escape") return modifiers.alt ? "\x1b\x1b" : "\x1b";
   if (key === "Tab") return modifiers.alt ? "\x1b\t" : "\t";
+  // A terminal's Enter: CR, as xterm and pi's TUI read it.
+  if (key === "Enter") return modifiers.alt ? "\x1b\r" : "\r";
   return applyTerminalModifiers(key, modifiers);
 }
