@@ -2250,11 +2250,12 @@ function ExtensionCustomPanel({
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [linesElement, setLinesElement] = useState<HTMLPreElement | null>(null);
+  const [frameElement, setFrameElement] = useState<HTMLDivElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const displayLines = normalizeCustomPanelLines(request.lines);
   // pi renders a component to its terminal's width; here the panel is the terminal, so a
   // phone gets lines it can show whole instead of 92 columns cut off at the edge.
-  const columns = useTerminalColumns(linesElement);
+  const columns = useTerminalColumns(linesElement, frameElement);
   const requestId = request.id;
   useEffect(() => {
     if (columns === null) return;
@@ -2278,6 +2279,7 @@ function ExtensionCustomPanel({
 
   return (
     <div
+      ref={setFrameElement}
       style={{
         position: "absolute",
         inset: 0,
