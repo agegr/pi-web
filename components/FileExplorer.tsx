@@ -243,6 +243,7 @@ export function buildFileMenuItems({
   return items;
 }
 
+// A folder hovered this long during a drag opens, so a deep target is reachable.
 const DRAG_EXPAND_DELAY_MS = 600;
 
 function elementAnchor(element: HTMLElement): SidebarMenuAnchor {
