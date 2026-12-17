@@ -139,6 +139,7 @@ interface Props {
   onInitialPromptConsumed?: () => void;
   /** Completion sound state + controls, owned by AppShell so tasks finishing in
    *  a non-active workspace can still ring. */
+  muteNotifications?: boolean;
   soundEnabled?: boolean;
   onSoundToggle?: () => void;
   playDoneSound?: () => void;
@@ -340,10 +341,10 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, muteNotifications, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
-  const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
+  const completionNotificationsEnabled = !muteNotifications && !isHiddenRelation(session?.relation);
 
   // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
   // the keys from the start (#1973). Once per page: a session opened later from the sidebar

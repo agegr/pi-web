@@ -649,6 +649,8 @@ export const enMessages = {
   "sidebar.openOtherProject": "Open another project…",
   "sidebar.newSessionInProject": "New session in {name}",
   "sidebar.projectActions": "{name} actions",
+  "sidebar.focusProject": "Focus on {name} in this tab",
+  "sidebar.exitFocus": "Exit project focus",
   "sidebar.archiveOlderThanWeek": "Archive sessions older than 7 days · {count}",
   "sidebar.archiveAllSessions": "Archive all sessions · {count}",
   "sidebar.openInFilesTab": "Open in Files",

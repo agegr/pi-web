@@ -44,6 +44,7 @@ import {
   ArchiveIcon,
   BranchIcon,
   ChevronIcon,
+  FocusIcon,
   FolderPlusIcon,
   MoreIcon,
   PinIcon,
@@ -143,6 +144,7 @@ export interface SessionTreeProps {
   /** A group's "+": a new session in that project at once, or the folder picker when its folder is gone (focus back to `opener` on Cancel). */
   onGroupNew(project: SidebarProject, opener: HTMLElement): void;
   onGroupMenu(project: SidebarProject, opener: HTMLElement): void;
+  onFocusProject(key: string | null): void;
   /** An unpinned empty group's "Pin to keep": without sessions, only a pin keeps it listed. */
   onPinEmptyGroup(project: SidebarProject): void;
   /** An archive header's toggle; `all` (Alt+click): every archive group follows this one. */
@@ -938,12 +940,14 @@ const GroupRowView = memo(function GroupRowView({
   handlers: Handlers;
 }) {
   const { t } = useI18n();
-  const { project, expanded } = row;
+  const { project, expanded, focused = false } = row;
+  const focusLabel = focused ? t("sidebar.exitFocus") : t("sidebar.focusProject", { name: project.name });
   const rowRef = useRef<HTMLDivElement>(null);
   const className = [
     "session-tree-row session-tree-group",
     project.current ? "is-current" : "",
     menuOpen ? "is-active" : "",
+    focused ? "is-focused" : "",
     dragPhase === "armed" ? "is-drag-armed" : "",
   ].filter(Boolean).join(" ");
 
@@ -1025,6 +1029,16 @@ const GroupRowView = memo(function GroupRowView({
           }}
         >
           <MoreIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className="session-tree-group-action"
+          aria-pressed={focused}
+          aria-label={focusLabel}
+          title={focusLabel}
+          onClick={() => handlers.current.onFocusProject(focused ? null : project.key)}
+        >
+          <FocusIcon size={14} />
         </button>
       </span>
     </div>

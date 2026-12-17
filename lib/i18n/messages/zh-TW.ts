@@ -649,6 +649,8 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.openOtherProject": "開啟其他專案…",
     "sidebar.newSessionInProject": "在 {name} 新增工作階段",
     "sidebar.projectActions": "{name} 的操作",
+    "sidebar.focusProject": "在此分頁專注於 {name}",
+    "sidebar.exitFocus": "退出專注",
     "sidebar.archiveOlderThanWeek": "封存 7 天前的工作階段 · {count}",
     "sidebar.archiveAllSessions": "封存全部工作階段 · {count}",
     "sidebar.openInFilesTab": "在檔案中開啟",

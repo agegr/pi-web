@@ -83,7 +83,7 @@ export type SidebarRow =
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
   | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-more"; key: "pinned-more"; hidden: number; canShowLess: boolean; nextShown: number }
-  | { kind: "group"; key: string; project: SidebarProject; expanded: boolean; running: number; awaiting: number; unread: number }
+  | { kind: "group"; key: string; project: SidebarProject; expanded: boolean; focused?: boolean; running: number; awaiting: number; unread: number }
   | { kind: "group-more"; key: string; projectKey: string; hidden: number; canShowLess: boolean; nextShown: number }
   | { kind: "group-empty"; key: string; project: SidebarProject }
   | { kind: "recent-header"; key: `recent:${RecentSection}`; section: RecentSection; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
@@ -111,6 +111,8 @@ export interface SessionTreeInput {
   /** Families revealed beyond the base limit by "show more", per projectKey or PINNED_MORE_KEY. */
   moreShown: Readonly<Record<string, number>>;
   pinnedCollapsed: boolean;
+  /** Only the rows are narrowed. Project order and the folder pickers still use every project. */
+  focusedProjectKey?: string | null;
   /** "projects" when omitted. */
   listMode?: SidebarListMode;
   /** The recent list's inputs: see RecentListInput. */
@@ -487,7 +489,7 @@ function moreRowState(total: number, visible: number, revealed: number): { hidde
 }
 
 export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
-  const { uiState, runningIds, currentProject } = input;
+  const { uiState, runningIds, currentProject, focusedProjectKey } = input;
   const families = listSessionFamilies(input.sessions);
   const resolver = createProjectResolver(uiState, currentProject);
 
@@ -512,7 +514,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
     if (!family.root.transient) savedKeys.add(key);
     if (isFamilyPinned(family, uiState, runningIds)) {
-      pinnedFamilies.push(family);
+      if (!focusedProjectKey || key === focusedProjectKey) pinnedFamilies.push(family);
       continue;
     }
     otherFamilies.push(family);
@@ -601,14 +603,15 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
   }
 
-  for (const [index, project] of orderedProjects.entries()) {
+  const groups = focusedProjectKey ? orderedProjects.filter((p) => p.key === focusedProjectKey) : orderedProjects;
+  for (const [index, project] of groups.entries()) {
     // A gap between two groups, open or folded (#1338): headers right on the
     // rows above them read as one list.
     if (index > 0) rows.push({ kind: "spacer", key: `group-spacer:${project.key}` });
     const groupFamilies = projectFamilies.get(project.key) ?? [];
     const expanded = isGroupExpanded(project, input.groupExpansion);
     const { running, awaiting, unread } = activityCounts(groupFamilies, input);
-    rows.push({ kind: "group", key: `group:${project.key}`, project, expanded, running, awaiting, unread });
+    rows.push({ kind: "group", key: `group:${project.key}`, project, expanded, focused: !!focusedProjectKey, running, awaiting, unread });
 
     if (expanded) {
       if (groupFamilies.length === 0) {
@@ -624,9 +627,11 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   // One spacer parts the groups from the footer, as one parts the pinned
   // section from them.
-  if (orderedProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
-  rows.push({ kind: "footer-open", key: "footer-open" });
-  if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
+  if (!focusedProjectKey) {
+    if (groups.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
+    rows.push({ kind: "footer-open", key: "footer-open" });
+    if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
+  }
 
   return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };
 }

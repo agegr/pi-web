@@ -649,6 +649,8 @@ export const koLocale: LocalePlugin = {
     "sidebar.openOtherProject": "다른 프로젝트 열기…",
     "sidebar.newSessionInProject": "{name}에서 새 세션",
     "sidebar.projectActions": "{name} 프로젝트 메뉴",
+    "sidebar.focusProject": "이 탭에서 {name} 프로젝트에 집중",
+    "sidebar.exitFocus": "프로젝트 집중 해제",
     "sidebar.archiveOlderThanWeek": "7일 지난 세션 보관 · {count}",
     "sidebar.archiveAllSessions": "모든 세션 보관 · {count}",
     "sidebar.openInFilesTab": "파일 탭에서 열기",

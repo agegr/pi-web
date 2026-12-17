@@ -649,6 +649,8 @@ export const ruLocale: LocalePlugin = {
     "sidebar.openOtherProject": "Открыть другой проект…",
     "sidebar.newSessionInProject": "Новая сессия в {name}",
     "sidebar.projectActions": "Действия {name}",
+    "sidebar.focusProject": "Сосредоточиться на проекте {name} в этой вкладке",
+    "sidebar.exitFocus": "Выйти из режима фокусировки",
     "sidebar.archiveOlderThanWeek": "Архивировать сеансы старше 7 дней · {count}",
     "sidebar.archiveAllSessions": "Архивировать все сеансы · {count}",
     "sidebar.openInFilesTab": "Открыть во вкладке «Файлы»",

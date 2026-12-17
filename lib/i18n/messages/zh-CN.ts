@@ -649,6 +649,8 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.openOtherProject": "打开其他项目…",
     "sidebar.newSessionInProject": "在 {name} 新建会话",
     "sidebar.projectActions": "{name} 的操作",
+    "sidebar.focusProject": "在此标签页专注于 {name}",
+    "sidebar.exitFocus": "退出专注",
     "sidebar.archiveOlderThanWeek": "归档 7 天前的会话 · {count}",
     "sidebar.archiveAllSessions": "归档全部会话 · {count}",
     "sidebar.openInFilesTab": "在文件中打开",

@@ -240,6 +240,8 @@ export interface SelectSessionOptions {
 }
 
 interface Props {
+  focusedProjectKey: string | null;
+  onFocusProject: (key: string | null) => void;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => void;
   /** The row menu's "Insert into chat": the session joins the open composer as a chip. */
@@ -528,7 +530,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ focusedProjectKey, onFocusProject, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -600,7 +602,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
-  const [listMode, setListMode] = useState<SidebarListMode>("projects");
+  const [preferredListMode, setListMode] = useState<SidebarListMode>("projects");
+  const listMode = focusedProjectKey ? "projects" : preferredListMode;
+  const [focusCollapsed, setFocusCollapsed] = useState(false);
   const [recentCollapsed, setRecentCollapsed] = useState<readonly RecentSection[]>([]);
   // True once the mount effect below has put the browser's folds back: set
   // in the same batch, so a render that has it has them too.
@@ -977,16 +981,23 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     onSessionsChange?.(allSessions);
   }, [allSessions, onSessionsChange]);
 
+  // Only filter what this tab announces. Other tabs still need every unread marker.
+  const sessionFamilies = useMemo(() => listSessionFamilies(allSessions), [allSessions]);
+  const focusedIds = useMemo(() => focusedProjectKey ? new Set(sessionFamilies
+    .filter((family) => workspaceKeyOf(family.root) === focusedProjectKey)
+    .flatMap(familyIds)) : null, [focusedProjectKey, sessionFamilies]);
+
   // The tab strip's favicon mirrors what the rows show (#1483): a persistent
   // badge after the completion sound fades, cleared the same way the blue dot is.
   // Sessions that finished while the tab was hidden count too (#1484): the rows
   // exclude the selected session ("already looking"), which is false while hidden.
   useEffect(() => {
+    const inFocus = (ids: Set<string>) => focusedIds ? new Set([...ids].filter((id) => focusedIds.has(id))) : ids;
     syncFaviconBadge({
-      awaiting: awaitingInputSessionIds.size,
-      unread: countFaviconUnread(unreadSessionIds, hiddenFinishedSessionIds),
+      awaiting: inFocus(awaitingInputSessionIds).size,
+      unread: countFaviconUnread(inFocus(unreadSessionIds), hiddenFinishedSessionIds && inFocus(hiddenFinishedSessionIds)),
     });
-  }, [awaitingInputSessionIds, unreadSessionIds, hiddenFinishedSessionIds]);
+  }, [awaitingInputSessionIds, unreadSessionIds, hiddenFinishedSessionIds, focusedIds]);
 
   useEffect(() => {
     const previous = previousRunningSessionIdsRef.current;
@@ -1046,7 +1057,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       // They finished after the poll that last saw them running started. Without one
       // (the set came from the session list), the last two polls' span stands in.
       const since = runningObservedAtRef.current.before ?? Date.now() - 2 * RUNNING_SESSIONS_POLL_MS;
-      onBackgroundTaskDone?.(completedWithNotifications, since);
+      const audible = focusedIds ? completedWithNotifications.filter((id) => focusedIds.has(id)) : completedWithNotifications;
+      if (audible.length) onBackgroundTaskDone?.(audible, since);
     }
 
     previousRunningSessionIdsRef.current = runningSessionIds;
@@ -1059,7 +1071,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           || (previousSuppressed.has(id) && !runningSessionIds.has(id)),
       ),
     );
-  }, [runningSessionIds, subagentsActiveSessionIds, selectedSessionId, allSessions, loading, loadSessions, onBackgroundTaskDone, sendRead, currentSuppressedCompletionSessionIdsRef, runningObservedAtRef, serverClockRef]);
+  }, [runningSessionIds, subagentsActiveSessionIds, selectedSessionId, allSessions, loading, loadSessions, onBackgroundTaskDone, sendRead, currentSuppressedCompletionSessionIdsRef, runningObservedAtRef, serverClockRef, focusedIds]);
 
   // Opening a session reads it here, and everywhere once someone has looked.
   useEffect(() => {
@@ -1295,7 +1307,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
 
-  const sessionFamilies = useMemo(() => listSessionFamilies(allSessions), [allSessions]);
   const familyByRootId = useMemo(
     () => new Map(sessionFamilies.map((family) => [family.root.id, family])),
     [sessionFamilies],
@@ -1366,8 +1377,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // groups kept open for the page. Writes go to the saved choices alone
   // (saveGroupChoices).
   const shownGroupExpansion = useMemo(
-    () => effectiveGroupExpansion(groupExpansion, keptOpenGroups),
-    [groupExpansion, keptOpenGroups],
+    () => focusedProjectKey ? { [focusedProjectKey]: !focusCollapsed } : effectiveGroupExpansion(groupExpansion, keptOpenGroups),
+    [groupExpansion, keptOpenGroups, focusedProjectKey, focusCollapsed],
   );
   // The recent list: the viewer's day and the folded date sections.
   const today = useLocalDayStart();
@@ -1376,6 +1387,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     [today, recentCollapsed],
   );
   const model = useMemo(() => buildSessionTree({
+    focusedProjectKey,
     sessions: allSessions,
     uiState,
     runningIds: runningSessionIds,
@@ -1388,7 +1400,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     pinnedCollapsed,
     listMode,
     recent: recentList,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList]);
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList, focusedProjectKey]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
   const archiveMounted = archiveMotion.archiveMounted;
@@ -1412,6 +1424,13 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     () => new Map(model.projects.map((project) => [project.key, project])),
     [model.projects],
   );
+
+  // A vanished group must not leave the tab filtered with no exit button.
+  useEffect(() => {
+    if (focusedProjectKey && sessionDetailsLoaded && uiStateSynced && !projectByKey.has(focusedProjectKey)) {
+      onFocusProject(null);
+    }
+  }, [focusedProjectKey, onFocusProject, projectByKey, sessionDetailsLoaded, uiStateSynced]);
 
   // The project order is saved as projects turn up: a project without a place
   // renders at the top of its band, and saving it puts it at the top of the
@@ -1536,6 +1555,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     showToast(t("sidebar.uiStateFailed", { error: uiStateError ?? "" }));
   }, [uiWriteFailures, uiStateError, showToast, t]);
 
+  const revealProject = useCallback((projectKey: string) => {
+    setTreeReveal({ id: ++treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
+  }, []);
+
   // A drop, or Move up/down: the project goes next to another of its band.
   // Its band's projects without a place are saved first, top to bottom, so
   // it lands where the user saw it; past one request's worth (a full list, a
@@ -1550,9 +1573,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     if (!project || !anchor || project === anchor || project.pinned !== anchor.pinned) return;
     const add = model.unorderedKeysByBand[project.pinned ? "pinned" : "other"].slice(-MAX_SESSION_UI_IDS_PER_REQUEST);
     void applyUiState({ action: "move-project", projectKey, anchorKey, position, add });
-    treeRevealIdRef.current += 1;
-    setTreeReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
-  }, [applyUiState, model.unorderedKeysByBand, projectByKey]);
+    revealProject(projectKey);
+  }, [applyUiState, model.unorderedKeysByBand, projectByKey, revealProject]);
 
   // With the files below the sessions there are no tabs: whatever would pick
   // one (the archive view, the search's fallback) leaves the saved tab as it
@@ -1885,6 +1907,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       openRevealRef.current = selectedSessionId;
     }
     const sessionId = openRevealRef.current;
+    if (sessionId && focusedIds && !focusedIds.has(sessionId)) return;
     // What the tree waits for before it shows rows (treeLoading below), the folds, the tree on the page.
     if (!sessionId || loading || !uiStateLoaded || !sidebarPrefsRestored || !mainTreeShown) return;
     openRevealRef.current = null;
@@ -1910,7 +1933,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       setRecentCollapsed(next);
       saveRecentCollapsed(next);
     }
-    if (location.unfoldGroup) {
+    if (location.unfoldGroup && focusedIds) setFocusCollapsed(false);
+    else if (location.unfoldGroup) {
       const next = { ...groupExpansion };
       // Re-inserted, so the choice counts as the newest one kept.
       delete next[location.projectKey];
@@ -1925,7 +1949,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       block: "nearest",
       ...(focus?.sessionId === sessionId ? { takeFocusFrom: focus.takeFocusFrom } : {}),
     });
-  }, [selectedSessionId, allSessions, uiState, runningSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, sidebarPrefsRestored, mainTreeShown, saveGroupChoices]);
+  }, [selectedSessionId, allSessions, uiState, runningSessionIds, shownGroupExpansion, groupExpansion, pinnedCollapsed, listMode, recentList, recentCollapsed, loading, uiStateLoaded, sidebarPrefsRestored, mainTreeShown, saveGroupChoices, focusedIds]);
 
   // Fork (the row menu's F): the server copies the family's current branch
   // into a new session beside it (POST /api/sessions/[id]/fork) and leaves
@@ -2278,6 +2302,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // cwd (picking a project does that, in the files tab). With Alt, every
   // group follows the one clicked, as in a Finder outline.
   const handleToggleGroup = useCallback((projectKey: string, all: boolean) => {
+    if (focusedProjectKey) { setFocusCollapsed((value) => !value); return; }
     const project = projectByKey.get(projectKey);
     if (!project) return;
     const expanded = !isGroupExpanded(project, shownGroupExpansion);
@@ -2290,7 +2315,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     delete next[projectKey];
     next[projectKey] = expanded;
     saveGroupChoices(next, [projectKey]);
-  }, [groupExpansion, projectByKey, saveGroupChoices, setAllGroupsExpanded, shownGroupExpansion]);
+  }, [focusedProjectKey, groupExpansion, projectByKey, saveGroupChoices, setAllGroupsExpanded, shownGroupExpansion]);
 
   // The window a click opens is the one its row offers now (`nextShown`):
   // decided at the click, by position, so a row that turns selected, unread
@@ -2318,6 +2343,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       switchTab("sessions");
       if (archiveView) setArchiveView(false);
     }
+    if (focusedProjectKey) onFocusProject(null);
     setListMode(next);
     saveListMode(next);
     openRevealRef.current = selectedSessionId;
@@ -2545,6 +2571,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     },
     onGroupNew: handleGroupNew,
     onGroupMenu: handleGroupMenu,
+    onFocusProject: (key: string | null) => {
+      setFocusCollapsed(false);
+      onFocusProject(key);
+      const group = key ?? focusedProjectKey;
+      if (group) revealProject(group);
+    },
     onPinEmptyGroup: (project: SidebarProject) => {
       void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: true });
       // The button goes with the pin: its group's header takes the focus.

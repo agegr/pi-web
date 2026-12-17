@@ -816,6 +816,7 @@ a.session-tree-main {
 }
 
 .session-tree-group:hover .session-tree-group-actions,
+.session-tree-group.is-focused .session-tree-group-actions,
 .session-tree-group.is-active .session-tree-group-actions {
   display: flex;
 }
@@ -864,6 +865,11 @@ a.session-tree-main {
 .session-tree .session-tree-group-action.is-active {
   background-color: var(--bg-selected);
   color: var(--text);
+}
+
+.session-tree .session-tree-group-action[aria-pressed="true"] {
+  color: var(--accent);
+  background-color: var(--bg-selected);
 }
 
 /* In the text column, with the session titles. */

@@ -170,6 +170,18 @@ export function AppShell() {
       // Keep the current page usable when storage is unavailable.
     }
   }, []);
+  const [focusedProjectKey, setFocusedProjectKey] = useState<string | null>(null);
+  useEffect(() => {
+    try { setFocusedProjectKey(sessionStorage.getItem("pi-web:focused-project")); }
+    catch { /* Storage is optional. */ }
+  }, []);
+  const focusProject = useCallback((key: string | null) => {
+    setFocusedProjectKey(key);
+    try {
+      if (key) sessionStorage.setItem("pi-web:focused-project", key);
+      else sessionStorage.removeItem("pi-web:focused-project");
+    } catch { /* Keep the choice on this page. */ }
+  }, []);
   const notifiedAttentionRequestIdsRef = useRef(new Set<string>());
   // Sessions that finished while the tab was out of sight (#1484): the browser
   // Notification fires for the selected session, which the sidebar's unread
@@ -1160,6 +1172,9 @@ export function AppShell() {
     router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
   }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
 
+  const chatInFocus = !focusedProjectKey || focusedProjectKey === (
+    selectedSession ? workspaceKeyOf(selectedSession) : sidebarNewSessionContext?.project?.key
+  );
   const deliverSessionNotification = useCallback(({
     targetSession,
     title,
@@ -1171,7 +1186,7 @@ export function AppShell() {
     body: string;
     tag?: string;
   }) => {
-    if (!("Notification" in window)) return;
+    if (!chatInFocus || !("Notification" in window)) return;
 
     const fire = () => {
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
@@ -1198,7 +1213,7 @@ export function AppShell() {
         }
       });
     }
-  }, [handleSelectSession, locale]);
+  }, [chatInFocus, handleSelectSession, locale]);
 
   const handleAgentEnd = useCallback((end: AgentEndInfo) => {
     // The sidebar's reload merges the selected session's new row into it
@@ -1791,6 +1806,8 @@ export function AppShell() {
   const sidebarContent = (
     <>
       <SessionSidebar
+        focusedProjectKey={focusedProjectKey}
+        onFocusProject={focusProject}
         selectedSessionId={selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onSelectSideChat={handleSelectSideChat}
@@ -2960,6 +2977,7 @@ export function AppShell() {
               initialNewSessionChoices={selectedSession === null ? carriedNewSessionChoices : null}
               onNewSessionChoicesChange={handleNewSessionChoicesChange}
               onAgentEnd={handleAgentEnd}
+              muteNotifications={!chatInFocus}
               onSessionEnded={handleSessionEnded}
               onToolEnd={handleToolEnd}
               onAttentionNeeded={handleAttentionNeeded}
