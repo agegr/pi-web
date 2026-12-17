@@ -43,6 +43,16 @@ mounted behind inactive tabs, hidden panels, and session or project switches.
 - Explicit termination and expiry signal the shell, escalating to SIGKILL after
   two seconds if it ignores SIGHUP. Server shutdown force-kills shells immediately.
 
+## Input
+
+The terminal is an xterm.js that never turns on `screenReaderMode`. That mode
+makes xterm drop text an IME commits as `insertText` (xtermjs/xterm.js#3679),
+and a Chinese IME types its punctuation that way — no composition, so nothing
+else carries the character and `，。！？` never reach the shell. Characters typed
+through a composition arrive with the mode on as well; xterm's remaining IME
+defects are its own (#5835, #6049, #6259). Turn the mode back on when xterm fixes
+#5835 and #6354, and re-check punctuation with a Chinese IME first.
+
 ## Transport
 
 Output events carry a monotonically increasing UTF-16 offset in SSE `id`.
