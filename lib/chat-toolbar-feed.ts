@@ -22,6 +22,8 @@ export interface ChatToolbarState {
   systemInfoLoading: boolean;
   sessionStats: SessionStatsInfo | null;
   contextUsage: ChatContextUsage | null;
+  /** The chat has at least one turn the phone's minimap can list. */
+  hasTurns: boolean;
 }
 
 /** What the toolbar asks of the chat. */
@@ -64,6 +66,7 @@ export const EMPTY_CHAT_TOOLBAR_STATE: ChatToolbarState = {
   systemInfoLoading: false,
   sessionStats: null,
   contextUsage: null,
+  hasTurns: false,
 };
 
 export function createChatToolbarFeed(): ChatToolbarFeed {
