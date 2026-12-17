@@ -22,7 +22,7 @@
 
 @keyframes chat-minimap-in {
   from {
-    transform: translateX(100%);
+    translate: 100% 0;
   }
 }
 
