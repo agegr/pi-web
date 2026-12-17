@@ -701,6 +701,8 @@ export const ruLocale: LocalePlugin = {
     "files.hiddenIgnored": "Игнорируется Git",
     "files.hiddenExcluded": "Скрыто по умолчанию (созданная или зависимая папка)",
     "files.insertPath": "Вставить путь в чат",
+    "files.copyPath": "Копировать абсолютный путь",
+    "files.copiedPath": "Путь скопирован",
     "files.mention": "упомянуть",
     "files.pickElement": "Выбрать элемент",
     "files.download": "Скачать файл",
