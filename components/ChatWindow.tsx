@@ -2421,7 +2421,7 @@ function ExtensionCustomPanel({
             <AnsiText text={displayLines.join("\n")} />
           </pre>
         )}
-        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} enterKey />}
       </div>
       )}
     </div>

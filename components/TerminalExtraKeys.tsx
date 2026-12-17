@@ -14,6 +14,7 @@ import {
 const KEY_LABELS: Record<TerminalExtraKey | TerminalModifier, string> = {
   Escape: "ESC", "/": "/", "-": "-", Home: "HOME", ArrowUp: "↑", End: "END", PageUp: "PGUP",
   Tab: "TAB", ctrl: "CTRL", alt: "ALT", ArrowLeft: "↓", ArrowDown: "↓", ArrowRight: "↑", PageDown: "PGDN",
+  Enter: "ENTER",
 };
 
 const KEY_NAMES: Partial<Record<TerminalExtraKey, string>> = {
@@ -81,9 +82,14 @@ interface Props {
   onToggleModifier: (modifier: TerminalModifier) => void;
   /** Adds a Paste key, two rows tall at the end. Called from a click: reading the clipboard needs one. */
   onPaste?: () => void;
+  /**
+   * Adds an Enter key, two rows tall at the end, for an extension's panel: its keys are not
+   * the soft keyboard's, which stays closed while they navigate, so it has no Enter to confirm.
+   */
+  enterKey?: boolean;
 }
 
-export function TerminalExtraKeys({ modifiers, onKey, onToggleModifier, onPaste }: Props) {
+export function TerminalExtraKeys({ modifiers, onKey, onToggleModifier, onPaste, enterKey }: Props) {
   const { t } = useI18n();
   const repeatTimer = useRef<number | null>(null);
 
@@ -111,7 +117,7 @@ export function TerminalExtraKeys({ modifiers, onKey, onToggleModifier, onPaste 
   };
 
   return (
-    <div className={onPaste ? "terminal-extra-keys has-paste" : "terminal-extra-keys"} role="toolbar" aria-label={t("terminal.extraKeys")}>
+    <div className={onPaste || enterKey ? "terminal-extra-keys has-wide-key" : "terminal-extra-keys"} role="toolbar" aria-label={t("terminal.extraKeys")}>
       {TERMINAL_EXTRA_KEY_ROWS.flat().map((key) => {
         const modifier = key === "ctrl" || key === "alt";
         return (
@@ -133,11 +139,26 @@ export function TerminalExtraKeys({ modifiers, onKey, onToggleModifier, onPaste 
           </button>
         );
       })}
+      {enterKey && (
+        <button
+          type="button"
+          tabIndex={-1}
+          className="terminal-extra-keys-wide"
+          onPointerDown={(event) => press(event, "Enter")}
+          onPointerUp={stopRepeat}
+          onPointerCancel={stopRepeat}
+          onPointerLeave={stopRepeat}
+          onMouseDown={(event) => event.preventDefault()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {KEY_LABELS.Enter}
+        </button>
+      )}
       {onPaste && (
         <button
           type="button"
           tabIndex={-1}
-          className="terminal-extra-keys-paste"
+          className="terminal-extra-keys-wide"
           aria-label={t("terminal.paste")}
           // Keeps the focus, and with it the keyboard, in the terminal, as the other keys do.
           onPointerDown={(event) => event.preventDefault()}
