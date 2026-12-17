@@ -989,12 +989,13 @@ html[data-keyboard-open] .terminal-extra-keys {
   background: var(--terminal-hover-bg);
 }
 
-/* The Paste key, two rows tall after the seven columns. */
-.terminal-extra-keys.has-paste {
+/* The terminal's Paste key or an extension panel's Enter key, two rows tall after the
+   seven columns. */
+.terminal-extra-keys.has-wide-key {
   grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.3fr);
 }
 
-.terminal-extra-keys .terminal-extra-keys-paste {
+.terminal-extra-keys .terminal-extra-keys-wide {
   grid-column: 8;
   grid-row: 1 / span 2;
   border-left: 1px solid var(--terminal-border);
