@@ -54,8 +54,10 @@ export function showsModelOnboarding(state: {
   missingCwd: string | null | undefined;
   expectsNone?: boolean;
 }): boolean {
+  // A failed load sets these without listing: its banner wins over the guess too.
+  if (state.modelError || state.missingCwd) return false;
   if (!state.modelsListed) return Boolean(state.expectsNone);
-  return state.modelCount === 0 && !state.modelError && !state.missingCwd;
+  return state.modelCount === 0;
 }
 
 // The page's last answer to "is no model available?": the no-project page's
