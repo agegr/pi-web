@@ -2,8 +2,8 @@
 
 import { createContext, forwardRef, useContext, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
-import { DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
-import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
+import { CopyIcon, DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
+import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem, type SidebarMenuSelectEvent } from "./SidebarMenu";
 import {
   encodeFilePathForApi,
   getFileDirectory,
@@ -38,6 +38,7 @@ import { droppedItems } from "@/hooks/useDragDrop";
 import { useI18n } from "@/hooks/useI18n";
 import type { MessageKey, Translate } from "@/lib/i18n/types";
 import { errorMessage } from "@/lib/errors";
+import { copyText } from "@/lib/clipboard";
 import { buildAtMentionText } from "@/lib/file-fuzzy";
 import { createFolder, deleteFileEntry, FILE_ENTRY_DRAG_MIME, fileEntryDragData, moveFileEntry } from "@/lib/file-manage-client";
 /** Why a listed entry is normally left out; only listings with `hidden=1` report it. */
@@ -140,6 +141,107 @@ interface FileManageApi {
 }
 
 const FileManageContext = createContext<FileManageApi | null>(null);
+
+export interface BuildFileMenuItemsOptions {
+  node: Pick<FileNode, "name" | "fullPath" | "isDir">;
+  cwd: string;
+  t: Translate;
+  onAtMention?: (relativePath: string, isDir: boolean) => void;
+  onCopyPath: (fullPath: string) => void;
+  onDownload: (node: Pick<FileNode, "name" | "fullPath">) => void;
+  fileManager?: { label: string; reveal: (path: string) => Promise<string | null> } | null;
+  onRevealFailure: (failure: string) => void;
+  onRename: (fullPath: string) => void;
+  onNewFolder: (fullPath: string) => void;
+  onDelete: (event: SidebarMenuSelectEvent) => void;
+}
+
+// The session rows' menu, with a file's actions: what is done to the entry
+// first, then where it is and what it is called, Delete last in red.
+export function buildFileMenuItems({
+  node,
+  cwd,
+  t,
+  onAtMention,
+  onCopyPath,
+  onDownload,
+  fileManager,
+  onRevealFailure,
+  onRename,
+  onNewFolder,
+  onDelete,
+}: BuildFileMenuItemsOptions): SidebarMenuItem[] {
+  const items: SidebarMenuItem[] = [];
+  if (onAtMention) {
+    items.push({
+      type: "item",
+      id: "mention",
+      label: t("files.insertPath"),
+      icon: <MentionIcon size={14} />,
+      onSelect: () => onAtMention(getRelativeFilePath(node.fullPath, cwd), node.isDir),
+    });
+  }
+  items.push({
+    type: "item",
+    id: "copy-path",
+    label: t("files.copyPath"),
+    icon: <CopyIcon />,
+    shortcut: "C",
+    onSelect: () => onCopyPath(node.fullPath),
+  });
+  if (!node.isDir) {
+    items.push({
+      type: "item",
+      id: "download",
+      label: t("files.downloadItem"),
+      icon: <DownloadIcon />,
+      onSelect: () => onDownload(node),
+    });
+  }
+  if (fileManager) {
+    items.push({
+      type: "item",
+      id: "reveal",
+      label: fileManager.label,
+      icon: <FolderOpenIcon />,
+      onSelect: () => {
+        void fileManager.reveal(node.fullPath).then((failure) => {
+          if (failure) onRevealFailure(failure);
+        });
+      },
+    });
+  }
+  if (items.length > 0) items.push({ type: "separator", id: "separator-edit" });
+  items.push({
+    type: "item",
+    id: "rename",
+    label: t("files.rename"),
+    icon: <PencilIcon />,
+    shortcut: "R",
+    onSelect: () => onRename(node.fullPath),
+  });
+  if (node.isDir) {
+    items.push({
+      type: "item",
+      id: "new-folder",
+      label: t("files.newFolder"),
+      icon: <FolderPlusIcon />,
+      shortcut: "N",
+      onSelect: () => onNewFolder(node.fullPath),
+    });
+  }
+  items.push({ type: "separator", id: "separator-delete" });
+  items.push({
+    type: "item",
+    id: "delete",
+    label: `${t("files.delete")}…`,
+    icon: <TrashIcon />,
+    shortcut: "D",
+    danger: true,
+    onSelect: onDelete,
+  });
+  return items;
+}
 
 // A folder hovered this long during a drag opens, so a deep target is reachable.
 const DRAG_EXPAND_DELAY_MS = 600;
@@ -1430,81 +1532,39 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       .catch((failure) => notify({ message: errorMessage(failure) }));
   }, [notify, onEntryDeleted, t]);
 
-  // The session rows' menu, with a file's actions: what is done to the entry
-  // first, then where it is and what it is called, Delete last in red.
   const menuItems = useMemo<SidebarMenuItem[] | undefined>(() => {
     if (!menu) return undefined;
     const { node } = menu;
-    const items: SidebarMenuItem[] = [];
-    if (onAtMention) {
-      items.push({
-        type: "item",
-        id: "mention",
-        label: t("files.insertPath"),
-        icon: <MentionIcon size={14} />,
-        onSelect: () => onAtMention(getRelativeFilePath(node.fullPath, cwd), node.isDir),
-      });
-    }
-    if (!node.isDir) {
-      items.push({
-        type: "item",
-        id: "download",
-        label: t("files.downloadItem"),
-        icon: <DownloadIcon />,
-        onSelect: () => {
-          const link = document.createElement("a");
-          link.href = `/api/files/${encodeFilePathForApi(node.fullPath)}?type=download`;
-          link.download = node.name;
-          link.click();
-        },
-      });
-    }
-    if (fileManager) {
-      items.push({
-        type: "item",
-        id: "reveal",
-        label: fileManager.label,
-        icon: <FolderOpenIcon />,
-        onSelect: () => {
-          void fileManager.reveal(node.fullPath).then((failure) => {
-            if (failure) notify({ message: failure });
-          });
-        },
-      });
-    }
-    if (items.length > 0) items.push({ type: "separator", id: "separator-edit" });
-    items.push({
-      type: "item",
-      id: "rename",
-      label: t("files.rename"),
-      icon: <PencilIcon />,
-      shortcut: "R",
-      onSelect: () => { setCreatingIn(null); setRenamingPath(node.fullPath); },
-    });
-    if (node.isDir) {
-      items.push({
-        type: "item",
-        id: "new-folder",
-        label: t("files.newFolder"),
-        icon: <FolderPlusIcon />,
-        shortcut: "N",
-        onSelect: () => {
-          handleToggleExpanded(node.fullPath, true);
-          setRenamingPath(null);
-          setCreatingIn(node.fullPath);
-        },
-      });
-    }
-    items.push({ type: "separator", id: "separator-delete" });
-    items.push({
-      type: "item",
-      id: "delete",
-      label: `${t("files.delete")}…`,
-      icon: <TrashIcon />,
-      shortcut: "D",
-      danger: true,
+    return buildFileMenuItems({
+      node,
+      cwd,
+      t,
+      onAtMention,
+      onCopyPath: (fullPath) => {
+        void copyText(fullPath).then(
+          () => notify({ message: t("files.copiedPath") }),
+          (failure) => notify({ message: errorMessage(failure) }),
+        );
+      },
+      onDownload: (target) => {
+        const link = document.createElement("a");
+        link.href = `/api/files/${encodeFilePathForApi(target.fullPath)}?type=download`;
+        link.download = target.name;
+        link.click();
+      },
+      fileManager,
+      onRevealFailure: (failure) => notify({ message: failure }),
+      onRename: (fullPath) => {
+        setCreatingIn(null);
+        setRenamingPath(fullPath);
+      },
+      onNewFolder: (fullPath) => {
+        handleToggleExpanded(fullPath, true);
+        setRenamingPath(null);
+        setCreatingIn(fullPath);
+      },
       // As a session's Delete: Shift skips the question.
-      onSelect: ({ shiftKey, keepOpen }) => {
+      onDelete: ({ shiftKey, keepOpen }) => {
         if (shiftKey) {
           deleteNode(node);
           return;
@@ -1513,7 +1573,6 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         setMenu((current) => (current ? { ...current, askDelete: true } : current));
       },
     });
-    return items;
   }, [cwd, deleteNode, fileManager, handleToggleExpanded, menu, notify, onAtMention, t]);
 
 

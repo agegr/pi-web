@@ -701,6 +701,8 @@ export const zhCNLocale: LocalePlugin = {
     "files.hiddenIgnored": "已被 Git 忽略",
     "files.hiddenExcluded": "默认隐藏（生成或依赖目录）",
     "files.insertPath": "将路径插入聊天",
+    "files.copyPath": "复制绝对路径",
+    "files.copiedPath": "已复制路径",
     "files.mention": "提及",
     "files.pickElement": "点选元素",
     "files.download": "下载文件",

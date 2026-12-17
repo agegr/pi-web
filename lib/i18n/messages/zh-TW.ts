@@ -701,6 +701,8 @@ export const zhTWLocale: LocalePlugin = {
     "files.hiddenIgnored": "已被 Git 忽略",
     "files.hiddenExcluded": "預設隱藏（產生或相依目錄）",
     "files.insertPath": "將路徑插入聊天",
+    "files.copyPath": "複製絕對路徑",
+    "files.copiedPath": "已複製路徑",
     "files.mention": "提及",
     "files.pickElement": "點選元素",
     "files.download": "下載檔案",
