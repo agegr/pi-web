@@ -3492,6 +3492,17 @@ span.token.table {
   display: none;
 }
 
+/* A sidebar that has finished closing (`.sidebar-settled`, set a moment after the
+   width transition ends) stops rendering its contents: the tree, the file
+   explorer and the toolbar stay mounted and keep their scroll and their state,
+   but no style, layout or paint runs for them while nobody can see them. The
+   element's own box and its children's fixed widths are unaffected, so reopening
+   needs no remount, and the scroll positions survive — measured in a browser:
+   scrollTop and scrollHeight are the ones they were. */
+.sidebar-container.sidebar-settled > * {
+  content-visibility: hidden;
+}
+
 /* Desktop sidebar: animate width */
 @media (min-width: 641px) {
   .sidebar-overlay-backdrop {
