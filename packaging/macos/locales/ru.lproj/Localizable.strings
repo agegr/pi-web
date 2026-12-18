@@ -1,0 +1,11 @@
+"menu.open" = "Открыть Pi Web";
+"menu.showLog" = "Показать журнал сервера";
+"menu.quit" = "Завершить Pi Web";
+"port.inUse.title" = "Порт %@ занят";
+"port.inUse.detail" = "Возможно, Pi Web уже запущен.";
+"port.inUse.open" = "Открыть в браузере";
+"button.quit" = "Завершить";
+"error.title" = "Не удалось запустить Pi Web";
+"error.showLog" = "Показать журнал";
+"error.serverStopped" = "Сервер остановился (код выхода %@).";
+"error.payloadMissing" = "Файлы приложения неполные. Скачайте Pi Web заново.";

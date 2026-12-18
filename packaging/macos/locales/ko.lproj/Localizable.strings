@@ -1,0 +1,11 @@
+"menu.open" = "Pi Web 열기";
+"menu.showLog" = "서버 로그 보기";
+"menu.quit" = "Pi Web 종료";
+"port.inUse.title" = "포트 %@이(가) 사용 중입니다";
+"port.inUse.detail" = "Pi Web이 이미 실행 중일 수 있습니다.";
+"port.inUse.open" = "브라우저에서 열기";
+"button.quit" = "종료";
+"error.title" = "Pi Web을 실행할 수 없습니다";
+"error.showLog" = "로그 보기";
+"error.serverStopped" = "서버가 중지되었습니다(종료 코드 %@).";
+"error.payloadMissing" = "앱 파일이 불완전합니다. Pi Web을 다시 다운로드하세요.";

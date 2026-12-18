@@ -1,0 +1,11 @@
+"menu.open" = "打開 Pi Web";
+"menu.showLog" = "顯示伺服器記錄";
+"menu.quit" = "結束 Pi Web";
+"port.inUse.title" = "連接埠 %@ 已被占用";
+"port.inUse.detail" = "Pi Web 可能已在執行。";
+"port.inUse.open" = "在瀏覽器中打開";
+"button.quit" = "結束";
+"error.title" = "Pi Web 無法執行";
+"error.showLog" = "顯示記錄";
+"error.serverStopped" = "伺服器已停止（結束代碼 %@）。";
+"error.payloadMissing" = "App 檔案不完整，請重新下載 Pi Web。";

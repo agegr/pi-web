@@ -1,0 +1,11 @@
+"menu.open" = "Open Pi Web";
+"menu.showLog" = "Show Server Log";
+"menu.quit" = "Quit Pi Web";
+"port.inUse.title" = "Port %@ is in use";
+"port.inUse.detail" = "Pi Web may already be running.";
+"port.inUse.open" = "Open in Browser";
+"button.quit" = "Quit";
+"error.title" = "Pi Web could not run";
+"error.showLog" = "Show Log";
+"error.serverStopped" = "The server stopped (exit code %@).";
+"error.payloadMissing" = "The app's files are incomplete. Download Pi Web again.";
