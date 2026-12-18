@@ -5,11 +5,16 @@ name: macOS App
 # The release is created as a draft when it does not exist yet, so the app's
 # updater (which reads releases/latest) sees a version only once the
 # maintainer publishes it with its notes (docs/release.md, step 5).
-# A manual run builds the zips as workflow artifacts and releases nothing.
+# Pull requests that touch the app, and manual runs, only build the zips as
+# workflow artifacts.
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/macos/**"
+      - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
 permissions:
@@ -17,7 +22,7 @@ permissions:
 
 concurrency:
   group: macos-app-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -49,7 +54,7 @@ jobs:
       - name: Build Pi Web.app (x64)
         run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pi-web-macos
           path: packaging/macos/out/*.zip
@@ -63,7 +68,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pi-web-macos
       - name: Attach to the GitHub Release
