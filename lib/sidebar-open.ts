@@ -19,3 +19,20 @@ export function toggleSidebarOpen(state: SidebarOpenState, isMobile: boolean): S
   const next = !state.open;
   return { open: next, desktopOpen: isMobile ? state.desktopOpen : next };
 }
+
+/**
+ * The query that says whether this tab's sidebar is closed: `sidebar=collapsed`
+ * while it is, the parameter gone while it is not. A query per tab, not a store:
+ * the address is what a reload reads (`getInitialNavigation()`), so one tab's
+ * choice never reaches another's, and nothing has to be restored after the first
+ * paint. Null when the query already says it, so a caller replaces nothing.
+ */
+export function sidebarSearchQuery(search: string, open: boolean): string | null {
+  const params = new URLSearchParams(search);
+  // `sidebar=open` and any other value read as open (getInitialNavigation() tests
+  // for "collapsed"), so only that one value counts here too.
+  if (open === (params.get("sidebar") !== "collapsed")) return null;
+  if (open) params.delete("sidebar");
+  else params.set("sidebar", "collapsed");
+  return params.toString();
+}

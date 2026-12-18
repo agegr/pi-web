@@ -49,7 +49,7 @@ import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
-import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
+import { sidebarOpenAtBreakpoint, sidebarSearchQuery, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
@@ -365,6 +365,19 @@ export function AppShell() {
   useEffect(() => {
     setMobileSidebarReady(true);
   }, []);
+  // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
+  // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
+  // another's, and nothing has to be restored after the first paint. Keyed on the
+  // query too — a session pick rebuilds it and would otherwise drop the parameter —
+  // and the desktop only: a phone's drawer closes on every pick, and that is not a
+  // choice to write into its address.
+  useEffect(() => {
+    if (isMobile) return;
+    const query = sidebarSearchQuery(searchParams.toString(), sidebarOpen);
+    if (query === null) return;
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [isMobile, router, searchParams, sidebarOpen]);
   useEffect(() => {
     if (!rightPanelOpen) return;
     reclampSidebarWidth();
