@@ -70,7 +70,7 @@ fi
 echo "==> @agegr/pi-web@$version"
 echo '{"private":true}' > "$payload/app/package.json"
 # The host's npm, told the target platform: it picks the right optional native
-# packages (next-swc, sharp) without running the target's node.
+# packages without running the target's node.
 npm install --prefix "$payload/app" --omit=dev --no-audit --no-fund --no-package-lock \
   --os=darwin --cpu="$arch" "$spec"
 rm -f "$payload/app/package.json"
@@ -81,12 +81,13 @@ chmod +x "$payload/app/node_modules/node-pty/prebuilds/darwin-$arch/spawn-helper
 echo "==> Prune"
 mods="$payload/app/node_modules"
 before="$(du -sk "$payload" | cut -f1)"
-# @next/swc stays: next start compiles next.config.ts with it, and without it
-# downloads it from npm on every first start.
-# Other platforms' terminal binaries and sharp's wasm fallback.
+# What only next build and next dev use: SWC, image optimization, dev and
+# experimental React runtimes.
+node --disable-warning=ExperimentalWarning "$here/../slim-next.mjs" "$mods"
+# Other platforms' terminal binaries.
 find "$mods/node-pty/prebuilds" -mindepth 1 -maxdepth 1 ! -name "darwin-$arch" -exec rm -rf {} +
 find "$mods/@earendil-works/pi-tui/native" -path "*/prebuilds/*" -mindepth 3 -maxdepth 3 ! -name "darwin-$arch" -exec rm -rf {} +
-rm -rf "$mods/@img/sharp-wasm32" "$mods/next/dist/docs"
+rm -rf "$mods/next/dist/docs"
 find "$payload" -name "*.map" -type f -delete
 # Type declarations and READMEs nothing reads at run time, by exact name
 # (a loose HISTORY* took caniuse-lite's features/history.js) (about a third of

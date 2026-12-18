@@ -62,7 +62,7 @@ fi
 echo "==> @agegr/pi-web@$version"
 echo '{"private":true}' > "$payload/app/package.json"
 # The host's npm, told the target: it picks the Windows native packages
-# (next-swc, sharp) whatever system builds this.
+# whatever system builds this.
 npm install --prefix "$payload/app" --omit=dev --no-audit --no-fund --no-package-lock \
   --os=win32 --cpu="$arch" "$spec"
 rm -f "$payload/app/package.json"
@@ -70,9 +70,12 @@ rm -f "$payload/app/package.json"
 echo "==> Prune"
 mods="$payload/app/node_modules"
 before="$(du -sk "$payload" | cut -f1)"
+# What only next build and next dev use: SWC, image optimization, dev and
+# experimental React runtimes.
+node --disable-warning=ExperimentalWarning "$here/../slim-next.mjs" "$mods"
 find "$mods/node-pty/prebuilds" -mindepth 1 -maxdepth 1 ! -name "win32-$arch" -exec rm -rf {} +
 find "$mods/@earendil-works/pi-tui/native" -path "*/prebuilds/*" -mindepth 3 -maxdepth 3 ! -name "win32-$arch" -exec rm -rf {} +
-rm -rf "$mods/@img/sharp-wasm32" "$mods/next/dist/docs"
+rm -rf "$mods/next/dist/docs"
 find "$payload" \( -name "*.map" -o -name "._*" \) -type f -delete
 # Type declarations and READMEs nothing reads at run time, by exact name
 # (a loose HISTORY* took caniuse-lite's features/history.js) (about a third of
