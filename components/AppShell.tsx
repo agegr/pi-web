@@ -294,10 +294,6 @@ export function AppShell() {
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
-  // Read by the file tree's refresh triggers, which must not fetch while the
-  // sidebar is closed (the reopen does one refresh).
-  const sidebarOpenRef = useRef(sidebarOpen);
-  sidebarOpenRef.current = sidebarOpen;
   // True once a closing sidebar has finished its slide: CSS stops rendering the
   // panel's contents from then on (`sidebar-settled`), which takes the tree, the
   // file explorer and the toolbar out of style, layout and paint. It is state, so
@@ -388,14 +384,6 @@ export function AppShell() {
     if (sidebarOpen) return;
     const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [sidebarOpen]);
-  // Opening a sidebar that was closed: the file tree deferred its refreshes while
-  // it was away (see handleAgentEnd and handleToolEnd), so it reads once now.
-  const sidebarWasOpenRef = useRef(sidebarOpen);
-  useEffect(() => {
-    const was = sidebarWasOpenRef.current;
-    sidebarWasOpenRef.current = sidebarOpen;
-    if (!was && sidebarOpen) setExplorerRefreshKey((k) => k + 1);
   }, [sidebarOpen]);
   // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
   // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
@@ -1271,9 +1259,7 @@ export function AppShell() {
     // The sidebar's reload merges the selected session's new row into it
     // (handleSessionsChange), so no list fetch of its own here.
     setRefreshKey((k) => k + 1);
-    // The file tree is not on screen while the sidebar is closed: its one refresh
-    // waits for the open (the effect above), not for every run.
-    if (sidebarOpenRef.current) setExplorerRefreshKey((k) => k + 1);
+    setExplorerRefreshKey((k) => k + 1);
 
     if (end.aborted || end.subagentsActive || isHiddenRelation(selectedSession?.relation)) return;
     if (!shouldShowBrowserNotification()) return;
@@ -1366,14 +1352,11 @@ export function AppShell() {
 
   // A run's writes show in the file tree as they happen, not only when it ends
   // (#1144): at most one refresh a second, after any tool but the read-only ones.
-  // A closed sidebar's tree is not on screen, so its refresh is deferred rather
-  // than paid for: the reopen below does one.
   const toolEndRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleToolEnd = useCallback((toolName: string) => {
     if (READ_ONLY_TOOL_NAMES.has(toolName) || toolEndRefreshTimerRef.current) return;
     toolEndRefreshTimerRef.current = setTimeout(() => {
       toolEndRefreshTimerRef.current = null;
-      if (!sidebarOpenRef.current) return;
       setExplorerRefreshKey((k) => k + 1);
     }, TOOL_END_REFRESH_MS);
   }, []);

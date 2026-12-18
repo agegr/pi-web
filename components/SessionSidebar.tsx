@@ -1085,9 +1085,17 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     });
   }, [selectedSessionId, readIfSeen]);
 
+  // A closed sidebar's file tree is not on screen: a refresh asked for meanwhile
+  // waits for the open, which reads once. The key also drives the file viewer's
+  // git refresh in AppShell (a commit changes the diff, not the file), so it is
+  // deferred here, not at the source.
+  const explorerKeySeenRef = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (explorerRefreshKey !== undefined) setExplorerKey((k) => k + 1);
-  }, [explorerRefreshKey]);
+    if (explorerRefreshKey === undefined || !visible) return;
+    if (explorerKeySeenRef.current === explorerRefreshKey) return;
+    explorerKeySeenRef.current = explorerRefreshKey;
+    setExplorerKey((k) => k + 1);
+  }, [explorerRefreshKey, visible]);
 
   useEffect(() => {
     fetch("/api/home").then((r) => r.json()).then((d: { home?: string }) => {

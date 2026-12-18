@@ -31,7 +31,7 @@ test("A: a settled closed sidebar stops rendering its contents, after the slide"
   // on a desktop and 250 ms on a phone, and a panel that stops drawing at once
   // would go blank instead of sliding away.
   assert.ok(SIDEBAR_SETTLE_MS > 250, `${SIDEBAR_SETTLE_MS} must outlast both transitions`);
-  const settle = between(shell, "useEffect(() => {\n    if (sidebarOpen) return;\n    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);", "// Opening a sidebar that was closed");
+  const settle = between(shell, "useEffect(() => {\n    if (sidebarOpen) return;\n    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);", "}, [sidebarOpen]);");
   assert.match(settle, /return \(\) => clearTimeout\(timer\);/);
   // Cleared before the reopening paint, or that frame shows an empty panel.
   assert.match(shell, /useLayoutEffect\(\(\) => \{\s*if \(sidebarOpen\) setSidebarSettled\(false\);\s*\}, \[sidebarOpen\]\);/);
@@ -49,14 +49,14 @@ test("B: the tree's clock runs only while the tree is on screen", () => {
 });
 
 test("C: the file tree does not refresh while the sidebar is closed, and reads once on reopen", () => {
+  // The key still moves on every run: the file viewer's git refresh reads it too.
   const agentEnd = between(shell, "const handleAgentEnd = useCallback", "\n  // The badge is for an unseen tab");
-  assert.match(agentEnd, /if \(sidebarOpenRef\.current\) setExplorerRefreshKey\(\(k\) => k \+ 1\);/);
-  const toolEnd = between(shell, "const handleToolEnd = useCallback", "useEffect\(\(\) => \(\) => \{");
-  assert.match(toolEnd, /if \(!sidebarOpenRef\.current\) return;/);
-  // Reopening refreshes once, so nothing it missed is left stale on screen.
-  const reopen = between(shell, "// Opening a sidebar that was closed", "\n  const chatInputRef");
-  assert.match(reopen, /if \(!was && sidebarOpen\) setExplorerRefreshKey\(\(k\) => k \+ 1\);/);
-  assert.match(reopen, /const sidebarWasOpenRef = useRef\(sidebarOpen\);/);
+  assert.match(agentEnd, /\n    setExplorerRefreshKey\(\(k\) => k \+ 1\);/);
+  assert.match(shell, /gitRefreshKey=\{explorerRefreshKey\}/);
+  // The sidebar holds a refresh back while closed and reads once on the open.
+  const deferred = between(sidebar, "const explorerKeySeenRef = useRef<number | undefined>(undefined);", "}, [explorerRefreshKey, visible]);");
+  assert.match(deferred, /if \(explorerRefreshKey === undefined \|\| !visible\) return;/);
+  assert.match(deferred, /if \(explorerKeySeenRef\.current === explorerRefreshKey\) return;/);
 });
 
 test("a phone's closed drawer gets the same treatment", () => {
