@@ -21,7 +21,9 @@
 
 ## 快速开始
 
-Pi Web 要求 Node.js 22.19.0 或更高版本。先用 `node --version` 检查版本，然后运行：
+在 Mac 上可以直接用 App，不需要 Node.js，也不需要终端：下载 [Apple 芯片版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip)或 [Intel 版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip)，移到“应用程序”后打开。第一次打开时需要在 系统设置 → 隐私与安全性 中点一次**仍要打开**，详见 [Mac 版 Pi Web](./macos-app.zh-CN.md)。
+
+通过 npm 使用时，Pi Web 要求 Node.js 22.19.0 或更高版本。先用 `node --version` 检查版本，然后运行：
 
 ```bash
 npx @agegr/pi-web@latest

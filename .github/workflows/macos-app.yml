@@ -1,0 +1,84 @@
+name: macOS App
+
+# Builds Pi Web.app (packaging/macos) for Apple Silicon and Intel from the
+# tagged commit's own build, and attaches the zips to the tag's GitHub Release.
+# The release is created as a draft when it does not exist yet, so the app's
+# updater (which reads releases/latest) sees a version only once the
+# maintainer publishes it with its notes (docs/release.md, step 5).
+# Pull requests that touch the app, and manual runs, only build the zips as
+# workflow artifacts.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/macos/**"
+      - ".github/workflows/macos-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the tag matches package.json
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run build
+      - name: Pack
+        run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Build Pi Web.app (arm64)
+        run: ARCH=arm64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
+      - name: Build Pi Web.app (x64)
+        run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-macos
+          path: packaging/macos/out/*.zip
+          if-no-files-found: error
+
+  release:
+    # A pushed tag only: a manual run on a tag builds, and must not replace
+    # the zips a published release already serves.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-web-macos
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+          fi
+          gh release upload "$GITHUB_REF_NAME" Pi-Web-macos-*.zip --clobber

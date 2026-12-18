@@ -19,7 +19,9 @@
 
 ## Быстрый старт
 
-Для работы Pi Web требуется Node.js 22.19.0 или новее. Проверьте версию командой `node --version`, затем выполните:
+На Mac приложению не нужны ни Node.js, ни терминал: скачайте его для [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) или [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip), перенесите в «Программы» и откройте. При первом запуске один раз нажмите **Всё равно открыть** в «Системные настройки» → «Конфиденциальность и безопасность»; подробнее в [Pi Web for Mac](./macos-app.md).
+
+При установке из npm Pi Web требуется Node.js 22.19.0 или новее. Проверьте версию командой `node --version`, затем выполните:
 
 ```bash
 npx @agegr/pi-web@latest

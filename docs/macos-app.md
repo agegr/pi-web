@@ -1,0 +1,68 @@
+# Pi Web for Mac
+
+Pi Web.app runs Pi Web without Node.js or a terminal: it carries its own Node.js and Pi Web, starts the server, and opens Pi Web in your browser.
+
+[简体中文](./macos-app.zh-CN.md)
+
+## Install
+
+1. Download the zip for your Mac:
+   - [Apple silicon (M1 and later)](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip)
+   - [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip)
+
+   Not sure which? Apple menu → About This Mac: **Chip** means Apple silicon, **Processor** means Intel.
+2. Open the zip and drag **Pi Web** into **Applications**.
+3. Open Pi Web from Applications.
+
+The app needs macOS 13.5 or later.
+
+## The First Launch
+
+The app is not notarized by Apple, so macOS stops the first launch with a message that Apple could not verify Pi Web. This happens once:
+
+1. Click **Done** in that message.
+2. Open **System Settings → Privacy & Security** and scroll to **Security**. Next to the line about Pi Web, click **Open Anyway**.
+3. Click **Open Anyway** again in the next message and enter your password.
+
+The button appears for about an hour after the blocked launch; if it is gone, open Pi Web again and repeat. Updates from the app itself skip this step.
+
+If macOS says Pi Web **is damaged**, the download is incomplete. Download it again.
+
+## Using It
+
+- Pi Web opens in your default browser. The first start takes up to half a minute, the next ones about a second.
+- The app has no window and no Dock icon. It lives in the menu bar as **π**: Open Pi Web, Show Server Log, Quit Pi Web. If you installed Pi Web as an app from the browser (PWA), that is the one Pi Web icon in the Dock.
+- Open Pi Web.app again while it runs and it opens the page. This also works when the menu bar hides the π.
+- Quit from the π menu stops the server.
+- If port 30141 is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there.
+- Menus follow the macOS language: English, Simplified and Traditional Chinese, Korean and Russian.
+
+Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared.
+
+Commands the agent and the terminal run see the same `PATH` as your login shell, so tools from Homebrew or nvm work. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
+
+## Access from Other Devices
+
+To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:30141`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
+
+Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+
+## Updates
+
+When a new version is released, the π menu shows **Update to <version>…**, and the app asks once. Updating downloads the new app, checks it, restarts Pi Web (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
+
+## Files
+
+| Path | What |
+| --- | --- |
+| `/Applications/Pi Web.app` | The app |
+| `~/Library/Application Support/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version |
+| `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
+| `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
+| `~/.pi/agent/` | pi's data, shared with the CLI |
+
+To uninstall, quit Pi Web and delete the app, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.
+
+## Building It
+
+`packaging/macos/build-app.sh` builds the app and its zip; `.github/workflows/macos-app.yml` runs it for each release. See the script's header for its options.
