@@ -1,0 +1,13 @@
+{
+  "name": "pi-web-site-scene",
+  "private": true,
+  "description": "The pixel 3D scene at the top of the Pi Web home page",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.4",
+    "three": "0.184.0"
+  }
+}

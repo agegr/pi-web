@@ -18,5 +18,7 @@ export function isDarkTheme(theme: ResolvedTheme): boolean {
   return theme === "dark" || theme === "pine";
 }
 
-// Apply the saved palette before first paint, including when storage is blocked.
-export const THEME_INIT_SCRIPT = `(function(){var t="auto";try{var s=localStorage.getItem("pi-theme");if(${JSON.stringify(THEME_OPTIONS.map((option) => option.id))}.includes(s))t=s}catch(e){}if(t==="auto")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle("dark",t==="dark"||t==="pine")})();`;
+// Apply the palette before first paint: one the URL asks for (?theme=, which the
+// home page passes when it embeds the demo), else the saved one, including when
+// storage is blocked.
+export const THEME_INIT_SCRIPT = `(function(){var t="auto",ids=${JSON.stringify(THEME_OPTIONS.map((option) => option.id))},q=new URLSearchParams(location.search).get("theme");if(ids.includes(q))t=q;else try{var s=localStorage.getItem("pi-theme");if(ids.includes(s))t=s}catch(e){}if(t==="auto")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle("dark",t==="dark"||t==="pine")})();`;

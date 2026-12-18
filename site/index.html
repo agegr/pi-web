@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pi Web: a browser UI for the pi coding agent</title>
+  <meta name="description" content="Pi Web is a local browser UI for the pi coding agent. Download it for Mac or Windows, or run it with npm.">
+  <meta name="color-scheme" content="light only">
+  <meta name="theme-color" content="#f7f7f7">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="./" aria-label="Pi Web">
+        <img src="icon.png" alt="" width="28" height="28">
+        <svg class="word" viewBox="0 0 32 7" aria-hidden="true"><path fill="currentColor" d="M0 0h4v1h-4zM6 0h5v1h-5zM15 0h1v1h-1zM19 0h1v1h-1zM21 0h5v1h-5zM27 0h4v1h-4zM0 1h1v1h-1zM4 1h1v1h-1zM8 1h1v1h-1zM15 1h1v1h-1zM19 1h1v1h-1zM21 1h1v1h-1zM27 1h1v1h-1zM31 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM8 2h1v1h-1zM15 2h1v1h-1zM19 2h1v1h-1zM21 2h1v1h-1zM27 2h1v1h-1zM31 2h1v1h-1zM0 3h4v1h-4zM8 3h1v1h-1zM15 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM21 3h4v1h-4zM27 3h4v1h-4zM0 4h1v1h-1zM8 4h1v1h-1zM15 4h1v1h-1zM17 4h1v1h-1zM19 4h1v1h-1zM21 4h1v1h-1zM27 4h1v1h-1zM31 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM15 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM21 5h1v1h-1zM27 5h1v1h-1zM31 5h1v1h-1zM0 6h1v1h-1zM6 6h5v1h-5zM16 6h1v1h-1zM18 6h1v1h-1zM21 6h5v1h-5zM27 6h4v1h-4z"/></svg>
+      </a>
+      <nav>
+        <a href="demo/" data-i18n="nav.demo">Demo</a>
+        <a href="#install" data-i18n="nav.install">Install</a>
+        <a href="https://github.com/agegr/pi-web">GitHub</a>
+        <button type="button" class="lang" id="lang-toggle" hidden>中文</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap hero">
+      <div class="hero-text">
+        <a class="chip" id="release-pill" href="https://github.com/agegr/pi-web/releases/latest" hidden>
+          <i aria-hidden="true"></i><span id="release-text"></span>
+        </a>
+        <h1 data-i18n="hero.title">A browser UI for the pi coding agent</h1>
+        <p class="lede" data-i18n="hero.lede">Browse and resume your pi sessions, run the agent, and manage models and project files. Pi Web uses the same configuration and sessions as pi.</p>
+        <div class="actions">
+          <a class="button primary" id="primary-download" href="#install" data-i18n="hero.get">Get Pi Web</a>
+          <a class="button" href="demo/" data-i18n="hero.demo">Try the demo</a>
+        </div>
+        <p class="meta" id="download-meta" hidden>
+          <span id="download-arch"></span>
+          <span id="download-other"></span>
+        </p>
+        <div class="first-launch" id="first-launch" hidden>
+          <p data-i18n="hero.firstLaunch">The first time you open it:</p>
+          <ol id="first-launch-steps"></ol>
+        </div>
+      </div>
+      <!-- A still of the scene; the live one (site/scene/) draws over it. -->
+      <div class="scene" id="scene">
+        <img src="hero.png" width="810" height="540" alt="">
+      </div>
+    </section>
+
+    <section class="wrap stage" id="stage">
+      <div class="window">
+        <div class="titlebar" aria-hidden="true">
+          <span class="lights"><i></i><i></i><i></i></span>
+          <span class="title">127.0.0.1:30141</span>
+        </div>
+        <div class="shot" id="shot">
+          <a class="shot-link" href="demo/?session=019d7c8b-3d77-7a46-9eaf-5f6a7b8c9d06" aria-label="Try the demo">
+            <img src="screenshot.jpg" width="1440" height="900" alt="Pi Web showing a pi session with tool calls, the session list and project files">
+            <span class="shot-try">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2h2v12H4zM6 3h2v10H6zM8 4h2v8H8zM10 5h2v6h-2zM12 7h1v2h-1z"/></svg>
+              <span data-i18n="shot.try">Try it here</span>
+            </span>
+          </a>
+        </div>
+      </div>
+      <p class="shot-full" id="shot-full" hidden>
+        <a href="demo/?session=019d7c8b-3d77-7a46-9eaf-5f6a7b8c9d06" target="_blank" data-i18n="shot.full">Open in a new tab</a>
+      </p>
+    </section>
+
+    <section class="wrap features">
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h13v1h-13zM1 4h1v1h-1zM13 4h1v1h-1zM1 5h1v1h-1zM3 5h9v1h-9zM13 5h1v1h-1zM1 6h1v1h-1zM13 6h1v1h-1zM1 7h1v1h-1zM3 7h6v1h-6zM13 7h1v1h-1zM1 8h1v1h-1zM13 8h1v1h-1zM1 9h5v1h-5zM7 9h7v1h-7zM4 10h1v1h-1zM6 10h1v1h-1zM4 11h2v1h-2z"/></svg>
+        <h3 data-i18n="f.sessions.t">Every session, by project</h3>
+        <p data-i18n="f.sessions.d">Find, resume, branch and export conversations, with running state, context usage and cost.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h9v1h-9zM1 4h1v1h-1zM9 4h2v1h-2zM1 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM1 6h1v1h-1zM9 6h4v1h-4zM1 7h1v1h-1zM12 7h1v1h-1zM1 8h1v1h-1zM5 8h1v1h-1zM12 8h1v1h-1zM1 9h1v1h-1zM4 9h3v1h-3zM8 9h3v1h-3zM12 9h1v1h-1zM1 10h1v1h-1zM5 10h1v1h-1zM12 10h1v1h-1zM1 11h1v1h-1zM12 11h1v1h-1zM1 12h12v1h-12z"/></svg>
+        <h3 data-i18n="f.files.t">Files and diffs</h3>
+        <p data-i18n="f.files.d">Browse project files, review Git diffs, and preview Markdown, images, PDFs and more.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1h2v1h-2zM11 1h2v1h-2zM1 2h4v1h-4zM10 2h4v1h-4zM1 3h4v1h-4zM10 3h4v1h-4zM2 4h2v1h-2zM11 4h2v1h-2zM2 5h2v1h-2zM11 5h2v1h-2zM2 6h2v1h-2zM10 6h2v1h-2zM2 7h2v1h-2zM9 7h2v1h-2zM2 8h2v1h-2zM7 8h3v1h-3zM2 9h2v1h-2zM5 9h3v1h-3zM2 10h4v1h-4zM2 11h2v1h-2zM1 12h4v1h-4zM1 13h4v1h-4zM2 14h2v1h-2z"/></svg>
+        <h3 data-i18n="f.worktrees.t">Git worktrees</h3>
+        <p data-i18n="f.worktrees.d">Switch checkouts from the sidebar. Sessions from one repository stay together.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM3 3h2v1h-2zM11 3h2v1h-2zM1 4h2v1h-2zM13 4h2v1h-2zM1 5h3v1h-3zM12 5h3v1h-3zM1 6h1v1h-1zM4 6h2v1h-2zM10 6h2v1h-2zM14 6h1v1h-1zM1 7h1v1h-1zM6 7h4v1h-4zM14 7h1v1h-1zM1 8h1v1h-1zM7 8h2v1h-2zM14 8h1v1h-1zM1 9h1v1h-1zM7 9h2v1h-2zM14 9h1v1h-1zM1 10h2v1h-2zM7 10h2v1h-2zM13 10h2v1h-2zM3 11h2v1h-2zM7 11h2v1h-2zM11 11h2v1h-2zM5 12h6v1h-6zM7 13h2v1h-2z"/></svg>
+        <h3 data-i18n="f.settings.t">Models and plugins</h3>
+        <p data-i18n="f.settings.d">Sign in to providers, choose models, and install plugins and skills, all in the browser.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h1v1h-1zM9 2h1v1h-1zM4 3h1v1h-1zM9 3h1v1h-1zM4 4h1v1h-1zM9 4h1v1h-1zM2 5h10v1h-10zM2 6h1v1h-1zM11 6h1v1h-1zM2 7h1v1h-1zM11 7h1v1h-1zM3 8h1v1h-1zM10 8h1v1h-1zM4 9h6v1h-6zM6 10h2v1h-2zM6 11h2v1h-2zM6 12h2v1h-2z"/></svg>
+        <h3 data-i18n="f.extensions.t">Your pi extensions</h3>
+        <p data-i18n="f.extensions.d">Extensions written for the pi CLI work here too.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h8v1h-8zM4 4h1v1h-1zM11 4h1v1h-1zM4 5h1v1h-1zM6 5h4v1h-4zM11 5h1v1h-1zM4 6h1v1h-1zM6 6h4v1h-4zM11 6h1v1h-1zM4 7h1v1h-1zM6 7h4v1h-4zM11 7h1v1h-1zM4 8h1v1h-1zM6 8h4v1h-4zM11 8h1v1h-1zM4 9h1v1h-1zM6 9h4v1h-4zM11 9h1v1h-1zM4 10h1v1h-1zM11 10h1v1h-1zM4 11h1v1h-1zM7 11h2v1h-2zM11 11h1v1h-1zM4 12h8v1h-8z"/></svg>
+        <h3 data-i18n="f.devices.t">From your phone</h3>
+        <p data-i18n="f.devices.d">Set a password and open Pi Web from a phone or tablet on the same network.</p>
+      </div>
+    </section>
+
+    <section class="wrap install" id="install">
+      <h2 data-i18n="install.title">Install</h2>
+      <div class="cards">
+        <article class="card" id="install-mac">
+          <h3>Mac</h3>
+          <p class="req" data-i18n="mac.req">macOS 13.5 or later</p>
+          <p class="downloads">
+            <a class="button small" data-zip="macos-arm64" href="https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip" data-i18n="mac.arm">Apple silicon</a>
+            <a class="button small" data-zip="macos-x64" href="https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip">Intel</a>
+          </p>
+          <p class="hint" data-i18n-html="mac.which">Not sure which? Apple menu → About This Mac: <b>Chip</b> means Apple silicon, <b>Processor</b> means Intel.</p>
+          <ol class="steps">
+            <li data-i18n-html="mac.s1">Open the zip and drag <b>Pi Web</b> into Applications, then open it.</li>
+            <li data-i18n-html="mac.s2">macOS says it cannot verify Pi Web: click <b>Done</b>.</li>
+            <li data-i18n-html="mac.s3">In System Settings → Privacy &amp; Security, click <b>Open Anyway</b>, then <b>Open Anyway</b> again.</li>
+          </ol>
+          <p class="hint" data-i18n="mac.once">Only the first time. Pi Web updates itself after that.</p>
+          <a class="more" href="https://github.com/agegr/pi-web/blob/main/docs/macos-app.md" data-href-zh="https://github.com/agegr/pi-web/blob/main/docs/macos-app.zh-CN.md" data-i18n="guide.mac">Mac guide</a>
+        </article>
+
+        <article class="card" id="install-windows">
+          <h3>Windows</h3>
+          <p class="req" data-i18n="win.req">Windows 10 or 11</p>
+          <p class="downloads">
+            <a class="button small" data-zip="windows-x64" href="https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip">x64</a>
+            <a class="button small" data-zip="windows-arm64" href="https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip">Arm64</a>
+          </p>
+          <p class="hint" data-i18n-html="win.which">Not sure which? Settings → System → About: <b>System type</b> says x64 or ARM.</p>
+          <ol class="steps">
+            <li data-i18n="win.s1">Extract the zip to a folder you keep, not Program Files.</li>
+            <li data-i18n-html="win.s2">Open the folder and run <b>Pi Web.exe</b>.</li>
+            <li data-i18n-html="win.s3">If SmartScreen says “Windows protected your PC”, click <b>More info</b>, then <b>Run anyway</b>.</li>
+          </ol>
+          <p class="hint" data-i18n-html="win.bash">pi runs commands with Bash: install <a href="https://git-scm.com/download/win">Git for Windows</a>, or turn on PowerShell in Settings → General.</p>
+          <a class="more" href="https://github.com/agegr/pi-web/blob/main/docs/windows-app.md" data-href-zh="https://github.com/agegr/pi-web/blob/main/docs/windows-app.zh-CN.md" data-i18n="guide.win">Windows guide</a>
+        </article>
+
+        <article class="card" id="install-npm">
+          <h3 data-i18n="npm.title">Linux and servers</h3>
+          <p class="req" data-i18n="npm.req">Node.js 22.19 or later</p>
+          <div class="command">
+            <code><span class="prompt" aria-hidden="true">$ </span>npx @agegr/pi-web@latest</code>
+            <button type="button" class="copy" data-copy="npx @agegr/pi-web@latest" data-i18n="copy">Copy</button>
+          </div>
+          <p class="hint" data-i18n-html="npm.global">Or install the <code>pi-web</code> command: <code>npm install -g @agegr/pi-web@latest</code></p>
+          <p class="hint" data-i18n-html="npm.docker">Docker: <code>ghcr.io/agegr/pi-web</code></p>
+          <a class="more" href="https://github.com/agegr/pi-web#readme" data-href-zh="https://github.com/agegr/pi-web/blob/main/docs/README.zh-CN.md" data-i18n="guide.readme">README</a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span data-i18n-html="footer.pi">Built on <a href="https://github.com/earendil-works/pi">pi</a>.</span>
+      <a href="https://github.com/agegr/pi-web/releases" data-i18n="footer.releases">Releases</a>
+      <a href="https://github.com/agegr/pi-web/blob/main/LICENSE" data-i18n="footer.license">MIT License</a>
+    </div>
+  </footer>
+</body>
+</html>

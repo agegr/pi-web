@@ -107,7 +107,7 @@ gh run list --workflow windows-app.yml --limit 1
 gh run watch <run-id> --exit-status
 ```
 
-The same push to `main` also redeploys the demo (`demo-pages.yml`), since the release commit changes `package.json`.
+The same push to `main` also redeploys the home page and the demo (`site-pages.yml`), since the release commit changes `package.json`.
 
 Notes:
 
@@ -289,7 +289,7 @@ for tag in <version> <major>.<minor> latest; do
 done
 ```
 
-Check that the README's desktop download links resolve:
+Check that the desktop download links, which the README and the home page share, resolve:
 
 ```bash
 for zip in macos-arm64 macos-x64 windows-x64 windows-arm64; do
@@ -307,6 +307,7 @@ Expected:
 - npm exact version resolves and `latest` points at it (allow a few minutes, see step 3).
 - Every image tag answers `200`.
 - Every desktop download link answers `302` (a redirect to the zip), not `404`.
+- The home page (https://agegr.github.io/pi-web/) links “What's new in `v<version>`” above its title.
 - `git ls-remote --tags origin` shows no tag you did not mean to publish.
 - `main` is aligned with `origin/main`.
 - `HEAD` points at the release commit and `v<version>` tag.
