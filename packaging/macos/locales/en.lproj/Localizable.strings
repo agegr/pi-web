@@ -19,3 +19,17 @@
 "update.failed" = "Pi Web could not update";
 "update.badDownload" = "The download did not pass its check. Try again later.";
 "button.ok" = "OK";
+"remote.menu" = "Allow Access from Other Devices";
+"remote.copy" = "Copy %@";
+"remote.changeMenu" = "Change Password…";
+"remote.title" = "Allow access from other devices?";
+"remote.detail" = "Devices on the same network can then open Pi Web, at the address the π menu copies, and run commands on this Mac. The connection is not encrypted: turn this on only on a network you trust.\n\nPi Web restarts and running sessions stop. Every browser, this Mac's too, signs in once with the password.";
+"remote.turnOn" = "Turn On";
+"button.cancel" = "Cancel";
+"remote.changeTitle" = "Change the password?";
+"remote.changeDetail" = "Pi Web restarts, running sessions stop, and every browser signs in again.";
+"remote.changeButton" = "Change";
+"remote.password" = "Password (at least %@ characters)";
+"remote.repeat" = "Repeat the password";
+"remote.tooShort" = "The password needs at least %@ characters.";
+"remote.mismatch" = "The two passwords differ.";

@@ -41,6 +41,12 @@ Pi Web.app 读写的 `~/.pi/agent` 和 `pi` 命令行、npm 版 Pi Web 是同一
 
 Agent 和终端运行的命令使用与你的登录 shell 相同的 `PATH`，所以 Homebrew、nvm 装的工具都能用。App 自带的 Node.js 排在这个 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
 
+## 从其他设备访问
+
+想在同一 Wi-Fi 下用手机或平板使用 Pi Web，就在 π 菜单中选择**允许其他设备访问**，并设置一个至少 8 个字符的密码。Pi Web 会重启并开始在网络上监听；之后可以在 π 菜单里复制访问地址（`http://<这台 Mac 的地址>:30141`），或者更改密码。所有浏览器（包括这台 Mac 上的）都需要用这个密码登录一次。再次选择该项即可关闭。
+
+同一网络中知道密码的人可以在这台 Mac 上执行命令，而且连接不加密：只在你信任的网络中开启，要从其他地方访问请使用可信的 VPN。Mac 睡眠时无法访问。密码保存在 `~/Library/Application Support/Pi Web/remote-access-password`，只有你的用户可以读取。
+
 ## 更新
 
 有新版本发布时，π 菜单会出现**更新到 <版本>…**，App 也会询问一次。更新会下载新版 App 并校验，然后重启 Pi Web（正在运行的会话会停止），已经打开的页面会保留。App 需要放在你有写入权限的文件夹里，例如“应用程序”：直接在“下载”文件夹中打开的 App 无法替换自己，会提示你先移动。
@@ -51,6 +57,7 @@ Agent 和终端运行的命令使用与你的登录 shell 相同的 `PATH`，所
 | --- | --- |
 | `/Applications/Pi Web.app` | App 本身 |
 | `~/Library/Application Support/Pi Web/runtime/` | 服务使用的 Node.js 和 Pi Web 副本，每个版本第一次启动时生成 |
+| `~/Library/Application Support/Pi Web/remote-access-password` | 其他设备访问用的密码（设置过才有） |
 | `~/Library/Logs/Pi Web/server.log` | 最近一次运行的服务器日志（π → 显示服务器日志） |
 | `~/.pi/agent/` | pi 的数据，与命令行共用 |
 

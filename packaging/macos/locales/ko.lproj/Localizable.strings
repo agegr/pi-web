@@ -19,3 +19,17 @@
 "update.failed" = "Pi Web을 업데이트할 수 없습니다";
 "update.badDownload" = "다운로드한 파일이 검증을 통과하지 못했습니다. 나중에 다시 시도하세요.";
 "button.ok" = "확인";
+"remote.menu" = "다른 기기에서 접근 허용";
+"remote.copy" = "%@ 복사";
+"remote.changeMenu" = "암호 변경…";
+"remote.title" = "다른 기기에서 접근을 허용하시겠습니까?";
+"remote.detail" = "켜면 같은 네트워크의 기기가 π 메뉴에서 복사한 주소로 Pi Web을 열고 이 Mac에서 명령을 실행할 수 있습니다. 연결은 암호화되지 않으므로 신뢰하는 네트워크에서만 켜세요.\n\nPi Web이 다시 시작되며 실행 중인 세션이 중지됩니다. 이 Mac을 포함한 모든 브라우저에서 암호로 한 번 로그인해야 합니다.";
+"remote.turnOn" = "켜기";
+"button.cancel" = "취소";
+"remote.changeTitle" = "암호를 변경하시겠습니까?";
+"remote.changeDetail" = "Pi Web이 다시 시작되며 실행 중인 세션이 중지되고, 모든 브라우저에서 다시 로그인해야 합니다.";
+"remote.changeButton" = "변경";
+"remote.password" = "암호(%@자 이상)";
+"remote.repeat" = "암호 다시 입력";
+"remote.tooShort" = "암호는 %@자 이상이어야 합니다.";
+"remote.mismatch" = "두 암호가 일치하지 않습니다.";

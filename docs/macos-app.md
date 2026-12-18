@@ -41,6 +41,12 @@ Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm v
 
 Commands the agent and the terminal run see the same `PATH` as your login shell, so tools from Homebrew or nvm work. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
+## Access from Other Devices
+
+To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:30141`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
+
+Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+
 ## Updates
 
 When a new version is released, the π menu shows **Update to <version>…**, and the app asks once. Updating downloads the new app, checks it, restarts Pi Web (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
@@ -51,6 +57,7 @@ When a new version is released, the π menu shows **Update to <version>…**, an
 | --- | --- |
 | `/Applications/Pi Web.app` | The app |
 | `~/Library/Application Support/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version |
+| `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
 | `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
 | `~/.pi/agent/` | pi's data, shared with the CLI |
 

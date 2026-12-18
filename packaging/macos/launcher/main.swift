@@ -20,12 +20,14 @@ func L(_ key: String, _ args: String...) -> String {
     return args.isEmpty ? format : String(format: format, arguments: args)
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var server: Process?
     private var runtimeURL: URL?
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
+    private var remoteItem: NSMenuItem?
+    private static let remoteDetailTag = 7
     private let updater = Updater()
     private var quitting = false
     private var port = defaultPort
@@ -174,6 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shellPath = loginShellPath() ?? env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
         env["PATH"] = shellPath + ":" + nodeBin
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
+        if RemoteAccess.enabled, let password = RemoteAccess.password {
+            env["PI_WEB_HOSTNAME"] = "0.0.0.0"
+            env["PI_WEB_PASSWORD"] = password
+        }
         return env
     }
 
@@ -359,10 +365,111 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: L("menu.open"), action: #selector(openInBrowser), keyEquivalent: "")
         menu.addItem(withTitle: L("menu.showLog"), action: #selector(showLog), keyEquivalent: "")
         menu.addItem(.separator())
+        remoteItem = menu.addItem(withTitle: L("remote.menu"), action: #selector(toggleRemoteAccess), keyEquivalent: "")
+        menu.addItem(.separator())
         menu.addItem(withTitle: L("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for entry in menu.items where entry.action != #selector(NSApplication.terminate(_:)) { entry.target = self }
+        menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    /// The remote access lines follow the switch and the current network:
+    /// rebuilt each time the menu opens.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let remoteItem else { return }
+        for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
+        remoteItem.state = RemoteAccess.enabled ? .on : .off
+        guard RemoteAccess.enabled else { return }
+        var index = menu.index(of: remoteItem)
+        for address in RemoteAccess.addresses() {
+            let url = "http://\(address):\(port)"
+            let item = NSMenuItem(title: L("remote.copy", url), action: #selector(copyAddress(_:)), keyEquivalent: "")
+            item.representedObject = url
+            index += 1
+            menu.insertItem(item, at: index)
+        }
+        index += 1
+        menu.insertItem(NSMenuItem(title: L("remote.changeMenu"), action: #selector(changePassword), keyEquivalent: ""), at: index)
+        for item in menu.items[(menu.index(of: remoteItem) + 1)...index] {
+            item.tag = Self.remoteDetailTag
+            item.target = self
+        }
+    }
+
+    // MARK: Remote access
+
+    @objc private func copyAddress(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+    }
+
+    @objc private func toggleRemoteAccess() {
+        if RemoteAccess.enabled {
+            RemoteAccess.enabled = false
+            return restartServer()
+        }
+        if RemoteAccess.password == nil {
+            guard let password = askPassword(L("remote.title"), L("remote.detail"), L("remote.turnOn")) else { return }
+            do { try RemoteAccess.setPassword(password) } catch { return notice(L("error.title"), error.localizedDescription) }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L("remote.title")
+            alert.informativeText = L("remote.detail")
+            alert.addButton(withTitle: L("remote.turnOn"))
+            alert.addButton(withTitle: L("button.cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        RemoteAccess.enabled = true
+        restartServer()
+    }
+
+    @objc private func changePassword() {
+        guard let password = askPassword(L("remote.changeTitle"), L("remote.changeDetail"), L("remote.changeButton")) else { return }
+        do { try RemoteAccess.setPassword(password) } catch { return notice(L("error.title"), error.localizedDescription) }
+        restartServer()
+    }
+
+    /// A password typed twice, at least RemoteAccess.minimumLength long.
+    private func askPassword(_ title: String, _ detail: String, _ button: String) -> String? {
+        var problem: String?
+        while true {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = problem.map { detail + "\n\n" + $0 } ?? detail
+            let first = NSSecureTextField(frame: NSRect(x: 0, y: 30, width: 260, height: 24))
+            first.placeholderString = L("remote.password", String(RemoteAccess.minimumLength))
+            let second = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            second.placeholderString = L("remote.repeat")
+            first.nextKeyView = second
+            let fields = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 54))
+            fields.addSubview(first)
+            fields.addSubview(second)
+            alert.accessoryView = fields
+            alert.addButton(withTitle: button)
+            alert.addButton(withTitle: L("button.cancel"))
+            alert.window.initialFirstResponder = first
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            let password = first.stringValue
+            if password.count < RemoteAccess.minimumLength {
+                problem = L("remote.tooShort", String(RemoteAccess.minimumLength))
+            } else if password != second.stringValue {
+                problem = L("remote.mismatch")
+            } else {
+                return password
+            }
+        }
+    }
+
+    /// The new address and password take effect only in a new server.
+    private func restartServer() {
+        guard let runtime = runtimeURL else { return }
+        stopServer {
+            do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
+        }
     }
 
     /// The π of the app icon, as a template image the menu bar tints.
