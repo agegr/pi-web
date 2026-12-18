@@ -64,6 +64,10 @@ namespace PiWeb
         /// file cannot be read back while this app still writes it.
         readonly Queue<string> logTail = new Queue<string>();
         bool quitting;
+        /// Whether the running server listens on the network: the tray menu
+        /// shows this, not the stored switch, so the user can always turn off
+        /// what runs.
+        bool serverRemote;
 
         string Url { get { return "http://127.0.0.1:" + port; } }
 
@@ -132,7 +136,9 @@ namespace PiWeb
             var nodeDir = Path.Combine(payload, "node");
             var node = Path.Combine(nodeDir, "node.exe");
             var script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
-            if (!File.Exists(node) || !File.Exists(script)) throw new Exception(L.T("error.payloadMissing"));
+            var preload = Path.Combine(payload, "exit-with-app.cjs");
+            if (!File.Exists(node) || !File.Exists(script) || !File.Exists(preload))
+                throw new Exception(L.T("error.payloadMissing"));
 
             var logs = Path.Combine(Settings.DataDir, "Logs");
             Directory.CreateDirectory(logs);
@@ -144,7 +150,9 @@ namespace PiWeb
                 logTail.Clear();
             }
 
-            var info = new ProcessStartInfo(node, Quote(script))
+            // exit-with-app.cjs stops the server once this app is gone: a second
+            // line behind the job below, should the job not take.
+            var info = new ProcessStartInfo(node, "-r " + Quote(preload) + " " + Quote(script))
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -156,13 +164,22 @@ namespace PiWeb
                 WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             };
             var env = info.EnvironmentVariables;
+            env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
             // The bundled Node comes last: a Node the user installed stays the
             // one their own projects get.
             env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
             // The tray menu's switch alone decides where the server listens: a
             // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
             // expose it while the switch is off.
+            // Nor does it listen on the network when pi-web cannot replace the
+            // preview secret its npm package ships with
+            // (bin/rotate-preview-secrets.js): anyone who knows that one gets
+            // past the password. Here that is a folder unzipped where the user
+            // cannot write.
             var password = RemoteAccess.Enabled ? RemoteAccess.Password : null;
+            var next = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", ".next");
+            var refused = password != null && !CanWrite(next);
+            if (refused) password = null;
             if (password != null)
             {
                 env["PI_WEB_HOSTNAME"] = "0.0.0.0";
@@ -183,6 +200,30 @@ namespace PiWeb
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             server = process;
+            serverRemote = password != null;
+            if (refused)
+                ui.BeginInvoke(new Action(() => Dialog.Show(L.T("remote.unavailableTitle"),
+                    L.T("remote.unavailableDetail"), L.T("button.ok"))));
+        }
+
+        /// Whether pi-web can rewrite its prerender manifest here, as it does
+        /// at each start: a file it may create in the folder, and the manifest
+        /// not read-only.
+        static bool CanWrite(string folder)
+        {
+            try
+            {
+                var manifest = Path.Combine(folder, "prerender-manifest.json");
+                if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReadOnly) != 0) return false;
+                var probe = Path.Combine(folder, ".pi-web-write-" + Process.GetCurrentProcess().Id);
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         void WriteLog(string line)
@@ -317,8 +358,8 @@ namespace PiWeb
         {
             foreach (var item in remoteDetails) menu.Items.Remove(item);
             remoteDetails.Clear();
-            remoteItem.Checked = RemoteAccess.Enabled;
-            if (!RemoteAccess.Enabled) return;
+            remoteItem.Checked = serverRemote;
+            if (!serverRemote) return;
             var index = menu.Items.IndexOf(remoteItem);
             foreach (var address in RemoteAccess.Addresses())
             {
@@ -349,7 +390,7 @@ namespace PiWeb
 
         void ToggleRemoteAccess()
         {
-            if (RemoteAccess.Enabled)
+            if (serverRemote)
             {
                 RemoteAccess.Enabled = false;
                 RestartServer();

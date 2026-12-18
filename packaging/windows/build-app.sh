@@ -74,12 +74,16 @@ find "$mods/node-pty/prebuilds" -mindepth 1 -maxdepth 1 ! -name "win32-$arch" -e
 find "$mods/@earendil-works/pi-tui/native" -path "*/prebuilds/*" -mindepth 3 -maxdepth 3 ! -name "win32-$arch" -exec rm -rf {} +
 rm -rf "$mods/@img/sharp-wasm32" "$mods/next/dist/docs"
 find "$payload" \( -name "*.map" -o -name "._*" \) -type f -delete
-# Type declarations and READMEs nothing reads at run time (about a third of
+# Type declarations and READMEs nothing reads at run time, by exact name
+# (a loose HISTORY* took caniuse-lite's features/history.js) (about a third of
 # the files: fewer to unzip, copy and delete). pi's own packages stay whole:
 # pi points the model at its README, docs and examples (getReadmePath,
 # getDocsPath), and pi-web is the app itself. Licenses stay everywhere.
 find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/@agegr" \) -prune -o \
-  -type f \( -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" -o -iname "README*" -o -iname "CHANGELOG*" -o -iname "HISTORY*" \) \
+  -type f \( -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" \
+    -o -iname "README" -o -iname "README.md" -o -iname "README.markdown" -o -iname "README.txt" \
+    -o -iname "CHANGELOG" -o -iname "CHANGELOG.md" -o -iname "CHANGELOG.markdown" -o -iname "CHANGELOG.txt" \
+    -o -iname "HISTORY.md" \) \
   -print0 | xargs -0 rm -f
 rm -rf "$payload/node/node_modules/npm/docs" "$payload/node/node_modules/npm/man"
 after="$(du -sk "$payload" | cut -f1)"
@@ -91,6 +95,8 @@ longest="$(cd "$stage" && find . -type f | awk '{ if (length($0) > max) { max = 
 echo "    longest path: $longest"
 (( ${longest%% *} <= 180 )) || { echo "a path in the payload is too long for Explorer's unzip" >&2; exit 1; }
 
+# Stops the server if the launcher is gone, behind the launcher's job.
+cp "$here/../exit-with-app.cjs" "$payload/"
 # The update check looks for this copy's own zip (Pi-Web-windows-<arch>.zip).
 printf '%s\n' "$arch" > "$payload/arch"
 

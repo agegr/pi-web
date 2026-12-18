@@ -25,6 +25,9 @@ func L(_ key: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
+    /// Whether the running server listens on the network: the π menu shows
+    /// this, not the stored switch, so the user can always turn off what runs.
+    private var serverRemote = false
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
@@ -112,9 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let target = support.appendingPathComponent(id)
         let marker = target.appendingPathComponent(".complete")
         // A cleaner may have emptied the cache in part: the copy is whole only
-        // with its marker and its node.
+        // with its marker and what the server starts from.
+        let needed = ["exit-with-app.cjs", "app/node_modules/@agegr/pi-web/bin/pi-web.js",
+                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID"]
         if fm.fileExists(atPath: marker.path),
-           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path) {
+           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
+           needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
             return target
         }
 
@@ -150,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func startServer(runtime: URL) throws {
-        let env = serverEnvironment(nodeBin: runtime.appendingPathComponent("node/bin").path)
+        let env = serverEnvironment(runtime: runtime)
 
         let logs = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs").appendingPathComponent(appName)
@@ -177,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         try process.run()
         server = process
+        serverRemote = env["PI_WEB_HOSTNAME"] == "0.0.0.0"
+        if RemoteAccess.enabled && !serverRemote {
+            DispatchQueue.main.async { self.notice(L("remote.unavailableTitle"), L("remote.unavailableDetail")) }
+        }
         if runtimeURL == nil {
             updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
             updater.start()
@@ -188,15 +198,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// the terminals need the one the user's login shell builds (Homebrew,
     /// nvm, ...). The bundled Node comes last, so a Node the user installed
     /// still wins for their own projects.
-    private func serverEnvironment(nodeBin: String) -> [String: String] {
+    private func serverEnvironment(runtime: URL) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let shellPath = loginShellPath() ?? env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-        env["PATH"] = shellPath + ":" + nodeBin
+        env["PATH"] = shellPath + ":" + runtime.appendingPathComponent("node/bin").path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         // The π menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
-        if RemoteAccess.enabled, let password = RemoteAccess.password {
+        // Nor does it listen on the network when pi-web cannot replace the
+        // preview secret its npm package ships with (bin/rotate-preview-secrets.js):
+        // anyone who knows that one gets past the password.
+        let next = runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/.next")
+        if RemoteAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
             env["PI_WEB_HOSTNAME"] = "0.0.0.0"
             env["PI_WEB_PASSWORD"] = password
         } else {
@@ -204,6 +218,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             env.removeValue(forKey: "PI_WEB_PASSWORD")
         }
         return env
+    }
+
+    /// Whether pi-web can rewrite its prerender manifest here, as it does at
+    /// each start: a file it may create in the folder, and the manifest open
+    /// to writing.
+    private static func canWrite(_ folder: URL) -> Bool {
+        let fm = FileManager.default
+        let manifest = folder.appendingPathComponent("prerender-manifest.json").path
+        if fm.fileExists(atPath: manifest) && !fm.isWritableFile(atPath: manifest) { return false }
+        let probe = folder.appendingPathComponent(".pi-web-write-\(getpid())")
+        guard fm.createFile(atPath: probe.path, contents: nil) else { return false }
+        try? fm.removeItem(at: probe)
+        return true
     }
 
     private func loginShellPath() -> String? {
@@ -437,8 +464,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let remoteItem else { return }
         for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
-        remoteItem.state = RemoteAccess.enabled ? .on : .off
-        guard RemoteAccess.enabled else { return }
+        remoteItem.state = serverRemote ? .on : .off
+        guard serverRemote else { return }
         var index = menu.index(of: remoteItem)
         for address in RemoteAccess.addresses() {
             let url = "http://\(address):\(port)"
@@ -464,7 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func toggleRemoteAccess() {
-        if RemoteAccess.enabled {
+        if serverRemote {
             RemoteAccess.enabled = false
             return restartServer()
         }

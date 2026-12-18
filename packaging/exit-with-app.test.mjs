@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -82,4 +83,11 @@ test("without the app's pid (pi-web from npm) nothing is watched", async () => {
   const pid = await startApp({ appLifeMs: 0, passPid: false });
   await sleep(1_500);
   assert.equal(isAlive(pid), true);
+});
+
+test("gone means no longer the parent (macOS) or no longer running (Windows keeps a dead parent's pid)", () => {
+  const { appGone } = createRequire(import.meta.url)("./exit-with-app.cjs");
+  assert.equal(appGone(10, 10, () => true), false, "the app runs and is the parent");
+  assert.equal(appGone(10, 1, () => true), true, "macOS: launchd took the orphan");
+  assert.equal(appGone(10, 10, () => false), true, "Windows: the parent's pid names no process");
 });
