@@ -17,6 +17,7 @@ import { imageSrc } from "@/lib/image-content";
 import { stripAnsi } from "@/lib/ansi";
 import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
+import { formatStepStart, toolCallStartTimes } from "@/lib/step-start";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { editPreviewFile } from "@/lib/edit-preview";
@@ -757,6 +758,8 @@ function AssistantMessageView({
     }
     return map;
   }, [toolResults, message.timestamp]);
+  // When each call started, for its duration's title (#2134).
+  const toolCallStarts = useMemo(() => toolCallStartTimes(message, toolResults), [message, toolResults]);
 
   const textContent = blocks
     .filter((b): b is TextContent => b.type === "text")
@@ -843,7 +846,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolCallStarts={toolCallStarts} stepStartedAt={recordedMs(message.timestamp)} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -939,18 +942,18 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolCallStarts, stepStartedAt, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolCallStarts?: Map<string, number>; stepStartedAt?: number; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} startedAt={stepStartedAt} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
+    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} startedAt={toolCallStarts?.get(tc.toolCallId)} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
   }
   return null;
 }
@@ -976,9 +979,11 @@ function ThinkingText({ text: rawText }: { text: string }) {
   return pieces.map((piece, index) => <div key={index} style={{ unicodeBidi: "plaintext", textAlign: "start" }}>{piece.text}</div>);
 }
 
-export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
+export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, blockIndex }: {
   block: ThinkingContent;
   duration?: number;
+  /** When the response started (its request `timestamp`), for the duration's title. */
+  startedAt?: number;
   sessionId?: string;
   entryId?: string;
   blockIndex: number;
@@ -1097,7 +1102,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
         </div>
       )}
       {duration !== undefined && (
-        <span style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );
@@ -1145,7 +1150,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
+function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
@@ -1279,7 +1284,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             </span>
           )}
           {duration !== undefined ? (
-            <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
+            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
           ) : clock && (
             // Keyed by the start: a reconnect's replayed start gives a new one, and a stale tick would count from it.
             <ToolClockTime key={"startedAt" in clock ? clock.startedAt : "ended"} clock={clock} />

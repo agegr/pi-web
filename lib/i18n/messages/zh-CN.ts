@@ -789,6 +789,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.toolCall": "次工具调用",
     "chat.toolCalls": "次工具调用",
     "chat.turnDuration": "耗时 {time}",
+    "chat.stepStarted": "开始于 {time}",
     "chat.viewFullOutput": "查看完整输出",
     "chat.loadingFullOutput": "加载中…",
     "chat.downloadFullOutput": "下载完整输出",
