@@ -20,7 +20,9 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 
 ## Quick Start
 
-Pi Web requires Node.js 22.19.0 or newer. Check your version with `node --version`, then run:
+On a Mac, the app needs neither Node.js nor a terminal: download it for [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) or [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip), move it to Applications and open it. The first launch needs one **Open Anyway** in System Settings → Privacy & Security; see [Pi Web for Mac](./docs/macos-app.md).
+
+From npm, Pi Web requires Node.js 22.19.0 or newer. Check your version with `node --version`, then run:
 
 ```bash
 npx @agegr/pi-web@latest
