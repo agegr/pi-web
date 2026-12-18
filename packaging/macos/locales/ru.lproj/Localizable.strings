@@ -9,3 +9,13 @@
 "error.showLog" = "Показать журнал";
 "error.serverStopped" = "Сервер остановился (код выхода %@).";
 "error.payloadMissing" = "Файлы приложения неполные. Скачайте Pi Web заново.";
+"update.menu" = "Обновить до %@…";
+"update.title" = "Доступна версия Pi Web %@";
+"update.detail" = "При обновлении Pi Web перезапустится, запущенные сеансы остановятся.";
+"update.install" = "Обновить";
+"update.later" = "Позже";
+"update.downloading" = "Загрузка обновления…";
+"update.moveFirst" = "Чтобы обновить Pi Web, переместите его в папку «Программы» и откройте оттуда.";
+"update.failed" = "Не удалось обновить Pi Web";
+"update.badDownload" = "Загруженный файл не прошёл проверку. Повторите попытку позже.";
+"button.ok" = "OK";

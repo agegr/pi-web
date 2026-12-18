@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Build "Pi Web.app" (prototype): bundled Node.js + the published npm package +
-# a small Swift launcher, ad-hoc signed, zipped for download.
+# Build "Pi Web.app": bundled Node.js + the pi-web npm package + a small Swift
+# launcher, ad-hoc signed, zipped as out/Pi-Web-macos-<arch>.zip. The zip name
+# carries no version, so releases/latest/download/<name> always works, and the
+# app's updater finds its asset by that name.
 #
 #   packaging/macos/build-app.sh
 #
-# PI_WEB_VERSION  npm version to bundle (default: this checkout's package.json)
+# ARCH            arm64 (default) or x64; either builds on either Mac
+# PI_WEB_TARBALL  bundle this `npm pack` tarball (CI: the release's own build)
+# PI_WEB_VERSION  else this npm version (default: this checkout's package.json)
 # NODE_VERSION    Node.js to download from nodejs.org (default: 24.12.0)
 # NODE_DIR        use an installed official Node.js instead (e.g. /usr/local)
-# ARCH            arm64 (default) or x64
+#
+# Needs node and npm on PATH (any platform's: they only install and check).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -54,14 +59,23 @@ cp -R "$node_src/lib/node_modules" "$payload/node/lib/"
 rm -rf "$payload/node/lib/node_modules/corepack"
 ln -s ../lib/node_modules/npm/bin/npm-cli.js "$payload/node/bin/npm"
 ln -s ../lib/node_modules/npm/bin/npx-cli.js "$payload/node/bin/npx"
-node_bin="$payload/node/bin/node"
 
+if [[ -n "${PI_WEB_TARBALL:-}" ]]; then
+  spec="$(cd "$(dirname "$PI_WEB_TARBALL")" && pwd)/$(basename "$PI_WEB_TARBALL")"
+  version="$(tar -xOzf "$spec" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
+else
+  spec="@agegr/pi-web@$version"
+fi
 echo "==> @agegr/pi-web@$version"
 echo '{"private":true}' > "$payload/app/package.json"
-PATH="$payload/node/bin:$PATH" "$node_bin" "$payload/node/lib/node_modules/npm/bin/npm-cli.js" \
-  install --prefix "$payload/app" --omit=dev --no-audit --no-fund --no-package-lock \
-  --os=darwin --cpu="$arch" "@agegr/pi-web@$version"
+# The host's npm, told the target platform: it picks the right optional native
+# packages (next-swc, sharp) without running the target's node.
+npm install --prefix "$payload/app" --omit=dev --no-audit --no-fund --no-package-lock \
+  --os=darwin --cpu="$arch" "$spec"
 rm -f "$payload/app/package.json"
+# pi-web's postinstall (bin/prepare-terminal.js) marks the host's spawn-helper
+# executable; on a cross-arch build that is not the one this app runs.
+chmod +x "$payload/app/node_modules/node-pty/prebuilds/darwin-$arch/spawn-helper"
 
 echo "==> Prune"
 mods="$payload/app/node_modules"
@@ -80,7 +94,7 @@ cp "$here/launcher/exit-with-app.cjs" "$payload/"
 echo "$version-$(date -u +%Y%m%d%H%M%S)" > "$payload/payload-id"
 
 echo "==> Launcher"
-swiftc -O -target "$swift_arch-apple-macos13" -o "$app/Contents/MacOS/PiWeb" "$here/launcher/main.swift"
+swiftc -O -target "$swift_arch-apple-macos13" -o "$app/Contents/MacOS/PiWeb" "$here"/launcher/*.swift
 
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -92,12 +106,13 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
 # Menu and alert text, in the languages of Pi Web's own interface. Each table
-# must hold exactly the keys main.swift asks for.
-"$node_bin" - "$here" <<'JS'
+# must hold exactly the keys the launcher's Swift files ask for.
+node - "$here" <<'JS'
 const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
 const dir = process.argv[2];
-const used = [...new Set([...fs.readFileSync(path.join(dir, "launcher/main.swift"), "utf8")
-  .matchAll(/\bL\("([^"]+)"/g)].map((m) => m[1]))].sort();
+const swift = fs.readdirSync(path.join(dir, "launcher")).filter((f) => f.endsWith(".swift"))
+  .map((f) => fs.readFileSync(path.join(dir, "launcher", f), "utf8")).join("\n");
+const used = [...new Set([...swift.matchAll(/\bL\("([^"]+)"/g)].map((m) => m[1]))].sort();
 const read = (lproj) => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-",
   path.join(dir, "locales", lproj, "Localizable.strings")]));
 const holes = (text) => (text.match(/%@/g) || []).length;
@@ -141,6 +156,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "==> Ad-hoc signing"
+# AppleDouble files (._name) hold a Mac file's extended attributes when a tool
+# like macOS tar writes them as files. Sealed into the bundle, they would come
+# back out of the zip as attributes again, and the copy would fail its seal.
+find "$app" -name "._*" -delete
 # Apple Silicon runs no unsigned Mach-O, and a bundle with none reads as
 # "damaged" to Gatekeeper, with no Open Anyway. Sign every binary inside, then
 # seal the bundle. A binary that already carries a valid signature (node from
@@ -161,9 +180,13 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 
 echo "==> Zip"
-zip="$out/Pi-Web-$version-macos-$arch.zip"
+zip="$out/Pi-Web-macos-$arch.zip"
 rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
+# Unpack it as a download or the app's updater would, and check the seal.
+mkdir "$work/unzipped"
+ditto -x -k "$zip" "$work/unzipped"
+codesign --verify --strict "$work/unzipped/Pi Web.app"
 rm -rf "$work"
 echo "    app $(du -sh "$app" | cut -f1), zip $(du -sh "$zip" | cut -f1)"
 echo "    $zip"

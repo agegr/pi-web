@@ -9,3 +9,13 @@
 "error.showLog" = "Show Log";
 "error.serverStopped" = "The server stopped (exit code %@).";
 "error.payloadMissing" = "The app's files are incomplete. Download Pi Web again.";
+"update.menu" = "Update to %@…";
+"update.title" = "Pi Web %@ is available";
+"update.detail" = "Updating restarts Pi Web. Running sessions stop.";
+"update.install" = "Update";
+"update.later" = "Later";
+"update.downloading" = "Downloading Update…";
+"update.moveFirst" = "To update, move Pi Web to the Applications folder and open it from there.";
+"update.failed" = "Pi Web could not update";
+"update.badDownload" = "The download did not pass its check. Try again later.";
+"button.ok" = "OK";

@@ -22,7 +22,11 @@ func L(_ key: String, _ args: String...) -> String {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var server: Process?
+    private var runtimeURL: URL?
+    private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
+    private var updateItem: NSMenuItem?
+    private let updater = Updater()
     private var quitting = false
     private var port = defaultPort
     private var logURL: URL!
@@ -154,6 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         try process.run()
         server = process
+        if runtimeURL == nil {
+            updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
+            updater.start()
+        }
+        runtimeURL = runtime
     }
 
     /// An app opened from Finder gets launchd's bare PATH. pi's bash tool and
@@ -192,24 +201,137 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func serverExited(status: Int32) {
         server = nil
-        if quitting {
-            NSApp.reply(toApplicationShouldTerminate: true)
+        if let next = afterStop {
+            afterStop = nil
+            next()
             return
         }
         fail(L("error.serverStopped", String(status)), showLog: true)
     }
 
-    // MARK: Quit
-
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let server, server.isRunning else { return .terminateNow }
-        quitting = true
+    /// Stops the server, then continues: with a quit, or an update's swap.
+    private func stopServer(then next: @escaping () -> Void) {
+        guard let server, server.isRunning else { return next() }
+        afterStop = next
         // pi-web.js forwards SIGTERM to Next.js and force-kills it after 5 s.
         server.terminate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             if server.isRunning { kill(server.processIdentifier, SIGKILL) }
         }
+    }
+
+    // MARK: Quit
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard server?.isRunning == true else { return .terminateNow }
+        quitting = true
+        stopServer { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
+    }
+
+    // MARK: Update
+
+    private func updateAvailable(_ update: AvailableUpdate) {
+        guard let menu = statusItem?.menu else { return }
+        if updateItem == nil {
+            let item = NSMenuItem(title: "", action: #selector(updateClicked), keyEquivalent: "")
+            item.target = self
+            menu.insertItem(item, at: 0)
+            menu.insertItem(.separator(), at: 1)
+            updateItem = item
+        }
+        updateItem?.title = L("update.menu", update.version)
+        updateItem?.isEnabled = true
+        // Asked once per version; the menu item stays.
+        let asked = "askedUpdateVersion"
+        if UserDefaults.standard.string(forKey: asked) != update.version {
+            UserDefaults.standard.set(update.version, forKey: asked)
+            offerUpdate(update)
+        }
+    }
+
+    @objc private func updateClicked() {
+        if let update = updater.available { offerUpdate(update) }
+    }
+
+    private func offerUpdate(_ update: AvailableUpdate) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = L("update.title", update.version)
+        alert.informativeText = L("update.detail")
+        alert.addButton(withTitle: L("update.install"))
+        alert.addButton(withTitle: L("update.later"))
+        if alert.runModal() == .alertFirstButtonReturn { install(update) }
+    }
+
+    private func install(_ update: AvailableUpdate) {
+        let appURL = Bundle.main.bundleURL
+        // Opened where it was downloaded, the app runs from a read-only
+        // translocated copy that cannot be replaced.
+        guard !appURL.path.contains("/AppTranslocation/") else {
+            return notice(L("update.failed"), L("update.moveFirst"))
+        }
+        updateItem?.title = L("update.downloading")
+        updateItem?.isEnabled = false
+        Task {
+            do {
+                let newApp = try await updater.prepare(replacing: appURL)
+                await MainActor.run { self.swap(to: newApp, at: appURL) }
+            } catch {
+                await MainActor.run { self.updateFailed(error, update) }
+            }
+        }
+    }
+
+    /// The only part that stops the server: everything that can fail
+    /// without it already passed.
+    private func swap(to newApp: URL, at appURL: URL) {
+        stopServer {
+            do {
+                _ = try FileManager.default.replaceItemAt(appURL, withItemAt: newApp)
+            } catch {
+                if let runtime = self.runtimeURL { try? self.startServer(runtime: runtime) }
+                if let update = self.updater.available { self.updateFailed(error, update) }
+                return
+            }
+            self.relaunch(appURL)
+        }
+    }
+
+    /// Starts the new app once this one is gone. It runs the new binary
+    /// directly so it keeps this process's environment, and opens no browser
+    /// tab: the pages already open reconnect by themselves.
+    private func relaunch(_ appURL: URL) {
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = [
+            "-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec \"$1\"",
+            String(getpid()), appURL.appendingPathComponent("Contents/MacOS/PiWeb").path,
+        ]
+        var env = ProcessInfo.processInfo.environment
+        env["PI_WEB_NO_OPEN"] = "1"
+        helper.environment = env
+        helper.standardInput = FileHandle.nullDevice
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        try? helper.run()
+        quitting = true
+        NSApp.terminate(nil)
+    }
+
+    private func updateFailed(_ error: Error, _ update: AvailableUpdate) {
+        updateItem?.title = L("update.menu", update.version)
+        updateItem?.isEnabled = true
+        notice(L("update.failed"), error.localizedDescription)
+    }
+
+    private func notice(_ title: String, _ detail: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: L("button.ok"))
+        alert.runModal()
     }
 
     // MARK: Reopen and menus
