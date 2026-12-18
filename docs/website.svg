@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="312" height="56" viewBox="0 0 312 56" role="img" aria-label="Pi Web website: agegr.github.io/pi-web">
+  <!-- The README's link to the home page, drawn like the page's buttons:
+       square, deep teal, with a hard shadow and the Pi Web icon. -->
+  <rect x="5" y="5" width="304" height="48" rx="3" fill="#1a1a1a"/>
+  <rect x="1" y="1" width="304" height="48" rx="3" fill="#24464f" stroke="#1a1a1a" stroke-width="2"/>
+  <g transform="translate(16 11)">
+    <path fill="#ffffff" d="M14 0a14 14 0 1 1-6.5 26.4L1 29l2.4-6.6A14 14 0 0 1 14 0z"/>
+    <path fill="#24464f" d="M7 8.4h14.4v3h-2.6v8.4h-3V11.4h-3.4l-.7 8.4h-3l.8-8.4H7z"/>
+  </g>
+  <text x="56" y="31" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" textLength="200" lengthAdjust="spacingAndGlyphs">agegr.github.io/pi-web</text>
+  <path fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="square" d="M268 25h18M280 18.5l6.5 6.5-6.5 6.5"/>
+</svg>

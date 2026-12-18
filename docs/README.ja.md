@@ -4,9 +4,7 @@
 
 [pi コーディングエージェント](https://github.com/earendil-works/pi) のローカルブラウザー UI です。Pi Web は pi と同じローカル設定とセッションファイルを使用し、ブラウザーから会話の検索と再開、エージェントの実行、モデルやリソースの設定、プロジェクトファイルの確認を行えます。
 
-**[公式サイト →](https://agegr.github.io/pi-web/)**：Mac 版・Windows 版のダウンロードと、npm での起動方法。
-
-**[インタラクティブデモを試す →](https://agegr.github.io/pi-web/demo/)**：サンプルのセッションとファイルを使った実際の UI が、ブラウザーでそのまま動きます。返信はあらかじめ用意されたものです。
+<a href="https://agegr.github.io/pi-web/"><img src="https://raw.githubusercontent.com/agegr/pi-web/main/docs/website.svg" height="56" alt="Pi Web website: agegr.github.io/pi-web"></a>
 
 ![構造化された Markdown、ツール呼び出し、プロジェクトナビゲーションとともに pi セッションを表示する Pi Web](https://raw.githubusercontent.com/agegr/pi-web/main/docs/screenshot2.png)
 

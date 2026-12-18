@@ -4,9 +4,7 @@
 
 Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi). Pi Web uses the same local configuration and session files as pi, so you can browse and resume conversations, run agent turns, configure models and resources, and inspect project files from a browser.
 
-**[Website →](https://agegr.github.io/pi-web/)** Download Pi Web for Mac or Windows, or run it with npm.
-
-**[Try the interactive demo →](https://agegr.github.io/pi-web/demo/)** The real UI with sample sessions and files, right in your browser; replies are pre-written.
+<a href="https://agegr.github.io/pi-web/"><img src="https://raw.githubusercontent.com/agegr/pi-web/main/docs/website.svg" height="56" alt="Pi Web website: agegr.github.io/pi-web"></a>
 
 ![Pi Web displaying a pi session with structured Markdown, tool calls, and project navigation](https://raw.githubusercontent.com/agegr/pi-web/main/docs/screenshot2.png)
 
