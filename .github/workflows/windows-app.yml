@@ -15,6 +15,7 @@ on:
       - "packaging/windows/**"
       - "packaging/locales/**"
       - "packaging/node-version"
+      - "packaging/exit-with-app.cjs"
       - ".github/workflows/windows-app.yml"
   workflow_dispatch:
 

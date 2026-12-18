@@ -16,6 +16,7 @@ on:
       - "packaging/macos/**"
       - "packaging/locales/**"
       - "packaging/node-version"
+      - "packaging/exit-with-app.cjs"
       - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
