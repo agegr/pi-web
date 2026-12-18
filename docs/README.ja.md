@@ -19,7 +19,7 @@
 
 ## クイックスタート
 
-Mac ではアプリを使えば Node.js もターミナルも不要です。[Apple シリコン版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip)または [Intel 版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip)をダウンロードし、「アプリケーション」に移動して開きます。初回起動時は「システム設定」→「プライバシーとセキュリティ」で一度だけ**このまま開く**をクリックします。詳しくは [Pi Web for Mac](./macos-app.md) を参照してください。
+Mac ではアプリを使えば Node.js もターミナルも不要です。[Apple シリコン版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip)または [Intel 版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip)をダウンロードし、「アプリケーション」に移動して開きます。初回起動時は「システム設定」→「プライバシーとセキュリティ」で一度だけ**このまま開く**をクリックします。詳しくは [Pi Web for Mac](./macos-app.md) を参照してください。Windows では [x64 版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip)または [Arm64 版](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip)をダウンロードして展開し、**Pi Web.exe** を実行します。詳しくは [Pi Web for Windows](./windows-app.md) を参照してください。
 
 npm で使う場合、Pi Web には Node.js 22.19.0 以降が必要です。`node --version` でバージョンを確認してから、次を実行します：
 
