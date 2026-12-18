@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - "packaging/macos/**"
+      - "packaging/locales/**"
       - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
@@ -78,7 +79,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
-          fi
+          # The Windows App workflow may create the draft at the same moment.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" Pi-Web-macos-*.zip --clobber

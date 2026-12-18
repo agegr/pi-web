@@ -111,32 +111,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
-# Menu and alert text, in the languages of Pi Web's own interface. Each table
-# must hold exactly the keys the launcher's Swift files ask for.
-node - "$here" <<'JS'
-const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
-const dir = process.argv[2];
-const swift = fs.readdirSync(path.join(dir, "launcher")).filter((f) => f.endsWith(".swift"))
-  .map((f) => fs.readFileSync(path.join(dir, "launcher", f), "utf8")).join("\n");
-const used = [...new Set([...swift.matchAll(/\bL\("([^"]+)"/g)].map((m) => m[1]))].sort();
-const read = (lproj) => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-",
-  path.join(dir, "locales", lproj, "Localizable.strings")]));
-const holes = (text) => (text.match(/%@/g) || []).length;
-const en = read("en.lproj");
-let bad = false;
-for (const lproj of fs.readdirSync(path.join(dir, "locales"))) {
-  const table = read(lproj), keys = Object.keys(table);
-  const missing = used.filter((k) => !keys.includes(k)), extra = keys.filter((k) => !used.includes(k));
-  const holed = keys.filter((k) => k in en && holes(table[k]) !== holes(en[k]));
-  if (missing.length || extra.length || holed.length) {
-    bad = true;
-    console.error(`${lproj}: missing ${missing.join(", ") || "-"}; unused ${extra.join(", ") || "-"}; %@ differs ${holed.join(", ") || "-"}`);
-  }
-}
-if (bad) process.exit(1);
-JS
-cp -R "$here"/locales/*.lproj "$app/Contents/Resources/"
-localizations="$(cd "$here/locales" && for l in *.lproj; do printf '<string>%s</string>' "${l%.lproj}"; done)"
+# Menu and alert text, shared with the Windows app (packaging/locales): each
+# table must hold exactly the keys the launchers ask for.
+node "$here/../locales/strings.mjs"
+cp -R "$here"/../locales/*.lproj "$app/Contents/Resources/"
+localizations="$(cd "$here/../locales" && for l in *.lproj; do printf '<string>%s</string>' "${l%.lproj}"; done)"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

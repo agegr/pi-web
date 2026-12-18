@@ -1,0 +1,121 @@
+name: Windows App
+
+# Builds Pi Web for Windows (packaging/windows) for x64 and arm64 from the
+# tagged commit's own build, starts the x64 zip once on the runner, and
+# attaches the zips to the tag's GitHub Release, which it creates as a draft
+# when missing (docs/release.md, step 5), as the macOS App workflow does.
+# Pull requests that touch the app, and manual runs, only build the zips as
+# workflow artifacts.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/windows/**"
+      - "packaging/locales/**"
+      - ".github/workflows/windows-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the tag matches package.json
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run build
+      - name: Pack
+        run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Build Pi Web (x64)
+        run: ARCH=x64 REQUIRE_LAUNCHER=1 PI_WEB_TARBALL="$TARBALL" packaging/windows/build-app.sh
+      - name: Build Pi Web (arm64)
+        run: ARCH=arm64 REQUIRE_LAUNCHER=1 PI_WEB_TARBALL="$TARBALL" packaging/windows/build-app.sh
+
+      # Unzip it as a user would, start it, wait for the page, then end the
+      # launcher the hard way (as Task Manager does): its job must take
+      # node.exe and next-server with it.
+      - name: Start the x64 app
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "pi-web-app"
+          Expand-Archive packaging/windows/out/Pi-Web-windows-x64.zip -DestinationPath $dir
+          $exe = Join-Path $dir "Pi Web\Pi Web.exe"
+          $env:PORT = "30199"
+          $env:PI_WEB_NO_OPEN = "1"
+          $env:PI_CODING_AGENT_DIR = Join-Path $env:RUNNER_TEMP "pi-agent"
+          $app = Start-Process -FilePath $exe -PassThru
+          $ready = $false
+          for ($i = 0; $i -lt 120 -and -not $ready; $i++) {
+            try {
+              $ready = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:30199/").StatusCode -eq 200
+            } catch { Start-Sleep -Seconds 1 }
+          }
+          $log = Join-Path $env:LOCALAPPDATA "Pi Web\Logs\server.log"
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $ready) { throw "Pi Web did not answer on 127.0.0.1:30199" }
+          "ready after about $i s"
+
+          $ours = { Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.ExecutablePath -like "$dir*" } }
+          "node.exe from the app: $(@(& $ours).Count)"
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep -Seconds 3
+          $left = @(& $ours)
+          if ($left.Count) { throw "node.exe outlived the app: $($left.ProcessId -join ', ')" }
+          $client = New-Object System.Net.Sockets.TcpClient
+          try { $client.Connect("127.0.0.1", 30199); throw "port 30199 still answers" } catch [System.Net.Sockets.SocketException] { "port closed" } finally { $client.Dispose() }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-windows
+          path: packaging/windows/out/*.zip
+          if-no-files-found: error
+
+  release:
+    # A pushed tag only: a manual run on a tag builds, and must not replace
+    # the zips a published release already serves.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-web-windows
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The macOS App workflow may create the draft at the same moment.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" Pi-Web-windows-*.zip --clobber
