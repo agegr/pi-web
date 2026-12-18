@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// A downloaded app carries the browser's quarantine flag on every file
     /// inside, and the copy keeps it. The user's Open Anyway covered the app,
     /// whose signature seals the payload, but each native module the server
-    /// later loads (next-swc, node-pty, sharp) would be checked again on its
+    /// later loads (node-pty) would be checked again on its
     /// own and refused with "library load disallowed by system policy".
     private func clearQuarantine(_ root: URL) {
         let attribute = "com.apple.quarantine"

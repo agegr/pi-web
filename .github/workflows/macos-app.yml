@@ -17,6 +17,7 @@ on:
       - "packaging/locales/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
+      - "packaging/slim-next.mjs"
       - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
