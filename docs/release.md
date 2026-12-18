@@ -1,9 +1,10 @@
 # Release Checklist
 
-This repo publishes three artifacts for each release:
+This repo publishes four artifacts for each release:
 
 - npm package: `@agegr/pi-web`, published by GitHub Actions (`.github/workflows/publish.yml`) when a `v*` tag is pushed
 - Docker image: `ghcr.io/agegr/pi-web`, tagged `<version>`, `<major>.<minor>` and `latest`, published by the same workflow on the same tag (see [docker.md](./docker.md))
+- macOS app: `Pi-Web-macos-arm64.zip` and `Pi-Web-macos-x64.zip`, built by `.github/workflows/macos-app.yml` on the same tag and attached to the GitHub Release (see [packaging/macos/build-app.sh](../packaging/macos/build-app.sh))
 - GitHub Release: `agegr/pi-web`
 
 Use this checklist from a clean `main` checkout.
@@ -94,10 +95,13 @@ The tag starts the Release workflow (`publish.yml`). Its `check-tag` job fails t
 - `npm` runs `npm ci`, `npm run build` and `npm publish --access public`. It takes about three minutes.
 - `container` builds `linux/amd64` and `linux/arm64` images and pushes them to GHCR. The arm64 half runs under QEMU: the v0.14.1 build took 33 minutes of its 45-minute timeout.
 
-Follow it:
+The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, about ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes.
+
+Follow them:
 
 ```bash
 gh run list --workflow publish.yml --limit 1
+gh run list --workflow macos-app.yml --limit 1
 gh run watch <run-id> --exit-status
 ```
 
@@ -207,7 +211,18 @@ Prepared from commits in `v<previous>..v<version>`.
 
 ## 5. Create or Update the GitHub Release
 
-Create a new release:
+The macOS App workflow has normally created the release already, as a draft holding the two app zips. Add the notes and publish it:
+
+```bash
+gh release edit v<version> \
+  --repo agegr/pi-web \
+  --draft=false \
+  --notes-file "$NOTES"
+```
+
+Publishing is what releases the app: Pi Web.app offers an update only once its version is the latest published release, so a draft can wait for its notes.
+
+If the workflow has not created it (it failed, or is still running), create the release yourself; the workflow attaches the zips to it when it gets there:
 
 ```bash
 gh release create v<version> \
@@ -217,7 +232,7 @@ gh release create v<version> \
   --notes-file "$NOTES"
 ```
 
-If the release already exists and only the notes need updating:
+If the release is published and only the notes need updating:
 
 ```bash
 gh release edit v<version> \
@@ -267,6 +282,7 @@ Expected:
 
 - GitHub Release exists and is not a draft unless intentionally published as one.
 - The Release run for `v<version>` succeeded, both its `npm` and `container` jobs.
+- The macOS App run for `v<version>` succeeded, and the release lists `Pi-Web-macos-arm64.zip` and `Pi-Web-macos-x64.zip`.
 - npm exact version resolves and `latest` points at it (allow a few minutes, see step 3).
 - Every image tag answers `200`.
 - `git ls-remote --tags origin` shows no tag you did not mean to publish.
