@@ -15,11 +15,11 @@ export const FORK_NAME_BASE_MAX = 40;
 const FORK_SUFFIX_RE = / · [0-9a-f]{4}$/;
 
 /**
- * A session's title as its sidebar row shows it (sessionRowTitle() in
- * components/SessionTree.tsx, which renders it cut to 50 UTF-16 units): its
- * stored name, else its first user message with an SDK skill expansion shown
- * as the /skill:name command, else its id. `name` and `firstMessage` are the
- * session list's own (scanSessionFileInfo()).
+ * A session's title: its stored name, else its first user message with an SDK
+ * skill expansion shown as the /skill:name command, else its id. `name` and
+ * `firstMessage` are the session list's own (scanSessionFileInfo()). The sidebar
+ * row and the top bar cut it to 50 code points (sessionRowTitle() in
+ * components/SessionTree.tsx calls this), the Fork's name to 40 with an ellipsis.
  */
 export function sessionDisplayTitle(session: { id: string; name?: string; firstMessage: string }): string {
   return session.name

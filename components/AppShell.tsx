@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { OpenSessionContext } from "./open-session-context";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
+import { sessionRowTitle } from "./SessionTree";
 import { ChatWindow } from "./ChatWindow";
 import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
@@ -2451,6 +2452,37 @@ export function AppShell() {
     );
   };
 
+  // The session's title in the bar's free space, right of the chat's actions: with the
+  // sidebar hidden its row is off screen, so this is the only place the chat is named.
+  // Desktop only (a phone's bar has no room to spare), and only while a session shows.
+  // It grows into what the Debug button's auto margin would take. The outer span owns
+  // the room and can shrink to nothing; the inner one carries the padding and the
+  // ellipsis, so a bar too narrow for any text costs the cells after it nothing.
+  const renderTopBarSessionTitle = () => {
+    if (isMobile || sidebarOpen || !selectedSession) return null;
+    const title = sessionRowTitle(selectedSession);
+    return (
+      <span style={{ flex: 1, minWidth: 0, alignSelf: "stretch", display: "flex", alignItems: "center", overflow: "hidden" }}>
+        <span
+          className="top-bar-session-title"
+          title={title}
+          style={{
+            minWidth: 0,
+            padding: "0 12px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            fontSize: 12,
+            fontWeight: 500,
+            color: "var(--text)",
+          }}
+        >
+          {title}
+        </span>
+      </span>
+    );
+  };
+
   // Icon only, right of the chat's actions; on a desktop it takes the bar's free space, so it
   // sits left of the session stats. It only opens or closes its panel: nothing is loaded here.
   const renderDebugButton = (mobile: boolean) => {
@@ -2744,6 +2776,7 @@ export function AppShell() {
             <>
               {renderProjectTrustWarning(false)}
               {renderChatToolbarActions(false)}
+              {renderTopBarSessionTitle()}
               {renderDebugButton(false)}
               {renderSessionStatsButton(false)}
             </>
