@@ -42,7 +42,7 @@ import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
-import { getMarkdownListContinuation } from "@/lib/markdown-list-continuation";
+import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/markdown-list-continuation";
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
@@ -1564,7 +1564,28 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         hash: { open: hashMenuOpen && hashQuery !== null, index: hashActiveIndex, items: hashMatches },
         value,
       });
-      if (action.type === "native") return;
+      if (action.type === "native") {
+        // Tab nests the Markdown list items the selection touches; anywhere
+        // else the key keeps its native focus move. Shift+Tab moves them back
+        // out one level. The menus above have already taken their keys.
+        const composingNow = isComposingRef.current || nativeEvent.isComposing || nativeEvent.keyCode === 229;
+        if (e.key === "Tab" && !composingNow && !extensionUiOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const ta = e.currentTarget;
+          const indentEdit = getMarkdownListIndentEdit(
+            ta.value,
+            ta.selectionStart,
+            ta.selectionEnd,
+            e.shiftKey ? "outdent" : "indent",
+          );
+          if (indentEdit) {
+            e.preventDefault();
+            replaceTextareaRange(ta, indentEdit.start, indentEdit.end, indentEdit.text);
+            ta.setSelectionRange(indentEdit.selectionStart, indentEdit.selectionEnd);
+            scrollTextareaCaretIntoView(ta);
+          }
+        }
+        return;
+      }
       e.preventDefault();
       switch (action.type) {
         case "prevent":
