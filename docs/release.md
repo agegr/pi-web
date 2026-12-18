@@ -96,7 +96,7 @@ The tag starts the Release workflow (`publish.yml`). Its `check-tag` job fails t
 - `npm` runs `npm ci`, `npm run build` and `npm publish --access public`. It takes about three minutes.
 - `container` builds `linux/amd64` and `linux/arm64` images and pushes them to GHCR. The arm64 half runs under QEMU: the v0.14.1 build took 33 minutes of its 45-minute timeout.
 
-The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, about ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app once on the runner.
+The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, five to ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app on the runner and checks it; it takes about fifteen minutes. Whichever of the two gets there first creates the draft, and the other attaches to it.
 
 Follow them:
 
@@ -139,16 +139,19 @@ git push origin main v<version>
 
 If the `container` job fails after npm has the version, the tag can no longer move. A passing cause: `gh run rerun <run-id> --failed`, which reruns that job only; image tags are overwritten, so a partial push does no harm. A rerun builds the tagged commit again, so a fix to the Dockerfile or the workflow reaches GHCR only with the next release.
 
+The same holds for the macOS App and Windows App runs: a passing cause is `gh run rerun <run-id> --failed`, and the upload uses `--clobber`, so a rerun replaces any zip already attached. A fix to `packaging/` reaches the apps only with the next release. Until both runs have attached their zips, leave the release a draft (step 5).
+
 ### Pushed the tag too early
 
-If the tag went out before the release was ready (a commit still missing, say), cancel the Release run before `npm publish` runs:
+If the tag went out before the release was ready (a commit still missing, say), cancel the Release run before `npm publish` runs, and the two app runs with it:
 
 ```bash
-gh run cancel <run-id>
+gh run cancel <run-id>                                                        # Release, macOS App and Windows App
 curl -s https://registry.npmjs.org/@agegr%2Fpi-web/<version> | head -c 80   # still "version not found"
+gh release view v<version> --repo agegr/pi-web --json isDraft,assets         # a draft one of the app runs may have created
 ```
 
-Then either move the tag once the fix is on `main`, as above, or release the next patch instead. The second leaves an unpublished `v<version>` tag on origin, as `v0.14.0` was: base the next release notes on the last version that was published, and say there that the skipped tag was never released.
+Then either move the tag once the fix is on `main`, as above, or release the next patch instead. Moving the tag starts the app runs again, and they replace the zips on the same draft. Releasing the next patch instead leaves an unpublished `v<version>` tag on origin, as `v0.14.0` was: delete its draft (`gh release delete v<version> --repo agegr/pi-web --yes`, which keeps the tag), base the next release notes on the last version that was published, and say there that the skipped tag was never released.
 
 ## 4. Generate Release Notes from Commits
 
@@ -188,7 +191,7 @@ Suggested structure:
 
 ### 内部调整
 
-- 发布 npm 包 `@agegr/pi-web@<version>`。
+- 发布 npm 包 `@agegr/pi-web@<version>`、镜像 `ghcr.io/agegr/pi-web:<version>`，以及 Mac 和 Windows 桌面应用（见下方 Assets）。
 
 ## English
 
@@ -208,12 +211,18 @@ Prepared from commits in `v<previous>..v<version>`.
 
 ### Internal
 
-- Published npm package `@agegr/pi-web@<version>`.
+- Published npm package `@agegr/pi-web@<version>`, image `ghcr.io/agegr/pi-web:<version>`, and the Mac and Windows desktop apps (see Assets below).
 ```
 
 ## 5. Create or Update the GitHub Release
 
-The macOS App workflow has normally created the release already, as a draft holding the app zips. Add the notes and publish it:
+The macOS App or Windows App workflow has normally created the release already, as a draft holding the app zips. Wait until both runs have succeeded and the draft lists all four zips:
+
+```bash
+gh release view v<version> --repo agegr/pi-web --json isDraft,assets -q '{draft: .isDraft, assets: [.assets[].name]}'
+```
+
+Then add the notes and publish it:
 
 ```bash
 gh release edit v<version> \
@@ -222,7 +231,7 @@ gh release edit v<version> \
   --notes-file "$NOTES"
 ```
 
-Publishing is what releases the app: Pi Web.app offers an update only once its version is the latest published release, so a draft can wait for its notes.
+Publishing is what releases the apps: Pi Web.app and Pi Web.exe offer an update only once its version is the latest published release, so a draft can wait for its notes. It also moves the README's download links (`releases/latest/download/Pi-Web-<platform>-<arch>.zip`) to this release, so a release published without all four zips breaks those links until they are attached.
 
 If the workflow has not created it (it failed, or is still running), create the release yourself; the workflow attaches the zips to it when it gets there:
 
@@ -280,6 +289,15 @@ for tag in <version> <major>.<minor> latest; do
 done
 ```
 
+Check that the README's desktop download links resolve:
+
+```bash
+for zip in macos-arm64 macos-x64 windows-x64 windows-arm64; do
+  printf '%s: ' "$zip"
+  curl -s -o /dev/null -w '%{http_code}\n' "https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-$zip.zip"
+done
+```
+
 Expected:
 
 - GitHub Release exists and is not a draft unless intentionally published as one.
@@ -288,6 +306,7 @@ Expected:
 - The Windows App run for `v<version>` succeeded, and the release lists `Pi-Web-windows-x64.zip` and `Pi-Web-windows-arm64.zip`.
 - npm exact version resolves and `latest` points at it (allow a few minutes, see step 3).
 - Every image tag answers `200`.
+- Every desktop download link answers `302` (a redirect to the zip), not `404`.
 - `git ls-remote --tags origin` shows no tag you did not mean to publish.
 - `main` is aligned with `origin/main`.
 - `HEAD` points at the release commit and `v<version>` tag.
