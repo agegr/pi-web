@@ -41,6 +41,7 @@ export async function GET(
     const context = attachTranscriptNotices(buildSessionContext(entries, before ?? branchLeafId, {
       deferThinking,
       deferToolResultImages,
+      deferUploads: url.searchParams.get("deferUploads") === "1",
       tail,
       excludeLeaf: Boolean(before),
       sessionId: id,
