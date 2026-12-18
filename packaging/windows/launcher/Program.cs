@@ -18,7 +18,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -54,6 +53,9 @@ namespace PiWeb
         IntPtr job = IntPtr.Zero;
         StreamWriter log;
         string logPath;
+        /// The log's last lines, for the alert when the server stops: the
+        /// file cannot be read back while this app still writes it.
+        readonly Queue<string> logTail = new Queue<string>();
         bool quitting;
 
         string Url { get { return "http://127.0.0.1:" + port; } }
@@ -165,6 +167,8 @@ namespace PiWeb
             if (line == null) return;
             lock (this)
             {
+                logTail.Enqueue(line);
+                while (logTail.Count > 8) logTail.Dequeue();
                 try { log.WriteLine(line); } catch (ObjectDisposedException) { }
             }
         }
@@ -176,7 +180,11 @@ namespace PiWeb
         void KillWithThisApp(Process process)
         {
             job = Native.CreateJobObject(IntPtr.Zero, null);
-            if (job == IntPtr.Zero) return;
+            if (job == IntPtr.Zero)
+            {
+                JobFailed("CreateJobObject");
+                return;
+            }
             var limits = new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
             limits.BasicLimitInformation.LimitFlags = Native.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
                 | Native.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
@@ -185,13 +193,24 @@ namespace PiWeb
             try
             {
                 Marshal.StructureToPtr(limits, buffer, false);
-                if (Native.SetInformationJobObject(job, Native.JobObjectExtendedLimitInformation, buffer, (uint)size))
-                    Native.AssignProcessToJobObject(job, process.Handle);
+                if (!Native.SetInformationJobObject(job, Native.JobObjectExtendedLimitInformation, buffer, (uint)size))
+                    JobFailed("SetInformationJobObject");
+                else if (!Native.AssignProcessToJobObject(job, process.Handle))
+                    JobFailed("AssignProcessToJobObject");
             }
             finally
             {
                 Marshal.FreeHGlobal(buffer);
             }
+        }
+
+        /// The server still runs, and Quit still stops it; only an app that
+        /// ends without Quit (a crash, Task Manager) would leave it running.
+        /// Not reason enough to refuse to start, but worth a line in the log.
+        void JobFailed(string call)
+        {
+            WriteLog("[Pi Web] " + call + " failed (Windows error " + Marshal.GetLastWin32Error()
+                + "): node.exe is not tied to this app, and outlives it if the app ends without Quit.");
         }
 
         void ServerExited(int code)
@@ -257,15 +276,12 @@ namespace PiWeb
         void Fail(string message, bool withLog)
         {
             var detail = message;
-            if (withLog && logPath != null)
+            if (withLog)
             {
-                try
+                lock (this)
                 {
-                    lock (this) { log.Flush(); }
-                    var lines = File.ReadAllLines(logPath, Encoding.UTF8);
-                    detail += "\n\n" + string.Join("\n", lines.Skip(Math.Max(0, lines.Length - 8)));
+                    if (logTail.Count > 0) detail += "\n\n" + string.Join("\n", logTail);
                 }
-                catch (IOException) { }
             }
             var choice = withLog
                 ? Dialog.Show(L.T("error.title"), detail, L.T("button.quit"), L.T("error.showLog"))

@@ -9,7 +9,8 @@
 # ARCH            x64 (default) or arm64
 # PI_WEB_TARBALL  bundle this `npm pack` tarball (CI: the release's own build)
 # PI_WEB_VERSION  else this npm version (default: this checkout's package.json)
-# NODE_VERSION    Node.js to download from nodejs.org (default: 24.12.0)
+# NODE_VERSION    Node.js to download from nodejs.org (default: packaging/node-version,
+#                 shared by both apps: bump it for each Node.js security release)
 #
 # Needs node, npm and curl. The launcher needs the .NET SDK (`dotnet`); without
 # it (a Mac, say) the payload is built and checked but no zip is made, unless
@@ -22,7 +23,7 @@ arch="${ARCH:-x64}"
 case "$arch" in x64 | arm64) ;; *) echo "ARCH must be x64 or arm64" >&2; exit 1 ;; esac
 # Relative: Git Bash turns a /d/... argument into D:\..., not one inside a script.
 version="${PI_WEB_VERSION:-$(cd "$repo" && node -p "require('./package.json').version")}"
-node_version="${NODE_VERSION:-24.12.0}"
+node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 
 out="$here/out"
 work="$out/work-$arch"

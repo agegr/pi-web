@@ -14,6 +14,7 @@ on:
     paths:
       - "packaging/windows/**"
       - "packaging/locales/**"
+      - "packaging/node-version"
       - ".github/workflows/windows-app.yml"
   workflow_dispatch:
 
@@ -90,10 +91,17 @@ jobs:
           $client = New-Object System.Net.Sockets.TcpClient
           try { $client.Connect("127.0.0.1", 30199); throw "port 30199 still answers" } catch [System.Net.Sockets.SocketException] { "port closed" } finally { $client.Dispose() }
 
+      # One artifact per architecture, so a tester downloads only the one
+      # they need (an artifact downloads as a zip of everything in it).
       - uses: actions/upload-artifact@v7
         with:
-          name: pi-web-windows
-          path: packaging/windows/out/*.zip
+          name: pi-web-windows-x64
+          path: packaging/windows/out/Pi-Web-windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-windows-arm64
+          path: packaging/windows/out/Pi-Web-windows-arm64.zip
           if-no-files-found: error
 
   release:
@@ -108,7 +116,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: pi-web-windows
+          pattern: pi-web-windows-*
+          merge-multiple: true
       - name: Attach to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

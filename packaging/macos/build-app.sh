@@ -9,7 +9,8 @@
 # ARCH            arm64 (default) or x64; either builds on either Mac
 # PI_WEB_TARBALL  bundle this `npm pack` tarball (CI: the release's own build)
 # PI_WEB_VERSION  else this npm version (default: this checkout's package.json)
-# NODE_VERSION    Node.js to download from nodejs.org (default: 24.12.0)
+# NODE_VERSION    Node.js to download from nodejs.org (default: packaging/node-version,
+#                 shared by both apps: bump it for each Node.js security release)
 # NODE_DIR        use an installed official Node.js instead (e.g. /usr/local)
 #
 # Needs node and npm on PATH (any platform's: they only install and check).
@@ -24,7 +25,7 @@ case "$arch" in
   *) echo "ARCH must be arm64 or x64" >&2; exit 1 ;;
 esac
 version="${PI_WEB_VERSION:-$(node -p "require('$repo/package.json').version")}"
-node_version="${NODE_VERSION:-24.12.0}"
+node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 
 out="$here/out"
 work="$out/work-$arch"
