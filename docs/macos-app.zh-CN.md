@@ -49,19 +49,20 @@ Agent 和终端运行的命令使用与你的登录 shell 相同的 `PATH`，所
 
 ## 更新
 
-有新版本发布时，π 菜单会出现**更新到 <版本>…**，App 也会询问一次。更新会下载新版 App 并校验，然后重启 Pi Web（正在运行的会话会停止），已经打开的页面会保留。App 需要放在你有写入权限的文件夹里，例如“应用程序”：直接在“下载”文件夹中打开的 App 无法替换自己，会提示你先移动。
+有新版本发布时，菜单栏的 π 上会出现一个红点，π 菜单里会出现**更新到 <版本>…**。打开一次菜单红点就会消失，这一项会一直留到你更新为止。更新会下载新版 App 并校验，然后重启 Pi Web（正在运行的会话会停止），已经打开的页面会保留。App 需要放在你有写入权限的文件夹里，例如“应用程序”：直接在“下载”文件夹中打开的 App 无法替换自己，会提示你先移动。
 
 ## 文件
 
 | 路径 | 内容 |
 | --- | --- |
 | `/Applications/Pi Web.app` | App 本身 |
-| `~/Library/Application Support/Pi Web/runtime/` | 服务使用的 Node.js 和 Pi Web 副本，每个版本第一次启动时生成 |
+| `~/Library/Caches/Pi Web/runtime/` | 服务使用的 Node.js 和 Pi Web 副本，每个版本第一次启动时生成。它是缓存：Time Machine 不备份它，删掉后 App 会重新生成 |
+| `~/Library/Application Support/Pi Web/` | 其他设备访问用的密码（设置过才有） |
 | `~/Library/Application Support/Pi Web/remote-access-password` | 其他设备访问用的密码（设置过才有） |
 | `~/Library/Logs/Pi Web/server.log` | 最近一次运行的服务器日志（π → 显示服务器日志） |
 | `~/.pi/agent/` | pi 的数据，与命令行共用 |
 
-卸载：退出 Pi Web，删除 App、`~/Library/Application Support/Pi Web` 和 `~/Library/Logs/Pi Web`。除非也想删除 pi 的数据，否则保留 `~/.pi/agent`。
+卸载：退出 Pi Web，把 App 拖进废纸篓即可。剩下的东西都很小，只有运行时副本较大，它是缓存，清理缓存时会一并清掉；想删干净，再删除 `~/Library/Caches/Pi Web`、`~/Library/Application Support/Pi Web` 和 `~/Library/Logs/Pi Web`。除非也想删除 pi 的数据，否则保留 `~/.pi/agent`。
 
 ## 构建
 

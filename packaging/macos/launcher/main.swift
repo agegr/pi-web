@@ -3,10 +3,12 @@
 // installed PWA, is the one window people use, so it is the one icon.
 //
 // The bundle carries a payload (Node.js + the installed npm package). It is
-// copied once per payload id into Application Support and run from there: the
+// copied once per payload id into ~/Library/Caches and run from there: the
 // server writes into its own .next (bin/rotate-preview-secrets.js), which must
 // never happen inside the signed bundle, and a translocated or read-only
-// bundle could not take the write at all.
+// bundle could not take the write at all. Caches, because the copy can always
+// be made again from the bundle: Time Machine skips it, cleaners know it, and
+// deleting the app leaves only a cache behind.
 
 import AppKit
 
@@ -23,6 +25,9 @@ func L(_ key: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
+    /// Whether the running server listens on the network: the π menu shows
+    /// this, not the stored switch, so the user can always turn off what runs.
+    private var serverRemote = false
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
@@ -100,11 +105,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
               !id.isEmpty
         else { throw LaunchError(L("error.payloadMissing")) }
 
-        let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent(appName).appendingPathComponent("runtime")
+        // Earlier builds kept it in Application Support, which Time Machine backs up.
+        if let old = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(appName).appendingPathComponent("runtime") {
+            try? fm.removeItem(at: old)
+        }
         let target = support.appendingPathComponent(id)
         let marker = target.appendingPathComponent(".complete")
-        if fm.fileExists(atPath: marker.path) { return target }
+        // A cleaner may have emptied the cache in part: the copy is whole only
+        // with its marker and what the server starts from.
+        let needed = ["exit-with-app.cjs", "app/node_modules/@agegr/pi-web/bin/pi-web.js",
+                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID"]
+        if fm.fileExists(atPath: marker.path),
+           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
+           needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
+            return target
+        }
 
         try fm.createDirectory(at: support, withIntermediateDirectories: true)
         let staging = support.appendingPathComponent(".staging-\(ProcessInfo.processInfo.processIdentifier)")
@@ -138,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func startServer(runtime: URL) throws {
-        let env = serverEnvironment(nodeBin: runtime.appendingPathComponent("node/bin").path)
+        let env = serverEnvironment(runtime: runtime)
 
         let logs = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs").appendingPathComponent(appName)
@@ -165,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         try process.run()
         server = process
+        serverRemote = env["PI_WEB_HOSTNAME"] == "0.0.0.0"
+        if RemoteAccess.enabled && !serverRemote {
+            DispatchQueue.main.async { self.notice(L("remote.unavailableTitle"), L("remote.unavailableDetail")) }
+        }
         if runtimeURL == nil {
             updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
             updater.start()
@@ -176,15 +198,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// the terminals need the one the user's login shell builds (Homebrew,
     /// nvm, ...). The bundled Node comes last, so a Node the user installed
     /// still wins for their own projects.
-    private func serverEnvironment(nodeBin: String) -> [String: String] {
+    private func serverEnvironment(runtime: URL) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let shellPath = loginShellPath() ?? env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-        env["PATH"] = shellPath + ":" + nodeBin
+        env["PATH"] = shellPath + ":" + runtime.appendingPathComponent("node/bin").path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         // The π menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
-        if RemoteAccess.enabled, let password = RemoteAccess.password {
+        // Nor does it listen on the network when pi-web cannot replace the
+        // preview secret its npm package ships with (bin/rotate-preview-secrets.js):
+        // anyone who knows that one gets past the password.
+        let next = runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/.next")
+        if RemoteAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
             env["PI_WEB_HOSTNAME"] = "0.0.0.0"
             env["PI_WEB_PASSWORD"] = password
         } else {
@@ -192,6 +218,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             env.removeValue(forKey: "PI_WEB_PASSWORD")
         }
         return env
+    }
+
+    /// Whether pi-web can rewrite its prerender manifest here, as it does at
+    /// each start: a file it may create in the folder, and the manifest open
+    /// to writing.
+    private static func canWrite(_ folder: URL) -> Bool {
+        let fm = FileManager.default
+        let manifest = folder.appendingPathComponent("prerender-manifest.json").path
+        if fm.fileExists(atPath: manifest) && !fm.isWritableFile(atPath: manifest) { return false }
+        let probe = folder.appendingPathComponent(".pi-web-write-\(getpid())")
+        guard fm.createFile(atPath: probe.path, contents: nil) else { return false }
+        try? fm.removeItem(at: probe)
+        return true
     }
 
     private func loginShellPath() -> String? {
@@ -283,11 +322,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             updateItem = item
         }
         updateItem?.title = L("update.menu", update.version)
-        // Asked once per version; the menu item stays.
-        let asked = "askedUpdateVersion"
-        if UserDefaults.standard.string(forKey: asked) != update.version {
-            UserDefaults.standard.set(update.version, forKey: asked)
-            offerUpdate(update)
+        // A red dot on the π, not an alert: nothing interrupts. Clicking the
+        // menu item still asks before the restart.
+        if UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version {
+            showUpdateBadge(update)
         }
     }
 
@@ -426,8 +464,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard let remoteItem else { return }
         for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
-        remoteItem.state = RemoteAccess.enabled ? .on : .off
-        guard RemoteAccess.enabled else { return }
+        remoteItem.state = serverRemote ? .on : .off
+        guard serverRemote else { return }
         var index = menu.index(of: remoteItem)
         for address in RemoteAccess.addresses() {
             let url = "http://\(address):\(port)"
@@ -453,7 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func toggleRemoteAccess() {
-        if RemoteAccess.enabled {
+        if serverRemote {
             RemoteAccess.enabled = false
             return restartServer()
         }
@@ -519,20 +557,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// The π of the app icon, as a template image the menu bar tints.
-    private static func statusImage() -> NSImage {
+    /// The π of the app icon. Plain, a template image the menu bar tints. With
+    /// a red dot (an update): not a template, which could hold no red, so the
+    /// π takes the menu bar's text color, resolved at each draw, light or dark.
+    private static func statusImage(badge: Bool = false) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let text = NSAttributedString(string: "π", attributes: [
                 .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-                .foregroundColor: NSColor.black,
+                .foregroundColor: badge ? NSColor.labelColor : NSColor.black,
             ])
             let bounds = text.size()
             text.draw(at: NSPoint(x: (rect.width - bounds.width) / 2, y: (rect.height - bounds.height) / 2))
+            if badge {
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: rect.width - 7, y: rect.height - 7, width: 6, height: 6)).fill()
+            }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = !badge
         return image
+    }
+
+    private static let seenUpdateKey = "seenUpdateVersion"
+
+    /// The update's red dot and tooltip, or the plain π.
+    private func showUpdateBadge(_ update: AvailableUpdate?) {
+        statusItem?.button?.image = Self.statusImage(badge: update != nil)
+        statusItem?.button?.toolTip = update.map { L("update.title", $0.version) } ?? appName
+    }
+
+    /// Opening the menu is seeing the update: the dot goes, for this version
+    /// for good; the menu item stays.
+    func menuWillOpen(_ menu: NSMenu) {
+        guard let update = updater.available,
+              UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version else { return }
+        UserDefaults.standard.set(update.version, forKey: Self.seenUpdateKey)
+        showUpdateBadge(nil)
     }
 
     private func fail(_ message: String, showLog: Bool = false) {

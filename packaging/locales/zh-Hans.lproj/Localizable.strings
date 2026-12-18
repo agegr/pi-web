@@ -23,7 +23,7 @@
 "remote.copy" = "复制 %@";
 "remote.changeMenu" = "更改密码…";
 "remote.title" = "允许其他设备访问？";
-"remote.detail" = "开启后，同一网络中的设备可以通过 π 菜单中复制的地址打开 Pi Web，并在这台 Mac 上执行命令。连接不加密，只在你信任的网络中开启。\n\nPi Web 会重启，正在运行的会话将停止。所有浏览器（包括这台 Mac 上的）都需要用密码登录一次。";
+"remote.detail" = "开启后，同一网络中的设备可以通过 Pi Web 菜单中复制的地址打开 Pi Web，并在这台电脑上执行命令。连接不加密，只在你信任的网络中开启。\n\nPi Web 会重启，正在运行的会话将停止。所有浏览器（包括这台电脑上的）都需要用密码登录一次。";
 "remote.turnOn" = "开启";
 "button.cancel" = "取消";
 "remote.changeTitle" = "更改密码？";
@@ -33,3 +33,8 @@
 "remote.repeat" = "再次输入密码";
 "remote.tooShort" = "密码至少需要 %@ 个字符。";
 "remote.mismatch" = "两次输入的密码不一致。";
+"update.downloadMenu" = "下载 Pi Web %@…";
+"update.downloadDetail" = "下载新版本后，先退出 Pi Web，再把 zip 解压覆盖到原来的 Pi Web 文件夹。";
+"update.download" = "下载";
+"remote.unavailableTitle" = "其他设备访问已关闭";
+"remote.unavailableDetail" = "Pi Web 无法写入自己的文件，而从其他设备访问需要写入这些文件才能保证安全，所以暂时只对这台电脑提供服务。请确保 Pi Web 所在的文件夹可以写入（Windows 上不要放在 Program Files 下），然后重新开启。";

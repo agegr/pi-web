@@ -23,7 +23,7 @@
 "remote.copy" = "Copy %@";
 "remote.changeMenu" = "Change Password…";
 "remote.title" = "Allow access from other devices?";
-"remote.detail" = "Devices on the same network can then open Pi Web, at the address the π menu copies, and run commands on this Mac. The connection is not encrypted: turn this on only on a network you trust.\n\nPi Web restarts and running sessions stop. Every browser, this Mac's too, signs in once with the password.";
+"remote.detail" = "Devices on the same network can then open Pi Web, at the address Pi Web's menu copies, and run commands on this computer. The connection is not encrypted: turn this on only on a network you trust.\n\nPi Web restarts and running sessions stop. Every browser, this computer's too, signs in once with the password.";
 "remote.turnOn" = "Turn On";
 "button.cancel" = "Cancel";
 "remote.changeTitle" = "Change the password?";
@@ -33,3 +33,8 @@
 "remote.repeat" = "Repeat the password";
 "remote.tooShort" = "The password needs at least %@ characters.";
 "remote.mismatch" = "The two passwords differ.";
+"update.downloadMenu" = "Download Pi Web %@…";
+"update.downloadDetail" = "Download the new version, quit Pi Web, then extract the zip over your Pi Web folder.";
+"update.download" = "Download";
+"remote.unavailableTitle" = "Access from other devices is off";
+"remote.unavailableDetail" = "Pi Web cannot write to its own files, which access from other devices needs to stay secure, so for now it serves only this computer. Make sure Pi Web's folder can be written to (on Windows, keep it out of Program Files), then turn it on again.";

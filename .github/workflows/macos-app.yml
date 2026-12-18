@@ -14,6 +14,9 @@ on:
   pull_request:
     paths:
       - "packaging/macos/**"
+      - "packaging/locales/**"
+      - "packaging/node-version"
+      - "packaging/exit-with-app.cjs"
       - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
@@ -54,10 +57,17 @@ jobs:
       - name: Build Pi Web.app (x64)
         run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
 
+      # One artifact per architecture, so a tester downloads only the one
+      # they need (an artifact downloads as a zip of everything in it).
       - uses: actions/upload-artifact@v7
         with:
-          name: pi-web-macos
-          path: packaging/macos/out/*.zip
+          name: pi-web-macos-arm64
+          path: packaging/macos/out/Pi-Web-macos-arm64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-web-macos-x64
+          path: packaging/macos/out/Pi-Web-macos-x64.zip
           if-no-files-found: error
 
   release:
@@ -72,13 +82,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: pi-web-macos
+          pattern: pi-web-macos-*
+          merge-multiple: true
       - name: Attach to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
-          fi
+          # The Windows App workflow may create the draft at the same moment.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" Pi-Web-macos-*.zip --clobber

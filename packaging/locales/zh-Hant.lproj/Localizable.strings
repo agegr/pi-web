@@ -23,7 +23,7 @@
 "remote.copy" = "拷貝 %@";
 "remote.changeMenu" = "更改密碼…";
 "remote.title" = "允許其他裝置存取？";
-"remote.detail" = "開啟後，同一網路中的裝置可以透過 π 選單中拷貝的位址打開 Pi Web，並在這台 Mac 上執行指令。連線不加密，只在你信任的網路中開啟。\n\nPi Web 會重新啟動，執行中的工作階段將停止。所有瀏覽器（包括這台 Mac 上的）都需要用密碼登入一次。";
+"remote.detail" = "開啟後，同一網路中的裝置可以透過 Pi Web 選單中拷貝的位址打開 Pi Web，並在這台電腦上執行指令。連線不加密，只在你信任的網路中開啟。\n\nPi Web 會重新啟動，執行中的工作階段將停止。所有瀏覽器（包括這台電腦上的）都需要用密碼登入一次。";
 "remote.turnOn" = "開啟";
 "button.cancel" = "取消";
 "remote.changeTitle" = "更改密碼？";
@@ -33,3 +33,8 @@
 "remote.repeat" = "再次輸入密碼";
 "remote.tooShort" = "密碼至少需要 %@ 個字元。";
 "remote.mismatch" = "兩次輸入的密碼不一致。";
+"update.downloadMenu" = "下載 Pi Web %@…";
+"update.downloadDetail" = "下載新版本後，先結束 Pi Web，再把 zip 解壓縮覆蓋到原來的 Pi Web 檔案夾。";
+"update.download" = "下載";
+"remote.unavailableTitle" = "其他裝置存取已關閉";
+"remote.unavailableDetail" = "Pi Web 無法寫入自己的檔案，而從其他裝置存取需要寫入這些檔案才能確保安全，所以暫時只為這台電腦提供服務。請確保 Pi Web 所在的檔案夾可以寫入（Windows 上不要放在 Program Files 下），然後重新開啟。";

@@ -9,7 +9,8 @@
 # ARCH            arm64 (default) or x64; either builds on either Mac
 # PI_WEB_TARBALL  bundle this `npm pack` tarball (CI: the release's own build)
 # PI_WEB_VERSION  else this npm version (default: this checkout's package.json)
-# NODE_VERSION    Node.js to download from nodejs.org (default: 24.12.0)
+# NODE_VERSION    Node.js to download from nodejs.org (default: packaging/node-version,
+#                 shared by both apps: bump it for each Node.js security release)
 # NODE_DIR        use an installed official Node.js instead (e.g. /usr/local)
 #
 # Needs node and npm on PATH (any platform's: they only install and check).
@@ -24,7 +25,7 @@ case "$arch" in
   *) echo "ARCH must be arm64 or x64" >&2; exit 1 ;;
 esac
 version="${PI_WEB_VERSION:-$(node -p "require('$repo/package.json').version")}"
-node_version="${NODE_VERSION:-24.12.0}"
+node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 
 out="$here/out"
 work="$out/work-$arch"
@@ -87,10 +88,22 @@ find "$mods/node-pty/prebuilds" -mindepth 1 -maxdepth 1 ! -name "darwin-$arch" -
 find "$mods/@earendil-works/pi-tui/native" -path "*/prebuilds/*" -mindepth 3 -maxdepth 3 ! -name "darwin-$arch" -exec rm -rf {} +
 rm -rf "$mods/@img/sharp-wasm32" "$mods/next/dist/docs"
 find "$payload" -name "*.map" -type f -delete
+# Type declarations and READMEs nothing reads at run time, by exact name
+# (a loose HISTORY* took caniuse-lite's features/history.js) (about a third of
+# the files: fewer to unzip, copy and delete). pi's own packages stay whole:
+# pi points the model at its README, docs and examples (getReadmePath,
+# getDocsPath), and pi-web is the app itself. Licenses stay everywhere.
+find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/@agegr" \) -prune -o \
+  -type f \( -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" \
+    -o -iname "README" -o -iname "README.md" -o -iname "README.markdown" -o -iname "README.txt" \
+    -o -iname "CHANGELOG" -o -iname "CHANGELOG.md" -o -iname "CHANGELOG.markdown" -o -iname "CHANGELOG.txt" \
+    -o -iname "HISTORY.md" \) \
+  -print0 | xargs -0 rm -f
+rm -rf "$payload/node/lib/node_modules/npm/docs" "$payload/node/lib/node_modules/npm/man"
 after="$(du -sk "$payload" | cut -f1)"
 echo "    $((before / 1024)) MB -> $((after / 1024)) MB"
 
-cp "$here/launcher/exit-with-app.cjs" "$payload/"
+cp "$here/../exit-with-app.cjs" "$payload/"
 echo "$version-$(date -u +%Y%m%d%H%M%S)" > "$payload/payload-id"
 
 echo "==> Launcher"
@@ -111,32 +124,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
-# Menu and alert text, in the languages of Pi Web's own interface. Each table
-# must hold exactly the keys the launcher's Swift files ask for.
-node - "$here" <<'JS'
-const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
-const dir = process.argv[2];
-const swift = fs.readdirSync(path.join(dir, "launcher")).filter((f) => f.endsWith(".swift"))
-  .map((f) => fs.readFileSync(path.join(dir, "launcher", f), "utf8")).join("\n");
-const used = [...new Set([...swift.matchAll(/\bL\("([^"]+)"/g)].map((m) => m[1]))].sort();
-const read = (lproj) => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-",
-  path.join(dir, "locales", lproj, "Localizable.strings")]));
-const holes = (text) => (text.match(/%@/g) || []).length;
-const en = read("en.lproj");
-let bad = false;
-for (const lproj of fs.readdirSync(path.join(dir, "locales"))) {
-  const table = read(lproj), keys = Object.keys(table);
-  const missing = used.filter((k) => !keys.includes(k)), extra = keys.filter((k) => !used.includes(k));
-  const holed = keys.filter((k) => k in en && holes(table[k]) !== holes(en[k]));
-  if (missing.length || extra.length || holed.length) {
-    bad = true;
-    console.error(`${lproj}: missing ${missing.join(", ") || "-"}; unused ${extra.join(", ") || "-"}; %@ differs ${holed.join(", ") || "-"}`);
-  }
-}
-if (bad) process.exit(1);
-JS
-cp -R "$here"/locales/*.lproj "$app/Contents/Resources/"
-localizations="$(cd "$here/locales" && for l in *.lproj; do printf '<string>%s</string>' "${l%.lproj}"; done)"
+# Menu and alert text, shared with the Windows app (packaging/locales): each
+# table must hold exactly the keys the launchers ask for.
+node "$here/../locales/strings.mjs"
+cp -R "$here"/../locales/*.lproj "$app/Contents/Resources/"
+localizations="$(cd "$here/../locales" && for l in *.lproj; do printf '<string>%s</string>' "${l%.lproj}"; done)"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -23,7 +23,7 @@
 "remote.copy" = "%@ 복사";
 "remote.changeMenu" = "암호 변경…";
 "remote.title" = "다른 기기에서 접근을 허용하시겠습니까?";
-"remote.detail" = "켜면 같은 네트워크의 기기가 π 메뉴에서 복사한 주소로 Pi Web을 열고 이 Mac에서 명령을 실행할 수 있습니다. 연결은 암호화되지 않으므로 신뢰하는 네트워크에서만 켜세요.\n\nPi Web이 다시 시작되며 실행 중인 세션이 중지됩니다. 이 Mac을 포함한 모든 브라우저에서 암호로 한 번 로그인해야 합니다.";
+"remote.detail" = "켜면 같은 네트워크의 기기가 Pi Web 메뉴에서 복사한 주소로 Pi Web을 열고 이 컴퓨터에서 명령을 실행할 수 있습니다. 연결은 암호화되지 않으므로 신뢰하는 네트워크에서만 켜세요.\n\nPi Web이 다시 시작되며 실행 중인 세션이 중지됩니다. 이 컴퓨터를 포함한 모든 브라우저에서 암호로 한 번 로그인해야 합니다.";
 "remote.turnOn" = "켜기";
 "button.cancel" = "취소";
 "remote.changeTitle" = "암호를 변경하시겠습니까?";
@@ -33,3 +33,8 @@
 "remote.repeat" = "암호 다시 입력";
 "remote.tooShort" = "암호는 %@자 이상이어야 합니다.";
 "remote.mismatch" = "두 암호가 일치하지 않습니다.";
+"update.downloadMenu" = "Pi Web %@ 다운로드…";
+"update.downloadDetail" = "새 버전을 다운로드한 다음 Pi Web을 종료하고, zip 파일을 기존 Pi Web 폴더에 덮어써서 압축을 푸세요.";
+"update.download" = "다운로드";
+"remote.unavailableTitle" = "다른 기기에서의 접근이 꺼졌습니다";
+"remote.unavailableDetail" = "Pi Web이 자신의 파일에 쓸 수 없습니다. 다른 기기에서의 접근을 안전하게 유지하려면 이 파일에 써야 하므로, 지금은 이 컴퓨터에서만 사용할 수 있습니다. Pi Web 폴더에 쓸 수 있는지 확인한 뒤(Windows에서는 Program Files 밖에 두세요) 다시 켜세요.";

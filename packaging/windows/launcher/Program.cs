@@ -1,0 +1,757 @@
+// Pi Web.exe: a tray shell around the pi-web launcher (bin/pi-web.js) for
+// Windows, the counterpart of packaging/macos/launcher.
+//
+//   Pi Web.exe                              this, the tray icon
+//     └─ payload\node\node.exe pi-web.js    the npm package's launcher, unchanged
+//          └─ next-server                   in node's own kill-on-close job (libuv)
+//
+// It runs where it was unzipped: Windows has no signed bundle to keep intact,
+// so the server's write to its own .next (bin/rotate-preview-secrets.js)
+// needs only a folder the user can write to.
+//
+// .NET Framework 4.8 ships with Windows 10 and 11, so nothing else installs.
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace PiWeb
+{
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var app = new TrayApp();
+            if (app.Start()) Application.Run(app);
+        }
+    }
+
+    sealed class TrayApp : ApplicationContext
+    {
+        public const string AppName = "Pi Web";
+        const string DefaultPort = "30141";
+
+        readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
+        readonly string port = Environment.GetEnvironmentVariable("PORT") ?? DefaultPort;
+        readonly Control ui = new Control();
+        readonly UpdateCheck updates = new UpdateCheck();
+        Mutex single;
+        NotifyIcon tray;
+        ToolStripMenuItem remoteItem;
+        ToolStripMenuItem updateItem;
+        readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
+        System.Windows.Forms.Timer updateTimer;
+        Icon plainIcon;
+        Icon badgedIcon;
+        Process server;
+        IntPtr job = IntPtr.Zero;
+        StreamWriter log;
+        string logPath;
+        /// The log's last lines, for the alert when the server stops: the
+        /// file cannot be read back while this app still writes it.
+        readonly Queue<string> logTail = new Queue<string>();
+        bool quitting;
+        /// Whether the running server listens on the network: the tray menu
+        /// shows this, not the stored switch, so the user can always turn off
+        /// what runs.
+        bool serverRemote;
+
+        string Url { get { return "http://127.0.0.1:" + port; } }
+
+        /// False when there is nothing to run: another copy serves the page,
+        /// or the port is taken and the user chose.
+        public bool Start()
+        {
+            ui.CreateControl();
+
+            // Opening the app again opens the page, as on macOS.
+            bool first;
+            single = new Mutex(true, @"Local\io.github.agegr.pi-web", out first);
+            if (!first)
+            {
+                OpenUrl();
+                return false;
+            }
+
+            // Something already answers there: most often a Pi Web that runs
+            // already (`npx @agegr/pi-web`, `pi-web`), so offer to open it.
+            if (PortInUse())
+            {
+                var choice = Dialog.Show(L.T("port.inUse.title", port), L.T("port.inUse.detail"),
+                    L.T("port.inUse.open"), L.T("button.quit"));
+                if (choice == 0) OpenUrl();
+                return false;
+            }
+
+            BuildTray();
+            try
+            {
+                StartServer();
+            }
+            catch (Exception error)
+            {
+                Fail(error.Message, false);
+                return false;
+            }
+            StartUpdateChecks();
+            return true;
+        }
+
+        bool PortInUse()
+        {
+            int number;
+            if (!int.TryParse(port, out number) || number <= 0 || number > 65535) return false;
+            using (var client = new TcpClient())
+            {
+                try
+                {
+                    var attempt = client.BeginConnect("127.0.0.1", number, null, null);
+                    return attempt.AsyncWaitHandle.WaitOne(500) && client.Connected;
+                }
+                catch (SocketException)
+                {
+                    return false;
+                }
+            }
+        }
+
+        // MARK: Server
+
+        void StartServer()
+        {
+            var payload = Path.Combine(appDir, "payload");
+            var nodeDir = Path.Combine(payload, "node");
+            var node = Path.Combine(nodeDir, "node.exe");
+            var script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
+            var preload = Path.Combine(payload, "exit-with-app.cjs");
+            if (!File.Exists(node) || !File.Exists(script) || !File.Exists(preload))
+                throw new Exception(L.T("error.payloadMissing"));
+
+            var logs = Path.Combine(Settings.DataDir, "Logs");
+            Directory.CreateDirectory(logs);
+            logPath = Path.Combine(logs, "server.log");
+            lock (this)
+            {
+                if (log != null) log.Dispose();
+                log = new StreamWriter(logPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+                logTail.Clear();
+            }
+
+            // exit-with-app.cjs stops the server once this app is gone: a second
+            // line behind the job below, should the job not take.
+            var info = new ProcessStartInfo(node, "-r " + Quote(preload) + " " + Quote(script))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            };
+            var env = info.EnvironmentVariables;
+            env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+            // The bundled Node comes last: a Node the user installed stays the
+            // one their own projects get.
+            env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
+            // The tray menu's switch alone decides where the server listens: a
+            // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
+            // expose it while the switch is off.
+            // Nor does it listen on the network when pi-web cannot replace the
+            // preview secret its npm package ships with
+            // (bin/rotate-preview-secrets.js): anyone who knows that one gets
+            // past the password. Here that is a folder unzipped where the user
+            // cannot write.
+            var password = RemoteAccess.Enabled ? RemoteAccess.Password : null;
+            var next = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", ".next");
+            var refused = password != null && !CanWrite(next);
+            if (refused) password = null;
+            if (password != null)
+            {
+                env["PI_WEB_HOSTNAME"] = "0.0.0.0";
+                env["PI_WEB_PASSWORD"] = password;
+            }
+            else
+            {
+                env["PI_WEB_HOSTNAME"] = "127.0.0.1";
+                env.Remove("PI_WEB_PASSWORD");
+            }
+
+            var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+            process.OutputDataReceived += (sender, e) => WriteLog(e.Data);
+            process.ErrorDataReceived += (sender, e) => WriteLog(e.Data);
+            process.Exited += (sender, e) => ui.BeginInvoke(new Action(() => ServerExited(process)));
+            process.Start();
+            KillWithThisApp(process);
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            server = process;
+            serverRemote = password != null;
+            if (refused)
+                ui.BeginInvoke(new Action(() => Dialog.Show(L.T("remote.unavailableTitle"),
+                    L.T("remote.unavailableDetail"), L.T("button.ok"))));
+        }
+
+        /// Whether pi-web can rewrite its prerender manifest here, as it does
+        /// at each start: a file it may create in the folder, and the manifest
+        /// not read-only.
+        static bool CanWrite(string folder)
+        {
+            try
+            {
+                var manifest = Path.Combine(folder, "prerender-manifest.json");
+                if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReadOnly) != 0) return false;
+                var probe = Path.Combine(folder, ".pi-web-write-" + Process.GetCurrentProcess().Id);
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        void WriteLog(string line)
+        {
+            if (line == null) return;
+            lock (this)
+            {
+                logTail.Enqueue(line);
+                while (logTail.Count > 8) logTail.Dequeue();
+                try { log.WriteLine(line); } catch (ObjectDisposedException) { }
+            }
+        }
+
+        /// Puts node.exe in a kill-on-close job that only this app holds: when
+        /// the app ends, however it ends (Task Manager included), Windows
+        /// ends node.exe, and next-server goes with node's own job. Children
+        /// that node starts beyond that (the browser it opens) break away.
+        void KillWithThisApp(Process process)
+        {
+            job = Native.CreateJobObject(IntPtr.Zero, null);
+            if (job == IntPtr.Zero)
+            {
+                JobFailed("CreateJobObject");
+                return;
+            }
+            var limits = new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            limits.BasicLimitInformation.LimitFlags = Native.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                | Native.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+            var size = Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(limits, buffer, false);
+                if (!Native.SetInformationJobObject(job, Native.JobObjectExtendedLimitInformation, buffer, (uint)size))
+                    JobFailed("SetInformationJobObject");
+                else if (!Native.AssignProcessToJobObject(job, process.Handle))
+                    JobFailed("AssignProcessToJobObject");
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+
+        /// The server still runs, and Quit still stops it; only an app that
+        /// ends without Quit (a crash, Task Manager) would leave it running.
+        /// Not reason enough to refuse to start, but worth a line in the log.
+        void JobFailed(string call)
+        {
+            WriteLog("[Pi Web] " + call + " failed (Windows error " + Marshal.GetLastWin32Error()
+                + "): node.exe is not tied to this app, and outlives it if the app ends without Quit.");
+        }
+
+        /// Only the current server's own exit is news: one this app ended to
+        /// restart or quit is not.
+        void ServerExited(Process process)
+        {
+            if (quitting || process != server) return;
+            Fail(L.T("error.serverStopped", process.ExitCode.ToString(CultureInfo.InvariantCulture)), true);
+        }
+
+        /// Ends node.exe, and with it next-server (node's job). Windows has no
+        /// SIGTERM to forward: pi-web's own `pi-web stop` ends the tree too.
+        void StopServer()
+        {
+            var stopping = server;
+            server = null;
+            if (stopping != null && !stopping.HasExited)
+            {
+                try
+                {
+                    stopping.Kill();
+                    stopping.WaitForExit(5000);
+                }
+                catch (InvalidOperationException) { }
+                catch (Win32Exception) { }
+            }
+            if (job != IntPtr.Zero)
+            {
+                Native.CloseHandle(job);
+                job = IntPtr.Zero;
+            }
+        }
+
+        /// A new address or password takes effect only in a new server.
+        void RestartServer()
+        {
+            StopServer();
+            try
+            {
+                StartServer();
+            }
+            catch (Exception error)
+            {
+                Fail(error.Message, false);
+            }
+        }
+
+        // MARK: Tray
+
+        void BuildTray()
+        {
+            var menu = new ContextMenuStrip();
+            var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenUrl());
+            open.Font = new Font(open.Font, FontStyle.Bold);
+            menu.Items.Add(L.T("menu.showLog"), null, (s, e) => ShowLog());
+            menu.Items.Add(new ToolStripSeparator());
+            remoteItem = new ToolStripMenuItem(L.T("remote.menu"), null, (s, e) => ToggleRemoteAccess());
+            menu.Items.Add(remoteItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
+            menu.Opening += (s, e) =>
+            {
+                RefreshRemoteItems(menu);
+                UpdateSeen();
+            };
+
+            plainIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            tray = new NotifyIcon
+            {
+                Icon = plainIcon,
+                Text = AppName,
+                ContextMenuStrip = menu,
+                Visible = true,
+            };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
+        }
+
+        /// The remote access lines follow the switch and the current network:
+        /// rebuilt each time the menu opens.
+        void RefreshRemoteItems(ContextMenuStrip menu)
+        {
+            foreach (var item in remoteDetails) menu.Items.Remove(item);
+            remoteDetails.Clear();
+            remoteItem.Checked = serverRemote;
+            if (!serverRemote) return;
+            var index = menu.Items.IndexOf(remoteItem);
+            foreach (var address in RemoteAccess.Addresses())
+            {
+                var url = "http://" + address + ":" + port;
+                remoteDetails.Add(new ToolStripMenuItem(L.T("remote.copy", url), null, (s, e) => Clipboard.SetText(url)));
+            }
+            remoteDetails.Add(new ToolStripMenuItem(L.T("remote.changeMenu"), null, (s, e) => ChangePassword()));
+            foreach (var item in remoteDetails) menu.Items.Insert(++index, item);
+        }
+
+        void OpenUrl()
+        {
+            Open(Url);
+        }
+
+        static void Open(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Win32Exception) { }
+        }
+
+        void ShowLog()
+        {
+            if (logPath != null) Process.Start("explorer.exe", "/select," + Quote(logPath));
+        }
+
+        // MARK: Remote access
+
+        void ToggleRemoteAccess()
+        {
+            if (serverRemote)
+            {
+                RemoteAccess.Enabled = false;
+                RestartServer();
+                return;
+            }
+            if (RemoteAccess.Password == null)
+            {
+                var password = PasswordDialog.Ask(L.T("remote.title"), L.T("remote.detail"), L.T("remote.turnOn"));
+                if (password == null) return;
+                RemoteAccess.Password = password;
+            }
+            else if (Dialog.Show(L.T("remote.title"), L.T("remote.detail"), L.T("remote.turnOn"), L.T("button.cancel")) != 0)
+            {
+                return;
+            }
+            RemoteAccess.Enabled = true;
+            RestartServer();
+        }
+
+        void ChangePassword()
+        {
+            var password = PasswordDialog.Ask(L.T("remote.changeTitle"), L.T("remote.changeDetail"), L.T("remote.changeButton"));
+            if (password == null) return;
+            RemoteAccess.Password = password;
+            RestartServer();
+        }
+
+        // MARK: Updates
+
+        /// At start and once a day. The app does not replace itself (Windows
+        /// keeps a running .exe locked): it downloads the new zip in the
+        /// browser and says how to put it in place.
+        void StartUpdateChecks()
+        {
+            updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            updateTimer.Tick += async (s, e) =>
+            {
+                updateTimer.Interval = 24 * 60 * 60 * 1000;
+                var update = await updates.Latest();
+                if (update != null && !quitting) UpdateAvailable(update);
+            };
+            updateTimer.Start();
+        }
+
+        void UpdateAvailable(AvailableUpdate update)
+        {
+            var menu = tray.ContextMenuStrip;
+            if (updateItem == null)
+            {
+                updateItem = new ToolStripMenuItem("", null, (s, e) => OfferUpdate(updates.Available));
+                menu.Items.Insert(0, updateItem);
+                menu.Items.Insert(1, new ToolStripSeparator());
+            }
+            updateItem.Text = L.T("update.downloadMenu", update.Version);
+            WriteLog("[Pi Web] Pi Web " + update.Version + " is available");
+            // A red dot on the tray icon, not a dialog: nothing interrupts.
+            // Choosing the menu item still shows how to put it in place.
+            if (Settings.SeenUpdateVersion != update.Version) ShowUpdateBadge(update);
+        }
+
+        /// The update's red dot and tooltip, or the plain icon.
+        void ShowUpdateBadge(AvailableUpdate update)
+        {
+            if (update == null)
+            {
+                tray.Icon = plainIcon;
+                tray.Text = AppName;
+                return;
+            }
+            if (badgedIcon == null) badgedIcon = Badged(plainIcon);
+            tray.Icon = badgedIcon;
+            var tip = L.T("update.title", update.Version);
+            tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;  // NotifyIcon's limit
+        }
+
+        /// Opening the menu is seeing the update: the dot goes, for this
+        /// version for good; the menu item stays.
+        void UpdateSeen()
+        {
+            var update = updates.Available;
+            if (update == null || Settings.SeenUpdateVersion == update.Version) return;
+            Settings.SeenUpdateVersion = update.Version;
+            ShowUpdateBadge(null);
+        }
+
+        /// The icon with a red dot in its top right corner, ringed in white so
+        /// it shows on a dark taskbar and a light one.
+        static Icon Badged(Icon icon)
+        {
+            var size = SystemInformation.SmallIconSize;
+            using (var bitmap = new Bitmap(size.Width, size.Height))
+            {
+                using (var graphics = Graphics.FromImage(bitmap))
+                using (var plain = new Icon(icon, size))
+                {
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    graphics.DrawIcon(plain, new Rectangle(Point.Empty, size));
+                    var dot = size.Width * 0.45f;
+                    var corner = new RectangleF(size.Width - dot, 0, dot, dot);
+                    using (var ring = new SolidBrush(Color.White)) graphics.FillEllipse(ring, corner);
+                    corner.Inflate(-dot * 0.15f, -dot * 0.15f);
+                    using (var red = new SolidBrush(Color.FromArgb(0xE5, 0x39, 0x35))) graphics.FillEllipse(red, corner);
+                }
+                var handle = bitmap.GetHicon();
+                // An Icon from a handle does not own it: copy it, then free the handle.
+                using (var owner = Icon.FromHandle(handle))
+                {
+                    var copy = (Icon)owner.Clone();
+                    Native.DestroyIcon(handle);
+                    return copy;
+                }
+            }
+        }
+
+        void OfferUpdate(AvailableUpdate update)
+        {
+            if (update == null) return;
+            var choice = Dialog.Show(L.T("update.title", update.Version), L.T("update.downloadDetail"),
+                L.T("update.download"), L.T("update.later"));
+            if (choice == 0) Open(update.Url);
+        }
+
+        // MARK: Quit
+
+        void Fail(string message, bool withLog)
+        {
+            var detail = message;
+            if (withLog)
+            {
+                lock (this)
+                {
+                    if (logTail.Count > 0) detail += "\n\n" + string.Join("\n", logTail);
+                }
+            }
+            var choice = withLog
+                ? Dialog.Show(L.T("error.title"), detail, L.T("button.quit"), L.T("error.showLog"))
+                : Dialog.Show(L.T("error.title"), detail, L.T("button.quit"));
+            if (choice == 1) ShowLog();
+            ExitThread();
+        }
+
+        protected override void ExitThreadCore()
+        {
+            quitting = true;
+            if (updateTimer != null) updateTimer.Stop();
+            StopServer();
+            if (tray != null) tray.Visible = false;
+            if (single != null) single.Dispose();
+            lock (this)
+            {
+                if (log != null) log.Dispose();
+            }
+            base.ExitThreadCore();
+        }
+
+        static string Quote(string path)
+        {
+            return "\"" + path + "\"";
+        }
+    }
+
+    /// Text in the Windows display language, from the same tables as the
+    /// macOS app: payload\locales\<lang>.lproj\Localizable.strings, one
+    /// `"key" = "value";` per line (packaging/locales/strings.mjs).
+    static class L
+    {
+        // Before `table`: static fields initialize in textual order, and Load uses it.
+        static readonly Regex Line = new Regex("^\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\";\\s*$");
+        static readonly Dictionary<string, string> table = Load();
+
+        public static string T(string key, params string[] args)
+        {
+            string format;
+            if (!table.TryGetValue(key, out format)) format = key;
+            var next = 0;
+            return Regex.Replace(format, "%@", m => next < args.Length ? args[next++] : "");
+        }
+
+        static Dictionary<string, string> Load()
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "payload", "locales");
+            var result = new Dictionary<string, string>();
+            foreach (var lang in new[] { "en", Pick(CultureInfo.CurrentUICulture) })
+            {
+                var file = Path.Combine(dir, lang + ".lproj", "Localizable.strings");
+                if (!File.Exists(file)) continue;
+                foreach (var line in File.ReadAllLines(file, Encoding.UTF8))
+                {
+                    var match = Line.Match(line);
+                    if (match.Success) result[Unescape(match.Groups[1].Value)] = Unescape(match.Groups[2].Value);
+                }
+            }
+            return result;
+        }
+
+        static string Unescape(string text)
+        {
+            return Regex.Replace(text, "\\\\(.)", m => m.Groups[1].Value == "n" ? "\n" : m.Groups[1].Value);
+        }
+
+        /// zh-CN and zh-SG reach zh-Hans, zh-TW, zh-HK and zh-MO zh-Hant,
+        /// through .NET's culture parents.
+        static string Pick(CultureInfo culture)
+        {
+            var known = new[] { "zh-Hans", "zh-Hant", "ko", "ru", "en" };
+            for (var c = culture; c != null && c.Name != ""; c = c.Parent)
+            {
+                foreach (var lang in known)
+                    if (string.Equals(c.Name, lang, StringComparison.OrdinalIgnoreCase)) return lang;
+            }
+            return "en";
+        }
+    }
+
+    /// A message with buttons of its own words (MessageBox only has OK, Yes,
+    /// No...). Returns the index of the button clicked, or the last one when
+    /// the window is closed.
+    static class Dialog
+    {
+        public static int Show(string title, string text, params string[] buttons)
+        {
+            using (var form = NewForm())
+            {
+                var layout = NewLayout(form, title, text);
+                var result = buttons.Length - 1;
+                AddButtons(form, layout, buttons, index => result = index);
+                form.ShowDialog();
+                return result;
+            }
+        }
+
+        public static Form NewForm()
+        {
+            var form = new Form
+            {
+                Text = TrayApp.AppName,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterScreen,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = true,
+                TopMost = true,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Font = SystemFonts.MessageBoxFont,
+            };
+            form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            return form;
+        }
+
+        /// The title and text; the caller adds its own controls below them.
+        public static FlowLayoutPanel NewLayout(Form form, string title, string text)
+        {
+            var layout = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                AutoSize = true,
+                Padding = new Padding(16),
+            };
+            layout.Controls.Add(new Label
+            {
+                Text = title,
+                AutoSize = true,
+                MaximumSize = new Size(440, 0),
+                Font = new Font(form.Font.FontFamily, form.Font.Size * 1.2f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 8),
+            });
+            layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
+            form.Controls.Add(layout);
+            return layout;
+        }
+
+        /// The first button is the default (Enter), the last one Esc.
+        public static void AddButtons(Form form, FlowLayoutPanel layout, string[] buttons, Action<int> chosen)
+        {
+            var row = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                AutoSize = true,
+                Margin = new Padding(0, 16, 0, 0),
+                MinimumSize = new Size(440, 0),
+            };
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var index = i;
+                var button = new Button { Text = buttons[i], AutoSize = true, MinimumSize = new Size(88, 0) };
+                button.Click += (s, e) => { chosen(index); form.Close(); };
+                row.Controls.Add(button);
+                if (i == 0) form.AcceptButton = button;
+                if (i == buttons.Length - 1 && i > 0) form.CancelButton = button;
+            }
+            layout.Controls.Add(row);
+        }
+
+        /// Grey text in an empty box (the Win32 cue banner).
+        public static void Cue(TextBox box, string text)
+        {
+            box.HandleCreated += (s, e) => Native.SendMessage(box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, text);
+        }
+    }
+
+    static class Native
+    {
+        public const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr icon);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
+
+        public const int JobObjectExtendedLimitInformation = 9;
+        public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+        public const uint JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool CloseHandle(IntPtr handle);
+    }
+}
