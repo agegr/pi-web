@@ -35,19 +35,27 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 
 Pi Web for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared. The app's own Node.js comes last in the `PATH` its commands see: a Node.js you installed stays the one your projects use.
 
+## Access from Other Devices
+
+To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the tray icon's menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the menu then copies its address (`http://<this PC's address>:30141`) and changes the password. Every browser signs in once with it, this PC's included. Choose the item again to turn it off. The first time, Windows Defender Firewall asks whether node.exe may accept connections: allow it on private networks.
+
+Anyone on that network who has the password can run commands on this PC, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping PC does not answer. The password is kept encrypted for your Windows account in `%LOCALAPPDATA%\Pi Web\remote-access-password`.
+
 ## Updates
 
-This first version does not update itself. To update, quit Pi Web, download the new zip, and extract it over the old folder (or into a new one).
+When a new version is released, the tray menu shows **Download Pi Web <version>…**, and the app asks once. Downloading opens the new zip in your browser. Then quit Pi Web and extract the zip over your Pi Web folder: Windows keeps a running app's files locked, so the app does not replace itself.
 
 ## Files
 
 | Path | What |
 | --- | --- |
 | The `Pi Web` folder you extracted | The app, with its Node.js and Pi Web |
+| `%LOCALAPPDATA%\Pi Web\remote-access-password` | The password for other devices, encrypted, when you set one |
+| `HKEY_CURRENT_USER\Software\Pi Web` | The app's switches |
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | The last run's server log (tray icon → Show Server Log) |
 | `%USERPROFILE%\.pi\agent\` | pi's data, shared with the CLI |
 
-To uninstall, quit Pi Web and delete the `Pi Web` folder and `%LOCALAPPDATA%\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
+To uninstall, quit Pi Web and delete the `Pi Web` folder, `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
 
 ## Building It
 

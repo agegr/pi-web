@@ -41,14 +41,19 @@ namespace PiWeb
 
     sealed class TrayApp : ApplicationContext
     {
-        const string AppName = "Pi Web";
+        public const string AppName = "Pi Web";
         const string DefaultPort = "30141";
 
         readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
         readonly string port = Environment.GetEnvironmentVariable("PORT") ?? DefaultPort;
         readonly Control ui = new Control();
+        readonly UpdateCheck updates = new UpdateCheck();
         Mutex single;
         NotifyIcon tray;
+        ToolStripMenuItem remoteItem;
+        ToolStripMenuItem updateItem;
+        readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
+        System.Windows.Forms.Timer updateTimer;
         Process server;
         IntPtr job = IntPtr.Zero;
         StreamWriter log;
@@ -95,6 +100,7 @@ namespace PiWeb
                 Fail(error.Message, false);
                 return false;
             }
+            StartUpdateChecks();
             return true;
         }
 
@@ -126,10 +132,15 @@ namespace PiWeb
             var script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
             if (!File.Exists(node) || !File.Exists(script)) throw new Exception(L.T("error.payloadMissing"));
 
-            var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName, "Logs");
+            var logs = Path.Combine(Settings.DataDir, "Logs");
             Directory.CreateDirectory(logs);
             logPath = Path.Combine(logs, "server.log");
-            log = new StreamWriter(logPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+            lock (this)
+            {
+                if (log != null) log.Dispose();
+                log = new StreamWriter(logPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+                logTail.Clear();
+            }
 
             var info = new ProcessStartInfo(node, Quote(script))
             {
@@ -146,15 +157,25 @@ namespace PiWeb
             // The bundled Node comes last: a Node the user installed stays the
             // one their own projects get.
             env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
-            // This app serves this computer only. A PI_WEB_HOSTNAME or
-            // PI_WEB_PASSWORD it inherited must not expose the server.
-            env["PI_WEB_HOSTNAME"] = "127.0.0.1";
-            env.Remove("PI_WEB_PASSWORD");
+            // The tray menu's switch alone decides where the server listens: a
+            // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
+            // expose it while the switch is off.
+            var password = RemoteAccess.Enabled ? RemoteAccess.Password : null;
+            if (password != null)
+            {
+                env["PI_WEB_HOSTNAME"] = "0.0.0.0";
+                env["PI_WEB_PASSWORD"] = password;
+            }
+            else
+            {
+                env["PI_WEB_HOSTNAME"] = "127.0.0.1";
+                env.Remove("PI_WEB_PASSWORD");
+            }
 
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             process.OutputDataReceived += (sender, e) => WriteLog(e.Data);
             process.ErrorDataReceived += (sender, e) => WriteLog(e.Data);
-            process.Exited += (sender, e) => ui.BeginInvoke(new Action(() => ServerExited(process.ExitCode)));
+            process.Exited += (sender, e) => ui.BeginInvoke(new Action(() => ServerExited(process)));
             process.Start();
             KillWithThisApp(process);
             process.BeginOutputReadLine();
@@ -213,23 +234,26 @@ namespace PiWeb
                 + "): node.exe is not tied to this app, and outlives it if the app ends without Quit.");
         }
 
-        void ServerExited(int code)
+        /// Only the current server's own exit is news: one this app ended to
+        /// restart or quit is not.
+        void ServerExited(Process process)
         {
-            if (quitting) return;
-            Fail(L.T("error.serverStopped", code.ToString(CultureInfo.InvariantCulture)), true);
+            if (quitting || process != server) return;
+            Fail(L.T("error.serverStopped", process.ExitCode.ToString(CultureInfo.InvariantCulture)), true);
         }
 
         /// Ends node.exe, and with it next-server (node's job). Windows has no
         /// SIGTERM to forward: pi-web's own `pi-web stop` ends the tree too.
         void StopServer()
         {
-            quitting = true;
-            if (server != null && !server.HasExited)
+            var stopping = server;
+            server = null;
+            if (stopping != null && !stopping.HasExited)
             {
                 try
                 {
-                    server.Kill();
-                    server.WaitForExit(5000);
+                    stopping.Kill();
+                    stopping.WaitForExit(5000);
                 }
                 catch (InvalidOperationException) { }
                 catch (Win32Exception) { }
@@ -238,6 +262,20 @@ namespace PiWeb
             {
                 Native.CloseHandle(job);
                 job = IntPtr.Zero;
+            }
+        }
+
+        /// A new address or password takes effect only in a new server.
+        void RestartServer()
+        {
+            StopServer();
+            try
+            {
+                StartServer();
+            }
+            catch (Exception error)
+            {
+                Fail(error.Message, false);
             }
         }
 
@@ -250,7 +288,11 @@ namespace PiWeb
             open.Font = new Font(open.Font, FontStyle.Bold);
             menu.Items.Add(L.T("menu.showLog"), null, (s, e) => ShowLog());
             menu.Items.Add(new ToolStripSeparator());
+            remoteItem = new ToolStripMenuItem(L.T("remote.menu"), null, (s, e) => ToggleRemoteAccess());
+            menu.Items.Add(remoteItem);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
+            menu.Opening += (s, e) => RefreshRemoteItems(menu);
 
             tray = new NotifyIcon
             {
@@ -262,9 +304,32 @@ namespace PiWeb
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
         }
 
+        /// The remote access lines follow the switch and the current network:
+        /// rebuilt each time the menu opens.
+        void RefreshRemoteItems(ContextMenuStrip menu)
+        {
+            foreach (var item in remoteDetails) menu.Items.Remove(item);
+            remoteDetails.Clear();
+            remoteItem.Checked = RemoteAccess.Enabled;
+            if (!RemoteAccess.Enabled) return;
+            var index = menu.Items.IndexOf(remoteItem);
+            foreach (var address in RemoteAccess.Addresses())
+            {
+                var url = "http://" + address + ":" + port;
+                remoteDetails.Add(new ToolStripMenuItem(L.T("remote.copy", url), null, (s, e) => Clipboard.SetText(url)));
+            }
+            remoteDetails.Add(new ToolStripMenuItem(L.T("remote.changeMenu"), null, (s, e) => ChangePassword()));
+            foreach (var item in remoteDetails) menu.Items.Insert(++index, item);
+        }
+
         void OpenUrl()
         {
-            try { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); }
+            Open(Url);
+        }
+
+        static void Open(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
             catch (Win32Exception) { }
         }
 
@@ -272,6 +337,83 @@ namespace PiWeb
         {
             if (logPath != null) Process.Start("explorer.exe", "/select," + Quote(logPath));
         }
+
+        // MARK: Remote access
+
+        void ToggleRemoteAccess()
+        {
+            if (RemoteAccess.Enabled)
+            {
+                RemoteAccess.Enabled = false;
+                RestartServer();
+                return;
+            }
+            if (RemoteAccess.Password == null)
+            {
+                var password = PasswordDialog.Ask(L.T("remote.title"), L.T("remote.detail"), L.T("remote.turnOn"));
+                if (password == null) return;
+                RemoteAccess.Password = password;
+            }
+            else if (Dialog.Show(L.T("remote.title"), L.T("remote.detail"), L.T("remote.turnOn"), L.T("button.cancel")) != 0)
+            {
+                return;
+            }
+            RemoteAccess.Enabled = true;
+            RestartServer();
+        }
+
+        void ChangePassword()
+        {
+            var password = PasswordDialog.Ask(L.T("remote.changeTitle"), L.T("remote.changeDetail"), L.T("remote.changeButton"));
+            if (password == null) return;
+            RemoteAccess.Password = password;
+            RestartServer();
+        }
+
+        // MARK: Updates
+
+        /// At start and once a day. The app does not replace itself (Windows
+        /// keeps a running .exe locked): it downloads the new zip in the
+        /// browser and says how to put it in place.
+        void StartUpdateChecks()
+        {
+            updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            updateTimer.Tick += async (s, e) =>
+            {
+                updateTimer.Interval = 24 * 60 * 60 * 1000;
+                var update = await updates.Latest();
+                if (update != null && !quitting) UpdateAvailable(update);
+            };
+            updateTimer.Start();
+        }
+
+        void UpdateAvailable(AvailableUpdate update)
+        {
+            var menu = tray.ContextMenuStrip;
+            if (updateItem == null)
+            {
+                updateItem = new ToolStripMenuItem("", null, (s, e) => OfferUpdate(updates.Available));
+                menu.Items.Insert(0, updateItem);
+                menu.Items.Insert(1, new ToolStripSeparator());
+            }
+            updateItem.Text = L.T("update.downloadMenu", update.Version);
+            // Asked once per version; the menu item stays.
+            if (Settings.AskedUpdateVersion != update.Version)
+            {
+                Settings.AskedUpdateVersion = update.Version;
+                OfferUpdate(update);
+            }
+        }
+
+        void OfferUpdate(AvailableUpdate update)
+        {
+            if (update == null) return;
+            var choice = Dialog.Show(L.T("update.title", update.Version), L.T("update.downloadDetail"),
+                L.T("update.download"), L.T("update.later"));
+            if (choice == 0) Open(update.Url);
+        }
+
+        // MARK: Quit
 
         void Fail(string message, bool withLog)
         {
@@ -292,6 +434,8 @@ namespace PiWeb
 
         protected override void ExitThreadCore()
         {
+            quitting = true;
+            if (updateTimer != null) updateTimer.Stop();
             StopServer();
             if (tray != null) tray.Visible = false;
             if (single != null) single.Dispose();
@@ -368,63 +512,93 @@ namespace PiWeb
     {
         public static int Show(string title, string text, params string[] buttons)
         {
-            using (var form = new Form())
+            using (var form = NewForm())
             {
-                form.Text = "Pi Web";
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.StartPosition = FormStartPosition.CenterScreen;
-                form.MaximizeBox = false;
-                form.MinimizeBox = false;
-                form.ShowInTaskbar = true;
-                form.TopMost = true;
-                form.AutoSize = true;
-                form.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                form.Font = SystemFonts.MessageBoxFont;
-                form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-
-                var layout = new FlowLayoutPanel
-                {
-                    FlowDirection = FlowDirection.TopDown,
-                    AutoSize = true,
-                    Padding = new Padding(16),
-                };
-                layout.Controls.Add(new Label
-                {
-                    Text = title,
-                    AutoSize = true,
-                    MaximumSize = new Size(440, 0),
-                    Font = new Font(form.Font.FontFamily, form.Font.Size * 1.2f, FontStyle.Bold),
-                    Margin = new Padding(0, 0, 0, 8),
-                });
-                layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
-
-                var row = new FlowLayoutPanel
-                {
-                    FlowDirection = FlowDirection.RightToLeft,
-                    AutoSize = true,
-                    Anchor = AnchorStyles.Right,
-                    Margin = new Padding(0, 16, 0, 0),
-                    MinimumSize = new Size(440, 0),
-                };
+                var layout = NewLayout(form, title, text);
                 var result = buttons.Length - 1;
-                for (var i = 0; i < buttons.Length; i++)
-                {
-                    var index = i;
-                    var button = new Button { Text = buttons[i], AutoSize = true, MinimumSize = new Size(88, 0) };
-                    button.Click += (s, e) => { result = index; form.Close(); };
-                    row.Controls.Add(button);
-                    if (i == 0) form.AcceptButton = button;
-                }
-                layout.Controls.Add(row);
-                form.Controls.Add(layout);
+                AddButtons(form, layout, buttons, index => result = index);
                 form.ShowDialog();
                 return result;
             }
+        }
+
+        public static Form NewForm()
+        {
+            var form = new Form
+            {
+                Text = TrayApp.AppName,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterScreen,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = true,
+                TopMost = true,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Font = SystemFonts.MessageBoxFont,
+            };
+            form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            return form;
+        }
+
+        /// The title and text; the caller adds its own controls below them.
+        public static FlowLayoutPanel NewLayout(Form form, string title, string text)
+        {
+            var layout = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                AutoSize = true,
+                Padding = new Padding(16),
+            };
+            layout.Controls.Add(new Label
+            {
+                Text = title,
+                AutoSize = true,
+                MaximumSize = new Size(440, 0),
+                Font = new Font(form.Font.FontFamily, form.Font.Size * 1.2f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 8),
+            });
+            layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
+            form.Controls.Add(layout);
+            return layout;
+        }
+
+        /// The first button is the default (Enter), the last one Esc.
+        public static void AddButtons(Form form, FlowLayoutPanel layout, string[] buttons, Action<int> chosen)
+        {
+            var row = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                AutoSize = true,
+                Margin = new Padding(0, 16, 0, 0),
+                MinimumSize = new Size(440, 0),
+            };
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                var index = i;
+                var button = new Button { Text = buttons[i], AutoSize = true, MinimumSize = new Size(88, 0) };
+                button.Click += (s, e) => { chosen(index); form.Close(); };
+                row.Controls.Add(button);
+                if (i == 0) form.AcceptButton = button;
+                if (i == buttons.Length - 1 && i > 0) form.CancelButton = button;
+            }
+            layout.Controls.Add(row);
+        }
+
+        /// Grey text in an empty box (the Win32 cue banner).
+        public static void Cue(TextBox box, string text)
+        {
+            box.HandleCreated += (s, e) => Native.SendMessage(box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, text);
         }
     }
 
     static class Native
     {
+        public const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
+
         public const int JobObjectExtendedLimitInformation = 9;
         public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
         public const uint JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000;

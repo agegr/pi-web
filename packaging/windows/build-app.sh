@@ -83,6 +83,9 @@ longest="$(cd "$stage" && find . -type f | awk '{ if (length($0) > max) { max = 
 echo "    longest path: $longest"
 (( ${longest%% *} <= 180 )) || { echo "a path in the payload is too long for Explorer's unzip" >&2; exit 1; }
 
+# The update check looks for this copy's own zip (Pi-Web-windows-<arch>.zip).
+printf '%s\n' "$arch" > "$payload/arch"
+
 echo "==> Locales"
 node "$here/../locales/strings.mjs"
 mkdir -p "$payload/locales"

@@ -35,19 +35,27 @@ pi 通过 Bash 执行命令，而 Windows 自带的系统里没有 Bash。可以
 
 Windows 版 Pi Web 读写的 `%USERPROFILE%\.pi\agent` 和 `pi` 命令行、npm 版 Pi Web 是同一个：会话、设置、模型和插件都是共用的。应用自带的 Node.js 排在命令所用 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
 
+## 从其他设备访问
+
+想在同一 Wi-Fi 下用手机或平板使用 Pi Web，就在托盘图标的菜单中选择**允许其他设备访问**，并设置一个至少 8 个字符的密码。Pi Web 会重启并开始在网络上监听；之后可以在菜单里复制访问地址（`http://<这台电脑的地址>:30141`），或者更改密码。所有浏览器（包括这台电脑上的）都需要用这个密码登录一次。再次选择该项即可关闭。第一次开启时，Windows Defender 防火墙会询问是否允许 node.exe 接受连接：在专用网络上允许即可。
+
+同一网络中知道密码的人可以在这台电脑上执行命令，而且连接不加密：只在你信任的网络中开启，要从其他地方访问请使用可信的 VPN。电脑睡眠时无法访问。密码加密保存在 `%LOCALAPPDATA%\Pi Web\remote-access-password`，只有你的 Windows 账户可以解开。
+
 ## 更新
 
-这个首个版本还不能自动更新。要更新，先退出 Pi Web，下载新的 zip，解压覆盖原来的文件夹（或者解压到一个新文件夹）。
+有新版本发布时，托盘菜单会出现**下载 Pi Web <版本>…**，应用也会询问一次。选择下载会在浏览器中下载新的 zip。然后退出 Pi Web，把 zip 解压覆盖到原来的 Pi Web 文件夹：Windows 会锁住正在运行的程序的文件，所以应用不会自己替换自己。
 
 ## 文件
 
 | 路径 | 内容 |
 | --- | --- |
 | 你解压出来的 `Pi Web` 文件夹 | 应用本身，以及它的 Node.js 和 Pi Web |
+| `%LOCALAPPDATA%\Pi Web\remote-access-password` | 其他设备访问用的密码（加密保存，设置过才有） |
+| `HKEY_CURRENT_USER\Software\Pi Web` | 应用的开关设置 |
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | 最近一次运行的服务器日志（托盘图标 → 显示服务器日志） |
 | `%USERPROFILE%\.pi\agent\` | pi 的数据，与命令行共用 |
 
-卸载：退出 Pi Web，删除 `Pi Web` 文件夹和 `%LOCALAPPDATA%\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
+卸载：退出 Pi Web，删除 `Pi Web` 文件夹、`%LOCALAPPDATA%\Pi Web` 和注册表项 `HKEY_CURRENT_USER\Software\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
 
 ## 构建
 
