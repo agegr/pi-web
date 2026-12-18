@@ -1,6 +1,6 @@
 # Pi Web for Mac
 
-Pi Web.app runs Pi Web without Node.js or a terminal: it carries its own Node.js and Pi Web, starts the server, and opens Pi Web in your browser.
+Pi Web.app starts the Pi Web server and opens Pi Web in your browser.
 
 [简体中文](./macos-app.zh-CN.md)
 

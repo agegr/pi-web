@@ -1,6 +1,6 @@
 # Windows 版 Pi Web
 
-Windows 版 Pi Web 不需要 Node.js，也不需要终端：它自带 Node.js 和 Pi Web，会自己启动服务，并在浏览器中打开 Pi Web。
+Windows 版 Pi Web 会启动 Pi Web 服务，并在浏览器中打开 Pi Web。
 
 [English](./windows-app.md)
 
