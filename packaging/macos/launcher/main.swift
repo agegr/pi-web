@@ -3,10 +3,12 @@
 // installed PWA, is the one window people use, so it is the one icon.
 //
 // The bundle carries a payload (Node.js + the installed npm package). It is
-// copied once per payload id into Application Support and run from there: the
+// copied once per payload id into ~/Library/Caches and run from there: the
 // server writes into its own .next (bin/rotate-preview-secrets.js), which must
 // never happen inside the signed bundle, and a translocated or read-only
-// bundle could not take the write at all.
+// bundle could not take the write at all. Caches, because the copy can always
+// be made again from the bundle: Time Machine skips it, cleaners know it, and
+// deleting the app leaves only a cache behind.
 
 import AppKit
 
@@ -100,11 +102,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
               !id.isEmpty
         else { throw LaunchError(L("error.payloadMissing")) }
 
-        let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent(appName).appendingPathComponent("runtime")
+        // Earlier builds kept it in Application Support, which Time Machine backs up.
+        if let old = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(appName).appendingPathComponent("runtime") {
+            try? fm.removeItem(at: old)
+        }
         let target = support.appendingPathComponent(id)
         let marker = target.appendingPathComponent(".complete")
-        if fm.fileExists(atPath: marker.path) { return target }
+        // A cleaner may have emptied the cache in part: the copy is whole only
+        // with its marker and its node.
+        if fm.fileExists(atPath: marker.path),
+           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path) {
+            return target
+        }
 
         try fm.createDirectory(at: support, withIntermediateDirectories: true)
         let staging = support.appendingPathComponent(".staging-\(ProcessInfo.processInfo.processIdentifier)")

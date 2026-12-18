@@ -11,7 +11,7 @@ Windows 版 Pi Web 不需要 Node.js，也不需要终端：它自带 Node.js �
    - [Arm64（骁龙等 Arm 电脑）](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip)
 
    不确定是哪种？打开 设置 → 系统 → 系统信息：**系统类型**会写明 x64 或 ARM。
-2. 右键点击 zip → **全部解压缩…**，解压到一个长期保留的文件夹，例如你的用户文件夹。不要放在 Program Files 下：Pi Web 需要在自己的文件夹里写入文件。
+2. 右键点击 zip → **全部解压缩…**，解压到一个长期保留的文件夹，例如你的用户文件夹。不要放在 Program Files 下：Pi Web 需要在自己的文件夹里写入文件。zip 里有几千个小文件，Windows 自带的解压要花几分钟；装了 [7-Zip](https://www.7-zip.org/) 的话用它解压会快很多。
 3. 打开 **Pi Web** 文件夹，运行 **Pi Web.exe**。想从开始菜单启动，可以右键点击它 → **固定到“开始”屏幕**。
 
 需要 Windows 10 或 11。
@@ -55,7 +55,7 @@ Windows 版 Pi Web 读写的 `%USERPROFILE%\.pi\agent` 和 `pi` 命令行、npm 
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | 最近一次运行的服务器日志（托盘图标 → 显示服务器日志） |
 | `%USERPROFILE%\.pi\agent\` | pi 的数据，与命令行共用 |
 
-卸载：退出 Pi Web，删除 `Pi Web` 文件夹、`%LOCALAPPDATA%\Pi Web` 和注册表项 `HKEY_CURRENT_USER\Software\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
+卸载：退出 Pi Web，删除 `Pi Web` 文件夹（用 Shift+Delete 跳过回收站，删除几千个文件会快很多）、`%LOCALAPPDATA%\Pi Web` 和注册表项 `HKEY_CURRENT_USER\Software\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
 
 ## 构建
 

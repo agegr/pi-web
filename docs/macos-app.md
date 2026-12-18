@@ -56,12 +56,13 @@ When a new version is released, the π menu shows **Update to <version>…**, an
 | Path | What |
 | --- | --- |
 | `/Applications/Pi Web.app` | The app |
-| `~/Library/Application Support/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version |
+| `~/Library/Caches/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version. A cache: Time Machine skips it, and the app makes it again if it is gone |
+| `~/Library/Application Support/Pi Web/` | The password for other devices, when you set one |
 | `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
 | `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
 | `~/.pi/agent/` | pi's data, shared with the CLI |
 
-To uninstall, quit Pi Web and delete the app, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.
+To uninstall, quit Pi Web and move the app to the Trash. What stays is small, apart from the runtime copy, a cache that cache cleaners remove too; to remove everything, also delete `~/Library/Caches/Pi Web`, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.
 
 ## Building It
 

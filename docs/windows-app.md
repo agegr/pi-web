@@ -11,7 +11,7 @@ Pi Web for Windows runs Pi Web without Node.js or a terminal: it carries its own
    - [Arm64 (Snapdragon and other Arm PCs)](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip)
 
    Not sure which? Settings → System → About: **System type** says x64 or ARM.
-2. Right-click the zip → **Extract All…**, and extract it to a folder you keep, such as your user folder. Not Program Files: Pi Web writes inside its own folder.
+2. Right-click the zip → **Extract All…**, and extract it to a folder you keep, such as your user folder. Not Program Files: Pi Web writes inside its own folder. The zip holds thousands of small files, which Windows' own extractor takes minutes over; [7-Zip](https://www.7-zip.org/), if you have it, is much faster.
 3. Open the **Pi Web** folder and run **Pi Web.exe**. To start it from the Start menu, right-click it → **Pin to Start**.
 
 It needs Windows 10 or 11.
@@ -55,7 +55,7 @@ When a new version is released, the tray menu shows **Download Pi Web <version>�
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | The last run's server log (tray icon → Show Server Log) |
 | `%USERPROFILE%\.pi\agent\` | pi's data, shared with the CLI |
 
-To uninstall, quit Pi Web and delete the `Pi Web` folder, `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
+To uninstall, quit Pi Web and delete the `Pi Web` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
 
 ## Building It
 
