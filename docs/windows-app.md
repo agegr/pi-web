@@ -43,7 +43,7 @@ Anyone on that network who has the password can run commands on this PC, and the
 
 ## Updates
 
-When a new version is released, the tray menu shows **Download Pi Web <version>…**, and the app asks once. Downloading opens the new zip in your browser. Then quit Pi Web and extract the zip over your Pi Web folder: Windows keeps a running app's files locked, so the app does not replace itself.
+When a new version is released, a red dot appears on the tray icon, and its menu shows **Download Pi Web <version>…**. The dot goes once you open the menu; the item stays until you update. Downloading opens the new zip in your browser. Then quit Pi Web and extract the zip over your Pi Web folder: Windows keeps a running app's files locked, so the app does not replace itself.
 
 ## Files
 

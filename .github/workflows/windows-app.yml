@@ -59,10 +59,11 @@ jobs:
         run: ARCH=arm64 REQUIRE_LAUNCHER=1 PI_WEB_TARBALL="$TARBALL" packaging/windows/build-app.sh
 
       # Unzip it as a user would and start it, three times:
-      # 1. it serves the page, asks about a newer release from a local feed
-      #    (read through UI Automation, answered Later), and when the
-      #    launcher is ended the hard way (as Task Manager does) its job takes
-      #    node.exe and next-server with it;
+      # 1. it serves the page, notices a newer release in a local feed (its
+      #    log says so) without opening any window (UI Automation finds none:
+      #    the tray icon's red dot is the whole notice), and when the launcher
+      #    is ended the hard way (as Task Manager does) its job takes node.exe
+      #    and next-server with it;
       # 2. with access from other devices on (stored as the app stores it),
       #    it listens on every interface and asks the LAN address for the
       #    password.
@@ -96,26 +97,12 @@ jobs:
             $client = New-Object System.Net.Sockets.TcpClient
             try { $client.Connect("127.0.0.1", $port); throw "port $port still answers" } catch [System.Net.Sockets.SocketException] { "port closed" } finally { $client.Dispose() }
           }
-          function Find-Window($processId, $text) {
+          function Get-Windows($processId) {
             $byProcess = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $processId
-            for ($i = 0; $i -lt 60; $i++) {
-              foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $byProcess)) {
-                foreach ($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                  if ($element.Current.Name -like "*$text*") { return $window }
-                }
-              }
-              Start-Sleep -Milliseconds 500
-            }
-            throw "no window of the app says '$text'"
-          }
-          function Click($window, $name) {
-            $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name
-            $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
-            if (-not $button) { throw "no '$name' button" }
-            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $byProcess))
           }
 
-          # 1. The page, the update prompt, and the hard stop.
+          # 1. The page, the update notice, and the hard stop.
           $feed = Join-Path $env:RUNNER_TEMP "feed"
           New-Item -ItemType Directory $feed | Out-Null
           Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"Pi-Web-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/Pi-Web-windows-x64.zip"}]}'
@@ -125,9 +112,15 @@ jobs:
           $seconds = Wait-Page "http://127.0.0.1:$port/"
           if (Test-Path $log) { Get-Content $log }
           "ready after about $seconds s, node.exe from the app: $((& $ours).Count)"
-          $prompt = Find-Window $app.Id "99.0.0"
-          "update prompt: shown"
-          Click $prompt "Later"
+          $noticed = $false
+          for ($i = 0; $i -lt 60 -and -not $noticed; $i++) {
+            Start-Sleep -Milliseconds 500
+            $noticed = [bool](Select-String -Path $log -Pattern "Pi Web 99.0.0 is available" -SimpleMatch -Quiet)
+          }
+          if (-not $noticed) { throw "the app did not notice v99.0.0" }
+          $windows = Get-Windows $app.Id
+          "update noticed; windows open: $($windows.Count)"
+          if ($windows.Count) { throw "the update opened a window: $($windows[0].Current.Name)" }
           Stop-App $app
           Stop-Process -Id $server.Id -Force
           Remove-Item Env:PI_WEB_UPDATE_URL

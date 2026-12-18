@@ -49,7 +49,7 @@ Anyone on that network who has the password can run commands on this Mac, and th
 
 ## Updates
 
-When a new version is released, the π menu shows **Update to <version>…**, and the app asks once. Updating downloads the new app, checks it, restarts Pi Web (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
+When a new version is released, a red dot appears on the π in the menu bar, and the π menu shows **Update to <version>…**. The dot goes once you open the menu; the item stays until you update. Updating downloads the new app, checks it, restarts Pi Web (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
 
 ## Files
 

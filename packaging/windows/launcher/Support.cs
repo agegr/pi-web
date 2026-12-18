@@ -43,10 +43,11 @@ namespace PiWeb
                 key.SetValue(name, value);
         }
 
-        public static string AskedUpdateVersion
+        /// The update whose red dot the user has seen (opened the menu on).
+        public static string SeenUpdateVersion
         {
-            get { return Get("AskedUpdateVersion") as string; }
-            set { Set("AskedUpdateVersion", value); }
+            get { return Get("SeenUpdateVersion") as string; }
+            set { Set("SeenUpdateVersion", value); }
         }
     }
 

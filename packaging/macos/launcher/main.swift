@@ -295,11 +295,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             updateItem = item
         }
         updateItem?.title = L("update.menu", update.version)
-        // Asked once per version; the menu item stays.
-        let asked = "askedUpdateVersion"
-        if UserDefaults.standard.string(forKey: asked) != update.version {
-            UserDefaults.standard.set(update.version, forKey: asked)
-            offerUpdate(update)
+        // A red dot on the π, not an alert: nothing interrupts. Clicking the
+        // menu item still asks before the restart.
+        if UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version {
+            showUpdateBadge(update)
         }
     }
 
@@ -531,20 +530,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// The π of the app icon, as a template image the menu bar tints.
-    private static func statusImage() -> NSImage {
+    /// The π of the app icon. Plain, a template image the menu bar tints. With
+    /// a red dot (an update): not a template, which could hold no red, so the
+    /// π takes the menu bar's text color, resolved at each draw, light or dark.
+    private static func statusImage(badge: Bool = false) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let text = NSAttributedString(string: "π", attributes: [
                 .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-                .foregroundColor: NSColor.black,
+                .foregroundColor: badge ? NSColor.labelColor : NSColor.black,
             ])
             let bounds = text.size()
             text.draw(at: NSPoint(x: (rect.width - bounds.width) / 2, y: (rect.height - bounds.height) / 2))
+            if badge {
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: rect.width - 7, y: rect.height - 7, width: 6, height: 6)).fill()
+            }
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = !badge
         return image
+    }
+
+    private static let seenUpdateKey = "seenUpdateVersion"
+
+    /// The update's red dot and tooltip, or the plain π.
+    private func showUpdateBadge(_ update: AvailableUpdate?) {
+        statusItem?.button?.image = Self.statusImage(badge: update != nil)
+        statusItem?.button?.toolTip = update.map { L("update.title", $0.version) } ?? appName
+    }
+
+    /// Opening the menu is seeing the update: the dot goes, for this version
+    /// for good; the menu item stays.
+    func menuWillOpen(_ menu: NSMenu) {
+        guard let update = updater.available,
+              UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version else { return }
+        UserDefaults.standard.set(update.version, forKey: Self.seenUpdateKey)
+        showUpdateBadge(nil)
     }
 
     private func fail(_ message: String, showLog: Bool = false) {

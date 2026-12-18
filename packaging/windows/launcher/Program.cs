@@ -54,6 +54,8 @@ namespace PiWeb
         ToolStripMenuItem updateItem;
         readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
         System.Windows.Forms.Timer updateTimer;
+        Icon plainIcon;
+        Icon badgedIcon;
         Process server;
         IntPtr job = IntPtr.Zero;
         StreamWriter log;
@@ -292,11 +294,16 @@ namespace PiWeb
             menu.Items.Add(remoteItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
-            menu.Opening += (s, e) => RefreshRemoteItems(menu);
+            menu.Opening += (s, e) =>
+            {
+                RefreshRemoteItems(menu);
+                UpdateSeen();
+            };
 
+            plainIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             tray = new NotifyIcon
             {
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
+                Icon = plainIcon,
                 Text = AppName,
                 ContextMenuStrip = menu,
                 Visible = true,
@@ -397,11 +404,63 @@ namespace PiWeb
                 menu.Items.Insert(1, new ToolStripSeparator());
             }
             updateItem.Text = L.T("update.downloadMenu", update.Version);
-            // Asked once per version; the menu item stays.
-            if (Settings.AskedUpdateVersion != update.Version)
+            WriteLog("[Pi Web] Pi Web " + update.Version + " is available");
+            // A red dot on the tray icon, not a dialog: nothing interrupts.
+            // Choosing the menu item still shows how to put it in place.
+            if (Settings.SeenUpdateVersion != update.Version) ShowUpdateBadge(update);
+        }
+
+        /// The update's red dot and tooltip, or the plain icon.
+        void ShowUpdateBadge(AvailableUpdate update)
+        {
+            if (update == null)
             {
-                Settings.AskedUpdateVersion = update.Version;
-                OfferUpdate(update);
+                tray.Icon = plainIcon;
+                tray.Text = AppName;
+                return;
+            }
+            if (badgedIcon == null) badgedIcon = Badged(plainIcon);
+            tray.Icon = badgedIcon;
+            var tip = L.T("update.title", update.Version);
+            tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;  // NotifyIcon's limit
+        }
+
+        /// Opening the menu is seeing the update: the dot goes, for this
+        /// version for good; the menu item stays.
+        void UpdateSeen()
+        {
+            var update = updates.Available;
+            if (update == null || Settings.SeenUpdateVersion == update.Version) return;
+            Settings.SeenUpdateVersion = update.Version;
+            ShowUpdateBadge(null);
+        }
+
+        /// The icon with a red dot in its top right corner, ringed in white so
+        /// it shows on a dark taskbar and a light one.
+        static Icon Badged(Icon icon)
+        {
+            var size = SystemInformation.SmallIconSize;
+            using (var bitmap = new Bitmap(size.Width, size.Height))
+            {
+                using (var graphics = Graphics.FromImage(bitmap))
+                using (var plain = new Icon(icon, size))
+                {
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    graphics.DrawIcon(plain, new Rectangle(Point.Empty, size));
+                    var dot = size.Width * 0.45f;
+                    var corner = new RectangleF(size.Width - dot, 0, dot, dot);
+                    using (var ring = new SolidBrush(Color.White)) graphics.FillEllipse(ring, corner);
+                    corner.Inflate(-dot * 0.15f, -dot * 0.15f);
+                    using (var red = new SolidBrush(Color.FromArgb(0xE5, 0x39, 0x35))) graphics.FillEllipse(red, corner);
+                }
+                var handle = bitmap.GetHicon();
+                // An Icon from a handle does not own it: copy it, then free the handle.
+                using (var owner = Icon.FromHandle(handle))
+                {
+                    var copy = (Icon)owner.Clone();
+                    Native.DestroyIcon(handle);
+                    return copy;
+                }
             }
         }
 
@@ -595,6 +654,9 @@ namespace PiWeb
     static class Native
     {
         public const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr icon);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
