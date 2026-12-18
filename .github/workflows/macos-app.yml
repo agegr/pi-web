@@ -61,7 +61,9 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    # A pushed tag only: a manual run on a tag builds, and must not replace
+    # the zips a published release already serves.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

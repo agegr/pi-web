@@ -20,12 +20,15 @@ func L(_ key: String, _ args: String...) -> String {
     return args.isEmpty ? format : String(format: format, arguments: args)
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
+    /// From Update to the new app's start: one update at a time, and no
+    /// server restart from the π menu in between.
+    private var updating = false
     private var remoteItem: NSMenuItem?
     private static let remoteDetailTag = 7
     private let updater = Updater()
@@ -151,7 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/bin/pi-web.js").path,
         ]
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-        process.environment = env
+        var serverEnv = env
+        serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
+        process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
         process.standardError = log
@@ -176,9 +181,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shellPath = loginShellPath() ?? env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
         env["PATH"] = shellPath + ":" + nodeBin
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
+        // The π menu's switch alone decides where the server listens: a
+        // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
+        // setenv, open --env) must not expose it while the switch is off.
         if RemoteAccess.enabled, let password = RemoteAccess.password {
             env["PI_WEB_HOSTNAME"] = "0.0.0.0"
             env["PI_WEB_PASSWORD"] = password
+        } else {
+            env["PI_WEB_HOSTNAME"] = "127.0.0.1"
+            env.removeValue(forKey: "PI_WEB_PASSWORD")
         }
         return env
     }
@@ -193,16 +204,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        // A shell profile that waits for input must not hold the app up.
-        let deadline = DispatchTime.now() + 5
-        DispatchQueue.global().asyncAfter(deadline: deadline) { if process.isRunning { process.terminate() } }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard let text = String(data: data, encoding: .utf8) else { return nil }
-        let parts = text.components(separatedBy: marker)
-        guard parts.count >= 3, !parts[1].isEmpty else { return nil }
-        return parts[1]
+
+        // Done at the closing marker, not at end of file: a background job the
+        // profile starts can keep the pipe open long after the shell exits.
+        // A profile that waits for input gets 5 seconds, then the default PATH.
+        let lock = NSLock()
+        var buffer = Data()
+        var finished = false
+        let done = DispatchSemaphore(value: 0)
+        func parsed() -> String? {
+            guard let text = String(data: buffer, encoding: .utf8) else { return nil }
+            let parts = text.components(separatedBy: marker)
+            return parts.count >= 3 && !parts[1].isEmpty ? parts[1] : nil
+        }
+        out.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            lock.lock()
+            defer { lock.unlock() }
+            guard !finished else { return }
+            buffer.append(chunk)
+            if chunk.isEmpty || parsed() != nil {
+                finished = true
+                done.signal()
+            }
+        }
+        do { try process.run() } catch {
+            out.fileHandleForReading.readabilityHandler = nil
+            return nil
+        }
+        _ = done.wait(timeout: .now() + 5)
+        out.fileHandleForReading.readabilityHandler = nil
+        if process.isRunning { process.terminate() }
+        lock.lock()
+        defer { lock.unlock() }
+        finished = true
+        return parsed()
     }
 
     private func serverExited(status: Int32) {
@@ -238,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Update
 
     private func updateAvailable(_ update: AvailableUpdate) {
-        guard let menu = statusItem?.menu else { return }
+        guard !updating, let menu = statusItem?.menu else { return }
         if updateItem == nil {
             let item = NSMenuItem(title: "", action: #selector(updateClicked), keyEquivalent: "")
             item.target = self
@@ -247,7 +283,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateItem = item
         }
         updateItem?.title = L("update.menu", update.version)
-        updateItem?.isEnabled = true
         // Asked once per version; the menu item stays.
         let asked = "askedUpdateVersion"
         if UserDefaults.standard.string(forKey: asked) != update.version {
@@ -258,6 +293,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func updateClicked() {
         if let update = updater.available { offerUpdate(update) }
+    }
+
+    /// The menu enables its items itself (autoenablesItems), so an item's
+    /// isEnabled set by hand does not hold: it asks here instead.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(updateClicked), #selector(toggleRemoteAccess), #selector(changePassword):
+            return !updating
+        default:
+            return true
+        }
     }
 
     private func offerUpdate(_ update: AvailableUpdate) {
@@ -271,14 +317,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func install(_ update: AvailableUpdate) {
+        guard !updating else { return }
         let appURL = Bundle.main.bundleURL
         // Opened where it was downloaded, the app runs from a read-only
         // translocated copy that cannot be replaced.
         guard !appURL.path.contains("/AppTranslocation/") else {
             return notice(L("update.failed"), L("update.moveFirst"))
         }
+        updating = true
         updateItem?.title = L("update.downloading")
-        updateItem?.isEnabled = false
         Task {
             do {
                 let newApp = try await updater.prepare(replacing: appURL)
@@ -326,8 +373,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateFailed(_ error: Error, _ update: AvailableUpdate) {
+        updating = false
         updateItem?.title = L("update.menu", update.version)
-        updateItem?.isEnabled = true
         notice(L("update.failed"), error.localizedDescription)
     }
 

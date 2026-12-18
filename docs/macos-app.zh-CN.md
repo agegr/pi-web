@@ -14,7 +14,7 @@ Pi Web.app 不需要 Node.js，也不需要终端：它自带 Node.js 和 Pi Web
 2. 打开 zip，把 **Pi Web** 拖到**应用程序**文件夹。
 3. 从“应用程序”中打开 Pi Web。
 
-需要 macOS 13 或更新版本。
+需要 macOS 13.5 或更新版本。
 
 ## 第一次打开
 

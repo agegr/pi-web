@@ -14,7 +14,7 @@ Pi Web.app runs Pi Web without Node.js or a terminal: it carries its own Node.js
 2. Open the zip and drag **Pi Web** into **Applications**.
 3. Open Pi Web from Applications.
 
-The app needs macOS 13 or later.
+The app needs macOS 13.5 or later.
 
 ## The First Launch
 

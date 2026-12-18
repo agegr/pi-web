@@ -94,7 +94,13 @@ cp "$here/launcher/exit-with-app.cjs" "$payload/"
 echo "$version-$(date -u +%Y%m%d%H%M%S)" > "$payload/payload-id"
 
 echo "==> Launcher"
-swiftc -O -target "$swift_arch-apple-macos13" -o "$app/Contents/MacOS/PiWeb" "$here"/launcher/*.swift
+# The app claims the macOS that its Node.js needs (13.5 for Node 24): below
+# it, macOS refuses the app with a clear message instead of the server
+# failing to start.
+min_macos="$(otool -l "$payload/node/bin/node" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')"
+[[ -n "$min_macos" ]] || { echo "no minimum macOS in the node binary" >&2; exit 1; }
+echo "    macOS $min_macos or later"
+swiftc -O -target "$swift_arch-apple-macos$min_macos" -o "$app/Contents/MacOS/PiWeb" "$here"/launcher/*.swift
 
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
@@ -145,7 +151,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>$min_macos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSUIElement</key><true/>
