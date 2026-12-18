@@ -113,6 +113,14 @@ export interface SessionTreeProps {
   confirmDeleteRootId: string | null;
   /** Row whose menu is open: kept mounted, its ⋯ shown pressed. A group row's key works too. */
   activeMenuRowKey: string | null;
+  /**
+   * Whether the tree is on screen. A closed sidebar's tree still renders (its rows
+   * and scroll are what the next open shows), but its clock stops: no row can read
+   * a relative time nobody sees, and a tick would re-render every mounted row for
+   * it. Coming back ticks once, so the times are current at the first paint.
+   * Defaults to true.
+   */
+  visible?: boolean;
   onSelectFamily(family: SessionFamily): void;
   /** The pointer rests on (`immediate` false) or presses a row: read its session ahead. */
   onPrefetchFamily(family: SessionFamily, immediate: boolean): void;
@@ -201,6 +209,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     confirmDeleteRootId,
     activeMenuRowKey,
     reveal,
+    visible = true,
   } = props;
   const { t } = useI18n();
   // Rows read the handlers at event time, so memoized rows need not re-render
@@ -263,9 +272,13 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
+    // Shown again after a while closed: the times read as they were when it was
+    // last drawn, so tick once before the interval takes over.
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [visible]);
 
   // Focus is tracked by row key, so a focused row stays mounted while it is
   // scrolled away (an inline rename, a keyboard user on ⋯).

@@ -286,6 +286,13 @@ interface Props {
   hiddenFinishedSessionIds?: Set<string>;
   onRunningSessionIdsChange?: (ids: Set<string>) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
+  /**
+   * Whether the sidebar is on screen (`sidebarOpen` in AppShell). A closed one
+   * still mounts everything — its rows and the file explorer keep their state for
+   * the next open — but nothing on it is read: the tree stops its clock, and CSS
+   * stops rendering the panel once it has finished closing (`sidebar-settled`).
+   */
+  visible?: boolean;
 }
 
 /**
@@ -530,7 +537,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -2520,6 +2527,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     layout: treeLayout,
     loading: treeLoading,
     error,
+    // A closed sidebar's trees keep their rows (the next open shows them) but stop
+    // their clocks; see SessionTreeProps.visible.
+    visible,
     renamingRootId,
     renamingProjectKey,
     confirmDeleteRootId,

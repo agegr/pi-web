@@ -9,6 +9,14 @@ export interface SidebarOpenState {
   desktopOpen: boolean;
 }
 
+/**
+ * How long a closing sidebar keeps rendering: its width transition is 200 ms on a
+ * desktop and 250 ms on a phone (app/globals.css), and the content must stay
+ * drawn until the panel has slid away. A moment after that, `AppShell` marks the
+ * container settled and CSS stops rendering the panel's contents altogether.
+ */
+export const SIDEBAR_SETTLE_MS = 280;
+
 /** The breakpoint resolved or changed: a phone's drawer starts closed, a desktop gets its preference back. */
 export function sidebarOpenAtBreakpoint(isMobile: boolean, desktopOpen: boolean): boolean {
   return isMobile ? false : desktopOpen;

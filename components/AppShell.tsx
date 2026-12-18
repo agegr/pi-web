@@ -50,7 +50,7 @@ import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
-import { sidebarOpenAtBreakpoint, sidebarSearchQuery, toggleSidebarOpen } from "@/lib/sidebar-open";
+import { SIDEBAR_SETTLE_MS, sidebarOpenAtBreakpoint, sidebarSearchQuery, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
@@ -294,6 +294,16 @@ export function AppShell() {
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
+  // Read by the file tree's refresh triggers, which must not fetch while the
+  // sidebar is closed (the reopen does one refresh).
+  const sidebarOpenRef = useRef(sidebarOpen);
+  sidebarOpenRef.current = sidebarOpen;
+  // True once a closing sidebar has finished its slide: CSS stops rendering the
+  // panel's contents from then on (`sidebar-settled`), which takes the tree, the
+  // file explorer and the toolbar out of style, layout and paint. It is state, so
+  // it must be cleared before the panel is drawn again — in the same commit, or
+  // the reopening frame shows an empty panel.
+  const [sidebarSettled, setSidebarSettled] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const rightPanelFullWidth = rightPanelOpen && rightPanelExpanded && !isMobile;
@@ -366,6 +376,27 @@ export function AppShell() {
   useEffect(() => {
     setMobileSidebarReady(true);
   }, []);
+  // A closing sidebar keeps drawing until its slide is over (200 ms on a desktop,
+  // 250 ms on a phone), then CSS stops rendering its contents — the tree, the file
+  // explorer and the toolbar leave style, layout and paint until it is opened
+  // again, while their state and scroll positions stay. Cleared in a layout effect
+  // so the reopening commit already paints the panel.
+  useLayoutEffect(() => {
+    if (sidebarOpen) setSidebarSettled(false);
+  }, [sidebarOpen]);
+  useEffect(() => {
+    if (sidebarOpen) return;
+    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen]);
+  // Opening a sidebar that was closed: the file tree deferred its refreshes while
+  // it was away (see handleAgentEnd and handleToolEnd), so it reads once now.
+  const sidebarWasOpenRef = useRef(sidebarOpen);
+  useEffect(() => {
+    const was = sidebarWasOpenRef.current;
+    sidebarWasOpenRef.current = sidebarOpen;
+    if (!was && sidebarOpen) setExplorerRefreshKey((k) => k + 1);
+  }, [sidebarOpen]);
   // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
   // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
   // another's, and nothing has to be restored after the first paint. Keyed on the
@@ -1240,7 +1271,9 @@ export function AppShell() {
     // The sidebar's reload merges the selected session's new row into it
     // (handleSessionsChange), so no list fetch of its own here.
     setRefreshKey((k) => k + 1);
-    setExplorerRefreshKey((k) => k + 1);
+    // The file tree is not on screen while the sidebar is closed: its one refresh
+    // waits for the open (the effect above), not for every run.
+    if (sidebarOpenRef.current) setExplorerRefreshKey((k) => k + 1);
 
     if (end.aborted || end.subagentsActive || isHiddenRelation(selectedSession?.relation)) return;
     if (!shouldShowBrowserNotification()) return;
@@ -1333,11 +1366,14 @@ export function AppShell() {
 
   // A run's writes show in the file tree as they happen, not only when it ends
   // (#1144): at most one refresh a second, after any tool but the read-only ones.
+  // A closed sidebar's tree is not on screen, so its refresh is deferred rather
+  // than paid for: the reopen below does one.
   const toolEndRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleToolEnd = useCallback((toolName: string) => {
     if (READ_ONLY_TOOL_NAMES.has(toolName) || toolEndRefreshTimerRef.current) return;
     toolEndRefreshTimerRef.current = setTimeout(() => {
       toolEndRefreshTimerRef.current = null;
+      if (!sidebarOpenRef.current) return;
       setExplorerRefreshKey((k) => k + 1);
     }, TOOL_END_REFRESH_MS);
   }, []);
@@ -1847,6 +1883,7 @@ export function AppShell() {
         onNewSession={handleNewSession}
         controlRef={sidebarControlRef}
         onNewSessionContextChange={handleSidebarNewSessionContext}
+        visible={sidebarOpen}
         initialSessionId={initialSessionId}
         initialSessionLinked={initialLinkedSessionId !== null}
         skipInitialProjectSelection={initialNavigation.requestedCwd !== null}
@@ -2637,7 +2674,7 @@ export function AppShell() {
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
         inert={rightPanelFullWidth}
-        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
+        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen ? " sidebar-settled" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
           background: "var(--bg-panel)",

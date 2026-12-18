@@ -20,7 +20,7 @@ const sync = between(
 );
 
 test("the sidebar's open state goes into this tab's address", () => {
-  assert.match(source, /import \{ sidebarOpenAtBreakpoint, sidebarSearchQuery, toggleSidebarOpen \} from "@\/lib\/sidebar-open";/);
+  assert.match(source, /sidebarSearchQuery[^;]*\} from "@\/lib\/sidebar-open";/);
   assert.match(sync, /const query = sidebarSearchQuery\(searchParams\.toString\(\), sidebarOpen\);/);
   assert.match(sync, /if \(query === null\) return;/);
   assert.match(sync, /router\.replace\(query \? `\$\{pathname\}\?\$\{query\}` : pathname, \{ scroll: false \}\);/);

@@ -22,6 +22,8 @@ function runHandleAgentEnd({ end, selectedSession, attention }) {
     useCallback: (callback) => callback,
     setRefreshKey: () => {},
     setExplorerRefreshKey: () => {},
+    // The file tree refreshes only while the sidebar shows; this run is about the badge.
+    sidebarOpenRef: { current: true },
     selectedSession,
     isHiddenRelation,
     shouldShowBrowserNotification: () => attention,
