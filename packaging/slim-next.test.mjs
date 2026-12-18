@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -89,4 +90,17 @@ test("a build on React's experimental channel keeps the experimental runtimes", 
 
   assert.equal(existsSync(join(mods, "next/dist/compiled/next-server/app-page-experimental.runtime.prod.js")), true);
   assert.equal(existsSync(join(mods, "next/dist/compiled/react-dom-experimental/index.js")), true);
+});
+
+test("run through a symlinked path, the command still slims", () => {
+  const mods = nodeModules("cli", 'require("next/dist/compiled/next-server/app-page.runtime.prod.js")');
+  // A symlinked folder, as /tmp is on macOS: the path Node is given is not
+  // the one import.meta.url resolves to.
+  const link = join(root, "packaging-link");
+  symlinkSync(join(repo, "packaging"), link, "junction");
+
+  execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", join(link, "slim-next.mjs"), mods]);
+
+  assert.equal(existsSync(join(mods, "@next/swc-darwin-arm64")), false);
+  assert.equal(existsSync(join(mods, "@agegr/pi-web/next.config.mjs")), true);
 });

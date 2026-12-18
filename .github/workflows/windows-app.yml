@@ -16,6 +16,7 @@ on:
       - "packaging/locales/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
+      - "packaging/slim-next.mjs"
       - ".github/workflows/windows-app.yml"
   workflow_dispatch:
 

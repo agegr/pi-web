@@ -81,7 +81,10 @@ export async function slimNext(mods) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// import.meta.main, not a comparison with process.argv[1]: that keeps a
+// symlinked path (/tmp on macOS) that import.meta.url resolves, and the
+// script would then exit 0 having removed nothing.
+if (import.meta.main) {
   const mods = process.argv[2];
   if (!mods) {
     console.error("usage: node packaging/slim-next.mjs <node_modules>");
