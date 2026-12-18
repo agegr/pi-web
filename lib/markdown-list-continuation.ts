@@ -115,7 +115,7 @@ function shiftSiblings(
     if (next.indent !== item.indent) continue; // A nested list keeps its own numbers.
     if (next.delimiter !== item.delimiter || next.number === null || Number(next.number) !== expected) break;
     const digits = start + next.indent.length;
-    const width = next.number.startsWith("0") ? next.number.length : item.number.length;
+    const width = next.number.startsWith("0") ? next.number.length : 1;
     text += value.slice(end, digits) + String(expected + delta).padStart(width, "0");
     end = digits + next.number.length;
     expected++;
@@ -178,9 +178,22 @@ function nestingParent(
   return null;
 }
 
-// Zero padding follows the number the user wrote, so "09." counts on as "10.".
-function formatListItemNumber(number: number, width: number): string {
-  return String(number).padStart(width, "0");
+// Zero padding follows the number the user wrote: "09." counts on as "10.", and
+// "05." renumbered to 1 reads "01."; "11." renumbered to 1 reads "1.".
+function formatListItemNumber(number: number, written: string): string {
+  return String(number).padStart(written.startsWith("0") ? written.length : 1, "0");
+}
+
+// The item a run at this indentation ends with, at or above line `from`: deeper
+// items belong to its subtree; prose or a shallower item ends the search (null).
+function runEndAt(lines: string[], from: number, indent: number, inCode: boolean[]): ListItemPrefix | null {
+  for (let i = from; i >= 0; i--) {
+    if (inCode[i] || lines[i].trim() === "") continue;
+    const item = parseListItemPrefix(lines[i]);
+    if (!item || item.indent.length < indent) return null;
+    if (item.indent.length === indent) return item;
+  }
+  return null;
 }
 
 // Where an item moves back out to: the indentation of the closest item above it
@@ -309,7 +322,7 @@ export function getMarkdownListIndentEdit(
     const indent = indents[i] ?? item.indent;
     const number = numbers[i];
     if (number === null || item.number === null) return `${indent}${line.slice(item.indent.length)}`;
-    const renumbered = formatListItemNumber(number, item.number.length);
+    const renumbered = formatListItemNumber(number, item.number);
     return `${indent}${renumbered}${line.slice(item.indent.length + item.number.length)}`;
   });
   const text = rewritten.join("\n");
@@ -334,7 +347,7 @@ export function getMarkdownListIndentEdit(
     const item = items[i];
     const number = numbers[i];
     if (!item || item.number === null || number === null) return 0;
-    return formatListItemNumber(number, item.number.length).length - item.number.length;
+    return formatListItemNumber(number, item.number).length - item.number.length;
   });
   const contentStarts = blockLines.map((_, i) => items[i]?.length ?? 0);
   const map = (position: number): number => {
@@ -347,10 +360,29 @@ export function getMarkdownListIndentEdit(
     return newOffsets[index] + Math.max(column + shift, 0);
   };
 
+  // The numbers after the block shift with it, as a line break shifts them: the
+  // run the items left when they nest, or the one they joined when they move back
+  // out, counts on from its new last number.
+  let edit: TextareaEdit = { start: blockStart, end: blockEnd, text, caret: blockStart };
+  let lastItem = items.length - 1;
+  while (!items[lastItem]) lastItem--;
+  const level = direction === "indent"
+    ? first.indent
+    : (indents[lastItem] ?? items[lastItem]!.indent);
+  const blockLast = blockFirst + blockLines.length - 1;
+  const before = runEndAt(lines, blockLast, level.length, inCode);
+  if (before?.number) {
+    const after = runEndAt([...lines.slice(0, blockFirst), ...rewritten], blockLast, level.length, inCode);
+    const newLast = after === null ? 0 : after.number !== null && after.delimiter === before.delimiter ? Number(after.number) : null;
+    if (newLast !== null && newLast !== Number(before.number)) {
+      edit = shiftSiblings(value, blockEnd, before, edit, newLast - Number(before.number));
+    }
+  }
+
   return {
-    start: blockStart,
-    end: blockEnd,
-    text,
+    start: edit.start,
+    end: edit.end,
+    text: edit.text,
     selectionStart: map(selectionStart),
     selectionEnd: map(selectionEnd),
   };
