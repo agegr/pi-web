@@ -29,6 +29,10 @@ function getSystemTheme(): ResolvedTheme {
 }
 
 function readStoredPreference(): ThemePreference {
+  // The home page embeds the demo with ?theme=light so it matches the page.
+  // It applies to this visit only and is not stored.
+  const requested = new URLSearchParams(window.location.search).get("theme");
+  if (isThemePreference(requested)) return requested;
   try {
     const value = localStorage.getItem(STORAGE_KEY);
     if (isThemePreference(value)) return value;
