@@ -4,6 +4,8 @@
 
 [pi 编程智能体](https://github.com/earendil-works/pi)的本地浏览器界面。Pi Web 与 pi 共用本机配置和会话文件，可在浏览器中查找和继续对话、运行智能体、配置模型与资源，并查看项目文件。
 
+**[官网 →](https://agegr.github.io/pi-web/)**：下载 Mac 或 Windows 版，或通过 npm 运行。
+
 **[在线体验演示 →](https://agegr.github.io/pi-web/demo/)**：真实界面，带示例会话和文件，直接在浏览器里运行；回复都是预设的。
 
 中文微信群：请查看 [GitHub Discussions 帖子](https://github.com/agegr/pi-web/discussions/271)。
