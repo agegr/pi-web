@@ -12,6 +12,8 @@ import {
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 const TITLE_TIMEOUT_MS = 90_000;
+// The title's own text. Only a request without thinking is capped: see
+// buildTitleRequest.
 const TITLE_MAX_TOKENS = 256;
 const MAX_TITLE_LENGTH = 80;
 
@@ -84,6 +86,11 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
  * summarization path: a short system prompt, one user turn, no tools, a fresh
  * session id, and cacheRetention "none". The request is too small and too
  * unique to reuse the live session's prefix or write a cache nobody will read.
+ *
+ * A request with thinking leaves maxTokens to the model, as pi's summarization
+ * does: most providers (OpenAI-compatible, OpenAI Responses, Google) send it as
+ * one ceiling for thinking and text together, so a small cap is spent on
+ * thinking and no title comes back (#2145).
  */
 export function buildTitleRequest(source: Agent, transcript: string): TitleRequest {
   const model = source.state.model;
@@ -99,7 +106,7 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
       }],
     },
     options: {
-      maxTokens: TITLE_MAX_TOKENS,
+      ...(thinkingLevel === "off" ? { maxTokens: TITLE_MAX_TOKENS } : {}),
       cacheRetention: "none",
       sessionId: randomUUID(),
       transport: source.transport,
