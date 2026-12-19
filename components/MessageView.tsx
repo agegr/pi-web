@@ -14,6 +14,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
+import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
 import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
@@ -463,6 +464,28 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
 
+  const restoreRequest = useRef<AbortController | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  useEffect(() => () => { restoreRequest.current?.abort(); }, [entryId, forkEntryId]);
+  async function withUploads(action: (restored: UserMessage) => void) {
+    if (!imageBlocks.some(img => "source" in img && typeof img.source.uploadBytes === "number")) return action(editTarget);
+    if (restoreRequest.current) return;
+    const controller = new AbortController();
+    restoreRequest.current = controller;
+    setRestoring(true);
+    setRestoreFailed(false);
+    try {
+      const restored = await restoreHistoryUploads(editTarget, controller.signal);
+      if (!controller.signal.aborted) action(restored);
+    } catch {
+      if (!controller.signal.aborted) setRestoreFailed(true);
+    } finally {
+      restoreRequest.current = null;
+      setRestoring(false);
+    }
+  }
+
   const imageBlocksNode = imageBlocks.length > 0 && (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {imageBlocks.map((img, i) => {
@@ -472,6 +495,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={src}
+              loading="lazy"
+              decoding="async"
               alt=""
               style={{ maxWidth: 240, maxHeight: 240, borderRadius: 6, objectFit: "contain", display: "block", border: "1px solid rgba(59,130,246,0.15)" }}
             />
@@ -525,6 +550,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
       </div>
 
+      {restoreFailed && <span role="alert">{t("files.imageLoadFailed")}</span>}
       {/* Bottom row: action buttons + timestamp */}
       {(time || canFork || canEdit || true) && (
         <div style={{
@@ -541,7 +567,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             }}>
               {canEdit && !canCancelEdit && (
                 <button
-                  onClick={() => onEditContent!(editTarget, entryId!)}
+                  disabled={restoring}
+                  onClick={() => void withUploads(restored => onEditContent!(restored, entryId!))}
                    title={t("i18n.editFromHereTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,
@@ -588,8 +615,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
               )}
               {canFork && (
                 <button
-                  onClick={() => { onFork!(forkEntryId!, editTarget); }}
-                  disabled={forking}
+                  onClick={() => void withUploads(restored => onFork!(forkEntryId!, restored))}
+                  disabled={forking || restoring}
                    title={forking ? t("i18n.creatingSession") : t("i18n.newSessionTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,

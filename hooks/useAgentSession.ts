@@ -834,7 +834,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
     try {
-      const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1" });
+      const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", deferUploads: "1" });
       if (leafId) params.set("leafId", leafId);
       // Page upward: ask the server for the `tail` ancestors preceding `before`,
       // then prepend them. Omitting `before` fetches the most-recent `tail`.
@@ -1375,7 +1375,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const idleReadAfterBashRef = useRef<string | null>(null);
   const readIdleMessages = useCallback(async (sid: string) => {
     // `tail` counts user and assistant entries: 1 reads from the newest of them to the leaf.
-    const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", tail: "1" });
+    const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", deferUploads: "1", tail: "1" });
     const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/context?${params}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { context, leafId } = await res.json() as { context: SessionData["context"]; leafId?: string | null };

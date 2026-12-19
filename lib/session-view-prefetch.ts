@@ -32,7 +32,7 @@ export interface SessionViewRead {
 
 /** The read the chat makes when it opens a session; `force` also checks the file for appends. */
 export function sessionViewReadUrl(sessionId: string, force = false): string {
-  const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", tree: "summary" });
+  const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", deferUploads: "1", tree: "summary" });
   if (force) params.set("force", "1");
   return `/api/sessions/${encodeURIComponent(sessionId)}?${params}`;
 }

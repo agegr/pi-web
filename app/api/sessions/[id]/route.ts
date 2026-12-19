@@ -73,8 +73,9 @@ export async function GET(
     const context = attachTranscriptNotices(buildSessionContext(entries, leafId, {
       deferThinking,
       deferToolResultImages,
+      deferUploads: searchParams.get("deferUploads") === "1",
       tail,
-      sessionId: id, // local: lazy URLs for historical tool-result images
+      sessionId: id,
     }), transcriptNotices);
     perf?.span("context");
     const ownEntries = sideOwnEntries(entries);
