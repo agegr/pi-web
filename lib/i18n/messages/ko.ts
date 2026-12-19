@@ -789,6 +789,7 @@ export const koLocale: LocalePlugin = {
     "chat.toolCall": "도구 호출",
     "chat.toolCalls": "도구 호출",
     "chat.turnDuration": "{time} 소요",
+    "chat.stepStarted": "{time}에 시작",
     "chat.viewFullOutput": "전체 출력 보기",
     "chat.loadingFullOutput": "불러오는 중…",
     "chat.downloadFullOutput": "전체 출력 다운로드",
