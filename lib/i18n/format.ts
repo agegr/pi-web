@@ -86,6 +86,7 @@ const SHORT_TIME_UNITS: Record<Locale, { now: string; minute: string; hour: stri
   "zh-TW": { now: "剛剛", minute: "分", hour: "小時", day: "天", week: "週", month: "個月", year: "年" },
   ko: { now: "방금", minute: "분", hour: "시간", day: "일", week: "주", month: "개월", year: "년" },
   ru: { now: "сейчас", minute: "мин", hour: "ч", day: "д", week: "нед", month: "мес", year: "г" },
+  ar: { now: "الآن", minute: " د", hour: " س", day: " ي", week: " أسبوع", month: " شهر", year: " سنة" },
 };
 
 /**
