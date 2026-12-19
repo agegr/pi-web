@@ -40,11 +40,39 @@ class FakeElement extends FakeNode {
     this.style = new FakeStyle();
     this.overflowY = overflowY;
     this.height = height;
+    this.top = 0;
+    this.listeners = new Map();
   }
   get children() { return this.childNodes.filter((node) => node instanceof FakeElement); }
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+  removeEventListener(type, listener) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((entry) => entry !== listener));
+  }
+  dispatch(type) {
+    for (const listener of this.listeners.get(type) ?? []) listener();
+  }
   getBoundingClientRect() {
     layouts++;
-    return { height: this.height, width: 800 };
+    return { height: this.height, width: 800, top: this.top, bottom: this.top + this.height };
+  }
+}
+
+const frames = [];
+globalThis.requestAnimationFrame = (callback) => {
+  frames.push(callback);
+  return frames.length;
+};
+globalThis.cancelAnimationFrame = (id) => {
+  if (id > 0 && id <= frames.length) frames[id - 1] = null;
+};
+function flushFrames() {
+  while (frames.length > 0) {
+    const frame = frames.shift();
+    frame?.();
   }
 }
 
@@ -102,13 +130,13 @@ function transcript() {
   rows.append(second);
   const cleanup = skipOffscreenRows(rows);
   const near = observers.intersection.get("100% 0px");
-  const far = observers.intersection.get("125% 0px");
+  const far = observers.intersection.get("200% 0px");
   const rowsMutation = observers.mutation.find((observer) => observer.target === rows);
   // The observer that reports the layout of rows laid out again.
   const settled = () => observers.resize.find((observer) => observer.observed.has(first) || observer.observed.has(second));
   const report = (observer, targets, isIntersecting) => observer.callback(targets.map((target) => ({ target, isIntersecting })));
   const layoutFrame = () => { const observer = settled(); observer?.callback([...observer.observed].map((target) => ({ target }))); };
-  return { rows, first, second, text, cleanup, near, far, rowsMutation, report, layoutFrame, settled };
+  return { scroller, rows, first, second, text, cleanup, near, far, rowsMutation, report, layoutFrame, settled };
 }
 
 test("rows are skipped past the far band and laid out inside the near one; in between nothing flips", () => {
@@ -202,4 +230,25 @@ test("the rows' container makes its rows flow-root without outranking their own 
   assert.match(css, /@layer components \{\s*:where\(\.transcript-rows\) > :where\(\*\) \{\s*display: flow-root;/);
   const chat = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
   assert.match(chat, /ref=\{attachTranscriptRows\} className="transcript-rows"/);
+});
+
+test("a scroll lays out skipped rows that are already in the viewport before the next paint", () => {
+  const { scroller, first, second, far, report, cleanup } = transcript();
+  scroller.height = 619;
+  first.top = -1000;
+  second.top = 2000;
+  report(far, [first, second], false);
+  assert.equal(first.style.contentVisibility, "auto");
+  assert.equal(second.style.contentVisibility, "auto");
+
+  // A flick brings the first row into the scrollport while its skip is still on.
+  first.top = 50;
+  scroller.dispatch("scroll");
+  flushFrames();
+
+  assert.equal(first.style.contentVisibility, undefined, "the visible row is laid out before the frame is painted");
+  assert.equal(second.style.contentVisibility, "auto", "a row still outside stays skipped");
+
+  cleanup();
+  assert.equal(scroller.listeners.get("scroll")?.length, 0);
 });
