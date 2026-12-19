@@ -33,6 +33,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 | `npm:@agegr/pi-buddy` | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
 | `npm:pi-context-view` | `/context`：上下文用量，以及平时看不到的系统提示词、工具定义和注入内容 |
 | `npm:@quintinshaw/pi-dynamic-workflows` | `/workflows`：在右侧标签页里查看运行中和已保存的 workflow，以及各阶段和 agent 的结果 |
+| `npm:pi-resume-check` | `/resume-check`：当前路径外的消息和工具结果，以及最近一次压缩的保留起点 |
 
 ## 插件显示在哪里
 

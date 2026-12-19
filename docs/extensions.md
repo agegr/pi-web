@@ -33,6 +33,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | `npm:@agegr/pi-buddy` | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
 | `npm:pi-context-view` | `/context`: context usage and the hidden system prompt, tools and injections |
 | `npm:@quintinshaw/pi-dynamic-workflows` | `/workflows`: running and saved workflows in a tab on the right, with their phases and agent results |
+| `npm:pi-resume-check` | `/resume-check`: messages and tool results outside the selected path, plus the latest compaction boundary |
 
 ## Where plugins show up
 
