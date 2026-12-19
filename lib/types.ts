@@ -45,8 +45,8 @@ export interface SourceImageContent {
     media_type?: string;
     data?: string;
     url?: string;
-    /** Matches an upload in history to the inline image in a pending prompt. */
-    uploadDigest?: string;
+    /** A deferred upload's size in bytes, so it still matches the inline image of the prompt it was sent as. */
+    uploadBytes?: number;
   };
 }
 

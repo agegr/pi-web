@@ -1,5 +1,4 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { base64DecodedBytes } from "./image-content";
 import type { AgentMessage } from "@/lib/types";
 
 function extractMessageText(message: Partial<AgentMessage>): string {
@@ -17,29 +16,23 @@ function extractMessageText(message: Partial<AgentMessage>): string {
     .join("\n");
 }
 
-// Prompt recovery and React key reconciliation both compare live blocks with history.
-// Hash an inline block once, even when several reads reconcile the same prompt.
-const uploadKeys = new WeakMap<object, string>();
-function uploadSignature(block: object, mime: string, data: string): string {
-  const cached = uploadKeys.get(block);
-  if (cached) return cached;
-  const key = `upload:${mime}:${bytesToHex(sha256(new TextEncoder().encode(data)))}`;
-  uploadKeys.set(block, key);
-  return key;
-}
-
+// An image's part of the key: its type and size. A prompt's own bubble holds the
+// image inline, while a history read defers it to a URL (`uploadBytes`), so the
+// key cannot compare the data; within one prompt's text, the type and the byte
+// count tell its images apart. Comparing base64 strings of several MiB, or
+// hashing them, would cost the send that much.
 function imageSignature(block: unknown): string {
   if (!block || typeof block !== "object" || (block as { type?: unknown }).type !== "image") return "";
   const source = (block as { source?: unknown }).source;
   if (source && typeof source === "object") {
-    const src = source as { type?: unknown; media_type?: unknown; data?: unknown; url?: unknown; uploadDigest?: string };
+    const src = source as { type?: unknown; media_type?: unknown; data?: unknown; url?: unknown; uploadBytes?: unknown };
     const mime = typeof src.media_type === "string" ? src.media_type : "";
-    if (src.type === "url" && src.uploadDigest) return `upload:${mime}:${src.uploadDigest}`;
-    if (typeof src.data === "string") return uploadSignature(block, mime, src.data);
+    if (src.type === "url" && typeof src.uploadBytes === "number") return `image:${mime}:${src.uploadBytes}`;
+    if (typeof src.data === "string") return `image:${mime}:${base64DecodedBytes(src.data)}`;
     return `url:${mime}:${typeof src.url === "string" ? src.url : ""}`;
   }
   const flat = block as { data?: unknown; mimeType?: unknown };
-  return uploadSignature(block, typeof flat.mimeType === "string" ? flat.mimeType : "", typeof flat.data === "string" ? flat.data : "");
+  return `image:${typeof flat.mimeType === "string" ? flat.mimeType : ""}:${typeof flat.data === "string" ? base64DecodedBytes(flat.data) : 0}`;
 }
 
 export function userMessageKey(message: Partial<AgentMessage>): string {

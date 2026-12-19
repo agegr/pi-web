@@ -7,7 +7,6 @@ import { closeSync, type Dirent, fstatSync, openSync, readSync, statSync } from 
 import { open, readdir } from "fs/promises";
 import { isAbsolute, join, normalize as normalizePath, relative, resolve as resolvePath, sep } from "path";
 import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types";
-import { createHash } from "node:crypto";
 import { normalizeToolCalls } from "./normalize";
 import { withoutMessageSignatures } from "./message-signatures";
 import { getThinkingPreview, getTurnAnchors, type TurnAnchorMessage } from "./message-display";
@@ -22,6 +21,7 @@ import { readSideRelation } from "./side-session";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
 import { isRecord } from "./is-record";
+import { base64DecodedBytes } from "./image-content";
 
 export { getAgentDir };
 
@@ -941,7 +941,7 @@ function parseEntryTimestamp(timestamp: string): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-function base64ImageInfo(block: unknown): { bytes: number; mime?: string; data: string } | null {
+function base64ImageInfo(block: unknown): { bytes: number; mime?: string } | null {
   if (!isRecord(block) || block.type !== "image") return null;
 
   let data: string | undefined;
@@ -955,8 +955,7 @@ function base64ImageInfo(block: unknown): { bytes: number; mime?: string; data: 
   }
   if (!data) return null;
 
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return { bytes: Math.max(0, Math.floor(data.length * 3 / 4) - padding), mime, data };
+  return { bytes: base64DecodedBytes(data), mime };
 }
 
 function deferHistoryImages(
@@ -986,7 +985,7 @@ function deferHistoryImages(
       const source: SourceImageContent["source"] = {
         type: "url",
         media_type: image.mime,
-        ...(message.role === "user" ? { uploadDigest: createHash("sha256").update(image.data).digest("hex") } : {}),
+        ...(message.role === "user" ? { uploadBytes: image.bytes } : {}),
         url: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/${endpoint}?blockIndex=${blockIndex}`,
       };
       return [{ type: "image", source } satisfies SourceImageContent];

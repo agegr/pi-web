@@ -82,7 +82,7 @@ export function isUploadUrl(src: string): boolean {
 export async function restoreHistoryUploads(message: UserMessage, signal: AbortSignal): Promise<UserMessage> {
   if (typeof message.content === "string") return message;
   const content = await Promise.all(message.content.map(async block => {
-    if (block.type !== "image" || !("source" in block) || block.source.type !== "url" || !block.source.uploadDigest) return block;
+    if (block.type !== "image" || !("source" in block) || block.source.type !== "url" || typeof block.source.uploadBytes !== "number") return block;
     const { url, media_type: mime } = block.source;
     if (!url || !isUploadUrl(url) || !mime) throw new Error("Invalid image reference");
     const response = await fetch(url, { signal, mode: "same-origin", redirect: "error" });

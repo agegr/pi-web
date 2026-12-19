@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
-import sharp from "sharp";
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const { GET } = await jiti.import("./[id]/entries/[entryId]/user-image/route.ts");
@@ -32,7 +31,8 @@ test("ten uploads fit in a session view without rewriting raw history", () => {
 });
 
 test("deferred uploads preserve block indices, original bytes and draft identity", async (t) => {
-  const original = await sharp({ create: { width: 1200, height: 1753, channels: 3, background: "blue" } }).png().toBuffer();
+  // A 1x1 PNG: the route serves the stored bytes as they are.
+  const original = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const data = original.toString("base64");
   const record = entry([
     { type: "text", text: "inspect" },
@@ -55,13 +55,9 @@ test("deferred uploads preserve block indices, original bytes and draft identity
   const url = message.content[1].source.url;
   assert.equal(url, `/api/sessions/${id}/entries/u1/user-image?blockIndex=1`);
   const get = (path) => GET(new Request("http://localhost" + path), { params: Promise.resolve({ id, entryId: "u1" }) });
-  const thumb = await get(url + "&preview=1");
-  assert.equal(thumb.headers.get("content-type"), "image/webp");
-  assert.match(thumb.headers.get("cache-control"), /^private, /);
-  const meta = await sharp(Buffer.from(await thumb.arrayBuffer())).metadata();
-  assert.equal(meta.height, 480);
   for (const block of message.content.slice(1, 3)) {
     const full = await get(block.source.url);
+    assert.equal(full.headers.get("content-type"), "image/png");
     assert.match(full.headers.get("cache-control"), /^private, /);
     assert.deepEqual(Buffer.from(await full.arrayBuffer()), original);
   }

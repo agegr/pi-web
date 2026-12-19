@@ -38,22 +38,6 @@ function decodeBoundedBase64(data: string): Uint8Array | null {
   return new Uint8Array(bytes);
 }
 
-async function preview(bytes: Uint8Array, mime: string): Promise<Buffer | null> {
-  // Restrict the decoder to ordinary raster uploads and bound decoded dimensions.
-  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
-  const png = mime === "image/png" && b.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
-  const jpeg = mime === "image/jpeg" && b[0] === 255 && b[1] === 216 && b[2] === 255;
-  if (!png && !jpeg) return null;
-  try {
-    const { default: sharp } = await import("sharp");
-    return await sharp(b, { limitInputPixels: 24_000_000 })
-      .rotate().resize(480, 480, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 78, effort: 2 }).toBuffer();
-  } catch {
-    return null;
-  }
-}
-
 export async function historyImageResponse(
   req: Request,
   { id, entryId }: { id: string; entryId: string },
@@ -84,14 +68,12 @@ export async function historyImageResponse(
     const bytes = decodeBoundedBase64(image.data);
     if (!bytes) return NextResponse.json({ error: "Invalid or oversized image data" }, { status: 413 });
 
-    const thumb = role === "user" && query.get("preview") === "1" ? await preview(bytes, image.mime) : null;
-    const output = thumb ?? bytes;
-    const body = new ArrayBuffer(output.byteLength);
-    new Uint8Array(body).set(output);
+    const body = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(body).set(bytes);
     return new Response(body, {
       headers: {
-        "Content-Type": thumb ? "image/webp" : image.mime,
-        "Content-Length": String(output.byteLength),
+        "Content-Type": image.mime,
+        "Content-Length": String(bytes.byteLength),
         // A session's entry id and block index name these bytes for good: pi
         // only appends, a migration's rewrite keeps every entry, and a context
         // edit leaves raw history alone. Revalidating re-sent multi-MB images

@@ -14,7 +14,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
-import { isUploadUrl, restoreHistoryUploads } from "@/lib/composer-images";
+import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
 import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
@@ -468,7 +468,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const [restoreFailed, setRestoreFailed] = useState(false);
   useEffect(() => () => { restoreRequest.current?.abort(); }, [entryId, forkEntryId]);
   async function withUploads(action: (restored: UserMessage) => void) {
-    if (!imageBlocks.some(img => "source" in img && img.source.uploadDigest)) return action(editTarget);
+    if (!imageBlocks.some(img => "source" in img && typeof img.source.uploadBytes === "number")) return action(editTarget);
     if (restoreRequest.current) return;
     const controller = new AbortController();
     restoreRequest.current = controller;
@@ -489,12 +489,11 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {imageBlocks.map((img, i) => {
         const src = imageSrc(img);
-        const thumb = isUploadUrl(src) && "source" in img && ["image/png", "image/jpeg"].includes(img.source.media_type ?? "");
         return (
           <ImagePreview key={i} src={src}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={thumb ? `${src}&preview=1` : src}
+              src={src}
               loading="lazy"
               decoding="async"
               alt=""
