@@ -789,6 +789,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.toolCall": "次工具呼叫",
     "chat.toolCalls": "次工具呼叫",
     "chat.turnDuration": "耗時 {time}",
+    "chat.stepStarted": "開始於 {time}",
     "chat.viewFullOutput": "檢視完整輸出",
     "chat.loadingFullOutput": "載入中…",
     "chat.downloadFullOutput": "下載完整輸出",

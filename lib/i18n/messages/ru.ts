@@ -789,6 +789,7 @@ export const ruLocale: LocalePlugin = {
     "chat.toolCall": "вызов инструмента",
     "chat.toolCalls": "вызовы инструментов",
     "chat.turnDuration": "заняло {time}",
+    "chat.stepStarted": "Начато в {time}",
     "chat.viewFullOutput": "открыть полный вывод",
     "chat.loadingFullOutput": "загрузка…",
     "chat.downloadFullOutput": "скачать полный вывод",
