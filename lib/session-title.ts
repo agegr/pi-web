@@ -9,6 +9,7 @@ import {
   type Model,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import { adjustMaxTokensForThinking } from "@earendil-works/pi-ai/api/simple-options";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 const TITLE_TIMEOUT_MS = 90_000;
@@ -88,6 +89,16 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
 export function buildTitleRequest(source: Agent, transcript: string): TitleRequest {
   const model = source.state.model;
   const thinkingLevel = resolveTitleThinkingLevel(model);
+  // Some APIs share maxTokens between thinking and the answer, so a 256-token
+  // ceiling leaves no room for the title once reasoning is on.
+  const maxTokens = thinkingLevel === "off"
+    ? TITLE_MAX_TOKENS
+    : adjustMaxTokensForThinking(
+        TITLE_MAX_TOKENS,
+        model.maxTokens || Number.MAX_SAFE_INTEGER,
+        thinkingLevel,
+        source.thinkingBudgets,
+      ).maxTokens;
   return {
     model,
     context: {
@@ -99,7 +110,7 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
       }],
     },
     options: {
-      maxTokens: TITLE_MAX_TOKENS,
+      maxTokens,
       cacheRetention: "none",
       sessionId: randomUUID(),
       transport: source.transport,
