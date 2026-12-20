@@ -331,6 +331,16 @@ test("opens markdown images in the shared image preview", () => {
   assert.match(remoteHtml, /<img[^>]+src="https:\/\/example\.com\/logo\.png"/);
 });
 
+test("shows an image at a Windows drive path through the file API (#2159)", () => {
+  for (const props of [{ cwd: "D:/repro" }, { cwd: "D:/repro", onOpenFile: undefined }]) {
+    const html = renderMarkdown("![rel](image.png)\n\n![abs](<D:/repro/image.png>)", props);
+    const sources = [...html.matchAll(/<img[^>]+src="([^"]*)"/g)].map((match) => match[1]);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[1], sources[0]);
+    assert.match(sources[1], /^\/api\/files\/.+\?type=read$/);
+  }
+});
+
 test("keeps linked markdown images as links instead of nested preview buttons", () => {
   const html = renderMarkdown("[![diagram](docs/tmp/diagram.png)](https://example.com/docs)");
 
