@@ -204,7 +204,7 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
           {t("chatMinimap.earlierTurns", { count: turnsBefore })}
         </button>
       )}
-      {nodes.length === 0 && emptyLabel ? (
+      {nodes.length === 0 && turnsBefore === 0 && emptyLabel ? (
         <div className={styles.empty}>{emptyLabel}</div>
       ) : nodes.map((node) => {
         const isActive = activeIndex === node.index;
@@ -313,6 +313,14 @@ function layoutNodes(allNodes: NodeInfo[], minimapHeight: number): NodeLayout {
     gap,
     fillsHeight: naturalGap <= MAX_NODE_GAP,
   };
+}
+
+/**
+ * Whether the minimap has anything to list: a loaded turn, or turns above the
+ * loaded page. A page that starts inside a long turn has only the latter (#2157).
+ */
+export function minimapHasRows(loadedTurns: number, turnsBefore: number): boolean {
+  return loadedTurns > 0 || turnsBefore > 0;
 }
 
 export const ChatMinimap = memo(function ChatMinimap({
@@ -440,6 +448,13 @@ export const ChatMinimap = memo(function ChatMinimap({
       }
     };
 
+    // With no loaded turn, the rail's only target is the earlier turns, even
+    // while a locked preview stays closed (#2157).
+    if (allNodes.length === 0) {
+      if (turnsBefore > 0) scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+      draggingRef.current = false;
+      return;
+    }
     jumpToPointer(event.clientY, "smooth");
     const onMove = (moveEvent: MouseEvent) => {
       if (!draggingRef.current) return;
@@ -452,7 +467,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [findNearestNode, scrollToNode, showPreview, visible]);
+  }, [allNodes.length, findNearestNode, scrollContainer, scrollToNode, showPreview, turnsBefore, visible]);
 
   const nearestNode = mouseYRatio === null ? null : findNearestNode(mouseYRatio);
   const nearestNodeIndex = nearestNode?.index ?? null;
@@ -577,7 +592,7 @@ export const ChatMinimap = memo(function ChatMinimap({
         }}
       />
 
-      {minimapHovered && allNodes.length > 0 && (
+      {minimapHovered && minimapHasRows(allNodes.length, turnsBefore) && (
         <div
           ref={previewBoxRef}
           className={styles.preview}

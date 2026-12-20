@@ -47,7 +47,7 @@ import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-im
 import { DirectoryPicker } from "./DirectoryPicker";
 import { GetStarted } from "./GetStarted";
 import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
-import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { ChatMinimap, minimapHasRows, useMessageRefs } from "./ChatMinimap";
 import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
@@ -893,7 +893,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length * 2));
   }, [messages.length]);
-  const hasTurns = turnAnchors.some(Boolean);
+  const hasTurns = minimapHasRows(turnAnchors.filter(Boolean).length, earlierTurnCount);
   useEffect(() => {
     toolbarFeed.set({ hasTurns });
   }, [hasTurns, toolbarFeed]);

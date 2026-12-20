@@ -20,7 +20,8 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { AssistantOutline, ChatMinimapTurnsList, countToolCalls, minimapHasRows } = await jiti.import("./ChatMinimap.tsx");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 test("renders math in headings without disabling heading navigation", () => {
   const html = renderToStaticMarkup(
@@ -83,4 +84,30 @@ test("the shared outline renders headings and first paragraphs as jump buttons",
     }),
   );
   assert.match(paragraph, /class="paragraph"/);
+});
+
+test("a page that starts inside a long turn still offers the earlier turns (#2157)", () => {
+  const render = (props) => renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(ChatMinimapTurnsList, {
+      nodes: [],
+      activeIndex: null,
+      emptyLabel: "No turns yet",
+      onEarlier() {},
+      onSelectTurn() {},
+      onSelectAssistant() {},
+      onSelectHeading() {},
+      ...props,
+    })));
+  for (const touch of [false, true]) {
+    const html = render({ turnsBefore: 3, touch });
+    assert.match(html, /<button type="button" class="earlier"/);
+    assert.doesNotMatch(html, /No turns yet/);
+    assert.match(render({ turnsBefore: 0, touch }), /No turns yet/);
+  }
+});
+
+test("the minimap has rows for loaded turns or turns above the page (#2157)", () => {
+  assert.equal(minimapHasRows(0, 0), false);
+  assert.equal(minimapHasRows(2, 0), true);
+  assert.equal(minimapHasRows(0, 3), true);
 });
