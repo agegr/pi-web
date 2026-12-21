@@ -178,6 +178,8 @@ export const koLocale: LocalePlugin = {
     "sessionPanel.missing": "이 세션은 더 이상 존재하지 않습니다.",
     "sessionPanel.error": "세션을 불러오지 못했습니다.",
     "sideChat.divider": "여기서부터 사이드 채팅입니다",
+    "sideChat.showInherited": "상위 대화 기록 표시",
+    "sideChat.hideInherited": "상위 대화 기록 숨기기",
     "sideChat.new": "새 사이드 채팅",
     "agentSwitcher.openInMainChat": "메인 채팅 화면으로 열기",
     "sideChat.title": "사이드 채팅",

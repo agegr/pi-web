@@ -178,6 +178,8 @@ export const enMessages = {
   "sessionPanel.missing": "This session no longer exists.",
   "sessionPanel.error": "Could not load this session.",
   "sideChat.divider": "Side chat starts here",
+  "sideChat.showInherited": "Show parent history",
+  "sideChat.hideInherited": "Hide parent history",
   "sideChat.new": "New side chat",
   "agentSwitcher.openInMainChat": "Open in the main chat",
   "sideChat.title": "Side chat",
