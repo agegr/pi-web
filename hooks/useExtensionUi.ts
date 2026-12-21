@@ -169,6 +169,17 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     }
   }, [sessionIdRef]);
 
+  // The custom footer's width in terminal cells: the footer renders again to fit it.
+  const resizeExtensionFooter = useCallback(async (columns: number) => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "extension_footer_resize", columns });
+    } catch (e) {
+      console.error("Failed to send extension footer size:", e);
+    }
+  }, [sessionIdRef]);
+
   // A web card's `done(value)` or `cancel()` (ADR 0008): the server settles the claimed request.
   const answerWebCard = useCallback(async (requestId: string, value: unknown) => {
     const sid = sessionIdRef.current;
@@ -240,6 +251,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     applyExtensionDisplays,
     sendExtensionCustomInput,
     resizeExtensionCustomUi,
+    resizeExtensionFooter,
     answerWebCard,
     messageWebCard,
     fallBackWebCard,

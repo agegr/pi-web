@@ -308,6 +308,15 @@ export class ExtensionUiHost {
     }, EXTENSION_FRAME_RENDER_DELAY_MS);
   }
 
+  /**
+   * The page's footer holds `columns` terminal cells: the footer renders again to fit, as pi's
+   * does when its terminal is resized. The header keeps 92.
+   */
+  resizeExtensionFooter(columns: unknown): void {
+    if (typeof columns !== "number" || this.framesDisposed) return;
+    this.footerSlot.resize(columns);
+  }
+
   /** A reload: the extensions start over and set their footer and header again, as in pi's TUI. */
   resetExtensionFrames(): void {
     this.framesResetting = true;
