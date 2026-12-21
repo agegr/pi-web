@@ -1902,6 +1902,8 @@ export const enMessages = {
   "i18n.thinkingUnavailable": "Thinking content unavailable",
   "i18n.before": "Before",
   "i18n.after": "After",
+  "i18n.newFile": "New file",
+  "i18n.deletedFile": "Deleted file",
   "diff.unchangedLine": "1 unchanged line",
   "diff.unchangedLines": "{count} unchanged lines",
   "i18n.sessionComplete": "Session complete",

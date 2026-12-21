@@ -1902,6 +1902,8 @@ export const zhTWLocale: LocalePlugin = {
     "i18n.thinkingUnavailable": "思考內容不可用",
     "i18n.before": "變更前",
     "i18n.after": "變更後",
+    "i18n.newFile": "新檔案",
+    "i18n.deletedFile": "已刪除的檔案",
     "diff.unchangedLine": "1 行未變更",
     "diff.unchangedLines": "{count} 行未變更",
     "i18n.sessionComplete": "工作階段已完成",
