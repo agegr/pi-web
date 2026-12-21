@@ -39,7 +39,7 @@ Pi Web.app 会启动 Pi Web 服务，并在浏览器中打开 Pi Web。
 
 Pi Web.app 读写的 `~/.pi/agent` 和 `pi` 命令行、npm 版 Pi Web 是同一个：会话、设置、模型和插件都是共用的。
 
-Agent 和终端运行的命令使用与你的登录 shell 相同的 `PATH`，所以 Homebrew、nvm 装的工具都能用。App 自带的 Node.js 排在这个 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
+Agent 和终端运行的命令使用与“终端”App 里的 shell 相同的环境：`~/.zprofile` 和 `~/.zshrc` 设置的 `PATH` 和变量都在，所以 Homebrew、nvm、conda 装的工具和你在那里 export 的 API key 都能用。App 在服务启动时读取它们：改了这些文件后，从 π 菜单退出 Pi Web 再重新打开。App 自带的 Node.js 排在这个 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
 
 ## 从其他设备访问
 
