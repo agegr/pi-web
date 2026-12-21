@@ -178,6 +178,8 @@ export const zhTWLocale: LocalePlugin = {
     "sessionPanel.missing": "此工作階段已不存在。",
     "sessionPanel.error": "無法載入此工作階段。",
     "sideChat.divider": "側聊從這裡開始",
+    "sideChat.showInherited": "顯示主會話歷史",
+    "sideChat.hideInherited": "收合主會話歷史",
     "sideChat.new": "新增側聊",
     "agentSwitcher.openInMainChat": "已在主聊天開啟",
     "sideChat.title": "側聊",

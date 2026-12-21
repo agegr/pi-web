@@ -178,6 +178,8 @@ export const ruLocale: LocalePlugin = {
     "sessionPanel.missing": "Этот сеанс больше не существует.",
     "sessionPanel.error": "Не удалось загрузить этот сеанс.",
     "sideChat.divider": "Здесь начинается боковой чат",
+    "sideChat.showInherited": "Показать историю основного чата",
+    "sideChat.hideInherited": "Скрыть историю основного чата",
     "sideChat.new": "Новый боковой чат",
     "agentSwitcher.openInMainChat": "Открыть в главном чате",
     "sideChat.title": "Боковой чат",

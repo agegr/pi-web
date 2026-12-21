@@ -178,6 +178,8 @@ export const zhCNLocale: LocalePlugin = {
     "sessionPanel.missing": "该会话已不存在。",
     "sessionPanel.error": "无法加载该会话。",
     "sideChat.divider": "侧聊从这里开始",
+    "sideChat.showInherited": "显示主会话历史",
+    "sideChat.hideInherited": "收起主会话历史",
     "sideChat.new": "新建侧聊",
     "agentSwitcher.openInMainChat": "已在主聊天打开",
     "sideChat.title": "侧聊",
