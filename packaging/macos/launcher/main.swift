@@ -194,15 +194,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         runtimeURL = runtime
     }
 
-    /// An app opened from Finder gets launchd's bare PATH. pi's bash tool and
-    /// the terminals need the one the user's login shell builds (Homebrew,
-    /// nvm, ...). The bundled Node comes last, so a Node the user installed
-    /// still wins for their own projects.
+    /// An app opened from Finder gets launchd's bare environment. pi's bash
+    /// tool and the terminals need the one a shell in Terminal has: the PATH
+    /// and variables (API keys, Homebrew, nvm, conda, ...) the user's profile
+    /// and rc files set, as with `pi-web` run from a terminal. The bundled
+    /// Node comes last in PATH, so a Node the user installed still wins for
+    /// their own projects.
     private func serverEnvironment(runtime: URL) -> [String: String] {
+        let node = runtime.appendingPathComponent("node/bin/node")
         var env = ProcessInfo.processInfo.environment
-        let shellPath = loginShellPath() ?? env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
-        env["PATH"] = shellPath + ":" + runtime.appendingPathComponent("node/bin").path
+        if let shellEnv = userShellEnvironment(node: node) {
+            env.merge(shellEnv) { _, shell in shell }
+        }
+        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + node.deletingLastPathComponent().path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
+        // The page this app opens, and the port check before it, use this one.
+        env["PORT"] = port
         // The π menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
@@ -233,12 +240,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return true
     }
 
-    private func loginShellPath() -> String? {
+    /// The environment of an interactive login shell, as Terminal opens one:
+    /// `-l` reads the profile (~/.zprofile), `-i` the rc file (~/.zshrc). The
+    /// bundled Node prints it as JSON, so values with newlines survive and
+    /// any shell (zsh, bash, fish) can run the command.
+    private func userShellEnvironment(node: URL) -> [String: String]? {
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let marker = "__PI_WEB_PATH__"
+        let marker = "__PI_WEB_ENV__"
+        let quotedNode = "'" + node.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let script = "process.stdout.write(\"\(marker)\"+JSON.stringify(process.env)+\"\(marker)\")"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-l", "-c", "printf '\(marker)%s\(marker)' \"$PATH\""]
+        process.arguments = ["-i", "-l", "-c", "\(quotedNode) -e '\(script)'"]
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
@@ -246,7 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // Done at the closing marker, not at end of file: a background job the
         // profile starts can keep the pipe open long after the shell exits.
-        // A profile that waits for input gets 5 seconds, then the default PATH.
+        // A profile or rc file that waits for input gets 5 seconds, then the
+        // app keeps launchd's environment.
         let lock = NSLock()
         var buffer = Data()
         var finished = false
@@ -277,7 +291,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         lock.lock()
         defer { lock.unlock() }
         finished = true
-        return parsed()
+        guard let json = parsed()?.data(using: .utf8),
+              var env = (try? JSONSerialization.jsonObject(with: json)) as? [String: String]
+        else { return nil }
+        // That shell's own bookkeeping, not the user's settings.
+        for name in ["PWD", "OLDPWD", "SHLVL", "_"] { env.removeValue(forKey: name) }
+        return env
     }
 
     private func serverExited(status: Int32) {

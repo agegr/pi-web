@@ -39,7 +39,7 @@ If macOS says Pi Web **is damaged**, the download is incomplete. Download it aga
 
 Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared.
 
-Commands the agent and the terminal run see the same `PATH` as your login shell, so tools from Homebrew or nvm work. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
+Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit Pi Web from the π menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
 ## Access from Other Devices
 
