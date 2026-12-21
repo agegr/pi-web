@@ -1435,10 +1435,12 @@ function PairedDiffResult({ diff }: {
   );
 }
 
-function SplitPatchView({ text }: { text: string }) {
+// noToolHeader: no tool header names the file (a patch in a reply), so a
+// one-file patch shows its --- / +++ paths above the columns when it has any.
+export function SplitPatchView({ text, noToolHeader = false }: { text: string; noToolHeader?: boolean }) {
   const files = useMemo(() => parseUnifiedPatch(text), [text]);
   if (!files) return <PatchTextView text={text} />;
-  return <SplitFilesView files={files} />;
+  return <SplitFilesView files={files} noToolHeader={noToolHeader} />;
 }
 
 /** Two code columns side by side, or one column of patch lines. */
@@ -1450,14 +1452,15 @@ export type PatchDiffLayout = "split" | "stacked";
  * — a removed line above the line that replaces it, each with its own number —
  * the way the file viewer's diff has always been drawn. See `unifiedDiffLines()`.
  */
-function SplitFilesView({ files }: { files: SplitDiffFile[] }) {
+function SplitFilesView({ files, noToolHeader = false }: { files: SplitDiffFile[]; noToolHeader?: boolean }) {
   const layout: PatchDiffLayout = useIsMobile() ? "stacked" : "split";
-  return <PatchDiffFiles files={files} layout={layout} />;
+  return <PatchDiffFiles files={files} layout={layout} noToolHeader={noToolHeader} />;
 }
 
-export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layout: PatchDiffLayout }) {
+export function PatchDiffFiles({ files, layout, noToolHeader = false }: { files: SplitDiffFile[]; layout: PatchDiffLayout; noToolHeader?: boolean }) {
   const { t } = useI18n();
-  const showFileHeaders = files.length > 1;
+  const multipleFiles = files.length > 1;
+  const showHeader = (file: SplitDiffFile) => multipleFiles || (noToolHeader && Boolean(file.oldPath || file.newPath));
 
   return (
     <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", background: "var(--bg)" }}>
@@ -1473,7 +1476,7 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
             lineHeight: 1.55,
           }}
         >
-          {showFileHeaders && layout === "split" && (
+          {showHeader(file) && layout === "split" && (
             <div
               style={{
                 display: "grid",
@@ -1491,7 +1494,7 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
             </div>
           )}
 
-          {showFileHeaders && layout === "stacked" && stackedFilePath(file) && (
+          {showHeader(file) && layout === "stacked" && stackedFilePath(file) && (
             <div
               title={stackedFilePath(file)}
               style={{
