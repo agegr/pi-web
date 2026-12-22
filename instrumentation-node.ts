@@ -3,7 +3,7 @@ import { closeAllAgentEventStreams } from "@/lib/agent-event-stream";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 
-export function registerNodeInstrumentation(): void {
+export async function registerNodeInstrumentation(): Promise<void> {
   // Before anything else: a dead stdout or stderr must not become an
   // uncaughtException loop, and a server whose launcher is gone shuts down.
   ignoreClosedOutput();
@@ -32,4 +32,15 @@ export function registerNodeInstrumentation(): void {
   // it (bin/browser-opener.js), and the routes reuse Node's cached module.
   // A failure is left for the routes' own import to report.
   import("@earendil-works/pi-coding-agent").catch(() => {});
+
+  // The first page load after a restart would otherwise pay for the shared
+  // model runtime (every extension, seconds, blocking the event loop) and the
+  // session scan. Wait for both before the server starts answering, bounded so
+  // a stuck extension cannot keep it from listening at all.
+  try {
+    const { warmServerCachesWithin } = await import("./lib/server-warmup");
+    await warmServerCachesWithin();
+  } catch {
+    // Routes rebuild their own caches on demand.
+  }
 }

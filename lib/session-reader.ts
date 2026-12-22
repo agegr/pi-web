@@ -277,10 +277,17 @@ function mapScannedSession(
   };
 }
 
-async function buildSessionList(scanned: ScannedSessionInfo[]): Promise<SessionInfo[]> {
+async function buildSessionList(
+  scanned: ScannedSessionInfo[],
+  onPhase?: (name: string) => void,
+): Promise<SessionInfo[]> {
   const pathToId = new Map<string, string>();
   for (const session of scanned) pathToId.set(sessionPathKey(session.path), session.id);
-  return attachSessionProjectInfo(scanned.map((session) => mapScannedSession(session, pathToId)));
+  const mapped = scanned.map((session) => mapScannedSession(session, pathToId));
+  onPhase?.("map");
+  const attached = await attachSessionProjectInfo(mapped);
+  onPhase?.("projects");
+  return attached;
 }
 
 /**
@@ -294,8 +301,8 @@ export async function readSessionInfo(filePath: string): Promise<SessionInfo | n
   return scanned ? (await buildSessionList([scanned]))[0] ?? null : null;
 }
 
-async function loadAllSessions(): Promise<SessionInfo[]> {
-  return buildSessionList(await listSessionsIncremental());
+async function loadAllSessions(onPhase?: (name: string) => void): Promise<SessionInfo[]> {
+  return buildSessionList(await listSessionsIncremental({ onPhase }), onPhase);
 }
 
 /**
@@ -303,11 +310,13 @@ async function loadAllSessions(): Promise<SessionInfo[]> {
  * header/stat metadata; a normal listAllSessions() call hydrates the exact
  * counts, names, and first messages afterwards.
  */
-export async function listSessionSummaries(): Promise<SessionInfo[]> {
-  return buildSessionList(await listSessionsIncremental({ deferDetails: true }));
+export async function listSessionSummaries(onPhase?: (name: string) => void): Promise<SessionInfo[]> {
+  return buildSessionList(await listSessionsIncremental({ deferDetails: true, onPhase }), onPhase);
 }
 
-export async function listAllSessions(options: { force?: boolean; allowStale?: boolean } = {}): Promise<SessionInfo[]> {
+export async function listAllSessions(
+  options: { force?: boolean; allowStale?: boolean; onPhase?: (name: string) => void } = {},
+): Promise<SessionInfo[]> {
   if (options.force) invalidateSessionListCache();
   const generation = globalThis.__piSessionListGeneration ?? 0;
 
@@ -315,6 +324,7 @@ export async function listAllSessions(options: { force?: boolean; allowStale?: b
   // and re-spawning git processes on every page load).
   const cache = globalThis.__piSessionListCache;
   if (cache && cache.generation === generation && Date.now() - cache.ts < SESSION_LIST_CACHE_TTL_MS) {
+    options.onPhase?.("cached");
     return cache.data;
   }
 
@@ -334,12 +344,12 @@ export async function listAllSessions(options: { force?: boolean; allowStale?: b
     return globalThis.__piSessionListPromise;
   }
 
-  const loadPromise = loadAllSessions().then((data) => {
+  const loadPromise = loadAllSessions(options.onPhase).then((data) => {
     // If a mutation invalidated this scan, make this caller join (or start) a
     // scan for the current generation. Returning the stale result here made a
     // refresh race indistinguishable from a successful refresh.
     if ((globalThis.__piSessionListGeneration ?? 0) !== generation) {
-      return listAllSessions();
+      return listAllSessions({ onPhase: options.onPhase });
     }
     globalThis.__piSessionListCache = { data, ts: Date.now(), generation };
     return data;

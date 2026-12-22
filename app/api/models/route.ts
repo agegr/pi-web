@@ -15,10 +15,11 @@ import { createSettingsManagerForCwd, getModelRuntimeForCwd } from "@/lib/model-
 import { providerDisplayNames, withDeferredProviderModels } from "@/lib/deferred-provider-models";
 import { inferRemovedWorktree } from "@/lib/worktree";
 import { cwdMissingBody } from "@/lib/missing-cwd";
+import { startServerPerf } from "@/lib/perf";
 
 export const dynamic = "force-dynamic";
 
-async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
+async function loadModels(cwd: string, scopeAll = false, onPhase?: (name: string) => void): Promise<ModelsData> {
   const nameMap = new Map<string, string>();
   let modelList: { id: string; name: string; provider: string; providerName: string }[] = [];
   let defaultModel: { provider: string; modelId: string } | null = null;
@@ -29,7 +30,9 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
   // Gate untrusted project extensions and settings before picking or building
   // a ModelRuntime (`createSettingsManagerForCwd`, `getModelRuntimeForCwd`).
   const settings: SettingsManager = createSettingsManagerForCwd(cwd, agentDir);
+  onPhase?.("settings");
   const modelRuntime = await getModelRuntimeForCwd(cwd, settings, agentDir);
+  onPhase?.("runtime");
   const modelError = modelRuntime.getError();
   const providerNames = providerDisplayNames(modelRuntime);
   // `enabledModels` supports globs and fuzzy patterns, so resolve it the same
@@ -38,6 +41,7 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     withDeferredProviderModels(modelRuntime),
     scopeAll ? undefined : settings.getEnabledModels(),
   );
+  onPhase?.("scope");
   const { visible, thinkingLevelPins, warnings } = scope;
   modelList = orderSelectorModels(scope).map((m) => ({
     id: m.id,
@@ -102,6 +106,8 @@ const EMPTY_MODELS: ModelsData = {
 };
 
 export async function GET(req: Request) {
+  const perf = startServerPerf("GET /api/models");
+  const onPhase = perf ? (name: string) => perf.span(name) : undefined;
   const url = new URL(req.url);
   const requestedCwd = resolve(url.searchParams.get("cwd") || process.cwd());
   const scopeAll = url.searchParams.get("scope") === "all";
@@ -134,8 +140,10 @@ export async function GET(req: Request) {
 
   try {
     const cacheKey = scopeAll ? `${cwd}#all` : cwd;
-    const data = await loadModelsWithCache(cacheKey, () => loadModels(cwd, scopeAll));
-    return Response.json(missingCwd ? { ...data, missingCwd } : data);
+    const data = await loadModelsWithCache(cacheKey, () => loadModels(cwd, scopeAll, onPhase));
+    onPhase?.("rest");
+    const response = Response.json(missingCwd ? { ...data, missingCwd } : data);
+    return perf?.attach(response) ?? response;
   } catch {
     const data = withSafeModelLoadFailure(EMPTY_MODELS);
     return Response.json(missingCwd ? { ...data, missingCwd } : data);

@@ -25,17 +25,18 @@ export async function GET(req: Request) {
     // `summary=1` serves header/stat metadata so the sidebar can paint without
     // waiting for every session transcript to be parsed.
     const summary = searchParams.get("summary") === "1";
+    const onPhase = perf ? (name: string) => perf.span(name) : undefined;
     perf?.span("start");
     const persistedSessionsPromise = summary
-      ? listSessionSummaries()
-      : listAllSessions({ force });
+      ? listSessionSummaries(onPhase)
+      : listAllSessions({ force, onPhase });
     // Capture before awaiting: mutations during the scan still require a later refresh.
     const sessionListVersion = getSessionListVersion();
     const [persistedSessions, runtimeSessions] = await Promise.all([
       persistedSessionsPromise,
       attachSessionProjectInfo(getRpcSessionInfos()),
     ]);
-    perf?.span("scan+projects");
+    perf?.span("runtime");
     const sessions = withSubagentDisplayStatus(mergeSessionLists(persistedSessions, runtimeSessions));
     return perf?.attach(NextResponse.json(
       {

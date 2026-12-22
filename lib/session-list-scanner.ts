@@ -651,14 +651,17 @@ function queueIndexPersist(path: string): void {
  * catalogue (modified descending).
  */
 export async function listSessionsIncremental(
-	options: { deferDetails?: boolean } = {},
+	options: { deferDetails?: boolean; onPhase?: (name: string) => void } = {},
 ): Promise<ScannedSessionInfo[]> {
+	const onPhase = options.onPhase;
 	loadPersistedIndex();
+	onPhase?.("index");
 	const deferDetails = options.deferDetails ?? false;
 
 	const agentDir = getAgentDir();
 	const sessionsDir = join(agentDir, "sessions");
 	const files = await enumerateSessionFiles(sessionsDir);
+	onPhase?.("dirs");
 	globalThis.__piSessionMembership = { files: new Set(files) };
 
 	const index = getIndex();
@@ -682,6 +685,7 @@ export async function listSessionsIncremental(
 			}
 		}),
 	);
+	onPhase?.("stat");
 
 	const deferred: Array<{ filePath: string; fp: Fingerprint; resultIndex: number }> = [];
 	const changed: Array<{ filePath: string; fp: Fingerprint; resultIndex: number; previous?: IndexEntry }> = [];
@@ -717,6 +721,7 @@ export async function listSessionsIncremental(
 		if (summary) results[resultIndex] = summary;
 		else index.delete(filePath);
 	});
+	onPhase?.("deferred");
 
 	await runPool(changed, async ({ filePath, fp, resultIndex, previous }) => {
 		const scanned = await scanSessionFile(filePath, previous);
@@ -727,6 +732,7 @@ export async function listSessionsIncremental(
 			index.delete(filePath);
 		}
 	});
+	onPhase?.("changed");
 
 	if (changed.length > 0 || stale.length > 0) queueIndexPersist(indexFilePath(agentDir));
 
