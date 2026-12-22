@@ -10,6 +10,7 @@ import {
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { isHiddenCustomMessage } from "./message-display";
 
 const TITLE_TIMEOUT_MS = 90_000;
 // The title's own text. Only a request without thinking is capped: see
@@ -183,7 +184,7 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   }
   if (message.role === "custom") {
     const text = textOf(message.content).trim();
-    return text ? `User: ${clip(text, USER_CHARS)}` : undefined;
+    return text ? `[Extension message] ${clip(text, USER_CHARS)}` : undefined;
   }
   if (message.role === "bashExecution") {
     const command = message.command.trim();
@@ -196,15 +197,26 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   return `Assistant: ${clip(text, message === lastAssistant ? LAST_ASSISTANT_CHARS : ASSISTANT_CHARS)}`;
 }
 
-/** Flatten the session into the plain-text transcript the title model reads. */
+/**
+ * Flatten the session into the plain-text transcript the title model reads.
+ *
+ * What an extension sent (`role: "custom"`) is not the user's words: loaded
+ * context, check notices and subagent reports would use up the budget and set the
+ * title's language (#2196). A message shown in the chat still names a session that
+ * has nothing from the user, such as one an extension command started; a hidden
+ * one never does.
+ */
 export function buildTitleTranscript(messages: AgentMessage[]): string {
   let lastAssistant: AgentMessage | undefined;
   for (const message of messages) {
     if (message.role === "assistant" && textOf(message.content).trim()) lastAssistant = message;
   }
 
+  const hasUserWords = messages.some((message) =>
+    message.role === "user" || message.role === "compactionSummary" || message.role === "branchSummary");
   const lines: string[] = [];
   for (const message of messages) {
+    if (message.role === "custom" && (hasUserWords || isHiddenCustomMessage(message))) continue;
     const line = lineForMessage(message, lastAssistant);
     if (line) lines.push(line);
   }
