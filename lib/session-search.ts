@@ -291,7 +291,7 @@ export async function searchSessionContents(
 
   let cacheFull = false;
   for (const [index, session] of candidates.entries()) {
-    if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline || (cacheFull && index >= ALWAYS_SEARCHED)) {
+    if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline || cacheFull) {
       response.truncated = true;
       break;
     }
@@ -332,8 +332,11 @@ export async function searchSessionContents(
       tailUnread = flags.capped;
       pastBoundary = flags.pastBoundary;
       // Only a read that reached the end of the file is worth keeping: a partial
-      // scan would report hits the next query should not miss.
-      if (before && !found && !flags.truncated && !rememberMessages(session.path, before, session.modified, side, collected, flags)) cacheFull = true;
+      // scan would report hits the next query should not miss. Only a session past the
+      // newest ALWAYS_SEARCHED ends the search when it does not fit: one of the newest
+      // is read every time anyway, and smaller, older sessions may still have room.
+      const stored = before && !found && !flags.truncated ? rememberMessages(session.path, before, session.modified, side, collected, flags) : true;
+      if (!stored && index >= ALWAYS_SEARCHED) cacheFull = true;
     }
 
     const hit = found ? matcher.result() : undefined;
