@@ -141,7 +141,9 @@ export const HTML_PREVIEW_PICK_SCRIPT = `<script data-pi-web-polyfill="pick">
   }
   function name(el) {
     var text = el.localName;
-    if (el.id) text += "#" + el.id;
+    // Not el.id: a form's field named "id" takes that property's place.
+    var id = el.getAttribute("id");
+    if (id) text += "#" + id;
     var cls = typeof el.className === "string" ? el.className.trim().split(/\\s+/)[0] : "";
     if (cls) text += "." + cls;
     return text;
