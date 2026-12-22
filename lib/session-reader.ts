@@ -9,6 +9,7 @@ import { isAbsolute, join, normalize as normalizePath, relative, resolve as reso
 import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types";
 import { normalizeToolCalls } from "./normalize";
 import { withoutMessageSignatures } from "./message-signatures";
+import { withoutRepeatedToolDetails } from "./tool-result-display";
 import { getThinkingPreview, getTurnAnchors, type TurnAnchorMessage } from "./message-display";
 import { projectIdentityKey } from "./project-identity";
 import { sessionPathKey } from "./session-path";
@@ -1026,7 +1027,7 @@ function entryToUiMessage(
       if (entry.message.role === "system") return null;
       // pi stores summaries as entries of their own (below); `appendMessage()` takes no summary message.
       if (entry.message.role === "branchSummary" || entry.message.role === "compactionSummary") return null;
-      const displayMessage = withoutMessageSignatures(entry.message);
+      const displayMessage = withoutRepeatedToolDetails(withoutMessageSignatures(entry.message));
       let message = normalizeToolCalls(displayMessage);
       if ((message.role === "user" && options.deferUploads) ||
           (message.role === "toolResult" && options.deferToolResultImages)) {
