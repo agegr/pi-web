@@ -4,6 +4,14 @@
 "port.inUse.title" = "端口 %@ 已被占用";
 "port.inUse.detail" = "Pi Web 可能已在运行。";
 "port.inUse.open" = "在浏览器中打开";
+"port.menu" = "端口：%@…";
+"port.title" = "更改端口？";
+"port.detail" = "Pi Web 会以新地址重启，正在运行的会话会停止。书签、已安装的网页应用，以及浏览器为 Pi Web 保存的内容（例如主题）都属于旧地址，不会带过来。";
+"port.inUse.other" = "使用其他端口…";
+"port.otherTitle" = "使用其他端口";
+"port.otherDetail" = "Pi Web 以后都会使用这个端口，之后可以在菜单中更改。";
+"port.invalid" = "请输入 1024 到 65535 之间的数字。";
+"port.unavailable" = "端口 %@ 已被占用或被保留，请换一个。";
 "button.quit" = "退出";
 "error.title" = "Pi Web 无法运行";
 "error.showLog" = "显示日志";

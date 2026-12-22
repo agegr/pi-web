@@ -68,7 +68,7 @@ jobs:
       #    and next-server with it;
       # 2. with access from other devices on (stored as the app stores it),
       #    it listens on every interface and asks the LAN address for the
-      #    password.
+      #    password. The port chosen in the menu (stored too) wins over PORT.
       - name: Start the x64 app
         shell: powershell
         run: |
@@ -134,6 +134,8 @@ jobs:
           [System.IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password"), $sealed)
           New-Item -Path "HKCU:\Software\Pi Web" -Force | Out-Null
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 1 -Type DWord
+          $port = 30198
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name Port -Value $port -Type DWord
           $app = Start-Process -FilePath $exe -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })

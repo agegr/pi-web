@@ -4,6 +4,14 @@
 "port.inUse.title" = "連接埠 %@ 已被占用";
 "port.inUse.detail" = "Pi Web 可能已在執行。";
 "port.inUse.open" = "在瀏覽器中打開";
+"port.menu" = "連接埠：%@…";
+"port.title" = "更改連接埠？";
+"port.detail" = "Pi Web 會以新位址重新啟動，正在執行的工作階段會停止。書籤、已安裝的網頁應用程式，以及瀏覽器為 Pi Web 儲存的內容（例如主題）都屬於舊位址，不會帶過來。";
+"port.inUse.other" = "使用其他連接埠…";
+"port.otherTitle" = "使用其他連接埠";
+"port.otherDetail" = "Pi Web 之後都會使用這個連接埠，也可以在選單中再更改。";
+"port.invalid" = "請輸入 1024 到 65535 之間的數字。";
+"port.unavailable" = "連接埠 %@ 已被占用或被保留，請換一個。";
 "button.quit" = "結束";
 "error.title" = "Pi Web 無法執行";
 "error.showLog" = "顯示記錄";
