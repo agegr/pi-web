@@ -72,24 +72,46 @@ function PreviewHeading({
 interface PreviewAstNode {
   type?: string;
   depth?: number;
+  value?: string;
+  children?: PreviewAstNode[];
   data?: {
     hProperties?: Record<string, unknown>;
   };
 }
 
+/**
+ * Each Markdown heading's place among the h1-h3 the transcript renders, which is
+ * what a jump counts (`useTurnNavigation()`). Headings the outline leaves out
+ * count too: one in a quote or a list, and a raw `<h2>`.
+ */
+function renderedHeadingIndexes(nodes: readonly PreviewAstNode[]): Map<PreviewAstNode, number> {
+  const indexes = new Map<PreviewAstNode, number>();
+  let next = 0;
+  const visit = (node: PreviewAstNode) => {
+    // A footnote's text renders at the reply's end.
+    if (node.type === "footnoteDefinition") return;
+    if (node.type === "heading" && typeof node.depth === "number" && node.depth <= 3) indexes.set(node, next++);
+    else if (node.type === "html") next += node.value?.replace(/<!--[\s\S]*?-->/g, "").match(/<h[1-3](?=[\s/>])/gi)?.length ?? 0;
+    node.children?.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return indexes;
+}
+
 function remarkPreviewOutline() {
   return (tree: { children?: PreviewAstNode[] }) => {
     if (!Array.isArray(tree.children)) return;
+    const indexes = renderedHeadingIndexes(tree.children);
     const headings = tree.children.filter((node) => (
       node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
     ));
     if (headings.length > 0) {
-      headings.forEach((node, headingIndex) => {
+      headings.forEach((node) => {
         node.data = {
           ...node.data,
           hProperties: {
             ...node.data?.hProperties,
-            "data-preview-heading-index": headingIndex,
+            "data-preview-heading-index": indexes.get(node),
           },
         };
       });
