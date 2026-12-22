@@ -46,6 +46,8 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   let removed: PendingChangeLine[] = [];
   let added: PendingChangeLine[] = [];
   let changeMarkers: string[] = [];
+  // Files that had an @@ header: lines before any carry no numbers of their own.
+  const numbered = new Set<SplitDiffFile>();
 
   const emptyCell = (): SplitDiffCell => ({ lineNo: null, text: "", type: "empty" });
   const flushChanges = () => {
@@ -99,6 +101,7 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
         files.push(current);
       }
       flushChanges();
+      numbered.add(current);
       oldLineNo = Number(hunk[1]);
       newLineNo = Number(hunk[3]);
       hunkOldRemaining = hunk[2] === undefined ? 1 : Number(hunk[2]);
@@ -155,6 +158,17 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   }
 
   flushChanges();
+
+  // A patch written without @@ headers ("--- a/x", "+++ b/x", then -/+ lines)
+  // gives no line numbers; counting from 0 would show made-up ones.
+  for (const file of files) {
+    if (numbered.has(file)) continue;
+    for (const row of file.rows) {
+      if (row.type !== "line") continue;
+      row.left.lineNo = null;
+      row.right.lineNo = null;
+    }
+  }
 
   const parsed = files.filter((file) => file.rows.some((row) => row.type === "line"));
   return parsed.length > 0 ? parsed : null;
