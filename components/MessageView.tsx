@@ -40,6 +40,7 @@ import { toolFieldsOfInput, toolInputPreview, type ToolField } from "@/lib/tool-
 import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
 import { mcpToolLabel, prettyMcpResultText } from "@/lib/mcp-tool-display";
 import { streamRateKey, streamRateStart, streamTokensPerSecond, type StreamRateStart } from "@/lib/stream-token-rate";
+import { handleDownloadLinkClick } from "@/lib/file-download";
 import { formatNoticeTokens, getTranscriptNotices } from "@/lib/transcript-notices";
 import { TRANSCRIPT_NOTICE_WARNING_COLOR, transcriptNoticeText } from "@/components/TranscriptNotices";
 import type {
@@ -2434,7 +2435,11 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
         </button>
       )}
       {fullOutputUrl && (
-        <a href={`${fullOutputUrl}&download=1`} style={linkStyle}>
+        <a
+          href={`${fullOutputUrl}&download=1`}
+          onClick={(event) => handleDownloadLinkClick(event, event.currentTarget.href)}
+          style={linkStyle}
+        >
           {t("chat.downloadFullOutput")}
         </a>
       )}

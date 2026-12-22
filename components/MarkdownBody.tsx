@@ -6,6 +6,7 @@ import type { Element, Root } from "hast";
 import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
+import { handleDownloadLinkClick, isFileDownloadHref } from "@/lib/file-download";
 import { encodeFilePathForApi } from "@/lib/file-paths";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
@@ -251,6 +252,15 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         return (
           <MarkdownLinkContext.Provider value={true}>
             <a href={href} {...props} onClick={jumpToMarkdownFragment}>
+              {children}
+            </a>
+          </MarkdownLinkContext.Provider>
+        );
+      }
+      if (isFileDownloadHref(href)) {
+        return (
+          <MarkdownLinkContext.Provider value={true}>
+            <a href={href} {...props} download onClick={(event) => handleDownloadLinkClick(event, href)}>
               {children}
             </a>
           </MarkdownLinkContext.Provider>

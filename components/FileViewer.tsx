@@ -44,6 +44,7 @@ import { DelimitedTable } from "./DelimitedTable";
 import { FrontmatterCard } from "./FrontmatterCard";
 import { FileTextEditor } from "./FileTextEditor";
 import { copyText } from "@/lib/clipboard";
+import { handleDownloadLinkClick } from "@/lib/file-download";
 import {
   endFileDraft,
   getFileDraft,
@@ -355,10 +356,13 @@ function usePreviewUrl(filePath: string, type: "read" | "preview", sourceSession
 
 function DownloadLink({ filePath, sourceSessionId }: { filePath: string; sourceSessionId?: string | null }) {
   const { t } = useI18n();
+  const url = getFileApiUrl(filePath, "download", sourceSessionId);
+  const filename = getFileName(filePath);
   return (
     <a
-      href={getFileApiUrl(filePath, "download", sourceSessionId)}
-      download={getFileName(filePath)}
+      href={url}
+      download={filename}
+      onClick={(event) => handleDownloadLinkClick(event, url, filename)}
       title={t("i18n.downloadFile")}
       aria-label={t("i18n.downloadFile")}
       className="file-viewer-icon-button"
@@ -2257,6 +2261,7 @@ function TextFileViewer({
             <a
               href={getFileApiUrl(filePath, "download", sourceSessionId)}
               download={getFileName(filePath)}
+              onClick={(event) => handleDownloadLinkClick(event, event.currentTarget.href, getFileName(filePath))}
               className="file-viewer-mode-button"
               style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", textDecoration: "none" }}
             >
