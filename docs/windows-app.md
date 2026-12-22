@@ -27,17 +27,18 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 ## Using It
 
 - Pi Web opens in your default browser.
-- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
+- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Port and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
 - Run Pi Web.exe again while it runs and it opens the page.
 - Quit stops the server. Ending Pi Web.exe any other way, Task Manager included, stops it too.
-- If port 30141 is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there.
+- If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
+- **Port: 30141…** in the tray icon's menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
 - Menus follow the Windows display language: English, Simplified and Traditional Chinese, Korean and Russian.
 
 Pi Web for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared. The app's own Node.js comes last in the `PATH` its commands see: a Node.js you installed stays the one your projects use.
 
 ## Access from Other Devices
 
-To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the tray icon's menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the menu then copies its address (`http://<this PC's address>:30141`) and changes the password. Every browser signs in once with it, this PC's included. Choose the item again to turn it off. The first time, Windows Defender Firewall asks whether node.exe may accept connections: allow it on private networks.
+To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the tray icon's menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the menu then copies its address (`http://<this PC's address>:<port>`) and changes the password. Every browser signs in once with it, this PC's included. Choose the item again to turn it off. The first time, Windows Defender Firewall asks whether node.exe may accept connections: allow it on private networks.
 
 Anyone on that network who has the password can run commands on this PC, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping PC does not answer. The password is kept encrypted for your Windows account in `%LOCALAPPDATA%\Pi Web\remote-access-password`.
 

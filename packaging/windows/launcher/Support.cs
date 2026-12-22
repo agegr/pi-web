@@ -51,6 +51,84 @@ namespace PiWeb
         }
     }
 
+    /// The port the server listens on: the one chosen in the tray menu, else
+    /// PORT from the app's environment, else 30141.
+    static class Port
+    {
+        const string Default = "30141";
+        public const int Min = 1024;
+        public const int Max = 65535;
+
+        /// The Fetch standard's bad ports: browsers do not open them, and
+        /// Next.js refuses to start on most (its get-reserved-port.js).
+        static readonly int[] Reserved =
+        {
+            1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+        };
+
+        public static string Stored
+        {
+            get { return Settings.Get("Port") is int number && Allowed(number) ? Text(number) : null; }
+            set { Settings.Set("Port", int.Parse(value, CultureInfo.InvariantCulture)); }
+        }
+
+        public static string Initial
+        {
+            get { return Stored ?? Environment.GetEnvironmentVariable("PORT") ?? Default; }
+        }
+
+        static bool Allowed(int number)
+        {
+            return number >= Min && number <= Max && !Reserved.Contains(number);
+        }
+
+        public static string Text(int number)
+        {
+            return number.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// Whether something answers on the port already, or Windows keeps it
+        /// for itself (Hyper-V and WSL set ranges aside, which can change at
+        /// each boot).
+        public static bool InUse(string port)
+        {
+            int number;
+            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number <= 0 || number > Max) return false;
+            using (var client = new TcpClient())
+            {
+                try
+                {
+                    var attempt = client.BeginConnect("127.0.0.1", number, null, null);
+                    if (attempt.AsyncWaitHandle.WaitOne(500) && client.Connected) return true;
+                }
+                catch (SocketException) { }
+            }
+            var listener = new TcpListener(IPAddress.Loopback, number);
+            try
+            {
+                listener.Start();
+                return false;
+            }
+            catch (SocketException) { return true; }
+            finally { listener.Stop(); }
+        }
+
+        public static bool Available(int number)
+        {
+            return Allowed(number) && !InUse(Text(number));
+        }
+
+        /// The next port up that the server could take, to suggest.
+        public static string Suggestion(string port)
+        {
+            int start;
+            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out start)) return "";
+            for (var number = start + 1; number <= start + 20; number++)
+                if (Available(number)) return Text(number);
+            return "";
+        }
+    }
+
     /// Access from other devices: the tray menu's switch binds the server to
     /// every interface (PI_WEB_HOSTNAME=0.0.0.0) behind a password the user
     /// sets (PI_WEB_PASSWORD). Never one without the other.
@@ -231,6 +309,40 @@ namespace PiWeb
         }
     }
 
+    /// A port the server can take, or the current one unchanged.
+    static class PortDialog
+    {
+        public static string Ask(string title, string detail, string button, string initial, string current)
+        {
+            var text = initial;
+            string problem = null;
+            while (true)
+            {
+                using (var form = Dialog.NewForm())
+                {
+                    var layout = Dialog.NewLayout(form, title, detail);
+                    if (problem != null) Dialog.AddProblem(layout, problem);
+                    var box = new TextBox { Text = text, Width = 300, Margin = new Padding(0, 12, 0, 0) };
+                    layout.Controls.Add(box);
+                    var ok = false;
+                    Dialog.AddButtons(form, layout, new[] { button, L.T("button.cancel") }, index => ok = index == 0);
+                    form.ActiveControl = box;
+                    form.ShowDialog();
+                    if (!ok) return null;
+                    text = box.Text.Trim();
+                }
+                int number;
+                if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number)
+                    || number < Port.Min || number > Port.Max)
+                    problem = L.T("port.invalid");
+                else if (Port.Text(number) == current || Port.Available(number))
+                    return Port.Text(number);
+                else
+                    problem = L.T("port.unavailable", Port.Text(number));
+            }
+        }
+    }
+
     /// A password typed twice, at least RemoteAccess.MinimumLength long.
     static class PasswordDialog
     {
@@ -255,15 +367,7 @@ namespace PiWeb
             using (var form = Dialog.NewForm())
             {
                 var layout = Dialog.NewLayout(form, title, detail);
-                if (problem != null)
-                    layout.Controls.Add(new Label
-                    {
-                        Text = problem,
-                        AutoSize = true,
-                        MaximumSize = new Size(440, 0),
-                        ForeColor = Color.Firebrick,
-                        Margin = new Padding(0, 8, 0, 0),
-                    });
+                if (problem != null) Dialog.AddProblem(layout, problem);
                 var one = new TextBox { UseSystemPasswordChar = true, Width = 300, Margin = new Padding(0, 12, 0, 0) };
                 var two = new TextBox { UseSystemPasswordChar = true, Width = 300, Margin = new Padding(0, 6, 0, 0) };
                 Dialog.Cue(one, L.T("remote.password", RemoteAccess.MinimumLength.ToString(CultureInfo.InvariantCulture)));

@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// server restart from the π menu in between.
     private var updating = false
     private var remoteItem: NSMenuItem?
+    private var portItem: NSMenuItem?
     private static let remoteDetailTag = 7
     private let updater = Updater()
     private var quitting = false
@@ -44,10 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        port = ProcessInfo.processInfo.environment["PORT"] ?? defaultPort
-        if isPortInUse(port) {
-            portInUse()
-            return
+        port = Port.initial
+        while Port.isInUse(port) {
+            guard let other = portInUse() else { return }
+            Port.stored = other
+            port = other
         }
         buildStatusItem()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -66,33 +68,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     /// Something already answers on the port: most often a Pi Web that is
     /// running already (this app, or `pi-web` from npm), so offer to open it.
-    private func isPortInUse(_ port: String) -> Bool {
-        guard let number = UInt16(port), number > 0 else { return false }
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = number.bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        return withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+    /// Returns the port to use instead, or nil when the app quits.
+    private func portInUse() -> String? {
+        while true {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L("port.inUse.title", port)
+            alert.informativeText = L("port.inUse.detail")
+            alert.addButton(withTitle: L("port.inUse.open"))
+            alert.addButton(withTitle: L("port.inUse.other"))
+            alert.addButton(withTitle: L("button.quit"))
+            let choice = alert.runModal()
+            if choice == .alertSecondButtonReturn {
+                if let other = askPort(L("port.otherTitle"), L("port.otherDetail"), L("button.ok"), Port.suggestion(after: port)) {
+                    return other
+                }
+                continue
             }
+            if choice == .alertFirstButtonReturn { NSWorkspace.shared.open(serverURL) }
+            quitting = true
+            NSApp.terminate(nil)
+            return nil
         }
     }
 
-    private func portInUse() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = L("port.inUse.title", port)
-        alert.informativeText = L("port.inUse.detail")
-        alert.addButton(withTitle: L("port.inUse.open"))
-        alert.addButton(withTitle: L("button.quit"))
-        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(serverURL) }
-        quitting = true
-        NSApp.terminate(nil)
+    @objc private func changePort() {
+        guard let chosen = askPort(L("port.title"), L("port.detail"), L("remote.changeButton"), port), chosen != port else { return }
+        Port.stored = chosen
+        port = chosen
+        restartServer(opensPage: true)
+    }
+
+    /// A port the server can take, or the current one unchanged.
+    private func askPort(_ title: String, _ detail: String, _ button: String, _ initial: String) -> String? {
+        var text = initial
+        var problem: String?
+        while true {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = problem.map { detail + "\n\n" + $0 } ?? detail
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            field.stringValue = text
+            alert.accessoryView = field
+            alert.addButton(withTitle: button)
+            alert.addButton(withTitle: L("button.cancel"))
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            text = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard let number = Int(text), Port.range.contains(number) else {
+                problem = L("port.invalid")
+                continue
+            }
+            if (String(number) == port && server != nil) || Port.isAvailable(number) { return String(number) }
+            problem = L("port.unavailable", String(number))
+        }
     }
 
     // MARK: Runtime
@@ -155,7 +185,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    private func startServer(runtime: URL) throws {
+    /// `opensPage`: at a new address the open pages are gone, so pi-web.js opens
+    /// one even in an app that an update started with PI_WEB_NO_OPEN (relaunch).
+    private func startServer(runtime: URL, opensPage: Bool = false) throws {
         let env = serverEnvironment(runtime: runtime)
 
         let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -170,10 +202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         process.arguments = [
             "-r", runtime.appendingPathComponent("exit-with-app.cjs").path,
             runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/bin/pi-web.js").path,
+            // The page this app opens, and the port check before it, use this
+            // one, whatever PORT the user's shell sets.
+            "--port", port,
         ]
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
+        if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
@@ -208,8 +244,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + node.deletingLastPathComponent().path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
-        // The page this app opens, and the port check before it, use this one.
-        env["PORT"] = port
         // The π menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
@@ -356,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// isEnabled set by hand does not hold: it asks here instead.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(updateClicked), #selector(toggleRemoteAccess), #selector(changePassword):
+        case #selector(updateClicked), #selector(toggleRemoteAccess), #selector(changePassword), #selector(changePort):
             return !updating
         default:
             return true
@@ -470,6 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(withTitle: L("menu.showLog"), action: #selector(showLog), keyEquivalent: "")
         menu.addItem(.separator())
         remoteItem = menu.addItem(withTitle: L("remote.menu"), action: #selector(toggleRemoteAccess), keyEquivalent: "")
+        portItem = menu.addItem(withTitle: "", action: #selector(changePort), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: L("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for entry in menu.items where entry.action != #selector(NSApplication.terminate(_:)) { entry.target = self }
@@ -481,6 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// The remote access lines follow the switch and the current network:
     /// rebuilt each time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        portItem?.title = L("port.menu", port)
         guard let remoteItem else { return }
         for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
         remoteItem.state = serverRemote ? .on : .off
@@ -569,10 +605,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// The new address and password take effect only in a new server.
-    private func restartServer() {
+    private func restartServer(opensPage: Bool = false) {
         guard let runtime = runtimeURL else { return }
         stopServer {
-            do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
+            do { try self.startServer(runtime: runtime, opensPage: opensPage) } catch { self.fail(error.localizedDescription) }
         }
     }
 

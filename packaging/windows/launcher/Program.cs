@@ -18,7 +18,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -42,15 +41,15 @@ namespace PiWeb
     sealed class TrayApp : ApplicationContext
     {
         public const string AppName = "Pi Web";
-        const string DefaultPort = "30141";
 
         readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
-        readonly string port = Environment.GetEnvironmentVariable("PORT") ?? DefaultPort;
+        string port = Port.Initial;
         readonly Control ui = new Control();
         readonly UpdateCheck updates = new UpdateCheck();
         Mutex single;
         NotifyIcon tray;
         ToolStripMenuItem remoteItem;
+        ToolStripMenuItem portItem;
         ToolStripMenuItem updateItem;
         readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
         System.Windows.Forms.Timer updateTimer;
@@ -88,12 +87,20 @@ namespace PiWeb
 
             // Something already answers there: most often a Pi Web that runs
             // already (`npx @agegr/pi-web`, `pi-web`), so offer to open it.
-            if (PortInUse())
+            while (Port.InUse(port))
             {
                 var choice = Dialog.Show(L.T("port.inUse.title", port), L.T("port.inUse.detail"),
-                    L.T("port.inUse.open"), L.T("button.quit"));
-                if (choice == 0) OpenUrl();
-                return false;
+                    L.T("port.inUse.open"), L.T("port.inUse.other"), L.T("button.quit"));
+                if (choice != 1)
+                {
+                    if (choice == 0) OpenUrl();
+                    return false;
+                }
+                var other = PortDialog.Ask(L.T("port.otherTitle"), L.T("port.otherDetail"), L.T("button.ok"),
+                    Port.Suggestion(port), null);
+                if (other == null) continue;
+                Port.Stored = other;
+                port = other;
             }
 
             BuildTray();
@@ -108,24 +115,6 @@ namespace PiWeb
             }
             StartUpdateChecks();
             return true;
-        }
-
-        bool PortInUse()
-        {
-            int number;
-            if (!int.TryParse(port, out number) || number <= 0 || number > 65535) return false;
-            using (var client = new TcpClient())
-            {
-                try
-                {
-                    var attempt = client.BeginConnect("127.0.0.1", number, null, null);
-                    return attempt.AsyncWaitHandle.WaitOne(500) && client.Connected;
-                }
-                catch (SocketException)
-                {
-                    return false;
-                }
-            }
         }
 
         // MARK: Server
@@ -152,7 +141,7 @@ namespace PiWeb
 
             // exit-with-app.cjs stops the server once this app is gone: a second
             // line behind the job below, should the job not take.
-            var info = new ProcessStartInfo(node, "-r " + Quote(preload) + " " + Quote(script))
+            var info = new ProcessStartInfo(node, "-r " + Quote(preload) + " " + Quote(script) + " --port " + Quote(port))
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -333,10 +322,13 @@ namespace PiWeb
             menu.Items.Add(new ToolStripSeparator());
             remoteItem = new ToolStripMenuItem(L.T("remote.menu"), null, (s, e) => ToggleRemoteAccess());
             menu.Items.Add(remoteItem);
+            portItem = new ToolStripMenuItem("", null, (s, e) => ChangePort());
+            menu.Items.Add(portItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
             menu.Opening += (s, e) =>
             {
+                portItem.Text = L.T("port.menu", port);
                 RefreshRemoteItems(menu);
                 UpdateSeen();
             };
@@ -415,6 +407,15 @@ namespace PiWeb
             var password = PasswordDialog.Ask(L.T("remote.changeTitle"), L.T("remote.changeDetail"), L.T("remote.changeButton"));
             if (password == null) return;
             RemoteAccess.Password = password;
+            RestartServer();
+        }
+
+        void ChangePort()
+        {
+            var chosen = PortDialog.Ask(L.T("port.title"), L.T("port.detail"), L.T("remote.changeButton"), port, port);
+            if (chosen == null || chosen == port) return;
+            Port.Stored = chosen;
+            port = chosen;
             RestartServer();
         }
 
@@ -661,6 +662,19 @@ namespace PiWeb
             layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
             form.Controls.Add(layout);
             return layout;
+        }
+
+        /// What was wrong with the last answer, in red above the fields.
+        public static void AddProblem(FlowLayoutPanel layout, string problem)
+        {
+            layout.Controls.Add(new Label
+            {
+                Text = problem,
+                AutoSize = true,
+                MaximumSize = new Size(440, 0),
+                ForeColor = Color.Firebrick,
+                Margin = new Padding(0, 8, 0, 0),
+            });
         }
 
         /// The first button is the default (Enter), the last one Esc.

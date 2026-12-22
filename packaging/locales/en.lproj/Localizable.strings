@@ -4,6 +4,14 @@
 "port.inUse.title" = "Port %@ is in use";
 "port.inUse.detail" = "Pi Web may already be running.";
 "port.inUse.open" = "Open in Browser";
+"port.menu" = "Port: %@…";
+"port.title" = "Change the port?";
+"port.detail" = "Pi Web restarts at the new address and running sessions stop. Bookmarks, an installed web app and what the browser keeps for Pi Web, such as the theme, stay with the old address.";
+"port.inUse.other" = "Use Another Port…";
+"port.otherTitle" = "Use another port";
+"port.otherDetail" = "Pi Web uses this port from now on. You can change it again in Pi Web's menu.";
+"port.invalid" = "Enter a number from 1024 to 65535.";
+"port.unavailable" = "Port %@ is in use or reserved. Choose another.";
 "button.quit" = "Quit";
 "error.title" = "Pi Web could not run";
 "error.showLog" = "Show Log";
