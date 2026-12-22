@@ -1,13 +1,25 @@
 /**
- * Download a same-origin file from page code instead of navigating an anchor to
- * it. A download manager that takes over the browser's downloads re-requests
- * the URL on its own, without the page's cookies, so an auth gate answers with
- * its login page and the manager saves that HTML as the file. Fetching here
- * keeps the request in the page's origin (cookies included), and the browser
- * then saves a Blob URL the manager never sees. A redirect is refused rather
- * than saved, so a login page never lands on disk under the file's name.
+ * Download a same-origin file without exposing the request to a download
+ * manager that would re-request the URL without the page's cookies. First ask
+ * the auth gate for a short-lived signed URL scoped to this single download:
+ * the browser then navigates to that http(s) URL, so a download manager
+ * extension can take it over and its desktop app can fetch the file with the
+ * token alone. Where the gate has no such endpoint (other deployments), fetch
+ * in-page and hand the browser a Blob URL the manager never sees instead. A
+ * redirect is refused rather than saved, so a login page never lands on disk
+ * under the file's name.
  */
 export async function downloadFileInPage(url: string, filename?: string): Promise<void> {
+  const signedUrl = await requestSignedDownloadUrl(url);
+  if (signedUrl) {
+    const link = document.createElement("a");
+    link.href = signedUrl;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return;
+  }
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
   if (res.redirected) {
@@ -24,6 +36,32 @@ export async function downloadFileInPage(url: string, filename?: string): Promis
   link.remove();
   // Give the browser time to take the Blob URL before revoking it.
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}
+
+const DOWNLOAD_TOKEN_ENDPOINT = "/__auth/download-token";
+
+async function requestSignedDownloadUrl(url: string): Promise<string | null> {
+  let target: URL;
+  try {
+    target = new URL(url, window.location.href);
+  } catch {
+    return null;
+  }
+  if (target.origin !== window.location.origin) return null;
+  try {
+    const res = await fetch(
+      `${DOWNLOAD_TOKEN_ENDPOINT}?uri=${encodeURIComponent(target.pathname + target.search)}`,
+      { credentials: "same-origin", headers: { Accept: "application/json" } },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { url?: unknown } | null;
+    const signed = data?.url;
+    return typeof signed === "string" && signed.startsWith("/") && !signed.startsWith("//")
+      ? signed
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function fileNameFromUrl(url: string): string {
