@@ -6,6 +6,7 @@ import { enLocale } from "./i18n/messages/en";
 import { getLocalePlugin } from "./i18n/registry";
 import type { NotificationKind } from "./notification-preferences";
 import { getAgentDir } from "./session-reader";
+import { sliceText } from "./text-cut";
 
 /**
  * A browser's subscription. `turnComplete` / `needsInput` are its notification switches
@@ -176,7 +177,7 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
     notifySessionWaiting(sessionId, sessionName, requestId, message) {
       return sendAll("needsInput", (locale) => ({
         title: sessionName ?? localeText(locale, "attentionNeeded"),
-        body: message.trim().slice(0, MAX_PUSH_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
+        body: sliceText(message.trim(), 0, MAX_PUSH_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         // The page's own notification for this dialog (AppShell's handleAttentionNeeded) has the
         // same tag: one question, one alert.

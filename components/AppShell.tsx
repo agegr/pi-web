@@ -13,6 +13,7 @@ import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolb
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import { GetStarted } from "./GetStarted";
 import { useNoModelsAvailable } from "./ModelOnboarding";
+import { showsProjectPlaceholder } from "@/lib/model-onboarding";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { TabBar, type Tab } from "./TabBar";
 import { LongLivedUiTab } from "./LongLivedUiTab";
@@ -1785,8 +1786,20 @@ export function AppShell() {
   ) : null;
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
-  // While restoring initial session from URL, don't show the placeholder
-  const showPlaceholder = initialSessionRestored && !showChat;
+  const hasRecentProjects = useMemo(
+    () => sessionCatalog.some((session) => Boolean(session.projectRoot ?? session.cwd)),
+    [sessionCatalog],
+  );
+  // While restoring initial session or waiting for the first session list to pick a project,
+  // hold off on the no-project onboarding cards so returning users do not see them flash.
+  const showPlaceholder = showsProjectPlaceholder({
+    initialSessionRestored,
+    showChat,
+    catalogLoaded,
+    activeCwd,
+    requestedCwd: initialNavigation.requestedCwd,
+    hasRecentProjects,
+  });
   // "Get started" before a project is picked: the model step's grey title while none is available.
   const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
