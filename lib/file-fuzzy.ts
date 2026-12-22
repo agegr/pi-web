@@ -15,7 +15,7 @@ export interface AtQueryMatch {
   query: string;
   /** True when the token uses the "..." quoted form */
   quoted: boolean;
-  /** Set once a folder row was inserted, for the menu to go on inside it without an `@`. */
+  /** What a picked row inserted, for the menu to go on without an `@`: inside a folder, or on a backspace into a file. */
   folder?: {
     /** The text before the token. */
     before: string;
