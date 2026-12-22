@@ -5,11 +5,16 @@ import { SIDE_BOUNDARY_MESSAGE_TYPE, SIDE_SESSION_NAME } from "./session-family"
 import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
 
-const MAX_FILES = 500;
 const MAX_RESULTS = 30;
-const MAX_FILE_BYTES = 16 * 1024 * 1024;
-const MAX_LINE_CHARS = 1024 * 1024;
-const TIME_BUDGET_MS = 3000;
+// Also what bounds a single line: a pasted image or a tool result with one is
+// megabytes of base64, which JSON.parse skims at about 0.4 ms per MiB.
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+// Only a cold cache comes near this: the first search after a start.
+const TIME_BUDGET_MS = 10_000;
+// The newest sessions are searched whether or not the cache can hold them. Past
+// these, a full cache ends the search: what it cannot keep would be read from
+// disk again on every keystroke.
+const ALWAYS_SEARCHED = 500;
 
 export interface SessionSearchResult {
   session: SessionInfo;
@@ -60,8 +65,8 @@ interface ScanFlags {
 
 // 32 Mi units of text plus the flat per-message and per-block allowance below, about
 // three times the largest library measured (10.4 M text units), and the cap the issue
-// asked to keep low. A scan runs newest first and usually stops on its budget, so the
-// newest sessions are the ones every keystroke reuses.
+// asked to keep low. A scan runs newest first and, past ALWAYS_SEARCHED, stops at the
+// first session with no room here, so the newest sessions are the ones to keep.
 const CACHE_TEXT_CHARS = 32 * 1024 * 1024;
 const cache = { sessions: new Map<string, CachedSession>(), textChars: 0 };
 
@@ -102,7 +107,8 @@ async function fileStamp(path: string) {
   }
 }
 
-function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }, modified: string, side: boolean, messages: SessionMessage[], flags: ScanFlags) {
+/** Returns false when newer sessions leave no room for this one: the cache is full. */
+function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }, modified: string, side: boolean, messages: SessionMessage[], flags: ScanFlags): boolean {
   // Text plus what each message and block costs to hold, so a file of one-word
   // messages cannot hide its overhead behind a small character count.
   const textChars = messages.reduce(
@@ -110,7 +116,7 @@ function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }
     0,
   );
   // Never evict the rest for one session that would not fit on its own.
-  if (textChars > CACHE_TEXT_CHARS) return;
+  if (textChars > CACHE_TEXT_CHARS) return true;
   const existing = cache.sessions.get(path);
   const projected = cache.textChars - (existing?.textChars ?? 0) + textChars;
   if (projected > CACHE_TEXT_CHARS) {
@@ -126,12 +132,13 @@ function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }
     let needed = projected - CACHE_TEXT_CHARS;
     let count = 0;
     while (count < older.length && needed > 0) needed -= older[count++][1].textChars;
-    if (needed > 0) return;
+    if (needed > 0) return false;
     for (let index = 0; index < count; index++) dropCached(older[index][0]);
   }
   dropCached(path);
   cache.sessions.set(path, { mtimeMs: stamp.mtimeMs, size: stamp.size, modified, textChars, messages, side, pastBoundary: flags.pastBoundary, capped: flags.capped });
   cache.textChars += textChars;
+  return true;
 }
 
 /** The text blocks of a message, with their index in the original content array. */
@@ -208,10 +215,6 @@ async function* readSessionMessages(path: string, signal: AbortSignal, deadline:
         return;
       }
       if (!flags.pastBoundary && !line.includes(SIDE_BOUNDARY_MESSAGE_TYPE)) continue;
-      if (line.length > MAX_LINE_CHARS) {
-        flags.truncated = true;
-        continue;
-      }
       let entry;
       try { entry = JSON.parse(line); } catch { continue; }
       // The boundary itself is boilerplate, never a hit.
@@ -284,14 +287,11 @@ export async function searchSessionContents(
     .filter((session) => session.relation?.kind !== "side" || sessionIds.has(session.relation.parentSessionId))
     .sort((a, b) => b.modified.localeCompare(a.modified));
 
-  // The scan window and the cache window are the same listing: the bound the issue
-  // asked for is exactly the sessions the next query could still reach.
-  const scoped = candidates.slice(0, MAX_FILES);
-  pruneCache(new Set(scoped.map((session) => session.path)));
-  if (candidates.length > scoped.length) response.truncated = true;
+  pruneCache(new Set(candidates.map((session) => session.path)));
 
-  for (const session of scoped) {
-    if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline) {
+  let cacheFull = false;
+  for (const [index, session] of candidates.entries()) {
+    if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline || cacheFull) {
       response.truncated = true;
       break;
     }
@@ -331,9 +331,12 @@ export async function searchSessionContents(
       if (flags.truncated) response.truncated = true;
       tailUnread = flags.capped;
       pastBoundary = flags.pastBoundary;
-      // Only a read that reached the end of the file and skipped no line is worth
-      // keeping: a partial scan would report hits the next query should not miss.
-      if (before && !found && !flags.truncated) rememberMessages(session.path, before, session.modified, side, collected, flags);
+      // Only a read that reached the end of the file is worth keeping: a partial
+      // scan would report hits the next query should not miss. Only a session past the
+      // newest ALWAYS_SEARCHED ends the search when it does not fit: one of the newest
+      // is read every time anyway, and smaller, older sessions may still have room.
+      const stored = before && !found && !flags.truncated ? rememberMessages(session.path, before, session.modified, side, collected, flags) : true;
+      if (!stored && index >= ALWAYS_SEARCHED) cacheFull = true;
     }
 
     const hit = found ? matcher.result() : undefined;
