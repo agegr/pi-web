@@ -35,11 +35,33 @@ type ProjectCommandBashOperationsOptions = {
 
 type BashExecResult = Awaited<ReturnType<BashOperations["exec"]>>;
 
+const ORIGINAL_PORT = "PI_WEB_ORIGINAL_PORT";
+const ORIGINAL_PORT_PRESENT = "PI_WEB_ORIGINAL_PORT_PRESENT";
+
+function comparableEnvironmentName(name: string, platform: NodeJS.Platform): string {
+  return platform === "win32" ? name.toUpperCase() : name;
+}
+
+function environmentValue(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const wanted = comparableEnvironmentName(name, platform);
+  for (const [key, value] of Object.entries(environment)) {
+    if (comparableEnvironmentName(key, platform) === wanted) return value;
+  }
+  return undefined;
+}
+
 function isHostRuntimeVariable(name: string, platform: NodeJS.Platform): boolean {
-  const comparableName = platform === "win32" ? name.toUpperCase() : name;
+  const comparableName = comparableEnvironmentName(name, platform);
   return comparableName === "PORT"
     || comparableName === "NODE_ENV"
     || comparableName.startsWith("NEXT_")
+    || comparableName === "PI_WEB_PORT"
+    || comparableName === ORIGINAL_PORT
+    || comparableName === ORIGINAL_PORT_PRESENT
     // The browser login password guards this server; commands run on behalf of
     // a project (and the model reading their output) have no use for it.
     || comparableName === "PI_WEB_PASSWORD";
@@ -49,10 +71,18 @@ export function sanitizeProjectCommandEnvironment(
   baseEnvironment: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
+  // The launcher remembers the PORT the user started Pi Web with because
+  // Next.js overwrites process.env.PORT with its own listening port. Restore
+  // that original value for user tasks, or leave PORT unset if the user never
+  // had one, so a dev server or preview script never binds Pi Web's port.
+  const originalPortPresent =
+    environmentValue(baseEnvironment, ORIGINAL_PORT_PRESENT, platform) === "1";
+  const originalPort = environmentValue(baseEnvironment, ORIGINAL_PORT, platform);
   const environment = { ...baseEnvironment };
   for (const name of Object.keys(environment)) {
     if (isHostRuntimeVariable(name, platform)) delete environment[name];
   }
+  if (originalPortPresent) environment.PORT = originalPort ?? "";
   return environment;
 }
 
