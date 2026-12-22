@@ -11,6 +11,8 @@ export interface AskUserDetails {
   answers: Answer[] | null;
   /** The questions were never shown: no interactive UI. */
   notShown?: true;
+  /** The person's optional note from the web card's bottom field (undefined when none). */
+  note?: string;
 }
 
 function headerOf(question: Partial<Question> | undefined, index: number): string {

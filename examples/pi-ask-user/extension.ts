@@ -6,10 +6,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import {
   type Answer,
+  type CardReply,
   DECLINED,
   formatAnswers,
   NOT_SHOWN,
-  normalizeAnswers,
+  parseCardReply,
   prepareArguments,
   type Question,
   questionsProblem,
@@ -87,9 +88,9 @@ export default function askUser(pi: ExtensionAPI) {
       const problem = questionsProblem(questions);
       if (problem) throw new Error(problem);
 
-      let value: Answer[] | undefined;
+      let value: Answer[] | CardReply | undefined;
       if (ctx.hasUI && ctx.mode === "tui") {
-        value = await ctx.ui.custom<Answer[] | undefined>(
+        value = await ctx.ui.custom<Answer[] | CardReply | undefined>(
           (tui, theme, _keybindings, done) => {
             // Pi Web: its web card answers this request. Sent before the factory's first await.
             pi.events.emit("pi-web/v1/claim-ui", { toolCallId });
@@ -111,10 +112,16 @@ export default function askUser(pi: ExtensionAPI) {
         return { content: [{ type: "text", text: NOT_SHOWN }], details };
       }
 
-      // The card's answer comes from the browser: read it as the TUI's would be.
-      const answers = value === undefined ? undefined : normalizeAnswers(questions, value);
+      // The card's answer comes from the browser: read it as the TUI's would be. The web card
+      // wraps the answers with its bottom note; the TUI questionnaire resolves a plain array.
+      const reply = value === undefined ? undefined : parseCardReply(questions, value);
+      const answers = reply?.answers;
       const details: AskUserDetails = { questions, answers: answers ?? null };
-      return { content: [{ type: "text", text: answers ? formatAnswers(questions, answers) : DECLINED }], details };
+      if (answers && reply?.note) details.note = reply.note;
+      return {
+        content: [{ type: "text", text: answers ? formatAnswers(questions, answers, reply?.note) : DECLINED }],
+        details,
+      };
     },
   });
 

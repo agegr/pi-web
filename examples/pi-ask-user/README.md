@@ -46,6 +46,7 @@ that do the same thing.
 | Next question | ←→, Tab | ←→, or the tabs |
 | Own answer | the last number, then type | the "Other" field |
 | New line in your own answer | Shift+Enter or Ctrl+J | Shift+Enter |
+| Note | — | the field below the questions; Enter makes a new line, Ctrl/Cmd+Enter submits |
 | Submit | Enter on Submit | Submit, or Enter in "Other" |
 | Decline | Esc | Esc, or Cancel |
 
@@ -91,6 +92,11 @@ option numbers, such as `1,3`, and takes your own words after a semicolon:
 - The model reads the answers as text. `details` carries the questions and the
   answers, each `{ selected: string[], other?: string }`, or `null` when you
   declined.
+- The web card also offers a note field below the questions: optional words
+  that supplement the picks without replacing them. Its answer value is then
+  `{ answers: Answer[], note: string }` instead of a plain `Answer[]`; the
+  extension unwraps both shapes, and the model reads the note as a `Note:` line.
+- The recap the card shows after answering carries the note too, under `Notes`.
 - The model calls it directly. A codemode script cannot, since
   nothing would show its questions.
 

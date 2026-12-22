@@ -22,6 +22,9 @@ export interface Answer {
 
 export const MAX_OTHER_CHARS = 2000;
 
+/** The note field's cap: the person's optional words below the questions (web card). */
+export const MAX_NOTE_CHARS = 2000;
+
 /** The row every question gets for the person's own words: never one of the model's options. */
 export const OTHER = "Other";
 
@@ -95,6 +98,28 @@ export function normalizeAnswers(questions: readonly Question[], value: unknown)
   return answers;
 }
 
+/** The web card's done value: its answers, plus the optional note from the field below. */
+export interface CardReply {
+  answers: Answer[];
+  note?: string;
+}
+
+/**
+ * The reply either half hands over: the TUI questionnaire resolves a plain Answer[], the web
+ * card may wrap one with its bottom note. Both normalize here, so the extension reads one
+ * shape; anything malformed counts as no answer.
+ */
+export function parseCardReply(
+  questions: readonly Question[],
+  value: unknown,
+): { answers?: Answer[]; note?: string } {
+  const wrapped = value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as { answers?: unknown; note?: unknown }
+    : { answers: value };
+  const note = typeof wrapped.note === "string" ? wrapped.note.trim().slice(0, MAX_NOTE_CHARS) : "";
+  return { answers: normalizeAnswers(questions, wrapped.answers), ...(note ? { note } : {}) };
+}
+
 /** A decline: the person chose not to answer, so the model stops instead of guessing or asking again. */
 export const DECLINED =
   "The user declined to answer the questions. Do not guess the answers or ask them again: stop here and wait for "
@@ -105,13 +130,14 @@ export const NOT_SHOWN =
   "The questions could not be shown: this session has no interactive UI. The user has not seen them, so this is not "
   + "a decline. Ask them as plain text in your reply instead, without this tool.";
 
-/** The tool result the model reads. */
-export function formatAnswers(questions: readonly Question[], answers: readonly Answer[]): string {
+/** The tool result the model reads: the answers, plus the note when the person wrote one. */
+export function formatAnswers(questions: readonly Question[], answers: readonly Answer[], note?: string): string {
   const lines = questions.map((question, index) => {
     const answer = answers[index];
     const parts = [...answer.selected];
     if (answer.other) parts.push(`(own words) ${JSON.stringify(answer.other)}`);
     return `- ${question.question} → ${parts.join("; ")}`;
   });
-  return `The user answered:\n${lines.join("\n")}`;
+  const body = `The user answered:\n${lines.join("\n")}`;
+  return note ? `${body}\nNote: ${note}` : body;
 }

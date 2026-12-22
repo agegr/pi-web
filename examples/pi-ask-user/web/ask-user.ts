@@ -1,11 +1,12 @@
 // ask_user's web card for Pi Web (ADR 0008). It runs in a sandboxed frame with no network,
 // as one self-contained module: no imports, so the shapes in ../answers.ts are copied here.
-// Erasable TypeScript only, and nothing newer than old Safari (16.2) parses.
+// Erasable TypeScript only, and nothing newer than old Safari (16.2) parses. The person's
+// optional note below the questions rides the done value wrapped (see parseCardReply there).
 
 type QuestionOption = { label: string; description?: string; preview?: string };
 type Question = { question: string; header?: string; options: QuestionOption[]; multiSelect?: boolean };
 type Answer = { selected: string[]; other?: string };
-type Details = { questions?: Question[]; answers?: Answer[] | null; notShown?: boolean };
+type Details = { questions?: Question[]; answers?: Answer[] | null; notShown?: boolean; note?: string };
 
 type Card = {
   el: HTMLElement;
@@ -75,12 +76,33 @@ const CSS = `
 .review-option[aria-checked="true"] .label { font-weight: 600; }
 .review-own { white-space: pre-wrap; }
 .muted { color: var(--text-muted); }
+.note { display: flex; flex-direction: column; gap: 3px; }
+.note-label { color: var(--text-muted); font-size: 11px; }
+.note-input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; width: 100%; box-sizing: border-box; font-size: 12px; line-height: 1.5; resize: none; overflow-y: hidden; min-height: 46px; }
+.note-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.asked { margin: 10px 0 0; padding-left: 10px; border-left: 2px solid var(--border); }
+.asked dt { color: var(--text-muted); font-size: 12px; }
+.asked dd { margin: 0 0 4px; color: var(--text-dim); font-size: 12px; white-space: pre-wrap; }
 @media (prefers-reduced-motion: reduce) { .ask * { animation: none !important; transition: none !important; } }
 `;
 
 const OTHER_KEY_LABEL = "Other";
-/** The own-answer field's tallest, in pixels; longer text scrolls inside it. */
+/** The tallest a multiline field (own answer, note) grows, in pixels; longer text scrolls inside it. */
 const MAX_FIELD_HEIGHT = 200;
+const MAX_NOTE_CHARS = 2000;
+
+/**
+ * Fit a multiline field to its content, up to the cap, then let it scroll.
+ * The border counts in the box height (border-box) while scrollHeight leaves it out, so it is
+ * added back: without it one line overflows by the border's 2px and shows a scrollbar.
+ */
+function fitField(field: HTMLTextAreaElement, maxHeight = MAX_FIELD_HEIGHT): void {
+  field.style.height = "auto";
+  const border = field.offsetHeight - field.clientHeight;
+  const height = field.scrollHeight + border;
+  field.style.height = `${Math.min(height, maxHeight)}px`;
+  field.style.overflowY = height > maxHeight ? "auto" : "hidden";
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -119,6 +141,8 @@ export default function askUserCard(initial: Card) {
   const questions = questionsOf(card);
   const picked = questions.map(() => [] as string[]);
   const other = questions.map(() => "");
+  /** The person's optional note from the card's bottom field; rides the done value. */
+  let note = "";
   let tab = 0;
   // The option whose preview shows: the focused or hovered one, else the picked one.
   let previewIndex: number | null = null;
@@ -137,8 +161,11 @@ export default function askUserCard(initial: Card) {
     return text ? { selected: picked[i].slice(), other: text } : { selected: picked[i].slice() };
   });
 
+  /** The done value: plain answers when no note, the wrapped shape the extension unwraps. */
   function submit() {
-    if (complete()) card.done(answers());
+    if (!complete()) return;
+    const trimmed = note.trim().slice(0, MAX_NOTE_CHARS);
+    card.done(trimmed ? { answers: answers(), note: trimmed } : answers());
   }
 
   /** After a single-select pick: the next unanswered question, or the answer when it was the last. */
@@ -223,6 +250,12 @@ export default function askUserCard(initial: Card) {
       list.append(item);
     });
     root.append(list);
+    // The note is part of the recap: a summary that hid it read as "my note was lost".
+    if (details?.note) {
+      const noteList = el("dl", "asked");
+      noteList.append(el("dt", undefined, "Notes"), el("dd", undefined, details.note));
+      root.append(noteList);
+    }
     card.el.replaceChildren(root);
   }
 
@@ -301,18 +334,9 @@ export default function askUserCard(initial: Card) {
     input.maxLength = 2000;
     input.value = other[tab];
     input.dataset.index = String(question.options.length);
-    // Grows with its lines up to a limit, then scrolls. The border counts in its height
-    // (border-box), and scrollHeight leaves it out, so it is added back: without it one line
-    // overflows by the border's 2px and shows a scrollbar.
-    const fit = () => {
-      input.style.height = "auto";
-      const border = input.offsetHeight - input.clientHeight;
-      const height = input.scrollHeight + border;
-      input.style.height = `${Math.min(height, MAX_FIELD_HEIGHT)}px`;
-      input.style.overflowY = height > MAX_FIELD_HEIGHT ? "auto" : "hidden";
-    };
+    // Grows with its lines up to the cap, then scrolls (shared with the note field).
     input.oninput = () => {
-      fit();
+      fitField(input);
       const before = answered(tab);
       setOther(input.value);
       otherRow.setAttribute("aria-checked", String(input.value.trim() !== ""));
@@ -322,7 +346,7 @@ export default function askUserCard(initial: Card) {
       if (before !== answered(tab)) updateBar();
     };
     otherText.append(input);
-    requestAnimationFrame(fit);
+    requestAnimationFrame(() => fitField(input));
     otherRow.append(el("span", "mark"), otherText, el("span", "key", String(question.options.length + 1)));
     options.append(otherRow);
 
@@ -345,6 +369,20 @@ export default function askUserCard(initial: Card) {
     updatePreview();
     stage.append(body);
     root.append(stage);
+
+    // The person's note: supplements the picks without replacing them, always offered.
+    const noteWrap = el("label", "note");
+    noteWrap.append(el("span", "note-label", "Notes (optional)"));
+    const noteArea = el("textarea", "note-input");
+    noteArea.maxLength = MAX_NOTE_CHARS;
+    noteArea.rows = 2;
+    noteArea.placeholder = "Add context, adjust what the options mean, or answer beyond them…";
+    noteArea.value = note;
+    noteArea.oninput = () => { note = noteArea.value; fitField(noteArea); };
+    noteWrap.append(noteArea);
+    root.append(noteWrap);
+    // Each render recreates the field: fit it again so an existing note keeps its height.
+    requestAnimationFrame(() => fitField(noteArea));
 
     const bar = el("div", "bar");
     // The number keys are the ones on the rows above: the options, then Other.
@@ -389,14 +427,18 @@ export default function askUserCard(initial: Card) {
     if (!card.waiting || card.tool.result || questions.length === 0) return;
     // Enter that confirms an IME composition (Chinese, Japanese, …) is the input method's, not ours.
     if (event.isComposing || event.keyCode === 229) return;
-    const inInput = (event.target as HTMLElement | null)?.tagName === "TEXTAREA";
+    const target = event.target as HTMLElement | null;
+    const inInput = target?.tagName === "TEXTAREA" && !target.classList.contains("note-input");
+    const inNote = target?.classList.contains("note-input") ?? false;
     if (event.key === "Escape") {
       event.preventDefault();
-      if (inInput) (event.target as HTMLElement).blur();
+      if (inInput || inNote) (event.target as HTMLElement).blur();
       else card.cancel();
       return;
     }
     if (event.key === "Enter" && inInput && event.shiftKey) return;
+    // Plain Enter keeps its newline inside the note; Ctrl/Cmd+Enter submits from anywhere.
+    if (event.key === "Enter" && inNote && !(event.metaKey || event.ctrlKey)) return;
     if (event.key === "Enter" && (inInput || event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       if (complete()) submit();
@@ -404,11 +446,12 @@ export default function askUserCard(initial: Card) {
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (inNote) return; // the caret moves through the note's lines
       event.preventDefault();
       moveFocus(event.key === "ArrowDown" ? 1 : -1);
       return;
     }
-    if (inInput || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (inInput || inNote || event.metaKey || event.ctrlKey || event.altKey) return;
     if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && questions.length > 1) {
       event.preventDefault();
       tab = (tab + (event.key === "ArrowRight" ? 1 : questions.length - 1)) % questions.length;
