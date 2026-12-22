@@ -71,7 +71,8 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
     changeMarkers = [];
   };
 
-  for (const line of text.split(/\r?\n/)) {
+  // Without the line break that ends the patch, so the empty string after it is no line.
+  for (const line of text.replace(/\r?\n$/, "").split(/\r?\n/)) {
     const insideHunk = hunkOldRemaining > 0 || hunkNewRemaining > 0;
 
     // File headers only appear between hunks, never inside a hunk body.
@@ -128,7 +129,11 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
     const prefix = line[0];
     const content = line.slice(1);
 
-    if (prefix === " ") {
+    // A blank context line may come without its leading space: Git leaves it out
+    // under `diff.suppressBlankEmpty`, as does anything that trims line ends.
+    const blankContext = line === "" && hunkOldRemaining > 0 && hunkNewRemaining > 0;
+
+    if (prefix === " " || blankContext) {
       flushChanges();
       current.rows.push({
         type: "line",
