@@ -1896,6 +1896,8 @@ export const koLocale: LocalePlugin = {
     "i18n.editFromHereTitle": "여기서부터 다시 작성 — 현재 세션 안에서 새 브랜치로 분기합니다",
     "i18n.newSession": "새 세션으로 분기",
     "i18n.newSessionTitle": "새 세션으로 분기 — 여기까지의 대화를 복제해 독립된 새 세션을 만듭니다",
+    "i18n.newSessionConfirm": "이 메시지에서 새 세션으로 분기하시겠습니까?",
+    "i18n.newSessionConfirmButton": "새 세션으로 분기",
     "i18n.estimatedTokens": "스트리밍 중 추정 토큰 수",
     "i18n.noOutput": "(출력 없음)",
     "i18n.noSummary": "(요약 없음)",

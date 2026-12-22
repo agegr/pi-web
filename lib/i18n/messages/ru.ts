@@ -1896,6 +1896,8 @@ export const ruLocale: LocalePlugin = {
     "i18n.editFromHereTitle": "Редактировать с этого места — ветки внутри этого сеанса",
     "i18n.newSession": "Новая сессия",
     "i18n.newSessionTitle": "Новая сессия — создаёт независимую копию с этого места",
+    "i18n.newSessionConfirm": "Начать новую сессию с этого сообщения?",
+    "i18n.newSessionConfirmButton": "Новая сессия",
     "i18n.estimatedTokens": "Примерное число токенов во время потоковой передачи",
     "i18n.noOutput": "(нет вывода)",
     "i18n.noSummary": "(нет описания)",

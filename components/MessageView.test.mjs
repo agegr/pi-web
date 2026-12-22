@@ -72,6 +72,24 @@ test("a prompt sent during the run offers New session from the entry the wrapper
   assert.equal(MessageView.compare({ message, onFork: props.onFork }, { message, ...props, onEditContent: undefined }), false);
 });
 
+test("New session asks first: one click on the hover row no longer copies the session", () => {
+  // Still the plain button until it is clicked.
+  const html = renderMessage({ role: "user", content: "Hi", timestamp: 1 }, { entryId: "entry", onFork: () => {} });
+  assert.ok(html.includes('title="New session — creates an independent copy from here"'));
+  assert.ok(!html.includes("New session from this message?"), "the question waits for the click");
+
+  // The click only opens the question; the copy happens on its own button, and
+  // Escape (or the row's Cancel) answers no.
+  const source = readFileSync(new URL("./MessageView.tsx", import.meta.url), "utf8");
+  assert.match(source, /onClick=\{\(\) => setConfirmFork\(true\)\}/);
+  // The copy itself is unchanged: it still restores the message's uploads first.
+  assert.match(source, /onClick=\{\(\) => \{ setConfirmFork\(false\); void withUploads\(restored => onFork!\(forkEntryId!, restored\)\); \}\}/);
+  assert.equal(source.match(/onFork!\(forkEntryId!,/g)?.length, 1);
+  assert.match(source, /if \(!confirmFork \|\| event\.key !== "Escape" \|\| event\.nativeEvent\.isComposing\) return;/);
+  assert.match(source, /t\("i18n\.newSessionConfirm"\)/);
+  assert.match(source, /onClick=\{\(\) => setConfirmFork\(false\)\}/);
+});
+
 test("streaming headers preserve counts and speed without showing empty metrics", () => {
   const renderHeader = (props) => renderToStaticMarkup(React.createElement(
     I18nProvider, null, React.createElement(AssistantMessageHeader, { modelName: "Test Model", ...props }),

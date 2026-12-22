@@ -1896,6 +1896,8 @@ export const enMessages = {
   "i18n.editFromHereTitle": "Edit from here — branches within this session",
   "i18n.newSession": "New session",
   "i18n.newSessionTitle": "New session — creates an independent copy from here",
+  "i18n.newSessionConfirm": "New session from this message?",
+  "i18n.newSessionConfirmButton": "New session",
   "i18n.estimatedTokens": "Estimated token count while streaming",
   "i18n.noOutput": "(no output)",
   "i18n.noSummary": "(no summary)",
