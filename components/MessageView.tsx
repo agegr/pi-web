@@ -1386,10 +1386,10 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
         <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} divider={divider} />
       )}
 
-      {/* ── Result images — always visible, independent of the collapsed details ── */}
-      {resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
+      {/* ── Expanded: result images ── */}
+      {expanded && resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
 
-      {/* ── The model saw a placeholder for the image above: shown collapsed too, as pi's TUI does ── */}
+      {/* ── The model saw a placeholder for the result's image: shown collapsed too, as pi's TUI does ── */}
       {imageUnsupportedBy && (
         <div
           data-image-unsupported-notice
@@ -1420,8 +1420,8 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
         </div>
       )}
 
-      {/* ── Applied diff — visible without expanding: the change is the point ── */}
-      {resultDiff && !patchFiles && (
+      {/* ── Expanded: the result's applied diff ── */}
+      {expanded && resultDiff && !patchFiles && (
         <PairedDiffResult
           diff={resultDiff}
         />
