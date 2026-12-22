@@ -422,6 +422,7 @@ export function AppShell() {
   // `/side <prompt>`: the text that seeds the side chat's composer, until its panel consumes it.
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
+  const agentStripRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
   // The main chat's side of the toolbar (lib/chat-toolbar-feed.ts): branches, system prompt and
   // tools, session stats and context usage, and the chat's actions. Read only while it belongs
@@ -652,7 +653,8 @@ export function AppShell() {
       const topBarRect = topBarRef.current!.getBoundingClientRect();
       if (activeTopPanel === "agents") {
         setTopPanelPos({
-          top: topBarRect.bottom,
+          // The switcher takes the place of the strip, which keeps its room under it.
+          top: agentStripRef.current?.getBoundingClientRect().top ?? topBarRect.bottom,
           left: topBarRect.left,
           width: Math.min(AGENT_PANEL_WIDTH, topBarRect.width),
         });
@@ -3131,16 +3133,20 @@ export function AppShell() {
           )}
 
         </div>
-        {agentStripMembers && activeSessionFamily && selectedSession && activeTopPanel !== "agents" && (
-          <AgentMiniStrip
-            rootSession={activeSessionFamily.root}
-            members={agentStripMembers}
-            selectedSessionId={selectedSession.id}
-            runningSessionIds={runningSessionIds}
-            onSelectSession={handleSelectSession}
-            locked={agentStripLocked}
-            onToggleLock={handleToggleAgentStripLock}
-          />
+        {agentStripMembers && activeSessionFamily && selectedSession && (
+          // Hidden, not removed, under the open switcher: a press outside closes that on pointerdown,
+          // and a strip coming back into the layout then moved the chat away from under the press.
+          <div ref={agentStripRef} style={{ visibility: activeTopPanel === "agents" ? "hidden" : undefined }}>
+            <AgentMiniStrip
+              rootSession={activeSessionFamily.root}
+              members={agentStripMembers}
+              selectedSessionId={selectedSession.id}
+              runningSessionIds={runningSessionIds}
+              onSelectSession={handleSelectSession}
+              locked={agentStripLocked}
+              onToggleLock={handleToggleAgentStripLock}
+            />
+          </div>
         )}
         {isMobile && renderProjectTrustWarning(true)}
         </div>
