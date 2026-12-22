@@ -80,9 +80,9 @@ function registry(): Map<string, TerminalRecord> {
 }
 
 /**
- * A new terminal's environment: the server's own, without host runtime
- * variables (including the internal PORT Next.js writes), as a UTF-8 color
- * terminal.
+ * A new terminal's environment: the server's own, without the host runtime
+ * variables agent bash drops (ADR 0001: the PORT Next.js writes, NODE_ENV,
+ * NEXT_*, the web login password), as a UTF-8 color terminal.
  */
 export function shellEnvironment(
   processEnv: NodeJS.ProcessEnv = process.env,
