@@ -1905,6 +1905,8 @@ export const koLocale: LocalePlugin = {
     "i18n.thinkingUnavailable": "사고 내용을 불러올 수 없습니다",
     "i18n.before": "변경 전",
     "i18n.after": "변경 후",
+    "i18n.newFile": "새 파일",
+    "i18n.deletedFile": "삭제된 파일",
     "diff.unchangedLine": "변경 없는 줄 1개",
     "diff.unchangedLines": "변경 없는 줄 {count}개",
     "i18n.sessionComplete": "작업 완료",

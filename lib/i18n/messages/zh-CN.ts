@@ -1905,6 +1905,8 @@ export const zhCNLocale: LocalePlugin = {
     "i18n.thinkingUnavailable": "思考内容不可用",
     "i18n.before": "之前",
     "i18n.after": "之后",
+    "i18n.newFile": "新文件",
+    "i18n.deletedFile": "已删除的文件",
     "diff.unchangedLine": "1 行未改动",
     "diff.unchangedLines": "{count} 行未改动",
     "i18n.sessionComplete": "任务完成",

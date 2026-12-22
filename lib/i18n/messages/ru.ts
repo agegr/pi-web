@@ -1905,6 +1905,8 @@ export const ruLocale: LocalePlugin = {
     "i18n.thinkingUnavailable": "Содержание рассуждения недоступно",
     "i18n.before": "До",
     "i18n.after": "После",
+    "i18n.newFile": "Новый файл",
+    "i18n.deletedFile": "Удалённый файл",
     "diff.unchangedLine": "1 неизменённая строка",
     "diff.unchangedLines": "{count} неизменённых строк",
     "i18n.sessionComplete": "Сеанс завершён",
