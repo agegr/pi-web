@@ -173,8 +173,8 @@ async function removePackage(
  * Switches one standalone extension the way pi's `pi config` does
  * (`toggleTopLevelResource()` in its config selector): the pattern is the
  * extension's path relative to its base dir (the auto-discovery folder's, or
- * the scope's settings folder: the agent dir or the project's `.pi`); entries
- * whose target is that pattern lose their `+`/`-`/`!` override, and one
+ * the scope's settings folder: the agent dir or the project's `.pi`); `+`/`-`/`!`
+ * entries whose target is that pattern go (plain entries stay), and one
  * `+pattern` or `-pattern` is appended to the scope's `extensions`. Only an
  * extension the scope lists is written, never a path the request makes up.
  * Returns false when the scope lists no such extension.
@@ -200,10 +200,13 @@ async function setStandaloneExtensionEnabled(
   const baseDir = resource.metadata.baseDir ?? (scope === "project" ? join(cwd, CONFIG_DIR_NAME) : agentDir);
   const pattern = resource.metadata.source === "builtin" ? resource.path : relative(baseDir, resource.path);
   const settings = scope === "project" ? settingsManager.getProjectSettings() : settingsManager.getGlobalSettings();
-  const next = (settings.extensions ?? []).filter((entry) => {
-    const target = entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-") ? entry.slice(1) : entry;
-    return target !== pattern;
-  });
+  // A plain entry is what lists a settings path; dropping it with the
+  // overrides (as the TUI's user-scope toggle does) would drop the extension
+  // itself, leaving nothing to switch back on. Only overrides go, as in pi's
+  // project-scope override (`setProjectTopLevelOverride()`).
+  const next = (settings.extensions ?? []).filter((entry) => (
+    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || entry.slice(1) !== pattern
+  ));
   next.push(`${enabled ? "+" : "-"}${pattern}`);
   if (scope === "project") settingsManager.setProjectExtensionPaths(next);
   else settingsManager.setExtensionPaths(next);
