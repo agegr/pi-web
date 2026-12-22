@@ -321,7 +321,8 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
             <polyline points="4 2.5 7.5 6 4 9.5" />
           </svg>
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {parts.join(" · ")}
+            {/* Each part keeps its own direction: in Arabic a count would otherwise land beside the cost. */}
+            {parts.map((part, index) => <Fragment key={index}>{index > 0 && " · "}<bdi>{part}</bdi></Fragment>)}
             {cacheMissText && <span style={{ color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
           </span>
         </button>
