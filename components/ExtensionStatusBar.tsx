@@ -1,6 +1,7 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
+import { useTerminalColumns } from "@/hooks/useTerminalColumns";
 import { isBlankAnsiLine, stripAnsi } from "@/lib/ansi";
 import type { ExtensionStatusItem, ExtensionWidgetItem } from "@/lib/types";
 import { AnsiText } from "./AnsiText";
@@ -71,6 +72,36 @@ export function buildExtensionStatusCells(
   return cells;
 }
 
+const FOOTER_RESIZE_DELAY_MS = 120;
+
+/**
+ * The lines of an extension's `ctx.ui.setFooter()` component, the shelf's last row. pi renders its
+ * footer to the terminal's width; here the bar is the terminal, so it reports the columns it holds
+ * and a phone gets a footer laid out for them instead of 92 columns cut off at the edge.
+ */
+function ExtensionFooter({ text, onResize }: { text: string; onResize?: (columns: number) => void }) {
+  const [element, setElement] = useState<HTMLPreElement | null>(null);
+  // The footer stretches to the shelf, so its width is the page's, never its lines'.
+  const columns = useTerminalColumns(element, element?.parentElement ?? null);
+  useEffect(() => {
+    if (columns === null || !onResize) return;
+    // A window dragged narrower reports once it settles, not on every column it passes.
+    const timer = setTimeout(() => onResize(columns), FOOTER_RESIZE_DELAY_MS);
+    // Every page of a session shares its footer: the one brought to the front draws it to its width.
+    const reportAgain = () => onResize(columns);
+    window.addEventListener("focus", reportAgain);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", reportAgain);
+    };
+  }, [columns, onResize]);
+  return (
+    <pre ref={setElement} className="extension-footer">
+      <AnsiText text={text} cells />
+    </pre>
+  );
+}
+
 /** The lines of an extension's `ctx.ui.setHeader()` component, at the top of the transcript. */
 export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines: string[] | null }) {
   if (!lines || lines.every(isBlankAnsiLine)) return null;
@@ -85,6 +116,7 @@ export function ExtensionStatusBar({
   statuses,
   widgets = [],
   footer = null,
+  onFooterResize,
   onCommand,
   commandsDisabled = false,
 }: {
@@ -92,6 +124,8 @@ export function ExtensionStatusBar({
   widgets?: ExtensionWidgetItem[];
   /** The lines of an extension's custom footer, `null` without one. */
   footer?: string[] | null;
+  /** The footer holds this many terminal columns: the server renders it again to fit them. */
+  onFooterResize?: (columns: number) => void;
   /** Sends the command of a `command:` status; without it those buttons stay disabled. */
   onCommand?: (command: string) => void;
   commandsDisabled?: boolean;
@@ -141,9 +175,7 @@ export function ExtensionStatusBar({
     >
       {widgets.length > 0 ? <ExtensionWidgets widgets={widgets}>{statusLine}</ExtensionWidgets> : statusLine}
       {footerText && (
-        <pre className="extension-footer">
-          <AnsiText text={footerText} cells />
-        </pre>
+        <ExtensionFooter text={footerText} onResize={onFooterResize} />
       )}
     </div>
   );

@@ -39,13 +39,18 @@ import { createSubagentSkillsBinding } from "./subagent-skills";
 import { appendSubagentInputFiles, loadSubagentInputFiles, subagentInputLimits } from "./subagent-input";
 import { getProjectTrustStatus } from "./project-trust";
 import { createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions";
+import {
+  createProjectCommandShellExtensions,
+  isProjectCommandExtensionPath,
+  preferUserProjectCommandExtensions,
+} from "./project-command-env";
 import type { McpHost } from "./mcp-host";
 import { createSubagentMcpPolicyExtension, isReadOnlySelection, isWriteCapableTool } from "./mcp-read-only-policy";
 import { readSessionToolSelection } from "./session-tool-selection";
 import { resolveShellTools } from "./powershell-settings";
 import { isBuiltInSubagentsEnabled, readSubagentSettings } from "./subagent-settings";
 import { SubagentQueue } from "./subagent-queue";
-import { addWorktree, removeWorktree } from "./worktree";
+import { addWorktree, isWorktreeRoot, removeWorktree } from "./worktree";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write";
@@ -546,6 +551,16 @@ function refuseWriteCapableChild(parentContext: StartSubagentRequest["parentCont
   throw new Error(`This session uses a read-only tool selection, so it cannot run the "${name}" subagent, whose tools can change files or run commands (${writing.join(", ")}). Use a read-only profile such as "explore" or "plan", or switch the session to a preset that allows changes.`);
 }
 
+/**
+ * Worktree isolation creates a new git branch and checkout on disk, mutating the repository even
+ * when the child profile itself only has read-only tools.
+ */
+function refuseReadOnlyWorktreeIsolation(parentContext: StartSubagentRequest["parentContext"]): void {
+  const selection = readSessionToolSelection(parentContext.sessionManager.getEntries());
+  if (!isReadOnlySelection(selection)) return;
+  throw new Error("This session uses a read-only tool selection, so it cannot create a git worktree for an isolated subagent. Omit isolation: \"worktree\", or switch the session to a preset that allows changes.");
+}
+
 function parentContextText(parent: HostSession): string {
   return serializeParentContext(parent.inner.sessionManager.buildSessionContext().messages, SUBAGENT_CONTEXT_LIMIT);
 }
@@ -760,10 +775,13 @@ export function createSubagentController(
     try {
       const profile = resolveSubagentProfile(parent.cwd, request.profile);
       if (!profile) throw new Error(`Unknown or disabled subagent profile: ${request.profile}`);
-      refuseWriteCapableChild(request.parentContext, profile.name, () => profile.tools);
-
       const runInBackground = request.runInBackground ?? profile.runInBackground;
       const isolation = profile.isolation === "off" ? undefined : request.isolation ?? profile.isolation;
+      refuseWriteCapableChild(request.parentContext, profile.name, () => profile.tools);
+      if (isolation === "worktree") {
+        refuseReadOnlyWorktreeIsolation(request.parentContext);
+      }
+
       const parentModelRuntime = childModelRuntime(parent);
       // Sized by the window of the model expected to read the copy, and refused before a worktree
       // or child session exists.
@@ -771,6 +789,11 @@ export function createSubagentController(
         expectedSubagentModel(parentModelRuntime, request.model, profile.model, parent.inner.model),
       ));
       if (isolation === "worktree") {
+        // Match /api/worktrees (#1972): worktree creation checks out the enclosing repository,
+        // auto-allows the checkout as a file root, and inherits the parent folder's project trust.
+        if (await isWorktreeRoot(parent.cwd) === false) {
+          throw new Error("Worktree isolation can only be used from a repository or worktree root");
+        }
         isolatedWorktree = await addWorktree(parent.cwd, `pi-web-agent-${randomUUID()}`);
       }
       const childCwd = isolatedWorktree?.path ?? parent.cwd;
@@ -834,11 +857,28 @@ export function createSubagentController(
             codemode: codemodeEnabled,
           })
         : undefined;
+      const projectCommandExtensions = chatOnly
+        ? []
+        : createProjectCommandShellExtensions({
+            cwd: childCwd,
+            settings: settingsManager,
+            tools: resolveShellTools(profile.tools, settingsManager.getDefaultTools()),
+          });
       const extensionFactories = [
         ...(codemodeExtension ? [codemodeExtension] : []),
         ...(mcp ? [...mcp.extensions, createSubagentMcpPolicyExtension(() => mcpScope)] : []),
         ...(skillsBinding.loaderOptions.extensionFactories ?? []),
+        ...projectCommandExtensions,
       ];
+      const baseExtensionLoaderOptions = subagentExtensionLoaderOptions(
+        { ...profile, mcp: mcpEnabled },
+        configuredPackageRoots(childCwd, agentDir, settingsManager),
+      );
+      const extensionsOverride = projectCommandExtensions.length > 0
+        ? (base: Parameters<typeof preferUserProjectCommandExtensions>[0]) => preferUserProjectCommandExtensions(
+            baseExtensionLoaderOptions.extensionsOverride ? baseExtensionLoaderOptions.extensionsOverride(base) : base,
+          )
+        : baseExtensionLoaderOptions.extensionsOverride;
       if (!chatOnly) initTheme();
       const services = await createAgentSessionServices({
         cwd: childCwd,
@@ -846,7 +886,8 @@ export function createSubagentController(
         modelRuntime: parentModelRuntime,
         settingsManager,
         resourceLoaderOptions: {
-          ...subagentExtensionLoaderOptions({ ...profile, mcp: mcpEnabled }, configuredPackageRoots(childCwd, agentDir, settingsManager)),
+          ...baseExtensionLoaderOptions,
+          ...(extensionsOverride ? { extensionsOverride } : {}),
           ...skillsBinding.loaderOptions,
           ...(extensionFactories.length > 0 ? { extensionFactories } : {}),
           ...subagentPromptLoaderOptions({
@@ -862,14 +903,17 @@ export function createSubagentController(
 
       // `ext:` selectors that `disallowed_tools` cancels out leave an empty list, which admits none.
       const allExtensionTools = profile.loadExtensions && profile.extensionTools === undefined;
+      // Pi Web's host shell extensions stand in for built-in bash/powershell (ADR 0001), not user extensions.
+      const loadedExtensions = services.resourceLoader.getExtensions().extensions
+        .filter((extension) => !isProjectCommandExtensionPath(extension.path));
       const extensionToolNames = profile.loadExtensions
         ? profile.extensionTools !== undefined
           ? selectSubagentExtensionTools(
-            services.resourceLoader.getExtensions().extensions,
+            loadedExtensions,
             profile.extensionTools,
             profile.disallowedExtensionTools,
           )
-          : services.resourceLoader.getExtensions().extensions.flatMap((extension) => [...extension.tools.keys()])
+          : loadedExtensions.flatMap((extension) => [...extension.tools.keys()])
         : [];
       const activeTools = resolveShellTools(
         withSubagentExtensionTools(profile.tools, extensionToolNames),

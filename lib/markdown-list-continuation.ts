@@ -35,7 +35,8 @@ const ORDERED_ITEM = /^([ \t]*)(\d{1,9})([.)])([ \t]+)(\[[ xX]\](?:[ \t]+|$))?/;
 // Short numbers keep enumerations such as "2020、2021年" out of the list.
 const CJK_ORDERED_ITEM = /^([ \t]*)(\d{1,3})(、)([ \t]*)/;
 const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const CODE_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+// A later backtick makes it a code span, not a fence: "```npm test``` runs it".
+const CODE_FENCE = /^[ \t]{0,3}(`{3,}(?!.*`)|~{3,})/;
 
 function parseListItemPrefix(line: string): ListItemPrefix | null {
   if (THEMATIC_BREAK.test(line)) return null;

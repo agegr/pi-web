@@ -20,7 +20,9 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { AssistantOutline, ChatMinimapTurnsList, countToolCalls, minimapHasRows } = await jiti.import("./ChatMinimap.tsx");
+const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 test("renders math in headings without disabling heading navigation", () => {
   const html = renderToStaticMarkup(
@@ -36,6 +38,28 @@ test("renders math in headings without disabling heading navigation", () => {
   assert.match(html, /data-preview-heading-index="0"/);
   assert.match(html, /data-preview-heading-index="1"/);
   assert.doesNotMatch(html, /disabled=""/);
+});
+
+test("an outline heading names its own place among the headings the reply renders", () => {
+  const text = (html) => html.replace(/<[^>]*>/g, "");
+  for (const markdown of [
+    "# One\n\n## Two\n\n#### Deep\n\n### Three",
+    "> ## Quoted\n\n## Real one\n\n## Real two",
+    "- item\n\n  ## In a list\n\n## Real one",
+    "<h2>Raw</h2>\n\n## Real one",
+    "text <h3>inline</h3>\n\n## Real one",
+    "<!-- <h2>gone</h2> -->\n\n## Real one",
+    "```html\n<h2>code</h2>\n```\n\n## Real one",
+    "note[^1]\n\n[^1]: ## Footnote\n\n## Real one",
+  ]) {
+    const outline = renderToStaticMarkup(React.createElement(AssistantOutline, { markdown, onHeadingClick() {} }));
+    const reply = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(MarkdownBody, null, markdown)));
+    // What a jump counts: useTurnNavigation()'s querySelectorAll("h1, h2, h3").
+    const rendered = [...reply.matchAll(/<h([1-3])\b[^>]*>(.*?)<\/h\1>/g)].map((match) => text(match[2]));
+    const buttons = [...outline.matchAll(/data-preview-heading-index="(\d+)"[^>]*>(.*?)<\/button>/g)];
+    assert.ok(buttons.length > 0, markdown);
+    for (const [, index, label] of buttons) assert.equal(rendered[Number(index)], text(label), markdown);
+  }
 });
 
 test("counts tool calls per assistant reply, including replies that also answer", () => {
@@ -83,4 +107,30 @@ test("the shared outline renders headings and first paragraphs as jump buttons",
     }),
   );
   assert.match(paragraph, /class="paragraph"/);
+});
+
+test("a page that starts inside a long turn still offers the earlier turns (#2157)", () => {
+  const render = (props) => renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(ChatMinimapTurnsList, {
+      nodes: [],
+      activeIndex: null,
+      emptyLabel: "No turns yet",
+      onEarlier() {},
+      onSelectTurn() {},
+      onSelectAssistant() {},
+      onSelectHeading() {},
+      ...props,
+    })));
+  for (const touch of [false, true]) {
+    const html = render({ turnsBefore: 3, touch });
+    assert.match(html, /<button type="button" class="earlier"/);
+    assert.doesNotMatch(html, /No turns yet/);
+    assert.match(render({ turnsBefore: 0, touch }), /No turns yet/);
+  }
+});
+
+test("the minimap has rows for loaded turns or turns above the page (#2157)", () => {
+  assert.equal(minimapHasRows(0, 0), false);
+  assert.equal(minimapHasRows(2, 0), true);
+  assert.equal(minimapHasRows(0, 3), true);
 });

@@ -72,24 +72,46 @@ function PreviewHeading({
 interface PreviewAstNode {
   type?: string;
   depth?: number;
+  value?: string;
+  children?: PreviewAstNode[];
   data?: {
     hProperties?: Record<string, unknown>;
   };
 }
 
+/**
+ * Each Markdown heading's place among the h1-h3 the transcript renders, which is
+ * what a jump counts (`useTurnNavigation()`). Headings the outline leaves out
+ * count too: one in a quote or a list, and a raw `<h2>`.
+ */
+function renderedHeadingIndexes(nodes: readonly PreviewAstNode[]): Map<PreviewAstNode, number> {
+  const indexes = new Map<PreviewAstNode, number>();
+  let next = 0;
+  const visit = (node: PreviewAstNode) => {
+    // A footnote's text renders at the reply's end.
+    if (node.type === "footnoteDefinition") return;
+    if (node.type === "heading" && typeof node.depth === "number" && node.depth <= 3) indexes.set(node, next++);
+    else if (node.type === "html") next += node.value?.replace(/<!--[\s\S]*?-->/g, "").match(/<h[1-3](?=[\s/>])/gi)?.length ?? 0;
+    node.children?.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return indexes;
+}
+
 function remarkPreviewOutline() {
   return (tree: { children?: PreviewAstNode[] }) => {
     if (!Array.isArray(tree.children)) return;
+    const indexes = renderedHeadingIndexes(tree.children);
     const headings = tree.children.filter((node) => (
       node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
     ));
     if (headings.length > 0) {
-      headings.forEach((node, headingIndex) => {
+      headings.forEach((node) => {
         node.data = {
           ...node.data,
           hProperties: {
             ...node.data?.hProperties,
-            "data-preview-heading-index": headingIndex,
+            "data-preview-heading-index": indexes.get(node),
           },
         };
       });
@@ -204,7 +226,7 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
           {t("chatMinimap.earlierTurns", { count: turnsBefore })}
         </button>
       )}
-      {nodes.length === 0 && emptyLabel ? (
+      {nodes.length === 0 && turnsBefore === 0 && emptyLabel ? (
         <div className={styles.empty}>{emptyLabel}</div>
       ) : nodes.map((node) => {
         const isActive = activeIndex === node.index;
@@ -313,6 +335,14 @@ function layoutNodes(allNodes: NodeInfo[], minimapHeight: number): NodeLayout {
     gap,
     fillsHeight: naturalGap <= MAX_NODE_GAP,
   };
+}
+
+/**
+ * Whether the minimap has anything to list: a loaded turn, or turns above the
+ * loaded page. A page that starts inside a long turn has only the latter (#2157).
+ */
+export function minimapHasRows(loadedTurns: number, turnsBefore: number): boolean {
+  return loadedTurns > 0 || turnsBefore > 0;
 }
 
 export const ChatMinimap = memo(function ChatMinimap({
@@ -440,6 +470,13 @@ export const ChatMinimap = memo(function ChatMinimap({
       }
     };
 
+    // With no loaded turn, the rail's only target is the earlier turns, even
+    // while a locked preview stays closed (#2157).
+    if (allNodes.length === 0) {
+      if (turnsBefore > 0) scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+      draggingRef.current = false;
+      return;
+    }
     jumpToPointer(event.clientY, "smooth");
     const onMove = (moveEvent: MouseEvent) => {
       if (!draggingRef.current) return;
@@ -452,7 +489,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [findNearestNode, scrollToNode, showPreview, visible]);
+  }, [allNodes.length, findNearestNode, scrollContainer, scrollToNode, showPreview, turnsBefore, visible]);
 
   const nearestNode = mouseYRatio === null ? null : findNearestNode(mouseYRatio);
   const nearestNodeIndex = nearestNode?.index ?? null;
@@ -577,7 +614,7 @@ export const ChatMinimap = memo(function ChatMinimap({
         }}
       />
 
-      {minimapHovered && allNodes.length > 0 && (
+      {minimapHovered && minimapHasRows(allNodes.length, turnsBefore) && (
         <div
           ref={previewBoxRef}
           className={styles.preview}

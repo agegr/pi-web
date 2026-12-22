@@ -33,6 +33,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | `npm:@agegr/pi-buddy` | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
 | `npm:pi-context-view` | `/context`: context usage and the hidden system prompt, tools and injections |
 | `npm:@quintinshaw/pi-dynamic-workflows` | `/workflows`: running and saved workflows in a tab on the right, with their phases and agent results |
+| `npm:pi-resume-check` | `/resume-check`: messages and tool results outside the selected path, plus the latest compaction boundary |
 
 ## Where plugins show up
 
@@ -57,7 +58,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | A plugin's keyboard shortcuts | Do not work | Use the plugin's `/` command |
 | Startup flags (`pi --xxx`) | Cannot be passed | Use the plugin's command or environment variable |
 | Taking over the terminal, full-screen programs | Does not work; shows an error | Use Pi Web's own terminal |
-| Display width | Footers, headers and widgets: 92 characters. Panels: as wide as they fit, at most 92 or the width asked for | Narrow screens cut footers, headers and widgets off |
+| Display width | Headers and widgets: 92 characters. Footers: the width the page has. Panels: as wide as they fit, at most 92 or the width asked for | Narrow screens cut headers and widgets off |
 | pi themes | Not applied | Change the theme in Pi Web's settings |
 | A plugin's own look for tools and messages | Pi Web's cards are used | The content is the same |
 | A plugin fills the input box | It replaces what you typed | Send what you are writing first |
@@ -130,5 +131,5 @@ What `ctx.ui` does in Pi Web:
 
 Other limits:
 
-- A component's `tui` has no real terminal. It is 92 columns wide, and 40 rows for `custom()`. A `custom()` panel narrower than that on the page (a phone) renders again at the columns it holds, as pi does when its terminal is resized; `tui.terminal.columns` says the same.
+- A component's `tui` has no real terminal. It is 92 columns wide, and 40 rows for `custom()`. A `custom()` panel narrower than that on the page (a phone) renders again at the columns it holds, as pi does when its terminal is resized; `tui.terminal.columns` says the same. A footer renders at the columns the page's footer bar holds, narrower or wider than 92.
 - `registerMessageRenderer`, `renderCall` and `renderResult` are not run. For your own UI, make a [web card](./integrations.md#web-cards-for-extension-tools-and-commands).

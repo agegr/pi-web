@@ -98,3 +98,26 @@ test("a state's statuses and widgets replace what is shown; an absent field leav
   ui().applyExtensionDisplays(undefined);
   assert.deepEqual(ui().extensionStatuses, []);
 });
+
+test("a reconnect sends the footer's columns again, for a runtime that started over at 92", async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ success: true, data: null }));
+  };
+  try {
+    const { ui } = setup();
+    // No footer reported yet: a connect sends nothing.
+    ui().extensionUiConnected([]);
+    await ui().resizeExtensionFooter(44);
+    ui().extensionUiConnected([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(sent, [
+      { type: "extension_footer_resize", columns: 44 },
+      { type: "extension_footer_resize", columns: 44 },
+    ]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

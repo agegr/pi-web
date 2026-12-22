@@ -31,19 +31,20 @@ If macOS says Pi Web **is damaged**, the download is incomplete. Download it aga
 ## Using It
 
 - Pi Web opens in your default browser. The first start takes up to half a minute, the next ones about a second.
-- The app has no window and no Dock icon. It lives in the menu bar as **π**: Open Pi Web, Show Server Log, Quit Pi Web. If you installed Pi Web as an app from the browser (PWA), that is the one Pi Web icon in the Dock.
+- The app has no window and no Dock icon. It lives in the menu bar as **π**: Open Pi Web, Show Server Log, Port, Quit Pi Web. If you installed Pi Web as an app from the browser (PWA), that is the one Pi Web icon in the Dock.
 - Open Pi Web.app again while it runs and it opens the page. This also works when the menu bar hides the π.
 - Quit from the π menu stops the server.
-- If port 30141 is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there.
+- If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
+- **Port: 30141…** in the π menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
 - Menus follow the macOS language: English, Simplified and Traditional Chinese, Korean and Russian.
 
 Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared.
 
-Commands the agent and the terminal run see the same `PATH` as your login shell, so tools from Homebrew or nvm work. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
+Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit Pi Web from the π menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
 ## Access from Other Devices
 
-To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:30141`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
+To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
 
 Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
 

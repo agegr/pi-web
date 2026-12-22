@@ -36,6 +36,22 @@ function lineBreaks(text: string): number {
 }
 
 /**
+ * The line breaks an element that ends at `end` with no end tag of its own does
+ * not count: those in the blanks, `</body>` and `</html>` before that place.
+ */
+function trailingLineBreaks(html: string, end: number): number {
+  let from = end;
+  for (;;) {
+    while (from > 0 && /\s/.test(html[from - 1])) from--;
+    if (html[from - 1] !== ">") break;
+    const open = html.lastIndexOf("<", from - 1);
+    if (open < 0 || !/^<\/(?:body|html)\s*>$/i.test(html.slice(open, from))) break;
+    from = open;
+  }
+  return lineBreaks(html.slice(from, end));
+}
+
+/**
  * The page with each element's source lines on its start tag. The text is the
  * page's bytes read as latin1, so offsets are bytes and the attribute, being
  * ASCII, leaves any ASCII-compatible encoding intact around it.
@@ -44,33 +60,37 @@ export function tagHtmlSourceLines(html: string): string {
   if (!html) return html;
   const document = parse(html, { sourceCodeLocationInfo: true }) as unknown as Located;
   const inserts = new Map<number, string>();
-  const visit = (node: Located) => {
-    for (const child of node.childNodes ?? []) {
-      const location = child.sourceCodeLocation;
-      if (child.tagName && location?.startTag) {
-        // An element closed by an implied end tag ends where the next token
-        // starts, often at the start of a later line, or past the `</body>`
-        // that closed it.
-        const endLine = location.endTag
-          ? location.endTag.endLine
-          : Math.max(
-            location.startTag.endLine,
-            location.endLine - lineBreaks(
-              /(?:\s|<\/(?:body|html)\s*>)*$/i.exec(html.slice(location.startTag.startOffset, location.endOffset))?.[0] ?? "",
-            ),
-          );
-        const lines = endLine > location.startLine ? `${location.startLine}-${endLine}` : String(location.startLine);
-        // The name as written: parse5 renames some (`<image>` becomes `img`).
-        const written = /^<[^\s/>]+/.exec(html.slice(location.startTag.startOffset, location.startTag.endOffset));
-        const at = written ? location.startTag.startOffset + written[0].length : -1;
-        // A reopened formatting element shares its tag with the first one.
-        if (at > 0 && !inserts.has(at)) inserts.set(at, ` ${HTML_PICK_ATTRIBUTE}="${lines}"`);
-      }
-      visit(child);
-      if (child.content) visit(child.content);
-    }
+  // Tags left open nest one level each and all end at the same place, so a log
+  // with an unclosed `<span>` a line is thousands deep: the walk keeps its own
+  // stack, and each end is looked at once.
+  const trailing = new Map<number, number>();
+  const trailingAt = (end: number) => {
+    let breaks = trailing.get(end);
+    if (breaks === undefined) trailing.set(end, breaks = trailingLineBreaks(html, end));
+    return breaks;
   };
-  visit(document);
+  const stack: Located[] = [document];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    const location = node.sourceCodeLocation;
+    if (node.tagName && location?.startTag) {
+      // An element closed by an implied end tag ends where the next token
+      // starts, often at the start of a later line, or past the `</body>`
+      // that closed it.
+      const endLine = location.endTag
+        ? location.endTag.endLine
+        : Math.max(location.startTag.endLine, location.endLine - trailingAt(location.endOffset));
+      const lines = endLine > location.startLine ? `${location.startLine}-${endLine}` : String(location.startLine);
+      // The name as written: parse5 renames some (`<image>` becomes `img`).
+      const written = /^<[^\s/>]+/.exec(html.slice(location.startTag.startOffset, location.startTag.endOffset));
+      const at = written ? location.startTag.startOffset + written[0].length : -1;
+      // A reopened formatting element shares its tag with the first one.
+      if (at > 0 && !inserts.has(at)) inserts.set(at, ` ${HTML_PICK_ATTRIBUTE}="${lines}"`);
+    }
+    // Popped in document order: the children, then a template's content.
+    if (node.content) stack.push(node.content);
+    const children = node.childNodes ?? [];
+    for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]);
+  }
   if (inserts.size === 0) return html;
   const offsets = [...inserts.keys()].sort((a, b) => a - b);
   const parts: string[] = [];
@@ -141,7 +161,9 @@ export const HTML_PREVIEW_PICK_SCRIPT = `<script data-pi-web-polyfill="pick">
   }
   function name(el) {
     var text = el.localName;
-    if (el.id) text += "#" + el.id;
+    // Not el.id: a form's field named "id" takes that property's place.
+    var id = el.getAttribute("id");
+    if (id) text += "#" + id;
     var cls = typeof el.className === "string" ? el.className.trim().split(/\\s+/)[0] : "";
     if (cls) text += "." + cls;
     return text;
