@@ -4,6 +4,7 @@ import { createContext, Fragment, memo, useContext, useMemo, useState, type Comp
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { Element, Root } from "hast";
 import { useI18n } from "@/hooks/useI18n";
+import { useMathPlugins } from "@/hooks/useMathPlugins";
 import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
 import { encodeFilePathForApi } from "@/lib/file-paths";
@@ -171,10 +172,11 @@ interface MarkdownBlockProps {
 
 /** One parse; skipped while its text and renderers stay the same. */
 const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, urlTransform, rehypePlugins, components }: MarkdownBlockProps) {
+  const mathPlugins = useMathPlugins(rehypePlugins);
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
+      rehypePlugins={mathPlugins}
       urlTransform={urlTransform}
       components={components}
     >
