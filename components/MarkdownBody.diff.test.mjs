@@ -122,3 +122,11 @@ test("a diff fence inside a streaming block with text waits for the reply to fin
   assert.ok(!splitGrid(toHtml(markdown, { isStreaming: true })));
   assert.ok(splitGrid(toHtml(markdown)));
 });
+
+test("a diff fence drawn as a patch keeps its language label and a Copy button", () => {
+  const html = toHtml("```diff\n" + PATCH + "\n```");
+  assert.ok(splitGrid(html));
+  assert.ok(html.includes("markdown-code-block"), "the fence keeps a code block's frame");
+  assert.match(html, /class="markdown-code-lang">diff</);
+  assert.match(html, /class="markdown-code-action">Copy</);
+});

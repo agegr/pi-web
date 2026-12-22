@@ -13,7 +13,7 @@ import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
 import { isPlantUmlLang } from "@/lib/plantuml";
 import { parseUnifiedPatch } from "@/lib/patch";
 import { ImagePreview } from "./ImagePreview";
-import { MermaidBlock, CodeBlock } from "./MermaidBlock";
+import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { SvgBlock } from "./SvgBlock";
 import { SplitPatchView } from "./MessageView";
@@ -70,6 +70,33 @@ function MarkdownImage({
     <ImagePreview src={mediaSrc} alt={alt ?? ""} className="markdown-image">
       {image}
     </ImagePreview>
+  );
+}
+
+/**
+ * A diff fence drawn as a patch, in a code block's frame: its language and a
+ * Copy button for the fence's text, which the columns cannot be selected as.
+ */
+function PatchFence({ lang, code }: { lang: string; code: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    copyText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  return (
+    <PreviewFrame
+      lang={lang}
+      actions={(
+        <button type="button" onClick={copy} className="markdown-code-action">
+          {copied ? t("i18n.copied") : t("i18n.copy")}
+        </button>
+      )}
+    >
+      <SplitPatchView text={code} noToolHeader />
+    </PreviewFrame>
   );
 }
 
@@ -171,7 +198,7 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
   // that may still grow, as a diagram keeps its source: a half-written patch
   // would jump between the two views.
   if ((lang === "diff" || lang === "patch") && !fenceStreaming && isUnifiedPatch(code)) {
-    return <SplitPatchView text={code} noToolHeader />;
+    return <PatchFence lang={lang} code={code} />;
   }
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
