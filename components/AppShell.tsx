@@ -96,6 +96,7 @@ import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
 import { getLastSettingsSection, settingsSectionRequiresProject, type ModelsSettingsTarget, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
+import { closesOnOutsidePress, createTopPanelEscapeListener, isPressOutside, type TopPanel } from "@/lib/top-panel-dismiss";
 import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lock";
 import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
@@ -421,6 +422,7 @@ export function AppShell() {
   // `/side <prompt>`: the text that seeds the side chat's composer, until its panel consumes it.
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
+  const agentStripRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
   // The main chat's side of the toolbar (lib/chat-toolbar-feed.ts): branches, system prompt and
   // tools, session stats and context usage, and the chat's actions. Read only while it belongs
@@ -486,7 +488,7 @@ export function AppShell() {
   }, []);
 
   // Single active panel — only one dropdown open at a time
-  const [activeTopPanel, setActiveTopPanel] = useState<"agents" | "branches" | "system" | "tools" | "session" | "debug" | null>(null);
+  const [activeTopPanel, setActiveTopPanel] = useState<TopPanel | null>(null);
   const [topPanelPos, setTopPanelPos] = useState<{ top: number; left: number; width: number } | null>(null);
 
   useEffect(() => {
@@ -513,7 +515,7 @@ export function AppShell() {
   }, [sidebarOpen, rightPanelOpen, activeTopPanel, mobileToolbarMoreOpen]);
 
   const toggleTopPanel = useCallback((
-    panel: "agents" | "branches" | "system" | "tools" | "session" | "debug",
+    panel: TopPanel,
     keepMobileToolbarOpen = false,
   ) => {
     if (isMobile) setSidebarOpen(false);
@@ -521,16 +523,33 @@ export function AppShell() {
     if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
   }, [isMobile, isNarrowMobile]);
 
-  // The Debug button on screen (one of its three places at a time); Escape gives focus back to it.
-  const debugButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  // Escape inside the debug panel; it never closes another panel that took its place. With focus
-  // in the panel, that focus leaves the page with it: once the panel is gone (the next frame), the
-  // Debug button gets it back, unless the user moved it meanwhile (focusIfLost).
-  const closeDebugPanel = useCallback((restoreFocus: boolean) => {
-    setActiveTopPanel((panel) => panel === "debug" ? null : panel);
-    if (restoreFocus) requestAnimationFrame(() => focusIfLost(document, debugButtonRef.current));
-  }, []);
+  // The open panel closes on a press outside the top bar (Debug excepted) and on an Escape nothing
+  // nearer took, never another panel that took its place. The Escape listener is on `document`, so it
+  // runs after whatever is nearer and before the window's Stop shortcut, which a handled Escape skips.
+  // Focus inside the panel leaves the page with it: once the panel is gone (the next frame), its
+  // button gets it back, unless the user moved it meanwhile (focusIfLost).
+  useEffect(() => {
+    if (!activeTopPanel) return;
+    const close = () => setActiveTopPanel((panel) => panel === activeTopPanel ? null : panel);
+    const handleKeyDown = createTopPanelEscapeListener(document, () => topBarRef.current, (restoreFocus) => {
+      close();
+      if (!restoreFocus) return;
+      requestAnimationFrame(() => focusIfLost(
+        document,
+        topBarRef.current?.querySelector<HTMLElement>(`[data-top-panel-button="${activeTopPanel}"]`) ?? null,
+      ));
+    });
+    const handlePointerDown = (event: PointerEvent) => {
+      if (isPressOutside(event, topBarRef.current)) close();
+    };
+    const outsidePress = closesOnOutsidePress(activeTopPanel);
+    document.addEventListener("keydown", handleKeyDown);
+    if (outsidePress) document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (outsidePress) document.removeEventListener("pointerdown", handlePointerDown, true);
+    };
+  }, [activeTopPanel]);
 
   const handleSystemInfoToggle = useCallback((
     panel: "system" | "tools",
@@ -634,7 +653,8 @@ export function AppShell() {
       const topBarRect = topBarRef.current!.getBoundingClientRect();
       if (activeTopPanel === "agents") {
         setTopPanelPos({
-          top: topBarRect.bottom,
+          // The switcher takes the place of the strip, which keeps its room under it.
+          top: agentStripRef.current?.getBoundingClientRect().top ?? topBarRect.bottom,
           left: topBarRect.left,
           width: Math.min(AGENT_PANEL_WIDTH, topBarRect.width),
         });
@@ -2062,6 +2082,7 @@ export function AppShell() {
   const renderAgentsButton = (mobile: boolean) => (
     <button
       ref={agentsButtonRef}
+      data-top-panel-button="agents"
       type="button"
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
@@ -2237,6 +2258,7 @@ export function AppShell() {
         {sessionHasBranches && (mobile ? (
           <button
             type="button"
+            data-top-panel-button="branches"
             onClick={() => toggleTopPanel("branches", true)}
             title={translate("i18n.branches")}
             aria-label={translate("i18n.branches")}
@@ -2276,6 +2298,7 @@ export function AppShell() {
         <button
           ref={systemBtnRef}
           type="button"
+          data-top-panel-button="system"
           onClick={() => handleSystemInfoToggle("system", mobile)}
           disabled={mobile && !showChat}
           title={translate("system.prompt")}
@@ -2313,6 +2336,7 @@ export function AppShell() {
         </button>
         <button
           type="button"
+          data-top-panel-button="tools"
           onClick={() => handleSystemInfoToggle("tools", mobile)}
           disabled={mobile && !showChat}
           title={translate("tools.title")}
@@ -2392,6 +2416,7 @@ export function AppShell() {
     return (
       <button
         type="button"
+        data-top-panel-button="session"
         onClick={() => toggleTopPanel("session")}
         disabled={!showChat || covered}
         tabIndex={covered ? -1 : undefined}
@@ -2545,8 +2570,8 @@ export function AppShell() {
     const open = activeTopPanel === "debug";
     return (
       <button
-        ref={debugButtonRef}
         type="button"
+        data-top-panel-button="debug"
         onClick={() => toggleTopPanel("debug", mobile)}
         title={translate("debug.title")}
         aria-label={translate("debug.title")}
@@ -3105,7 +3130,6 @@ export function AppShell() {
                     readerRef={debugSnapshotReaderRef}
                     selectedSessionId={selectedSession?.id ?? null}
                     sessions={sessionsWithSelection}
-                    onClose={closeDebugPanel}
                   />
                 </DebugPanelBoundary>
               )}
@@ -3113,16 +3137,20 @@ export function AppShell() {
           )}
 
         </div>
-        {agentStripMembers && activeSessionFamily && selectedSession && activeTopPanel !== "agents" && (
-          <AgentMiniStrip
-            rootSession={activeSessionFamily.root}
-            members={agentStripMembers}
-            selectedSessionId={selectedSession.id}
-            runningSessionIds={runningSessionIds}
-            onSelectSession={handleSelectSession}
-            locked={agentStripLocked}
-            onToggleLock={handleToggleAgentStripLock}
-          />
+        {agentStripMembers && activeSessionFamily && selectedSession && (
+          // Hidden, not removed, under the open switcher: a press outside closes that on pointerdown,
+          // and a strip coming back into the layout then moved the chat away from under the press.
+          <div ref={agentStripRef} style={{ visibility: activeTopPanel === "agents" ? "hidden" : undefined }}>
+            <AgentMiniStrip
+              rootSession={activeSessionFamily.root}
+              members={agentStripMembers}
+              selectedSessionId={selectedSession.id}
+              runningSessionIds={runningSessionIds}
+              onSelectSession={handleSelectSession}
+              locked={agentStripLocked}
+              onToggleLock={handleToggleAgentStripLock}
+            />
+          </div>
         )}
         {isMobile && renderProjectTrustWarning(true)}
         </div>
