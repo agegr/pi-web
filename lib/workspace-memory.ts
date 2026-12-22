@@ -22,8 +22,12 @@ interface StorageLike {
   removeItem(key: string): void;
 }
 
-function readMap(storage: StorageLike): Record<string, string | undefined> {
-  const raw = storage.getItem(STORAGE_KEY);
+/** A string per workspace key, as stored under `storageKey`; empty when missing or malformed. */
+export function readWorkspaceMap(
+  storage: Pick<StorageLike, "getItem">,
+  storageKey: string,
+): Record<string, string | undefined> {
+  const raw = storage.getItem(storageKey);
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -42,7 +46,7 @@ export function getLastOpenSession(
 ): string | null {
   if (!storage) return null;
   try {
-    const id = readMap(storage)[workspaceKey];
+    const id = readWorkspaceMap(storage, STORAGE_KEY)[workspaceKey];
     return typeof id === "string" && id.length > 0 ? id : null;
   } catch {
     return null;
@@ -56,7 +60,7 @@ export function setLastOpenSession(
 ): void {
   if (!storage) return;
   try {
-    const map = readMap(storage);
+    const map = readWorkspaceMap(storage, STORAGE_KEY);
     map[workspaceKey] = sessionId;
     storage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch {
@@ -70,7 +74,7 @@ export function clearLastOpen(
 ): void {
   if (!storage) return;
   try {
-    const map = readMap(storage);
+    const map = readWorkspaceMap(storage, STORAGE_KEY);
     if (!(workspaceKey in map)) return;
     delete map[workspaceKey];
     // Keep the store clean: drop the key entirely when nothing is remembered.
