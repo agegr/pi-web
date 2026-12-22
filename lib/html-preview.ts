@@ -15,6 +15,7 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { parse } from "parse5";
 import { injectSandboxedHtmlPolyfill } from "./html-sandbox-polyfill";
 import { HTML_PREVIEW_PICK_SCRIPT, tagHtmlSourceLines } from "./html-preview-pick";
 import { HTML_PREVIEW_PATH_PREFIX } from "./html-preview-sandbox";
@@ -175,6 +176,48 @@ export function htmlPreviewUrl(token: string, root: string, realFile: string): s
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
+interface HeadNode {
+  tagName?: string;
+  attrs?: { name: string; value: string }[];
+  childNodes?: HeadNode[];
+}
+
+/**
+ * The encoding a page's `<meta>` declares, as the header has to spell it. A
+ * browser obeys the header to the letter but reads a `<meta>` by other rules:
+ * one that says UTF-16 means UTF-8 (the tag was just read as ASCII), and
+ * `x-user-defined` means windows-1252. parse5 finds the tag, so one in a
+ * comment or a script, or a description that mentions `charset=`, is none.
+ */
+function declaredCharset(head: string): string | null {
+  const visit = (node: HeadNode): string | null => {
+    if (node.tagName === "meta") {
+      const attribute = (name: string) => node.attrs?.find((attr) => attr.name === name)?.value;
+      const label = (attribute("charset")
+        ?? (attribute("http-equiv")?.trim().toLowerCase() === "content-type"
+          ? /charset\s*=\s*["']?\s*([^\s;"']+)/i.exec(attribute("content") ?? "")?.[1]
+          : undefined))?.trim();
+      if (label && /^[A-Za-z0-9._:-]+$/.test(label)) return headerCharset(label);
+    }
+    for (const child of node.childNodes ?? []) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  return visit(parse(head) as unknown as HeadNode);
+}
+
+function headerCharset(label: string): string {
+  if (label.toLowerCase() === "x-user-defined") return "windows-1252";
+  try {
+    return new TextDecoder(label).encoding.startsWith("utf-16") ? "utf-8" : label;
+  } catch {
+    // Not an encoding Node knows; the browser may (iso-8859-16).
+    return label;
+  }
+}
+
 /**
  * The charset the page's answer names, read from the file as stored. The shim
  * (about 3 KB) goes in ahead of a `<meta charset>`, past the 1,024 bytes a
@@ -186,9 +229,8 @@ const UTF8 = new TextDecoder("utf-8", { fatal: true });
 export function htmlPreviewCharset(bytes: Buffer): string | null {
   if ((bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
     || (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) return null;
-  const declared = /<meta\b[^>]*?charset\s*=\s*["']?\s*([A-Za-z0-9._:-]+)/i
-    .exec(bytes.subarray(0, 1024).toString("latin1"));
-  if (declared) return declared[1];
+  const declared = declaredCharset(bytes.subarray(0, 1024).toString("latin1"));
+  if (declared) return declared;
   try {
     UTF8.decode(bytes);
     return "utf-8";
