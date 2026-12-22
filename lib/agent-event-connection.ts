@@ -1,5 +1,6 @@
 import type { AgentWireEvent } from "./agent-events";
 import type { DebugEventConnectionSnapshot, DebugStreamCloseReason } from "./debug-types";
+import { ToolOutputDecoder } from "./tool-output-delta";
 
 export interface AgentEventSourceLike {
   readonly readyState: number;
@@ -211,6 +212,8 @@ export class AgentEventConnection {
       events: 0,
     };
     this.current = connection;
+    // One per stream, as on the server: a new stream starts with whole outputs again.
+    const toolOutputs = new ToolOutputDecoder();
 
     source.onmessage = (message) => {
       if (this.current !== connection) return;
@@ -254,7 +257,9 @@ export class AgentEventConnection {
         return;
       }
       connection.events += 1;
-      this.options.onEvent(event);
+      const decoded = toolOutputs.decode(event);
+      if (!decoded) return;
+      this.options.onEvent(decoded);
       if (event.type === "connected" && this.lostSessionId === sessionId && this.current === connection) {
         this.lostSessionId = null;
         this.options.onResumed?.(sessionId);

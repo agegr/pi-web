@@ -6,6 +6,7 @@ import {
 import type { AgentWireEvent, PiWebAgentEvent, ServerAgentEvent, ToolExecutionUpdateWireEvent } from "./agent-events";
 import type { DebugEventStream } from "./debug-types";
 import { errorMessage } from "./errors";
+import { ToolOutputEncoder } from "./tool-output-delta";
 
 export interface AgentEventStreamSession {
   readonly isStreaming: boolean;
@@ -171,13 +172,15 @@ export function countAgentEventStreams(): number {
  * Open the SSE transport immediately, then publish the session snapshot only
  * after the agent is ready and its event listener has been installed.
  * `meta` (the page's id, the request's reported address and browser label) only labels the
- * stream for the debug panel.
+ * stream for the debug panel. `outputDeltas`: the page puts a running tool's output together from
+ * its changes (lib/tool-output-delta.ts); without it every update carries the whole output.
  */
 export function createAgentEventStream(
   req: Request,
   sessionId: string,
   sessionPromise: Promise<AgentEventStreamSession>,
   meta?: { holder?: string | null; address?: string | null; client?: string | null },
+  { outputDeltas = false }: { outputDeltas?: boolean } = {},
 ): ReadableStream<Uint8Array> {
   let cancelStream: (closeController: boolean | "error") => void = () => {};
 
@@ -191,6 +194,7 @@ export function createAgentEventStream(
       // Latest `tool_execution_update` per tool call id, waiting for the flush.
       const pendingToolUpdates = new Map<string, ToolExecutionUpdateWireEvent>();
       let toolUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+      const toolOutputs = outputDeltas ? new ToolOutputEncoder() : null;
 
       // "error": hard-terminate the response (SSE client sees a broken
       // stream and reconnects). Used on process shutdown: a plain close() is
@@ -234,18 +238,19 @@ export function createAgentEventStream(
         queuedBytes: () => Math.max(0, STREAM_HIGH_WATER_MARK_BYTES - (controller.desiredSize ?? STREAM_HIGH_WATER_MARK_BYTES)),
       };
       streamInfos.set(cleanup, info);
-      const enqueueText = (text: string, options?: { droppable?: boolean }) => {
-        if (closed) return;
+      /** Whether the text is on its way: false when it was dropped or the stream is over. */
+      const enqueueText = (text: string, options?: { droppable?: boolean }): boolean => {
+        if (closed) return false;
         const desiredSize = controller.desiredSize;
         if (desiredSize === null) {
           cleanup(false);
-          return;
+          return false;
         }
         const queuedBytes = STREAM_HIGH_WATER_MARK_BYTES - desiredSize;
         if (options?.droppable && queuedBytes > STREAM_HIGH_WATER_MARK_BYTES) {
           droppedEvents += 1;
           logBackpressure(sessionId, queuedBytes, backlogLimitBytes, droppedEvents, false);
-          return;
+          return false;
         }
         if (queuedBytes > backlogLimitBytes) {
           logBackpressure(sessionId, queuedBytes, backlogLimitBytes, droppedEvents, true);
@@ -253,19 +258,21 @@ export function createAgentEventStream(
             "error",
             new Error(`pi-web agent event stream closed: client backlog exceeded ${Math.round(backlogLimitBytes / 1024)} KB`),
           );
-          return;
+          return false;
         }
         try {
           controller.enqueue(encoder.encode(text));
           info.lastWriteAt = Date.now();
+          return true;
         } catch {
           cleanup(false);
+          return false;
         }
       };
       // Everything the stream carries goes through here, as the `AgentWireEvent` the page parses.
-      const encode = (data: AgentWireEvent, options?: { droppable?: boolean }) => {
-        enqueueText(`data: ${JSON.stringify(data)}\n\n`, options);
-      };
+      const encode = (data: AgentWireEvent, options?: { droppable?: boolean }) => (
+        enqueueText(`data: ${JSON.stringify(data)}\n\n`, options)
+      );
       // The events this stream writes itself. The session's own are relayed through
       // toClientAgentEvent() (`forwardEvent`).
       const write = (event: PiWebAgentEvent, options?: { droppable?: boolean }) => encode(event, options);
@@ -273,7 +280,9 @@ export function createAgentEventStream(
         toolUpdateTimer = null;
         const updates = [...pendingToolUpdates.values()];
         pendingToolUpdates.clear();
-        for (const update of updates) encode(update, { droppable: true });
+        for (const update of updates) {
+          if (encode(toolOutputs?.encode(update) ?? update, { droppable: true })) toolOutputs?.note(update);
+        }
       };
       const sendClientEvent = (clientEvent: AgentWireEvent) => {
         if (clientEvent.type === "tool_execution_update") {
@@ -289,6 +298,7 @@ export function createAgentEventStream(
         } else if (clientEvent.type === "agent_end") {
           pendingToolUpdates.clear();
         }
+        toolOutputs?.settle(clientEvent);
         encode(clientEvent, { droppable: isDroppableEvent(clientEvent) });
       };
       const forwardEvent = (event: ServerAgentEvent, snapshot: unknown) => {
