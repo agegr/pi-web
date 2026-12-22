@@ -7,10 +7,10 @@ enum Port {
     private static let key = "port"
     /// Below 1024 the server would need root on 127.0.0.1.
     static let range = 1024...65535
-    /// Next.js refuses to start on these and browsers to open them (its
-    /// get-reserved-port.js, from the Fetch standard's bad ports).
+    /// The Fetch standard's bad ports: browsers do not open them, and Next.js
+    /// refuses to start on most (its get-reserved-port.js).
     private static let reserved: Set<Int> = [
-        1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+        1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
     ]
 
     static var stored: String? {

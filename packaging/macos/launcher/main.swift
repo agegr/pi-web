@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard let chosen = askPort(L("port.title"), L("port.detail"), L("remote.changeButton"), port), chosen != port else { return }
         Port.stored = chosen
         port = chosen
-        restartServer()
+        restartServer(opensPage: true)
     }
 
     /// A port the server can take, or the current one unchanged.
@@ -185,7 +185,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    private func startServer(runtime: URL) throws {
+    /// `opensPage`: at a new address the open pages are gone, so pi-web.js opens
+    /// one even in an app that an update started with PI_WEB_NO_OPEN (relaunch).
+    private func startServer(runtime: URL, opensPage: Bool = false) throws {
         let env = serverEnvironment(runtime: runtime)
 
         let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -207,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
+        if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
@@ -602,10 +605,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// The new address and password take effect only in a new server.
-    private func restartServer() {
+    private func restartServer(opensPage: Bool = false) {
         guard let runtime = runtimeURL else { return }
         stopServer {
-            do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
+            do { try self.startServer(runtime: runtime, opensPage: opensPage) } catch { self.fail(error.localizedDescription) }
         }
     }
 

@@ -59,11 +59,11 @@ namespace PiWeb
         public const int Min = 1024;
         public const int Max = 65535;
 
-        /// Next.js refuses to start on these and browsers to open them (its
-        /// get-reserved-port.js, from the Fetch standard's bad ports).
+        /// The Fetch standard's bad ports: browsers do not open them, and
+        /// Next.js refuses to start on most (its get-reserved-port.js).
         static readonly int[] Reserved =
         {
-            1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+            1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
         };
 
         public static string Stored
