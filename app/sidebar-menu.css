@@ -4,6 +4,10 @@
 .sidebar-spin {
   flex-shrink: 0;
   transform-origin: 50% 50%;
+  /* Its own layer, so the rotate runs on the compositor instead of restyling
+     and committing the page on the main thread every frame (a trace at 144 Hz
+     showed ~0.9 ms per frame of style/pre-paint/layerize/commit). */
+  will-change: transform;
   animation: spin 0.9s linear infinite;
 }
 

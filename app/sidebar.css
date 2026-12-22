@@ -286,7 +286,7 @@ a.session-tree-main {
   border: 1.4px solid #0891b2;
   border-radius: 50%;
   opacity: 0.35;
-  animation: session-tree-status-pulse 1.6s ease-in-out infinite;
+  animation: session-tree-status-pulse 1.6s ease-in-out 3;
 }
 
 /* A run parked on an extension's dialog (select / confirm / input / editor, or
@@ -308,7 +308,7 @@ a.session-tree-main {
   border: 1.4px solid var(--warning);
   border-radius: 50%;
   opacity: 0.35;
-  animation: session-tree-status-pulse 1.6s ease-in-out infinite;
+  animation: session-tree-status-pulse 1.6s ease-in-out 3;
 }
 
 @keyframes session-tree-status-pulse {
