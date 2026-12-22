@@ -248,7 +248,6 @@ test("icons are decorative unless labelled, and the spinner turns through a clas
   assert.match(spinner, /width="12"/);
   assert.match(spinner, /stroke-width="2\.8"/);
   assert.match(spinner, /class="sidebar-spin row-status"/);
-  assert.match(css, /\.sidebar-spin \{[^}]*will-change: transform;[^}]*\}/, "sidebar-spin runs on a compositor layer");
   assert.match(spinner, /role="img" aria-label="Agent running"/);
   assert.doesNotMatch(spinner, /aria-hidden/);
   assert.match(spinner, /<path d="M21 12a9 9 0 1 1-3\.8-7\.4"><\/path>/);

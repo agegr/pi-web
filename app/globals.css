@@ -3416,14 +3416,6 @@ span.token.table {
   to { transform: rotate(360deg); }
 }
 
-/* Tailwind's animate-spin is used on spinner SVGs (auto-name, agents badge,
-   stream panels). Keep the animation on the compositor: without its own
-   layer Chromium ticks transform animations on the main thread, restyling
-   and committing the page every frame even when nothing else changes. */
-.animate-spin {
-  will-change: transform;
-}
-
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }

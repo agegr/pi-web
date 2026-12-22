@@ -700,15 +700,7 @@ test("an unnamed session's title from its first message never ends in half an em
   assert.equal(title.isWellFormed(), true);
 });
 
-
-test("status dot pulses are finite so an unread row cannot animate the page forever", () => {
-  for (const selector of [".session-tree-unread::after", ".session-tree-awaiting::after"]) {
-    const rule = cssRule(selector);
-    assert.match(rule, /animation: session-tree-status-pulse 1\.6s ease-in-out 3;/);
-    assert.doesNotMatch(rule, /\binfinite\b/);
-  }
-});
-
-test("CSS spinners keep a compositor layer instead of restyling the page every frame", () => {
-  assert.match(globalCss, /\.animate-spin \{\s*will-change: transform;\s*\}/);
+test("the unread dot rests after three breaths, the awaiting-input dot breathes until answered", () => {
+  assert.match(cssRule(".session-tree-unread::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out 3;/);
+  assert.match(cssRule(".session-tree-awaiting::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out infinite;/);
 });
