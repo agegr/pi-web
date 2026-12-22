@@ -224,10 +224,33 @@ function preferUserToolExtension(base: LoadExtensionsResult, hostPath: string, t
   };
 }
 
+export function isProjectCommandExtensionPath(path: string): boolean {
+  return path === HOST_EXTENSION_PATH || path === POWERSHELL_HOST_EXTENSION_PATH;
+}
+
+export function createProjectCommandShellExtensions(options: {
+  cwd: string;
+  settings: ProjectShellSettings;
+  tools: readonly string[];
+}): InlineExtension[] {
+  return [
+    ...(options.tools.includes("bash")
+      ? [createProjectCommandBashExtension({ cwd: options.cwd, settings: options.settings })]
+      : []),
+    ...(options.tools.includes("powershell")
+      ? [createProjectCommandPowerShellExtension({ cwd: options.cwd })]
+      : []),
+  ];
+}
+
 export function preferUserBashExtension(base: LoadExtensionsResult): LoadExtensionsResult {
   return preferUserToolExtension(base, HOST_EXTENSION_PATH, "bash");
 }
 
 export function preferUserPowerShellExtension(base: LoadExtensionsResult): LoadExtensionsResult {
   return preferUserToolExtension(base, POWERSHELL_HOST_EXTENSION_PATH, "powershell");
+}
+
+export function preferUserProjectCommandExtensions(base: LoadExtensionsResult): LoadExtensionsResult {
+  return preferUserPowerShellExtension(preferUserBashExtension(base));
 }
