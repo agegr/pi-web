@@ -169,7 +169,9 @@ const inlineCodeSpanPattern = /(^|[^`])(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/g;
 // after its marker: "```npm test``` runs it" starts with a code span. The second
 // one opens on a list marker's own line ("- ```js"), where the item's text starts.
 const codeFencePattern = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
-const listItemFencePattern = /^((?: {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4})+)(`{3,}(?!.*`)|~{3,})/;
+// Only the first marker may be indented: a nested marker follows the spaces after
+// the one before it, so a line of spaced markers ("*   *   *") backtracks linearly.
+const listItemFencePattern = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})+)(`{3,}(?!.*`)|~{3,})/;
 
 /** Whether a line is indented less than a list item's text, which ends the item and a fence in it. */
 function leavesListItem(line: string, indent: number): boolean {
