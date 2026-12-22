@@ -326,6 +326,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
       <div style={{ height: "100%", display: "flex", alignItems: "stretch" }}>
         <button
           ref={btnRef}
+          data-top-panel-button="branches"
           onClick={() => onToggle ? onToggle() : setOpenInternal((v) => !v)}
           style={{
             display: hideInlineButton ? "none" : "flex",

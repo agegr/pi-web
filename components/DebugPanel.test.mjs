@@ -700,8 +700,7 @@ test("the panel keeps to the theme and to Safari 16.2: tokens, the three state c
   assert.doesNotMatch(outside, /\{[^}]*\{/, "no nested rule");
   assert.match(css, /container-type: inline-size;\s*container-name: debug-panel;/);
   assert.match(css, /@container debug-panel \(max-width: 520px\)/);
-  // Escape on document (before the window's Stop shortcut), and nothing that keeps a session alive.
-  assert.match(panelSource, /document\.addEventListener\("keydown", handleKeyDown\)/);
+  // Nothing that keeps a session alive.
   assert.doesNotMatch(panelSource, /\/lease|\/events|EventSource|sendAgentCommand|method: "POST"/);
   // The sidebar shows nothing: the panel writes no labels anywhere.
   assert.doesNotMatch(panelSource, /debug-overlay-store|setDebugOverlay/);
@@ -747,15 +746,11 @@ test("the Debug button only toggles its panel, left of the session stats", () =>
   assert.match(shellSource, /\{renderChatToolbarActions\(true\)\}\s*\{renderDebugButton\(true\)\}\s*<\/div>/);
 });
 
-test("Escape with focus in the panel gives it back to the Debug button, after the panel left the page", () => {
-  assert.match(panelSource, /<section ref=\{sectionRef\} className="debug-panel"/);
-  assert.match(panelSource, /createDebugPanelEscapeListener\(\s*document,\s*\(\) => sectionRef\.current,\s*\(restoreFocus\) => onCloseRef\.current\(restoreFocus\),\s*\)/);
-  const button = between(shellSource, "const renderDebugButton = (mobile: boolean) => {", "const renderMainFileToggle");
-  assert.match(button, /<button\s+ref=\{debugButtonRef\}/);
-  const close = between(shellSource, "const closeDebugPanel = useCallback(", "}, []);");
-  assert.match(close, /\(restoreFocus: boolean\) => \{\s*setActiveTopPanel\(\(panel\) => panel === "debug" \? null : panel\);\s*if \(restoreFocus\) requestAnimationFrame\(\(\) => focusIfLost\(document, debugButtonRef\.current\)\);/);
-  assert.match(shellSource, /import \{ focusIfLost \} from "@\/lib\/stacked-dialog";/);
-  assert.match(shellSource, /onClose=\{closeDebugPanel\}/);
+test("Escape with focus in the panel gives it back to the panel's button, after the panel left the page", () => {
+  assert.doesNotMatch(panelSource, /"keydown"/, "the top bar listens for all its panels");
+  const dismiss = between(shellSource, "if (!activeTopPanel) return;\n    const close", "}, [activeTopPanel]);");
+  assert.match(dismiss, /requestAnimationFrame\(\(\) => focusIfLost\(/);
+  assert.match(dismiss, /data-top-panel-button="\$\{activeTopPanel\}"/);
 
   // What that frame does: focus that fell to the page goes to the button; focus put elsewhere stays.
   const focused = [];
