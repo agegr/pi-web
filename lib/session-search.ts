@@ -65,8 +65,8 @@ interface ScanFlags {
 
 // 32 Mi units of text plus the flat per-message and per-block allowance below, about
 // three times the largest library measured (10.4 M text units), and the cap the issue
-// asked to keep low. A scan runs newest first and usually stops on its budget, so the
-// newest sessions are the ones every keystroke reuses.
+// asked to keep low. A scan runs newest first and, past ALWAYS_SEARCHED, stops at the
+// first session with no room here, so the newest sessions are the ones to keep.
 const CACHE_TEXT_CHARS = 32 * 1024 * 1024;
 const cache = { sessions: new Map<string, CachedSession>(), textChars: 0 };
 
