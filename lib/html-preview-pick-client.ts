@@ -1,6 +1,6 @@
 // The viewer's side of picking an element in the HTML preview. The page's
 // frame runs `HTML_PREVIEW_PICK_SCRIPT` (lib/html-preview-pick.ts) and talks to
-// the viewer with these messages; a pick becomes the same `@file:start-end`
+// the viewer with these messages; a pick becomes the same `file:start-end`
 // mention the Source view's line selection inserts. Kept free of server
 // imports: the viewer bundles it.
 import { getRelativeFilePath, normalizeFilePathSlashes } from "./file-paths";

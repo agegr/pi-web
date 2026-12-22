@@ -16,7 +16,7 @@ import {
 
 // Images attach to the prompt. Other files and folders go through the file
 // explorer's upload into the working directory, never replacing a file
-// already there, and come back as @mentions (a folder as `@folder/`). The
+// already there, and come back as path mentions (a folder as `folder/`). The
 // composer's attach button takes the same path, for phones that cannot drop files.
 
 /** The parts of the composer a drop writes to. */
@@ -95,7 +95,7 @@ export function dropIntoChat(
     composer?.addSessionReference(session);
     return;
   }
-  // A dragged explorer row: its @ mention, as the row's Mention button inserts it.
+  // A dragged explorer row: its mention, as the row's Mention button inserts it.
   if (mention) {
     composer?.insertText(mention);
     return;

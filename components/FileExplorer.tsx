@@ -605,7 +605,7 @@ export function TreeNode({
         } : undefined}
         draggable={Boolean(manage) && !renaming}
         onDragStart={manage ? (event) => {
-          // Dropped onto the composer, it becomes an @ mention (useDragDrop).
+          // Dropped onto the composer, it becomes a mention (useDragDrop).
           const mention = buildAtMentionText(getRelativeFilePath(node.fullPath, cwd), node.isDir);
           event.dataTransfer.setData(FILE_ENTRY_DRAG_MIME, fileEntryDragData(node.fullPath, mention));
           event.dataTransfer.setData("text/plain", mention);

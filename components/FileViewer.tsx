@@ -88,7 +88,7 @@ interface Props {
   sourceSessionId?: string | null;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
-  /** Insert this file's relative path into the chat input (@ mention). */
+  /** Insert this file's relative path into the chat input (a mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
@@ -2077,7 +2077,7 @@ function TextFileViewer({
                 onClick={() => {
                   // Mention selected lines when a range is active (and line
                   // mention is wired up); otherwise fall back to a whole-file
-                  // @mention. Same button, behavior follows the selection.
+                  // mention. Same button, behavior follows the selection.
                   if (selectedLineRange && onMentionLines) {
                     mentionLineRange(selectedLineRange);
                   } else {

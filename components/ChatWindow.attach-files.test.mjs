@@ -60,7 +60,7 @@ test("the attach button sends picked files down the chat drop path (#1101)", asy
   // Images attach to the prompt; the rest are uploaded like a drop: never replacing a file, then mentioned.
   assert.deepEqual(mixed.images, [photo]);
   assert.deepEqual(mixed.uploads, [["/project", ["report.pdf", "server.log"], "skip"]]);
-  assert.deepEqual(mixed.mentions, ["@report.pdf @server.log "]);
+  assert.deepEqual(mixed.mentions, ["report.pdf server.log "]);
   assert.deepEqual(mixed.notices, [
     ["success", 'chat.dropUploaded {"count":1}'],
     ["warning", 'chat.dropAlreadyExists {"names":"server.log"}'],
@@ -88,7 +88,7 @@ test("a dropped folder uploads with its subfolders and is mentioned once (#1786)
   // A top-level image still attaches; one inside the folder is part of the folder.
   assert.deepEqual(calls.images, [photo]);
   assert.deepEqual(calls.uploads, [["/project", ["data/a.csv", "data/sub/b.csv", "data/photo.png"], "skip"]]);
-  assert.deepEqual(calls.mentions, ["@data/ "]);
+  assert.deepEqual(calls.mentions, ["data/ "]);
 });
 
 test("a drop over the upload limit is refused before anything is sent (#1786)", async () => {

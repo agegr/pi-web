@@ -24,6 +24,7 @@ export const OAUTH_LOGIN_TEXT: readonly { pi: string; key: MessageKey }[] = [
   { pi: "Complete login in your browser, or paste the final redirect URL here:", key: "models.oauthText.pasteRedirect" },
   { pi: "Paste the code Anthropic shows after you sign in:", key: "models.oauthText.pasteAnthropicCode" },
   { pi: "Continue with Google in your browser. If the browser is on another machine, paste the final URL from its address bar here:", key: "models.oauthText.pasteGoogleRedirect" },
+  { pi: "Continue in your browser. If the browser is on another machine, paste the final address from its address bar here:", key: "models.oauthText.pasteFinalAddress" },
   { pi: "Paste the authorization code", key: "models.oauthText.pasteCode" },
   { pi: "GitHub Enterprise URL/domain (blank for github.com)", key: "models.oauthText.githubEnterprise" },
   // Notices

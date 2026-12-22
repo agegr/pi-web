@@ -1709,6 +1709,7 @@ export const enMessages = {
   "models.oauthText.pasteRedirect": "Complete sign-in in your browser, or paste the final redirect URL here:",
   "models.oauthText.pasteAnthropicCode": "Paste the code Anthropic shows after you sign in:",
   "models.oauthText.pasteGoogleRedirect": "Continue with Google in your browser. If the browser is on another machine, paste the final URL from its address bar here:",
+  "models.oauthText.pasteFinalAddress": "Continue in your browser. If the browser is on another machine, paste the final URL from its address bar here:",
   "models.oauthText.pasteCode": "Paste the authorization code",
   "models.oauthText.githubEnterprise": "GitHub Enterprise URL/domain (blank for github.com)",
   "models.oauthText.googleUnpaidTerms": "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms: Google may log and review prompts and responses.",

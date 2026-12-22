@@ -1709,6 +1709,7 @@ export const zhTWLocale: LocalePlugin = {
     "models.oauthText.pasteRedirect": "請在瀏覽器中登入。如果登入後這裡沒有反應，把網址列中的網址複製到下方。",
     "models.oauthText.pasteAnthropicCode": "貼上登入後 Anthropic 顯示的代碼：",
     "models.oauthText.pasteGoogleRedirect": "請在瀏覽器中登入 Google。如果瀏覽器在另一台電腦上，登入後把網址列中的網址複製到下方。",
+    "models.oauthText.pasteFinalAddress": "請在瀏覽器中登入。如果瀏覽器在另一台電腦上，登入後把網址列中的網址複製到下方。",
     "models.oauthText.pasteCode": "貼上授權碼",
     "models.oauthText.githubEnterprise": "GitHub Enterprise 網址或網域（github.com 留空）",
     "models.oauthText.googleUnpaidTerms": "注意：使用 Google AI Ultra 時，Google 可能會記錄並檢視你的對話內容。",

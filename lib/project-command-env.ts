@@ -155,6 +155,8 @@ export function createProjectCommandBashExtension(options: {
     hidden: true,
     factory: (pi) => {
       const displayDefinition = createBashToolDefinition(options.cwd);
+      // Kept across commands: on Windows pi remembers the shell it found per operations object.
+      let shell: { path: string | undefined; operations: BashOperations } | undefined;
       pi.registerTool({
         ...displayDefinition,
         // This stands in for pi's built-in bash, so like it, it is active only when named:
@@ -163,11 +165,11 @@ export function createProjectCommandBashExtension(options: {
         // `defaultTools` leaves out (#1235).
         defaultActive: false,
         execute(toolCallId, params, signal, onUpdate, context) {
+          const path = options.settings.getShellPath();
+          if (!shell || shell.path !== path) shell = { path, operations: createProjectCommandBashOperations({ shellPath: path }) };
           const executionDefinition = createBashToolDefinition(options.cwd, {
             commandPrefix: options.settings.getShellCommandPrefix(),
-            operations: createProjectCommandBashOperations({
-              shellPath: options.settings.getShellPath(),
-            }),
+            operations: shell.operations,
           });
           return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
         },
@@ -187,16 +189,13 @@ export function createProjectCommandPowerShellExtension(options: { cwd: string }
     name: POWERSHELL_HOST_EXTENSION_NAME,
     hidden: true,
     factory: (pi) => {
+      const operations = createProjectCommandBashOperations({ localOperations: createLocalPowerShellOperations() });
       pi.registerTool({
         ...createPowerShellToolDefinition(options.cwd),
         // Active only when named (`defaultTools`, the PowerShell switch, a preset), as pi's own is (#1235).
         defaultActive: false,
         execute(toolCallId, params, signal, onUpdate, context) {
-          const executionDefinition = createPowerShellToolDefinition(options.cwd, {
-            operations: createProjectCommandBashOperations({
-              localOperations: createLocalPowerShellOperations(),
-            }),
-          });
+          const executionDefinition = createPowerShellToolDefinition(options.cwd, { operations });
           return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
         },
       });

@@ -1709,6 +1709,7 @@ export const koLocale: LocalePlugin = {
     "models.oauthText.pasteRedirect": "브라우저에서 로그인을 마치거나, 마지막으로 이동한 페이지의 URL을 여기에 붙여넣으세요:",
     "models.oauthText.pasteAnthropicCode": "로그인 후 Anthropic이 보여 주는 코드를 붙여넣으세요:",
     "models.oauthText.pasteGoogleRedirect": "브라우저에서 Google로 계속하세요. 브라우저가 다른 컴퓨터에 있다면 주소창의 마지막 URL을 여기에 붙여넣으세요:",
+    "models.oauthText.pasteFinalAddress": "브라우저에서 계속하세요. 브라우저가 다른 컴퓨터에 있다면 주소창의 마지막 URL을 여기에 붙여넣으세요:",
     "models.oauthText.pasteCode": "인증 코드를 붙여넣으세요",
     "models.oauthText.githubEnterprise": "GitHub Enterprise URL/도메인(github.com이면 비워 두세요)",
     "models.oauthText.googleUnpaidTerms": "Google AI Ultra 요금제의 요청에는 Google의 무료 서비스 약관이 적용됩니다. Google이 프롬프트와 응답을 기록하고 검토할 수 있습니다.",

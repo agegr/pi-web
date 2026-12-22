@@ -1709,6 +1709,7 @@ export const arLocale: LocalePlugin = {
     "models.oauthText.pasteRedirect": "أكمل تسجيل الدخول في المتصفح، أو الصق هنا عنوان URL النهائي لإعادة التوجيه:",
     "models.oauthText.pasteAnthropicCode": "الصق الرمز الذي تعرضه Anthropic بعد تسجيل الدخول:",
     "models.oauthText.pasteGoogleRedirect": "تابع مع Google في المتصفح. إذا كان المتصفح على جهاز آخر، فالصق هنا عنوان URL النهائي من شريط العنوان فيه:",
+    "models.oauthText.pasteFinalAddress": "تابع في المتصفح. إذا كان المتصفح على جهاز آخر، فالصق هنا عنوان URL النهائي من شريط العنوان فيه:",
     "models.oauthText.pasteCode": "الصق رمز التفويض",
     "models.oauthText.githubEnterprise": "عنوان URL أو نطاق GitHub Enterprise (اتركه فارغًا لـ github.com)",
     "models.oauthText.googleUnpaidTerms": "تخضع الطلبات على باقة Google AI Ultra لشروط الخدمات غير المدفوعة من Google: قد تسجّل Google الموجّهات والردود وتراجعها.",
