@@ -15,6 +15,8 @@ export interface TurnInfo {
   scrollTop: number | null;
   /** Tool calls issued anywhere in this turn's assistant replies. */
   toolCount: number;
+  /** pi's entry labels on this turn's messages, in order. */
+  labels: string[];
 }
 
 export interface NodeInfo {
@@ -82,6 +84,8 @@ export interface TurnNavigationOptions {
   onRevealHistory: () => void;
   /** False while a phone's turn sheet is closed; a pending jump keeps measuring until it lands. */
   active?: boolean;
+  /** Each message's entry labels, index for index with `messages` (lib/entry-labels.ts). */
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 export interface TurnNavigation {
@@ -106,6 +110,7 @@ export function useTurnNavigation({
   getStreamingMessage,
   onRevealHistory,
   active = true,
+  messageLabels,
 }: TurnNavigationOptions): TurnNavigation {
   const [allNodes, setAllNodes] = useState<NodeInfo[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -121,6 +126,8 @@ export function useTurnNavigation({
   messagesRef.current = messages;
   const turnAnchorsRef = useRef(turnAnchors);
   turnAnchorsRef.current = turnAnchors;
+  const messageLabelsRef = useRef(messageLabels);
+  messageLabelsRef.current = messageLabels;
 
   const lockActiveNode = useCallback((index: number) => {
     activeNodeLockRef.current = {
@@ -181,7 +188,12 @@ export function useTurnNavigation({
     for (const [messageIdx, message] of allMessages.entries()) {
       // The streaming reply, past `messages`, is never an anchor.
       const isAnchor = turnAnchorsRef.current[messageIdx] === true;
-      if (!isAnchor && message.role !== "assistant") continue;
+      const labels = messageLabelsRef.current?.[messageIdx];
+      if (!isAnchor && message.role !== "assistant") {
+        // Neither a turn nor a reply (a tool result, a shell command): its labels count in its turn.
+        if (labels) currentTurn?.labels.push(...labels);
+        continue;
+      }
       // ChatWindow's refs, in the same order: a hidden anchor renders nothing and has none.
       let element: HTMLDivElement | null = null;
       if (hasTurnRef(message, isAnchor)) {
@@ -199,6 +211,7 @@ export function useTurnNavigation({
             ? elementRect.top - containerRect.top + scrollEl.scrollTop
             : null,
           toolCount: 0,
+          labels: labels ? [...labels] : [],
         };
         turns.push(currentTurn);
         continue;
@@ -209,6 +222,7 @@ export function useTurnNavigation({
       if (currentTurn.scrollTop === null && element && isHiddenCustomMessage(currentTurn.userMessage)) {
         currentTurn.scrollTop = element.getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop;
       }
+      if (labels) currentTurn.labels.push(...labels);
       currentTurn.toolCount += countToolCalls(message);
       const answerMarkdown = getAssistantAnswerMarkdown(message);
       if (answerMarkdown) {
@@ -300,7 +314,7 @@ export function useTurnNavigation({
       updateScroll();
     }, 50);
     return () => clearTimeout(timeout);
-  }, [messages.length, turnAnchors, shouldMeasure, measureNodes, updateScroll]);
+  }, [messages.length, turnAnchors, messageLabels, shouldMeasure, measureNodes, updateScroll]);
 
   useEffect(() => {
     if (!active) return;

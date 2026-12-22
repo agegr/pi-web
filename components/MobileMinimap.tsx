@@ -21,6 +21,7 @@ interface Props {
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
   turnAnchors: readonly boolean[];
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 /**
@@ -37,6 +38,7 @@ export const MobileMinimap = memo(function MobileMinimap({
   onRevealHistory,
   turnsBefore,
   turnAnchors,
+  messageLabels,
 }: Props) {
   const { t } = useI18n();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -56,6 +58,7 @@ export const MobileMinimap = memo(function MobileMinimap({
     getStreamingMessage,
     onRevealHistory,
     active: open,
+    messageLabels,
   });
 
   useEffect(() => {

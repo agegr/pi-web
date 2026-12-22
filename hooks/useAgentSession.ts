@@ -30,6 +30,7 @@ import {
   snapshotCoversLoadedEntries,
 } from "@/lib/session-view-cache";
 import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
+import type { EntryLabels } from "@/lib/entry-labels";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
@@ -69,6 +70,8 @@ export interface SessionData {
   snapshotRevision?: string | null;
   /** "summary" when `tree` carries the body-free navigation format. */
   treeFormat?: "summary";
+  /** pi's entry labels, by the id of the entry each marks; absent when the session has none. */
+  labels?: EntryLabels;
   context: {
     messages: AgentMessage[];
     entryIds: string[];
@@ -208,7 +211,7 @@ export interface UseAgentSessionOptions {
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
+  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => void;
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   /** Registers an action that lazily starts the session and loads its prompt and tools. */
@@ -775,6 +778,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           hasMore: hasEarlierMessagesRef.current,
           turnsBefore: earlierTurnCountRef.current,
           summaryTree: d.treeFormat === "summary" ? d.tree : cached?.summaryTree,
+          ...(d.labels ? { labels: d.labels } : {}),
           thinkingLevel: d.context.thinkingLevel,
           model: d.context.model,
           stats: d.stats,
@@ -2585,6 +2589,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       totalActiveMs: cached.totalActiveMs ?? 0,
       tree: cached.summaryTree as SessionData["tree"],
       leafId: cached.leafId,
+      ...(cached.labels ? { labels: cached.labels } : {}),
       context: {
         messages: cached.messages,
         entryIds: cached.entryIds,
@@ -2654,6 +2659,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             hasMore: hasEarlierMessagesRef.current,
             turnsBefore: earlierTurnCountRef.current,
             summaryTree: currentData.tree,
+            ...(currentData.labels ? { labels: currentData.labels } : {}),
             thinkingLevel: currentData.context.thinkingLevel,
             model: currentData.context.model,
             stats: currentData.stats,
@@ -2685,8 +2691,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const branchSwitchLocked = agentRunning || bashRunning || isCompacting;
   useEffect(() => {
     if (!onBranchDataChange) return;
-    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked);
-  }, [data?.tree, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
+    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked, data?.labels);
+  }, [data?.tree, data?.labels, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
 
   useEffect(() => {
     if (!compactResult) return;

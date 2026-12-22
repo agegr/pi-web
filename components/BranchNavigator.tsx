@@ -3,6 +3,8 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import type { BranchPreview, SessionEntry, SessionTreeNode } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import type { EntryLabels } from "@/lib/entry-labels";
+import { EntryLabelIcon } from "./EntryLabel";
 
 interface Props {
   tree: SessionTreeNode[];
@@ -24,6 +26,8 @@ interface Props {
   hideInlineButton?: boolean;
   /** The session is running: the tree stays readable but branches cannot be switched */
   locked?: boolean;
+  /** pi's entry labels: a row shows those of the entries it stands for, as `/tree` shows them */
+  labels?: EntryLabels;
 }
 
 // Find the visible entry IDs on the path from root to activeLeafId.
@@ -55,23 +59,39 @@ function isMessageEntry(entry: SessionEntry): boolean {
 // Server-side compressed IDs also count as skipped nodes.
 // branchPreview is the bounded preview of the first message on the source
 // chain. labelEntry keeps unprojected/test shapes working as a fallback.
+// entryIds are every entry the row stands for, in order, the server's
+// compressed ones included.
 export function compressChain(node: SessionTreeNode): {
   node: SessionTreeNode;
   skipped: number;
   branchPreview?: BranchPreview;
   labelEntry: SessionEntry;
+  entryIds: string[];
 } {
   let current = node;
   let branchPreview = current.branchPreview;
   let labelEntry: SessionEntry | null = isMessageEntry(current.entry) ? current.entry : null;
   let skipped = current.compressedEntryIds?.length ?? 0;
+  const entryIds = [...(current.compressedEntryIds ?? []), current.entry.id];
   while (current.children.length === 1) {
     current = current.children[0];
     branchPreview ??= current.branchPreview;
     if (!labelEntry && isMessageEntry(current.entry)) labelEntry = current.entry;
     skipped += 1 + (current.compressedEntryIds?.length ?? 0);
+    entryIds.push(...(current.compressedEntryIds ?? []), current.entry.id);
   }
-  return { node: current, skipped, branchPreview, labelEntry: labelEntry ?? current.entry };
+  return { node: current, skipped, branchPreview, labelEntry: labelEntry ?? current.entry, entryIds };
+}
+
+/** The entry labels of a row's entries, in their order. */
+export function rowEntryLabels(entryIds: readonly string[], labels: EntryLabels | undefined): string[] {
+  if (!labels) return [];
+  const rowLabels: string[] = [];
+  for (const entryId of entryIds) {
+    const label = labels[entryId];
+    if (label) rowLabels.push(label);
+  }
+  return rowLabels;
 }
 
 // Top-level rows of the panel: with multiple roots (a branch was started from
@@ -128,10 +148,13 @@ interface TreeNodeProps {
   parentLines: boolean[]; // whether ancestor at each depth has more siblings after
   /** Absent while switching is locked */
   onSelect?: (id: string) => void;
+  labels?: EntryLabels;
 }
 
-function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelect }: TreeNodeProps) {
-  const { node: rep, skipped, branchPreview, labelEntry } = compressChain(node);
+function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelect, labels }: TreeNodeProps) {
+  const { t } = useI18n();
+  const { node: rep, skipped, branchPreview, labelEntry, entryIds } = compressChain(node);
+  const entryLabels = rowEntryLabels(entryIds, labels);
   const isActive = activePathIds.has(rep.entry.id);
   const isOnPath = activePathIds.has(node.entry.id) || activePathIds.has(rep.entry.id);
   const label = branchPreview?.text ?? getLabel(labelEntry);
@@ -228,6 +251,29 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           </span>
         )}
 
+        {/* pi's entry labels, before the text as /tree puts them */}
+        {entryLabels.length > 0 && (
+          <span
+            data-branch-entry-labels=""
+            title={entryLabels.map((entryLabel) => t("chat.entryLabel", { label: entryLabel })).join("\n")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              minWidth: 0,
+              maxWidth: "50%",
+              marginRight: 6,
+              fontSize: 11,
+              color: "var(--accent)",
+            }}
+          >
+            <EntryLabelIcon size={10} />
+            <span dir="auto" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {entryLabels.join(" · ")}
+            </span>
+          </span>
+        )}
+
         {/* Label */}
         <span style={{
           fontSize: 11,
@@ -253,13 +299,14 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           isLast={idx === rep.children.length - 1}
           parentLines={[...parentLines, !isLast]}
           onSelect={onSelect}
+          labels={labels}
         />
       ))}
     </div>
   );
 }
 
-export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, containerRef, open: openProp, onToggle, hasSession, compact, hideInlineButton, locked = false }: Props) {
+export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, containerRef, open: openProp, onToggle, hasSession, compact, hideInlineButton, locked = false, labels }: Props) {
   const { t } = useI18n();
   const [openInternal, setOpenInternal] = useState(false);
   const open = openProp !== undefined ? openProp : openInternal;
@@ -374,6 +421,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
                     isLast={idx === topLevel.length - 1}
                     parentLines={[]}
                     onSelect={selectBranch}
+                    labels={labels}
                   />
                 ))}
               </div>
@@ -436,6 +484,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
                   isLast={idx === topLevel.length - 1}
                   parentLines={[]}
                   onSelect={selectBranch}
+                  labels={labels}
                 />
               ))}
             </div>

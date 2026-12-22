@@ -27,6 +27,8 @@ export interface SessionViewSnapshot {
 	turnsBefore: number;
 	/** Summary-format branch tree (no bodies) when the server sent one. */
 	summaryTree?: unknown;
+	/** pi's entry labels, by the id of the entry each marks, when the session has any. */
+	labels?: Record<string, string>;
 	thinkingLevel: string;
 	model: { provider: string; modelId: string } | null;
 	stats?: unknown;

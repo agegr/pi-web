@@ -11,6 +11,7 @@ import {
 } from "@/lib/session-reader";
 import { getLiveRpcSession, renameRpcSession, subagentDisplayStatus } from "@/lib/rpc-manager";
 import { projectTreeForResponse, toSummaryTree } from "@/lib/project-tree";
+import { readEntryLabels } from "@/lib/entry-labels";
 import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { computeSessionStats } from "@/lib/session-stats";
 import { startServerPerf } from "@/lib/perf";
@@ -58,6 +59,8 @@ export async function GET(
     const tree = summaryTree
       ? toSummaryTree(projectTreeForResponse(sm.getTree()))
       : projectTreeForResponse(sm.getTree());
+    // Beside the tree, not in it: the projection folds an entry into its chain, and the summary keeps no labels.
+    const labels = readEntryLabels(entries, (entryId) => sm.getLabel(entryId));
     perf?.span("tree");
     const deferThinking = searchParams.has("deferThinking");
     const deferToolResultImages = searchParams.has("deferMedia");
@@ -150,6 +153,7 @@ export async function GET(
         context,
         stats,
         totalActiveMs,
+        ...(labels ? { labels } : {}),
         ...(toolNames !== undefined ? { toolNames } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },
@@ -165,6 +169,7 @@ export async function GET(
         context,
         stats,
         totalActiveMs,
+        ...(labels ? { labels } : {}),
         ...(toolNames !== undefined ? { toolNames } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },

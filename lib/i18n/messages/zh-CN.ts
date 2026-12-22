@@ -836,6 +836,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.filesWritten": "改动的文件",
     "chat.openWrittenFile": "打开 {name}",
     "chat.loadEarlier": "向上滚动以加载更早的消息",
+    "chat.entryLabel": "标签：{label}",
     "chat.scrollToLatest": "回到最新消息",
     "chat.extensionRequest": "扩展请求",
     "chat.extensionExpiresIn": "{seconds} 秒后过期",
