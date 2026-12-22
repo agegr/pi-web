@@ -1998,6 +1998,19 @@
   min-height: 28px;
 }
 
+/* A switch under the one above it (Notifications: the kinds under the master switch). */
+.settings-chat-option.is-nested {
+  padding-left: 14px;
+}
+
+.settings-chat-option.is-disabled {
+  color: var(--text-muted);
+}
+
+.settings-chat-options + .settings-shell-option {
+  margin-top: 12px;
+}
+
 .settings-chat-range-option {
   padding: 0;
 }
