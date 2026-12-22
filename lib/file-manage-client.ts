@@ -28,7 +28,7 @@ export async function deleteFileEntry(source: string): Promise<void> {
 
 /**
  * What an explorer row carries while dragged, under its own type so a drop
- * tells it from a file or text from another app: its path, and the @ mention
+ * tells it from a file or text from another app: its path, and the mention
  * the composer inserts when it lands there.
  */
 export const FILE_ENTRY_DRAG_MIME = "application/x-pi-web-file";
@@ -42,7 +42,7 @@ interface DragSource {
   getData(format: string): string;
 }
 
-/** The dragged row's @ mention, or null when this drag is not an explorer row. */
+/** The dragged row's mention, or null when this drag is not an explorer row. */
 export function readFileEntryMention(dataTransfer: DragSource): string | null {
   if (!dataTransfer.types.includes(FILE_ENTRY_DRAG_MIME)) return null;
   try {

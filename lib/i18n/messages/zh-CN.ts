@@ -1709,6 +1709,7 @@ export const zhCNLocale: LocalePlugin = {
     "models.oauthText.pasteRedirect": "请在浏览器中登录。如果登录后这里没有反应，把地址栏里的网址复制到下面。",
     "models.oauthText.pasteAnthropicCode": "粘贴登录后 Anthropic 显示的代码：",
     "models.oauthText.pasteGoogleRedirect": "请在浏览器中登录 Google。如果浏览器在另一台电脑上，登录后把地址栏里的网址复制到下面。",
+    "models.oauthText.pasteFinalAddress": "请在浏览器中登录。如果浏览器在另一台电脑上，登录后把地址栏里的网址复制到下面。",
     "models.oauthText.pasteCode": "粘贴授权码",
     "models.oauthText.githubEnterprise": "GitHub Enterprise 地址或域名（github.com 留空）",
     "models.oauthText.googleUnpaidTerms": "注意：使用 Google AI Ultra 时，Google 可能会记录并查看你的对话内容。",

@@ -213,7 +213,7 @@ export async function checkElementPick(page, filePath) {
   if (page.viewportSize().width <= 640) {
     // A phone has no hover: a tap picks, and the panel gives way to the chat.
     await frame.locator("#p1").click();
-    await expectComposer("@pick.html:9 ");
+    await expectComposer("pick.html:9 ");
     await pick.waitFor({ state: "hidden" });
     await composer.fill("");
     console.log(`PASS: HTML preview element pick at ${page.viewportSize().width}px`);
@@ -222,26 +222,26 @@ export async function checkElementPick(page, filePath) {
 
   await frame.locator("#press").click();
   assert.equal(await frame.evaluate(() => document.title), "Pick test", "the page never sees a click while picking");
-  await expectComposer("@pick.html:10 ");
+  await expectComposer("pick.html:10 ");
   assert.equal(await pressed(), "false", "one pick ends picking");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#made").click();
-  await expectComposer("@pick.html:13 ", "a script-made element names its nearest tagged ancestor");
+  await expectComposer("pick.html:13 ", "a script-made element names its nearest tagged ancestor");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#p1").click({ modifiers: ["Shift"] });
   assert.equal(await pressed(), "true", "Shift keeps picking");
   await frame.locator("#first").click({ position: { x: 3, y: 3 } });
-  await expectComposer("@pick.html:9 @pick.html:8-11 ");
+  await expectComposer("pick.html:9 pick.html:8-11 ");
   assert.equal(await pressed(), "false");
 
   await composer.fill("");
   await pick.click();
   await frame.locator("#loose").click();
-  await expectComposer("@pick.html:12 ", "an implied end tag ends on the element's own line");
+  await expectComposer("pick.html:12 ", "an implied end tag ends on the element's own line");
 
   // Escape in the page and in Pi Web both leave picking.
   await pick.click();
@@ -258,7 +258,7 @@ export async function checkElementPick(page, filePath) {
   await composer.fill("");
   await pick.click();
   await frame.locator("#other").click();
-  await expectComposer("@pick-other.html:3 ");
+  await expectComposer("pick-other.html:3 ");
   await composer.fill("");
 
   await panel.getByRole("button", { name: "Source", exact: true }).click();

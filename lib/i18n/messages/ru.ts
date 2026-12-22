@@ -1709,6 +1709,7 @@ export const ruLocale: LocalePlugin = {
     "models.oauthText.pasteRedirect": "Завершите вход в браузере или вставьте сюда итоговый URL перенаправления:",
     "models.oauthText.pasteAnthropicCode": "Вставьте код, который Anthropic показывает после входа:",
     "models.oauthText.pasteGoogleRedirect": "Продолжите вход через Google в браузере. Если браузер открыт на другом компьютере, вставьте сюда итоговый URL из его адресной строки:",
+    "models.oauthText.pasteFinalAddress": "Продолжите вход в браузере. Если браузер открыт на другом компьютере, вставьте сюда итоговый URL из его адресной строки:",
     "models.oauthText.pasteCode": "Вставьте код авторизации",
     "models.oauthText.githubEnterprise": "URL или домен GitHub Enterprise (оставьте пустым для github.com)",
     "models.oauthText.googleUnpaidTerms": "Запросы в тарифе Google AI Ultra подпадают под условия бесплатных сервисов Google: Google может сохранять и просматривать запросы и ответы.",
