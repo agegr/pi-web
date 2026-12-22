@@ -279,6 +279,7 @@ a.session-tree-main {
   background: #0891b2;
 }
 
+/* Three breaths, then rest: a page left open with unread rows draws no frames. */
 .session-tree-unread::after {
   content: "";
   position: absolute;
@@ -286,12 +287,12 @@ a.session-tree-main {
   border: 1.4px solid #0891b2;
   border-radius: 50%;
   opacity: 0.35;
-  animation: session-tree-status-pulse 1.6s ease-in-out infinite;
+  animation: session-tree-status-pulse 1.6s ease-in-out 3;
 }
 
 /* A run parked on an extension's dialog (select / confirm / input / editor, or
-   an open custom overlay): the same dot and breath as unread, in warning amber,
-   because what it wants is the person, not time. */
+   an open custom overlay): the same dot as unread, in warning amber, because
+   what it wants is the person, not time: it breathes until they answer. */
 .session-tree-awaiting {
   position: relative;
   flex: none;

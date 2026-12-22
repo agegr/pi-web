@@ -699,3 +699,8 @@ test("an unnamed session's title from its first message never ends in half an em
   assert.equal(title, `${"a".repeat(49)}\u{1F680}`);
   assert.equal(title.isWellFormed(), true);
 });
+
+test("the unread dot rests after three breaths, the awaiting-input dot breathes until answered", () => {
+  assert.match(cssRule(".session-tree-unread::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out 3;/);
+  assert.match(cssRule(".session-tree-awaiting::after"), /animation: session-tree-status-pulse 1\.6s ease-in-out infinite;/);
+});
