@@ -83,6 +83,31 @@ test("closing another way, or unmounting, gives Back up", async () => {
   assert.equal(browser.back(), false);
 });
 
+test("what opened last closes first, whatever rendered in between", async () => {
+  const browser = fakeBrowser();
+  const closed = [];
+  let api;
+  function Drawer() {
+    const [state, setState] = React.useState({ drawer: false, sheet: false, renders: 0 });
+    api = { state, set: (change) => setState((now) => ({ ...now, ...change })) };
+    // New functions on every render, as inline handlers are.
+    useBackToClose(state.drawer, () => { closed.push(`drawer ${state.renders}`); api.set({ drawer: false }); });
+    useBackToClose(state.sheet, () => { closed.push(`sheet ${state.renders}`); api.set({ sheet: false }); });
+    return null;
+  }
+  const root = createRoot(browser.container);
+  await React.act(async () => root.render(React.createElement(Drawer)));
+  await React.act(async () => api.set({ drawer: true }));
+  await React.act(async () => api.set({ sheet: true }));
+  await React.act(async () => api.set({ renders: 1 }));
+  await React.act(async () => browser.back());
+  assert.deepEqual(closed, ["sheet 1"]);
+  await React.act(async () => browser.back());
+  assert.deepEqual(closed, ["sheet 1", "drawer 1"]);
+  assert.equal(browser.back(), false);
+  await React.act(async () => root.unmount());
+});
+
 test("a mouse-driven window and a browser without CloseWatcher are left alone", async () => {
   for (const options of [{ coarse: false }, { supported: false }]) {
     const browser = fakeBrowser(options);

@@ -2,6 +2,7 @@
 
 import { Children, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { CheckIcon } from "./SidebarIcons";
 
 /**
@@ -610,6 +611,8 @@ export function SidebarMenu({
   }, []);
 
   const visible = open && portalTarget !== null && (sheet || anchor !== null);
+  // Android's Back closes the sheet, before the drawer under it.
+  useBackToClose(visible && sheet, () => onClose("escape"));
   const custom = hasCustomMenuBody(children);
   const anchorKey = anchor ? JSON.stringify(anchor) : "";
 

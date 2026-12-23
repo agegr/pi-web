@@ -595,8 +595,11 @@ export function AppShell() {
     setMobileToolbarMoreOpen((open) => !open);
   }, []);
 
+  // On a phone the drawer and the right panel cover the page. Settings, over
+  // them, has its own Back.
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const closeRightPanel = useCallback(() => setRightPanelOpen(false), []);
-  // On a phone the panel covers the page. Settings, over it, has its own Back.
+  useBackToClose(isMobile && sidebarOpen && !settingsSection, closeSidebar);
   useBackToClose(isMobile && rightPanelOpen && !settingsSection, closeRightPanel);
 
   const handleRightPanelToggle = useCallback(() => {
@@ -2705,7 +2708,7 @@ export function AppShell() {
       {/* Mobile overlay backdrop */}
       <div
         className={`sidebar-overlay-backdrop${mobileSidebarReady ? "" : " sidebar-mobile-pending"}`}
-        onClick={() => setSidebarOpen(false)}
+        onClick={closeSidebar}
         style={{
           position: "fixed",
           inset: 0,
