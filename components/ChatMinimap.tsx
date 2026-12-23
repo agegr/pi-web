@@ -15,6 +15,7 @@ import { useMathPlugins } from "@/hooks/useMathPlugins";
 import { getUserPreview, useTurnNavigation, type NodeInfo } from "@/hooks/useTurnNavigation";
 import styles from "./ChatMinimap.module.css";
 import { LockToggle } from "./LockToggle";
+import { EntryLabelIcon } from "./EntryLabel";
 
 export { countToolCalls } from "@/hooks/useTurnNavigation";
 
@@ -29,6 +30,8 @@ interface Props {
   turnsBefore: number;
   /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
   turnAnchors: readonly boolean[];
+  /** Each message's entry labels, index for index with `messages`. */
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 const MINIMAP_WIDTH = 36;
@@ -273,6 +276,12 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
                     : getUserPreview(node.targetTurn.userMessage)}
                 </span>
               </button>
+              {node.targetTurn.labels.map((label, labelIndex) => (
+                <div key={labelIndex} className={styles.label} data-turn-label="" title={t("chat.entryLabel", { label })}>
+                  <EntryLabelIcon size={10} />
+                  <span dir="auto">{label}</span>
+                </div>
+              ))}
               {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
                 <div
                   key={assistantIndex}
@@ -355,6 +364,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   onRevealHistory,
   turnsBefore,
   turnAnchors,
+  messageLabels,
 }: Props) {
   const { t } = useI18n();
   const {
@@ -371,6 +381,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     scrollContainer,
     getStreamingMessage,
     onRevealHistory,
+    messageLabels,
   });
   const [minimapHeight, setMinimapHeight] = useState(600);
   const [minimapHovered, setMinimapHovered] = useState(false);
@@ -567,12 +578,14 @@ export const ChatMinimap = memo(function ChatMinimap({
       {positionedNodes.map((node) => {
         const isNearest = minimapHovered && nearestNode?.index === node.index;
         const isActive = activeIndex === node.index;
+        const labelled = node.targetTurn.labels.length > 0;
 
         return (
           <div
             key={node.index}
             data-minimap-node-index={node.index}
             data-minimap-node-active={isActive ? "" : undefined}
+            data-minimap-node-labelled={labelled ? "" : undefined}
             style={{
               position: "absolute",
               top: `${node.topRatio * 100}%`,
@@ -592,8 +605,8 @@ export const ChatMinimap = memo(function ChatMinimap({
                 width: 8,
                 height: 8,
                 borderRadius: 2,
-                background: isActive ? "rgba(128,128,128,0.42)" : "rgba(128,128,128,0.16)",
-                border: `1.5px solid ${isActive ? "rgba(128,128,128,0.95)" : "rgba(128,128,128,0.58)"}`,
+                background: labelled ? "var(--accent)" : isActive ? "rgba(128,128,128,0.42)" : "rgba(128,128,128,0.16)",
+                border: `1.5px solid ${labelled ? "var(--accent)" : isActive ? "rgba(128,128,128,0.95)" : "rgba(128,128,128,0.58)"}`,
                 boxShadow: isActive ? "0 0 0 2px var(--bg-panel)" : "none",
                 transition: "transform 0.1s, background 0.1s",
                 transform: isNearest ? "scale(1.25)" : "scale(1)",

@@ -438,7 +438,7 @@ export function AppShell() {
   const toolbarFeedRef = useRef(toolbarFeed);
   toolbarFeedRef.current = toolbarFeed;
   const {
-    branchTree, branchActiveLeafId, branchSwitchLocked,
+    branchTree, branchActiveLeafId, branchLabels, branchSwitchLocked,
     systemPrompt, systemTools, systemInfoLoading,
     sessionStats, contextUsage, hasTurns,
   } = useSyncExternalStore(
@@ -2286,6 +2286,7 @@ export function AppShell() {
           <BranchNavigator
             tree={branchTree}
             activeLeafId={branchActiveLeafId}
+            labels={branchLabels}
             onLeafChange={handleBranchLeafChange}
             locked={branchSwitchLocked}
             inline
@@ -2866,6 +2867,7 @@ export function AppShell() {
             <BranchNavigator
               tree={branchTree}
               activeLeafId={branchActiveLeafId}
+              labels={branchLabels}
               onLeafChange={handleBranchLeafChange}
               locked={branchSwitchLocked}
               inline
