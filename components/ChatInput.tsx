@@ -162,6 +162,11 @@ interface Props {
    * waiting card sits in the transcript, so unlike `extensionUiOpen` it leaves the menus alone.
    */
   extensionUiWaiting?: boolean;
+  /**
+   * An extension asked something the person has not answered: a dialog, or what a run waits for.
+   * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
+   */
+  awaitsAnswer?: boolean;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onGetArgumentCompletions?: (name: string, prefix: string, signal: AbortSignal) => Promise<Array<{ value: string; label: string; description?: string }> | null>;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
@@ -460,7 +465,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
-  extensionUiOpen = false, extensionUiWaiting = false,
+  extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
@@ -1069,7 +1074,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     ? t(slashQuery ? "chat.match" : "chat.command")
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
-  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0 || attachedReferences.length > 0;
+  const holdsMessages = isStreaming && awaitsAnswer;
+  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // Warn when images are attached but the selected model is known not to accept
   // image input (#584), including a resolved default. Unknown models stay silent.
@@ -1483,7 +1489,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     onPromptWithStreamingBehavior,
     onSteer,
     onFollowUp,
-  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+    awaitsAnswer: holdsMessages,
+  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -2572,6 +2579,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             placeholder={
               isCompacting
                 ? t("chat.compactingPlaceholder")
+                : holdsMessages ? t("chat.waitingForAnswer")
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
@@ -2624,7 +2632,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <button
                   onClick={() => sendQueued("steer")}
                   disabled={!canQueueStreamingMessage}
-                  title={t("chat.steerHint")}
+                  title={holdsMessages ? t("chat.waitingForAnswer") : t("chat.steerHint")}
                   aria-label={t("chat.steer")}
                   style={{
                     display: "flex", alignItems: "center", gap: 5,
@@ -2647,7 +2655,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <button
                   onClick={() => sendQueued("followup")}
                   disabled={!canQueueStreamingMessage}
-                  title={`${t("chat.followUpHint")} (${enterSendMode === "ctrlEnter" ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
+                  title={holdsMessages
+                    ? t("chat.waitingForAnswer")
+                    : `${t("chat.followUpHint")} (${enterSendMode === "ctrlEnter" ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
                   aria-label={t("chat.followUp")}
                   aria-keyshortcuts={enterSendMode === "ctrlEnter" ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
                   style={{

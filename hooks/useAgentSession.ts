@@ -393,7 +393,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const extensionUiCountRef = useRef(0);
   const sessionIdRef = useRef<string | null>(session?.id ?? null);
   const {
-    openExtensionUiCount, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,
+    openExtensionUiCount, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,
     extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, webCardWaits, webCardFallbacks, webCardsRevision,
     handleExtensionUiRequest, removeExtensionDialog, extensionUiConnected, dropExtensionUiRequests, applyExtensionDisplays,
     sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, answerWebCard, messageWebCard, fallBackWebCard,
@@ -2720,7 +2720,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter,
+    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,

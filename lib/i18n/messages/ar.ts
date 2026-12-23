@@ -886,6 +886,7 @@ export const arLocale: LocalePlugin = {
     "chat.indexTruncated": " · الفهرس مقتطع",
     "chat.steerPlaceholder": "وجّه الآن / أضف متابعة إلى قائمة الانتظار...",
     "chat.agentPlaceholder": "Agent قيد التشغيل…",
+    "chat.waitingForAnswer": "بانتظار إجابتك عن السؤال أعلاه…",
     "chat.messagePlaceholder": "رسالة… اكتب / للأوامر، و @ للملفات",
     "chat.sideChat": "محادثة جانبية",
     "chat.sideChatHint": "اطرح هذا في محادثة جانبية. يستمر التشغيل.",

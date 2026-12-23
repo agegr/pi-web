@@ -886,6 +886,7 @@ export const enMessages = {
   "chat.indexTruncated": " · index truncated",
   "chat.steerPlaceholder": "Steer now / queue follow-up...",
   "chat.agentPlaceholder": "Agent is running…",
+  "chat.waitingForAnswer": "Waiting for your answer above…",
   "chat.messagePlaceholder": "Message… Type / for commands, @ for files",
   "chat.sideChat": "Side chat",
   "chat.sideChatHint": "Ask this in a side chat. The run keeps going.",
