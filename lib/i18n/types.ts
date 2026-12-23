@@ -9,6 +9,12 @@ export type MessageKey = keyof typeof enMessages;
 /** 翻译字符串使用的简单插值参数。 */
 export type TranslationParams = Record<string, string | number>;
 
+/** A language as its menu row shows it. */
+export interface LocaleOption {
+  id: Locale;
+  label: string;
+}
+
 /** 可注册的语言包定义。 */
 export interface LocalePlugin {
   /** 语言包唯一标识。 */

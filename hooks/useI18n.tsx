@@ -1,33 +1,28 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { getLocalePlugin, getSupportedLocales, resolveBrowserLocale } from "@/lib/i18n/registry";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { isLocale, loadLocale, localeOptions, resolveBrowserLocale } from "@/lib/i18n/locales";
+import { enLocale } from "@/lib/i18n/messages/en";
 import { translateMessage } from "@/lib/i18n/format";
-import type { Locale, LocalePlugin, Translate, TranslationParams } from "@/lib/i18n/types";
+import type { Locale, LocaleOption, LocalePlugin, Translate, TranslationParams } from "@/lib/i18n/types";
 
 const LOCALE_STORAGE_KEY = "pi-locale";
-const defaultLocale: Locale = "en";
+/** How long `waitForLocale` holds the page back for its pack before it shows in English. */
+const LOCALE_WAIT_MS = 3_000;
 
 interface I18nContextValue {
   locale: Locale;
   setLocale: (locale: Locale) => void;
   t: Translate;
-  supportedLocales: LocalePlugin[];
+  supportedLocales: readonly LocaleOption[];
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-function getMessages(): Record<string, Record<string, string>> {
-  return Object.fromEntries(getSupportedLocales().flatMap((id) => {
-    const plugin = getLocalePlugin(id);
-    return plugin ? [[id, plugin.messages]] : [];
-  }));
-}
-
 function readInitialLocale(): Locale {
   try {
     const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-    if (stored === "en" || stored === "zh-CN" || stored === "zh-TW" || stored === "ko" || stored === "ru" || stored === "ar") return stored;
+    if (isLocale(stored)) return stored;
   } catch {
     // 隐私模式或存储不可用时继续使用浏览器语言。
   }
@@ -36,42 +31,69 @@ function readInitialLocale(): Locale {
 
 /**
  * 提供 Pi Web 的界面语言状态和翻译能力。
- * @param props React 子节点
+ *
+ * The page comes with English; another language's pack is fetched when it is the reader's. The
+ * locale changes together with its messages, so no text is ever half translated.
+ * @param props.children React 子节点
+ * @param props.waitForLocale Render nothing until the reader's language is there, instead of
+ *   English first. For a page the server sends empty anyway.
  * @returns 包含语言上下文的 React 节点
  */
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(defaultLocale);
-  const [hydrated, setHydrated] = useState(false);
-  const supportedLocales = useMemo(
-    () => getSupportedLocales().map((id) => getLocalePlugin(id)).filter((plugin): plugin is LocalePlugin => Boolean(plugin)),
-    [],
-  );
-  const messages = useMemo(() => getMessages(), []);
+export function I18nProvider({ children, waitForLocale = false }: { children: React.ReactNode; waitForLocale?: boolean }) {
+  const [pack, setPack] = useState<LocalePlugin>(enLocale);
+  const [ready, setReady] = useState(!waitForLocale);
+  // The language asked for last: a slower pack that arrives after another choice is dropped.
+  const wantedRef = useRef<Locale>("en");
 
-  useEffect(() => {
-    const next = readInitialLocale();
-    setLocaleState(next);
-    document.documentElement.lang = next;
-    setHydrated(true);
+  const showLocale = useCallback(async (next: Locale) => {
+    wantedRef.current = next;
+    try {
+      const loaded = await loadLocale(next);
+      if (wantedRef.current !== next) return;
+      setPack(loaded);
+      document.documentElement.lang = next;
+    } catch {
+      // The chunk could not be fetched (offline, or a server updated since): the text stays as it is.
+    }
   }, []);
 
+  useEffect(() => {
+    const initial = readInitialLocale();
+    document.documentElement.lang = "en";
+    if (initial === "en") {
+      setReady(true);
+      return;
+    }
+    const timer = setTimeout(() => setReady(true), LOCALE_WAIT_MS);
+    void showLocale(initial).then(() => {
+      clearTimeout(timer);
+      setReady(true);
+    });
+    return () => clearTimeout(timer);
+  }, [showLocale]);
+
   const setLocale = useCallback((next: Locale) => {
-    if (!getLocalePlugin(next)) return;
-    setLocaleState(next);
-    document.documentElement.lang = next;
+    void showLocale(next);
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch {
       // 存储失败不影响当前页面内的语言切换。
     }
-  }, []);
+  }, [showLocale]);
 
-  const t = useCallback((key: string, params?: TranslationParams) => translateMessage(locale, key, messages, params), [locale, messages]);
-  const value = useMemo(() => ({ locale: hydrated ? locale : defaultLocale, setLocale, t, supportedLocales }), [hydrated, locale, setLocale, t, supportedLocales]);
+  const value = useMemo<I18nContextValue>(() => {
+    const locale = pack.id as Locale;
+    const messages = { en: enLocale.messages, [locale]: pack.messages };
+    return {
+      locale,
+      setLocale,
+      t: (key: string, params?: TranslationParams) => translateMessage(locale, key, messages, params),
+      supportedLocales: localeOptions,
+    };
+  }, [pack, setLocale]);
 
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return <I18nContext.Provider value={value}>{ready ? children : null}</I18nContext.Provider>;
 }
-
 /**
  * 获取当前组件树中的国际化能力。
  * @returns 当前 locale、翻译函数、语言切换函数和支持的语言列表
