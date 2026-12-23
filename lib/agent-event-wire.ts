@@ -12,6 +12,7 @@ import type { AgentSessionLike } from "./pi-types";
 import type { ToolResultMessage } from "./types";
 import { withoutContentSignatures, withoutMessageSignatures } from "./message-signatures";
 import { isRecord } from "./is-record";
+import { withoutRepeatedDetails, withoutRepeatedToolDetails } from "./tool-result-display";
 
 export type { ClientAssistantMessageEvent, ClientMessageUpdateEvent } from "./agent-events";
 
@@ -62,6 +63,13 @@ export function isNestedToolExecutionEvent(event: AnyAgentEvent): boolean {
     || event.type === "tool_execution_update"
     || event.type === "tool_execution_end"
   ) && typeof event.parentToolCallId === "string" && event.parentToolCallId !== "";
+}
+
+/** A running tool's partial result without the output its `details` repeat. */
+function withoutRepeatedPartialDetails(toolName: string, partialResult: unknown): unknown {
+  if (!isRecord(partialResult)) return partialResult;
+  const details = withoutRepeatedDetails(toolName, partialResult.content, partialResult.details);
+  return details === partialResult.details ? partialResult : { ...partialResult, details };
 }
 
 /** Keep the newest calls of a codemode snapshot (`details.calls`) and count the rest. */
@@ -134,7 +142,7 @@ function toClientToolExecutionEvent(
       toolName: event.toolName,
       partialResult: event.toolName === "codemode"
         ? truncateCodemodeSnapshot(event.partialResult)
-        : event.partialResult,
+        : withoutRepeatedPartialDetails(event.toolName, event.partialResult),
     };
   }
   return {
@@ -144,7 +152,7 @@ function toClientToolExecutionEvent(
     isError: event.isError,
     ...(!nested && isRecord(event.result) ? { result: {
       content: event.result.content,
-      details: event.result.details,
+      details: withoutRepeatedDetails(event.toolName, event.result.content, event.result.details),
       usage: event.result.usage,
     } } : {}),
     // pi's measured run time: a card shows it before the result message, which
@@ -207,8 +215,6 @@ export function toClientAgentEvent(event: ServerAgentEvent): AgentWireEvent | nu
   // before they cost the browser bandwidth.
   if (isSystemMessageEvent(event)) return null;
   if (event.type === "message_start" || event.type === "message_end") {
-    const message = withoutMessageSignatures(event.message);
-    if (message !== event.message) return wireMessageEvent({ ...event, message });
     // The agent loop announces a finished message (a tool result, a delivered
     // user message) with `message_start` and `message_end` back to back. The
     // browser builds only an assistant reply from its start and reads nothing
@@ -218,7 +224,8 @@ export function toClientAgentEvent(event: ServerAgentEvent): AgentWireEvent | nu
     if (event.type === "message_start" && isRecord(body) && body.role !== "assistant") {
       return { type: "message_start", message: { role: wireMessageEvent(event).message.role } };
     }
-    return wireMessageEvent(event);
+    const message = withoutRepeatedToolDetails(withoutMessageSignatures(event.message));
+    return wireMessageEvent(message === event.message ? event : { ...event, message });
   }
 
   if (event.type === "message_update") {

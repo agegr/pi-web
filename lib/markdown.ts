@@ -1,7 +1,7 @@
 import type { Content, Link, Parent, Root } from "mdast";
 import type { Element as HastElement, Root as HastRoot, RootContent as HastContent } from "hast";
 import { defaultUrlTransform, type Options as ReactMarkdownOptions } from "react-markdown";
-import rehypeKatex from "rehype-katex";
+import type RehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -891,12 +891,73 @@ function rehypeDisplayMathSource() {
   };
 }
 
+// KaTeX is almost a tenth of the page's JavaScript and most chats hold no formula, so it loads when the
+// first one is rendered. react-markdown runs its plugins synchronously: until KaTeX is there a
+// formula shows its LaTeX, and `onLoaded` tells the component to render again
+// (hooks/useMathPlugins.ts).
+type RenderMath = ReturnType<typeof RehypeKatex>;
+
+let renderMath: RenderMath | null = null;
+let loading: Promise<void> | null = null;
+
+/** Loads KaTeX once; a failed chunk load may be retried. */
+export function loadKatex(): Promise<void> {
+  loading ??= import("rehype-katex").then(
+    (katex) => {
+      // The plugin sets `throwOnError` itself: a formula KaTeX rejects shows as its error text.
+      renderMath = katex.default({ strict: false });
+    },
+    (error: unknown) => {
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+// The classes rehype-katex renders: remark-math's two, and a ```math fence's.
+const MATH_CLASSES = ["language-math", "math-display", "math-inline"];
+
+function isMath(element: HastElement): boolean {
+  const classes = element.properties.className;
+  return Array.isArray(classes) && MATH_CLASSES.some((name) => classes.includes(name));
+}
+
+/** Puts each formula's LaTeX in its place as plain text; false when the tree has none. */
+function showMathSource(parent: HastRoot | HastElement): boolean {
+  let found = false;
+  parent.children.forEach((child, index) => {
+    if (child.type !== "element") return;
+    const only = child.tagName === "pre" && child.children.length === 1 ? child.children[0] : null;
+    const math = only?.type === "element" && isMath(only) ? only : isMath(child) ? child : null;
+    if (!math) {
+      found = showMathSource(child) || found;
+      return;
+    }
+    found = true;
+    parent.children[index] = { type: "element", tagName: "span", properties: { dir: "ltr" }, children: math.children };
+  });
+  return found;
+}
+
+/** rehype-katex, once it is loaded. */
+export function rehypeMath({ onLoaded }: { onLoaded?: () => void } = {}) {
+  return (tree: HastRoot, file: Parameters<RenderMath>[1]): void => {
+    if (renderMath) {
+      renderMath(tree, file);
+      return;
+    }
+    if (!showMathSource(tree)) return;
+    loadKatex().then(onLoaded, () => { /* Stays LaTeX; the next render with a formula retries. */ });
+  };
+}
+
 export const markdownRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
   rehypeRaw,
   ...markdownSanitizePlugins,
   rehypeMatchClobberedIds,
   rehypeDisplayMathSource,
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
 
 /** GitHub's heading slugs for `#fragment` links, as a data attribute: two rendered documents never share an id. */
@@ -929,12 +990,12 @@ export const markdownDocumentRehypePlugins: ReactMarkdownOptions["rehypePlugins"
   ...markdownSanitizePlugins,
   markdownHeadingAnchors,
   rehypeDisplayMathSource,
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
 
 export const markdownPreviewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
   rehypeRaw,
   ...markdownSanitizePlugins,
   rehypeMatchClobberedIds,
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
