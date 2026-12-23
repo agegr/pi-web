@@ -1,6 +1,5 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { createInterface } from "node:readline";
+import { open, stat } from "node:fs/promises";
 import { SIDE_BOUNDARY_MESSAGE_TYPE, SIDE_SESSION_NAME } from "./session-family";
 import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
@@ -39,29 +38,43 @@ interface SessionMessage {
 }
 
 /**
- * One session's text, kept while the file's size and mtime stay put. The front end
- * searches on every keystroke, so re-reading unchanged transcripts is the whole cost.
+ * How far one session has been read, and the text found on the way. The front end searches on
+ * every keystroke, so reading transcripts again is the whole cost: a scan that stopped at a hit,
+ * and a file that only grew since, are read on from `offset`, never from the start.
  */
-interface CachedSession {
-  mtimeMs: number;
-  size: number;
-  modified: string;
-  textChars: number;
+interface SessionScan {
+  /** Just past the last newline-terminated line in `messages`. */
+  offset: number;
+  /** The bytes before `offset`: a file rewritten in place no longer has them there. */
+  sample: Buffer;
   messages: SessionMessage[];
-  /** Read as a side chat, so only what follows the boundary was kept. */
-  side: boolean;
+  /** A last line without its newline yet: searched, and read again once the file grows. */
+  unterminated?: SessionMessage;
   /** Whether the file holds the side-chat boundary: without it no title may match. */
   pastBoundary: boolean;
+  /** Read to the end of the file, or to MAX_FILE_BYTES. */
+  complete: boolean;
   /** The file is larger than MAX_FILE_BYTES: its tail was never searched. */
   capped: boolean;
 }
 
-/** What a scan learned beyond the messages it yielded. */
-interface ScanFlags {
-  truncated: boolean;
-  capped: boolean;
-  pastBoundary: boolean;
+interface FileStamp {
+  mtimeMs: number;
+  size: number;
+  ino: number;
 }
+
+/** Never changed once stored, `modified` aside: two searches may read the same file on at once. */
+interface CachedSession {
+  scan: SessionScan;
+  stamp: FileStamp;
+  modified: string;
+  textChars: number;
+  /** Read as a side chat, so only what follows the boundary was kept. */
+  side: boolean;
+}
+
+const RESUME_SAMPLE_BYTES = 512;
 
 // 32 Mi units of text plus the flat per-message and per-block allowance below, about
 // three times the largest library measured (10.4 M text units), and the cap the issue
@@ -82,39 +95,71 @@ function pruneCache(live: ReadonlySet<string>) {
   for (const path of cache.sessions.keys()) if (!live.has(path)) dropCached(path);
 }
 
-/**
- * A cached session whose file still holds the bytes that were read, read the way this
- * listing asks: a session listed once without its side relation (a failed relation
- * read) kept its inherited history, which the side chat must not match.
- */
-async function cachedScan(path: string, side: boolean): Promise<CachedSession | undefined> {
-  const entry = cache.sessions.get(path);
-  if (!entry) return undefined;
-  const stamp = await fileStamp(path);
-  if (!stamp || stamp.mtimeMs !== entry.mtimeMs || stamp.size !== entry.size || entry.side !== side) {
-    dropCached(path);
-    return undefined;
-  }
-  return entry;
-}
-
-async function fileStamp(path: string) {
+async function fileStamp(path: string): Promise<FileStamp | undefined> {
   try {
-    const value = await stat(path);
-    return { mtimeMs: value.mtimeMs, size: value.size };
+    const { mtimeMs, size, ino } = await stat(path);
+    return { mtimeMs, size, ino };
   } catch {
     return undefined;
   }
 }
 
-/** Returns false when newer sessions leave no room for this one: the cache is full. */
-function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }, modified: string, side: boolean, messages: SessionMessage[], flags: ScanFlags): boolean {
-  // Text plus what each message and block costs to hold, so a file of one-word
-  // messages cannot hide its overhead behind a small character count.
-  const textChars = messages.reduce(
+/** Whether the bytes before `scan.offset` are still the ones that were read. */
+async function holdsSample(path: string, scan: SessionScan): Promise<boolean> {
+  const handle = await open(path, "r").catch(() => undefined);
+  if (!handle) return false;
+  try {
+    const bytes = Buffer.alloc(scan.sample.length);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, scan.offset - bytes.length);
+    return bytesRead === bytes.length && bytes.equals(scan.sample);
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+function newScan(side: boolean): SessionScan {
+  return { offset: 0, sample: Buffer.alloc(0), messages: [], pastBoundary: !side, complete: false, capped: false };
+}
+
+/**
+ * Where to go on with a session: what is cached while its file still holds the bytes that were
+ * read, else from the start. An unchanged file is known by its size and mtime. A larger one was
+ * appended to when it is the same file (`ino`, 0 where a filesystem has none) with the same bytes
+ * before the offset. The listing must also ask for it the same way: a session listed once without
+ * its side relation (a failed relation read) kept its inherited history, which the side chat must
+ * not match.
+ */
+async function resumeScan(path: string, stamp: FileStamp | undefined, side: boolean): Promise<SessionScan> {
+  const entry = cache.sessions.get(path);
+  if (!entry) return newScan(side);
+  const { scan } = entry;
+  if (stamp && entry.side === side) {
+    if (stamp.mtimeMs === entry.stamp.mtimeMs && stamp.size === entry.stamp.size) return scan;
+    if (stamp.size > entry.stamp.size && stamp.size >= scan.offset && scan.offset > 0
+      && stamp.ino > 0 && stamp.ino === entry.stamp.ino && await holdsSample(path, scan)) {
+      // Past the cap nothing is read, however much is appended.
+      return scan.capped ? scan : { ...scan, unterminated: undefined, complete: false };
+    }
+  }
+  // Another search may have stored a newer read while this one compared the bytes.
+  if (cache.sessions.get(path) === entry) dropCached(path);
+  return newScan(side);
+}
+
+/** What the messages cost to hold: their text, plus an allowance for each message and block, so a
+ *  file of one-word messages cannot hide its overhead behind a small character count. */
+function textSize(messages: readonly SessionMessage[]): number {
+  return messages.reduce(
     (total, message) => total + 64 + (message.entryId?.length ?? 0) + message.blocks.reduce((sum, block) => sum + 16 + block.text.length, 0),
     0,
   );
+}
+
+/** Returns false when newer sessions leave no room for this one: the cache is full. */
+function rememberScan(path: string, stamp: FileStamp, modified: string, side: boolean, scan: SessionScan): boolean {
+  const textChars = textSize(scan.messages) + (scan.unterminated ? textSize([scan.unterminated]) : 0);
   // Never evict the rest for one session that would not fit on its own.
   if (textChars > CACHE_TEXT_CHARS) return true;
   const existing = cache.sessions.get(path);
@@ -136,11 +181,10 @@ function rememberMessages(path: string, stamp: { mtimeMs: number; size: number }
     for (let index = 0; index < count; index++) dropCached(older[index][0]);
   }
   dropCached(path);
-  cache.sessions.set(path, { mtimeMs: stamp.mtimeMs, size: stamp.size, modified, textChars, messages, side, pastBoundary: flags.pastBoundary, capped: flags.capped });
+  cache.sessions.set(path, { scan, stamp, modified, textChars, side });
   cache.textChars += textChars;
   return true;
 }
-
 /** The text blocks of a message, with their index in the original content array. */
 function textBlocks(content: unknown) {
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
@@ -200,44 +244,71 @@ function sessionMatcher(session: SessionInfo, matchers: readonly RegExp[]) {
   };
 }
 
+/** The searchable message on one line of a session file, or null; `scan` learns of the boundary. */
+function lineMessage(line: string, scan: { pastBoundary: boolean }): SessionMessage | null {
+  if (!scan.pastBoundary && !line.includes(SIDE_BOUNDARY_MESSAGE_TYPE)) return null;
+  let entry;
+  try { entry = JSON.parse(line); } catch { return null; }
+  // The boundary itself is boilerplate, never a hit.
+  if (entry?.type === "custom_message" && entry?.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
+    scan.pastBoundary = true;
+    return null;
+  }
+  if (!scan.pastBoundary) return null;
+  if (entry?.type !== "message" || !["user", "assistant"].includes(entry.message?.role)) return null;
+  const blocks = textBlocks(entry.message.content);
+  if (!blocks.length) return null;
+  return { ...(typeof entry.id === "string" ? { entryId: entry.id } : {}), blocks };
+}
+
 /**
- * One session's messages in file order. A side chat copies its parent's whole history
- * first, so lines before its boundary are dropped before parsing; other sessions have
- * no boundary and search everything.
+ * Reads a session on from where `from` stopped, in file order, until `step` has what it needs. A
+ * side chat copies its parent's whole history first, so lines before its boundary are dropped
+ * before parsing; other sessions have no boundary and search everything. `truncated`: the read
+ * was cut short, and the scan returned is as far as it got.
  */
-async function* readSessionMessages(path: string, signal: AbortSignal, deadline: number, flags: ScanFlags): AsyncGenerator<SessionMessage> {
-  const stream = createReadStream(path, { encoding: "utf8", end: MAX_FILE_BYTES - 1, signal });
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+async function readOn(
+  path: string,
+  from: SessionScan,
+  signal: AbortSignal,
+  deadline: number,
+  step: (message: SessionMessage) => boolean,
+): Promise<{ scan: SessionScan; found: boolean; truncated: boolean }> {
+  const scan: SessionScan = { ...from, messages: [...from.messages] };
+  const stream = createReadStream(path, { start: scan.offset, end: MAX_FILE_BYTES - 1, signal });
+  let pending: Buffer[] = [];
   try {
-    for await (const line of lines) {
-      if (signal.aborted || Date.now() >= deadline) {
-        flags.truncated = true;
-        return;
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      let start = 0;
+      for (let newline = chunk.indexOf(10); newline !== -1; newline = chunk.indexOf(10, start)) {
+        if (signal.aborted || Date.now() >= deadline) return { scan, found: false, truncated: true };
+        pending.push(chunk.subarray(start, newline + 1));
+        const line = pending.length === 1 ? pending[0] : Buffer.concat(pending);
+        pending = [];
+        start = newline + 1;
+        const message = lineMessage(line.toString("utf8"), scan);
+        scan.offset += line.length;
+        scan.sample = Buffer.concat([scan.sample, line.subarray(-RESUME_SAMPLE_BYTES)]).subarray(-RESUME_SAMPLE_BYTES);
+        if (!message) continue;
+        scan.messages.push(message);
+        if (step(message)) return { scan, found: true, truncated: false };
       }
-      if (!flags.pastBoundary && !line.includes(SIDE_BOUNDARY_MESSAGE_TYPE)) continue;
-      let entry;
-      try { entry = JSON.parse(line); } catch { continue; }
-      // The boundary itself is boilerplate, never a hit.
-      if (entry?.type === "custom_message" && entry?.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
-        flags.pastBoundary = true;
-        continue;
-      }
-      if (!flags.pastBoundary) continue;
-      if (entry?.type !== "message" || !["user", "assistant"].includes(entry.message?.role)) continue;
-      const blocks = textBlocks(entry.message.content);
-      if (!blocks.length) continue;
-      yield { ...(typeof entry.id === "string" ? { entryId: entry.id } : {}), blocks };
+      if (start < chunk.length) pending.push(chunk.subarray(start));
     }
   } catch {
     // Missing/unreadable files and interrupted reads must not hide other results.
-    flags.truncated = true;
+    return { scan, found: false, truncated: true };
   } finally {
-    flags.capped = stream.bytesRead >= MAX_FILE_BYTES;
-    lines.close();
     stream.destroy();
   }
+  if (pending.length) {
+    if (signal.aborted || Date.now() >= deadline) return { scan, found: false, truncated: true };
+    scan.unterminated = lineMessage(Buffer.concat(pending).toString("utf8"), scan) ?? undefined;
+  }
+  scan.complete = true;
+  scan.capped = from.offset + stream.bytesRead >= MAX_FILE_BYTES;
+  return { scan, found: scan.unterminated ? step(scan.unterminated) : false, truncated: false };
 }
-
 // Whitespace separates terms and every term must appear somewhere in the session; a
 // double-quoted run stays one exact phrase. A quote opens a phrase only at the start of
 // a term, so `foo"bar` stays literal; an unclosed quote reads to the end of the query.
@@ -297,48 +368,36 @@ export async function searchSessionContents(
     }
     const matcher = sessionMatcher(session, matchers);
     const side = session.relation?.kind === "side";
-    const cached = await cachedScan(session.path, side);
+    // Stamp before reading: an append that lands mid-read belongs to the next read,
+    // not to the entry stored under this stamp.
+    const stamp = await fileStamp(session.path);
+    let scan = await resumeScan(session.path, stamp, side);
+    const cached = cache.sessions.get(session.path);
+    if (cached) cached.modified = session.modified;
     let found = false;
-    let tailUnread = false;
-    let pastBoundary = !side;
+    let truncated = false;
 
-    if (cached) {
-      tailUnread = cached.capped;
-      pastBoundary = cached.pastBoundary;
-      for (const message of cached.messages) {
-        if (signal.aborted || Date.now() >= deadline) {
-          response.truncated = true;
-          break;
-        }
-        if (matcher.step(message)) {
-          found = true;
-          break;
-        }
+    for (const message of scan.unterminated ? [...scan.messages, scan.unterminated] : scan.messages) {
+      if (signal.aborted || Date.now() >= deadline) {
+        truncated = true;
+        break;
       }
-    } else {
-      const flags: ScanFlags = { truncated: false, capped: false, pastBoundary };
-      const collected: SessionMessage[] = [];
-      // Stamp before reading: an append that lands mid-read belongs to the next read,
-      // not to the entry stored under this stamp.
-      const before = await fileStamp(session.path);
-      for await (const message of readSessionMessages(session.path, signal, deadline, flags)) {
-        collected.push(message);
-        if (matcher.step(message)) {
-          found = true;
-          break;
-        }
+      if (matcher.step(message)) {
+        found = true;
+        break;
       }
-      if (flags.truncated) response.truncated = true;
-      tailUnread = flags.capped;
-      pastBoundary = flags.pastBoundary;
-      // Only a read that reached the end of the file is worth keeping: a partial
-      // scan would report hits the next query should not miss. Only a session past the
-      // newest ALWAYS_SEARCHED ends the search when it does not fit: one of the newest
-      // is read every time anyway, and smaller, older sessions may still have room.
-      const stored = before && !found && !flags.truncated ? rememberMessages(session.path, before, session.modified, side, collected, flags) : true;
-      if (!stored && index >= ALWAYS_SEARCHED) cacheFull = true;
     }
-
+    if (!found && !truncated && !scan.complete) {
+      ({ scan, found, truncated } = await readOn(session.path, scan, signal, deadline, matcher.step));
+      const stored = stamp ? rememberScan(session.path, stamp, session.modified, side, scan) : true;
+      // Only a session past the newest ALWAYS_SEARCHED, read to its end, ends the search when
+      // it does not fit: one of the newest is read every time anyway, and smaller, older
+      // sessions may still have room.
+      if (!stored && !found && !truncated && index >= ALWAYS_SEARCHED) cacheFull = true;
+    }
+    if (truncated) response.truncated = true;
+    const { pastBoundary } = scan;
+    const tailUnread = scan.capped;
     const hit = found ? matcher.result() : undefined;
     if (hit) response.results.push(hit);
     if (!found && tailUnread) response.truncated = true;

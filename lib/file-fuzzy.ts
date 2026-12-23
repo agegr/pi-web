@@ -126,14 +126,13 @@ export function buildEntriesFromFiles(files: string[]): FileIndexEntry[] {
       idx = f.indexOf("/", idx + 1);
     }
   }
-  const entries: FileIndexEntry[] = [];
-  for (const d of dirs) entries.push({ path: d, isDir: true });
-  for (const f of files) {
-    if (!f) continue;
-    entries.push({ path: f, isDir: false });
-  }
-  entries.sort((a, b) => pathDepth(a.path) - pathDepth(b.path) || a.path.localeCompare(b.path));
-  return entries;
+  // One list per depth: only paths of one depth are ever compared, and by their names alone.
+  const byDepth: FileIndexEntry[][] = [];
+  const add = (path: string, isDir: boolean) => (byDepth[pathDepth(path)] ??= []).push({ path, isDir });
+  for (const d of dirs) add(d, true);
+  for (const f of files) if (f) add(f, false);
+  const { compare } = new Intl.Collator();
+  return byDepth.flatMap((entries) => entries.sort((a, b) => compare(a.path, b.path)));
 }
 
 function isSubsequence(needle: string, haystack: string): boolean {
@@ -158,8 +157,7 @@ function isSubsequence(needle: string, haystack: string): boolean {
  * A `./` or `../` token never reaches this: it names a directory to list
  * (`isOutsideCwdPathQuery()`), whose names are matched by `filterPathEntries()`.
  */
-function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
-  const lowerPath = entry.path.toLowerCase();
+function scoreEntry(entry: FileIndexEntry, lowerQuery: string, lowerPath = entry.path.toLowerCase()): number {
   let score = 0;
   if (lowerQuery.includes("/")) {
     if (lowerPath === lowerQuery) score = 100;
@@ -181,6 +179,14 @@ function scoreEntry(entry: FileIndexEntry, lowerQuery: string): number {
 
 export const AT_RESULT_LIMIT = 20;
 
+/** An index's paths in lower case, kept as long as the index: every keystroke reads them all. */
+const lowerPaths = new WeakMap<readonly FileIndexEntry[], string[]>();
+
+/**
+ * The best matches of an index from `buildEntriesFromFiles()`. Its order, shallow first and then
+ * alphabetical, is the order of equal matches, so the first ones found of each score are the ones
+ * shown and nothing is sorted.
+ */
 export function filterFileEntries(
   entries: FileIndexEntry[],
   query: string,
@@ -189,16 +195,18 @@ export function filterFileEntries(
   const lowerQuery = query.toLowerCase();
   if (!lowerQuery) return entries.slice(0, limit);
 
-  const scored: Array<{ entry: FileIndexEntry; score: number }> = [];
-  for (const entry of entries) {
-    const score = scoreEntry(entry, lowerQuery);
-    if (score > 0) scored.push({ entry, score });
+  let lower = lowerPaths.get(entries);
+  if (!lower) lowerPaths.set(entries, lower = entries.map((entry) => entry.path.toLowerCase()));
+
+  const byScore = new Map<number, FileIndexEntry[]>();
+  for (let index = 0; index < entries.length; index += 1) {
+    const score = scoreEntry(entries[index], lowerQuery, lower[index]);
+    if (score === 0) continue;
+    const found = byScore.get(score);
+    if (!found) byScore.set(score, [entries[index]]);
+    else if (found.length < limit) found.push(entries[index]);
   }
-  scored.sort((a, b) =>
-    b.score - a.score
-    || pathDepth(a.entry.path) - pathDepth(b.entry.path)
-    || a.entry.path.localeCompare(b.entry.path));
-  return scored.slice(0, limit).map((s) => s.entry);
+  return [...byScore].sort(([a], [b]) => b - a).flatMap(([, found]) => found).slice(0, limit);
 }
 
 /**

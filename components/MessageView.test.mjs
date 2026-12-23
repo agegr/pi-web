@@ -949,7 +949,7 @@ test("collapses a displayed custom message from its header alone", () => {
   );
 });
 
-test("shows the applied diff in two columns without expanding the tool call", () => {
+test("shows the applied diff in two columns only when the tool call is expanded", (t) => {
   const block = {
     type: "toolCall",
     toolCallId: "call-edit-1",
@@ -971,15 +971,22 @@ test("shows the applied diff in two columns without expanding the tool call", ()
       ].join("\n"),
     },
   };
-  const html = renderMessage({
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  const render = () => renderMessage({
     role: "assistant",
     provider: "anthropic",
     model: "claude-test",
     content: [block],
   }, { toolResults: new Map([[block.toolCallId, result]]) });
 
-  // The card is collapsed: no input, but the diff is drawn.
-  assert.doesNotMatch(html, /"oldText"/);
+  const collapsed = render();
+  assert.match(collapsed, /file\.txt/);
+  assert.doesNotMatch(collapsed, />two<|>TWO</);
+
+  setToolCallExpanded(block.toolCallId, true);
+  const html = render();
+  // The diff stands in for the input, which is the same change.
+  assert.doesNotMatch(html, /oldText/);
   assert.match(html, /var\(--danger\)/);
   assert.match(html, /var\(--success\)/);
   assert.match(html, />two</);
@@ -998,7 +1005,7 @@ test("renders custom-message images as buttons that open a larger preview", () =
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
 });
 
-test("shows tool-result images while the tool details stay collapsed", () => {
+test("shows tool-result images only when the tool call is expanded", (t) => {
   const block = {
     type: "toolCall",
     toolCallId: "call-shot-1",
@@ -1013,17 +1020,23 @@ test("shows tool-result images while the tool details stay collapsed", () => {
       { type: "image", data: "YWJj", mimeType: "image/png" },
     ],
   };
-  const html = renderMessage({
+  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  const render = () => renderMessage({
     role: "assistant",
     provider: "anthropic",
     model: "claude-test",
     content: [block],
   }, { toolResults: new Map([[block.toolCallId, result]]) });
 
+  const collapsed = render();
+  assert.match(collapsed, /page_screenshot/);
+  assert.doesNotMatch(collapsed, /<img|captured-1280x720/);
+
+  setToolCallExpanded(block.toolCallId, true);
+  const html = render();
   assert.match(html, /<button[^>]+aria-label="Preview image"[^>]*>/);
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
-  assert.doesNotMatch(html, /captured-1280x720/);
-  assert.doesNotMatch(html, /"tabId"/);
+  assert.match(html, /captured-1280x720/);
 });
 
 test("uses the unanswered truncation notice for an empty length reply", () => {
@@ -1416,7 +1429,7 @@ test("one column names a deleted file's section by its old path", () => {
   assert.ok(!html.includes("/dev/null"));
 });
 
-test("a read image the model saw as a placeholder says so under the card, collapsed or not", (t) => {
+test("a read image the model saw as a placeholder says so on the card, collapsed or not", (t) => {
   const block = { type: "toolCall", toolCallId: "read-image-unsupported", toolName: "read", input: { path: "red.png" } };
   t.after(() => setToolCallExpanded(block.toolCallId, false));
   const message = { role: "assistant", provider: "fake", model: "text-only", content: [block] };
@@ -1434,7 +1447,7 @@ test("a read image the model saw as a placeholder says so under the card, collap
     setToolCallExpanded(block.toolCallId, expanded);
     const html = renderMessage(message, { toolResults: new Map([[block.toolCallId, result]]) });
     assert.ok(textOf(html).includes(notice), expanded ? "expanded" : "collapsed");
-    assert.match(html, /<img/, "the image still shows");
+    assert.equal(/<img/.test(html), expanded, "the image shows only when expanded");
   }
 
   setToolCallExpanded(block.toolCallId, true);

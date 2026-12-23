@@ -1,6 +1,6 @@
 {
   "name": "@agegr/pi-web",
-  "version": "0.23.0",
+  "version": "0.24.1",
   "description": "Web UI for the pi coding agent",
   "homepage": "https://agegr.github.io/pi-web/",
   "repository": {
