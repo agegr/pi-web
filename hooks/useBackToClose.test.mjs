@@ -108,6 +108,26 @@ test("what opened last closes first, whatever rendered in between", async () => 
   await React.act(async () => root.unmount());
 });
 
+test("what a Back leaves open takes the next one too", async () => {
+  const browser = fakeBrowser();
+  const answers = ["keep", "keep", "discard"];
+  let open;
+  function Settings() {
+    const [shown, setShown] = React.useState(true);
+    open = shown;
+    useBackToClose(shown, () => { if (answers.shift() === "discard") setShown(false); });
+    return null;
+  }
+  const root = createRoot(browser.container);
+  await React.act(async () => root.render(React.createElement(Settings)));
+  for (const stays of [true, true, false]) {
+    await React.act(async () => assert.equal(browser.back(), true));
+    assert.equal(open, stays);
+  }
+  assert.equal(browser.back(), false);
+  await React.act(async () => root.unmount());
+});
+
 test("a mouse-driven window and a browser without CloseWatcher are left alone", async () => {
   for (const options of [{ coarse: false }, { supported: false }]) {
     const browser = fakeBrowser(options);

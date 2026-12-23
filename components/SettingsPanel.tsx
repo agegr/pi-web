@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useTheme } from "@/hooks/useTheme";
@@ -698,12 +699,15 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   const levelRef = useRef(level);
   levelRef.current = level;
   const pushedRef = useRef(0);
+  // At the level the panel opened at there is no entry of its own to go back over.
+  const [atEntryLevel, setAtEntryLevel] = useState(true);
 
   useEffect(() => {
     if (!isPhone) return;
     const onPopState = () => {
       if (pushedRef.current === 0) return;
       pushedRef.current -= 1;
+      setAtEntryLevel(pushedRef.current === 0);
       setLevel((current) => PHONE_PARENT_LEVEL[current]);
     };
     window.addEventListener("popstate", onPopState);
@@ -714,6 +718,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
     if (!isPhone) return;
     window.history.pushState(window.history.state, "");
     pushedRef.current += 1;
+    setAtEntryLevel(false);
     setLevel(next);
   }, [isPhone]);
 
@@ -729,7 +734,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
     if (pushed > 0) window.history.go(-pushed);
   }, []);
 
-  return { level, levelRef, enter, goUp, dropHistory };
+  return { level, levelRef, atEntryLevel, enter, goUp, dropHistory };
 }
 
 export function SettingsPanel({
@@ -787,6 +792,12 @@ export function SettingsPanel({
     dropHistory();
     closeSettings();
   }, [closeSettings, dropHistory, t]);
+  // The system Back where the history has no level left: up to the sections
+  // when the panel opened inside one, as the header's Back, then out of Settings.
+  useBackToClose(isPhone && phone.atEntryLevel, () => {
+    if (phone.level === "home") onClose();
+    else goUpPhoneLevel();
+  });
   const sectionLabel = sections.find((item) => item.id === section)?.label ?? t("settings.title");
   // Named by the detail's active row (ConfigSidebarItem); none until one reports.
   const [detailTitle, setDetailTitle] = useState<string | null>(null);

@@ -3,6 +3,7 @@
 import type { MessageKey } from "@/lib/i18n/types";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
@@ -1957,6 +1958,8 @@ function AddProviderPicker({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 30); }, []);
+  // Android's Back closes the picker, not Settings under it.
+  useBackToClose(true, onClose);
 
   const q = search.trim().toLowerCase();
 
