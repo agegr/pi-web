@@ -2,15 +2,16 @@
 
 import { memo, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import {
   markdownRemarkPlugins,
   normalizeDisplayMath,
+  rehypeMath,
 } from "@/lib/markdown";
 import { isHiddenCustomMessage } from "@/lib/message-display";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
 import type { AgentMessage, CustomMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import { useMathPlugins } from "@/hooks/useMathPlugins";
 import { getUserPreview, useTurnNavigation, type NodeInfo } from "@/hooks/useTurnNavigation";
 import styles from "./ChatMinimap.module.css";
 import { LockToggle } from "./LockToggle";
@@ -128,7 +129,7 @@ const previewRemarkPlugins = [
   remarkPreviewOutline,
 ];
 const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
 
 function getPreviewHeadingIndex(node: unknown): number | null {
@@ -149,12 +150,13 @@ export const AssistantOutline = memo(function AssistantOutline({
   onAnswerClick?: () => void;
 }) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const rehypePlugins = useMathPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
     <div className={styles.outline}>
       <ReactMarkdown
         remarkPlugins={previewRemarkPlugins}
-        rehypePlugins={previewRehypePlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
           h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
