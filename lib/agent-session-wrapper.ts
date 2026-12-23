@@ -934,17 +934,19 @@ export class AgentSessionWrapper {
   /**
    * Images on pi's queued steers and follow-ups. `clearQueue()` returns their
    * texts only; the full user messages (content blocks) sit in the agent's
-   * private PendingMessageQueues, so read them before clearing.
+   * private PendingMessageQueues, so read them before clearing. An extension's
+   * custom message waits there too, and `clearQueue()` returns no text for it:
+   * its images are not the user's to get back.
    */
   private queuedAgentImages(): Array<{ data: string; mimeType: string }> {
     const agent = this.inner.agent as unknown as {
-      steeringQueue?: { messages?: readonly { content?: unknown }[] };
-      followUpQueue?: { messages?: readonly { content?: unknown }[] };
+      steeringQueue?: { messages?: readonly { role?: unknown; content?: unknown }[] };
+      followUpQueue?: { messages?: readonly { role?: unknown; content?: unknown }[] };
     };
     const images: Array<{ data: string; mimeType: string }> = [];
     for (const queue of [agent.steeringQueue, agent.followUpQueue]) {
       for (const message of queue?.messages ?? []) {
-        if (!Array.isArray(message.content)) continue;
+        if (message.role !== "user" || !Array.isArray(message.content)) continue;
         for (const block of message.content) {
           if (!block || typeof block !== "object") continue;
           const { type, data, mimeType } = block as { type?: unknown; data?: unknown; mimeType?: unknown };

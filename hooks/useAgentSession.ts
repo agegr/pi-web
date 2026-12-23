@@ -310,7 +310,7 @@ type UnconfirmedSend = {
   /** A slash command: an extension command or template need not become that user message. */
   command: boolean;
 };
-/** `clear_queue` and `abort`: queued texts, plus the images of prompts parked behind a compaction. */
+/** `clear_queue` and `abort`: queued texts and images. */
 type RecalledPrompts = { steering?: string[]; followUp?: string[]; images?: Array<{ data: string; mimeType: string }> };
 
 type SlashCommandsResponse = {
@@ -2059,7 +2059,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [agentRunning, heldBashResult, loadSession]);
 
 
-  /** Recall's and Stop's queued texts, and the images of prompts parked behind a compaction, back in the composer. */
+  /** Recall's and Stop's queued texts and images, back in the composer. */
   const restoreRecalledPrompts = useCallback((recalled: RecalledPrompts | null | undefined) => {
     const text = [...(recalled?.steering ?? []), ...(recalled?.followUp ?? [])].join("\n\n");
     if (recalled?.images?.length) restoreSubmission(text, recalled.images, composerDraftKey);
