@@ -11,13 +11,23 @@ const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: 
 const { renderHook } = await import(pathToFileURL(shimPath).href);
 const { useTranscriptScroll } = await jiti.import("./useTranscriptScroll.ts");
 
+// One per setup(): what is observed, and the report of its new size.
+let resized;
+globalThis.ResizeObserver = class {
+  constructor(report) { resized = () => { if (this.target) report(); }; }
+  observe(target) { this.target = target; }
+  disconnect() { this.target = null; }
+};
+
 function fakeContainer({ scrollHeight = 5000, clientHeight = 800 } = {}) {
   const listeners = new Set();
+  const presses = new Set();
   const container = {
     scrollHeight,
     clientHeight,
     scrollTop: 0,
     calls: [],
+    firstElementChild: {},
     getBoundingClientRect: () => ({ top: 0 }),
     scrollTo({ top, behavior }) {
       container.calls.push({ top, behavior });
@@ -25,8 +35,11 @@ function fakeContainer({ scrollHeight = 5000, clientHeight = 800 } = {}) {
       if (behavior === "smooth") return;
       container.scrollTop = Math.max(0, Math.min(top, container.scrollHeight - container.clientHeight));
     },
-    addEventListener(type, listener) { if (type === "scroll") listeners.add(listener); },
-    removeEventListener(type, listener) { if (type === "scroll") listeners.delete(listener); },
+    addEventListener(type, listener) { (type === "scroll" ? listeners : presses).add(listener); },
+    removeEventListener(type, listener) { (type === "scroll" ? listeners : presses).delete(listener); },
+    press() { for (const listener of presses) listener(); },
+    /** Something in the last rows takes its size: the end moves down, and no scroll event says so. */
+    grow(height) { container.scrollHeight += height; resized(); },
     userScrollTo(top) { container.scrollTop = top; for (const listener of listeners) listener(); },
   };
   return container;
@@ -56,6 +69,55 @@ test("the first messages open at the newest one, unless a saved position is rest
   const restored = setup(t, { deferInitialScroll: true });
   restored.render({ loading: false, messageCount: 20 });
   assert.deepEqual(restored.container.calls.filter((call) => call.behavior === "instant"), []);
+});
+
+test("the view stays at the end as the last rows take their size, until the reader acts in them", (t) => {
+  const { hook, container, render } = setup(t);
+  const fromEnd = () => container.scrollHeight - container.clientHeight - container.scrollTop;
+  render({ loading: false, messageCount: 20 });
+  // Two screenshots load, then a diagram is drawn.
+  container.grow(300);
+  assert.equal(fromEnd(), 0);
+  container.grow(420);
+  assert.equal(fromEnd(), 0);
+  // Scrolled up, the reader is left where they are; back at the end, it follows again.
+  container.userScrollTo(1000);
+  container.grow(50);
+  assert.equal(container.scrollTop, 1000);
+  container.userScrollTo(container.scrollHeight - container.clientHeight);
+  container.grow(50);
+  assert.equal(fromEnd(), 0);
+  // A card opened with a press at the end grows below where it was pressed.
+  container.press();
+  container.grow(600);
+  assert.equal(fromEnd(), 600);
+  // "Scroll to latest" asks for the end again: a screenshot down there loads as it comes near.
+  hook.result.scrollToLatest();
+  container.grow(300);
+  assert.equal(fromEnd(), 0);
+  hook.unmount();
+});
+
+test("a jump to a message, a sent prompt and a restored position are not taken back to the end", (t) => {
+  const jumped = setup(t);
+  jumped.render({ loading: false, messageCount: 20 });
+  jumped.hook.result.scrollToMessage({ getBoundingClientRect: () => ({ top: -3000 }) });
+  const at = jumped.container.scrollTop;
+  jumped.container.grow(300);
+  assert.equal(jumped.container.scrollTop, at);
+
+  const sent = setup(t);
+  sent.render({ loading: false, messageCount: 20 });
+  sent.hook.result.anchorPrompt();
+  sent.container.calls.length = 0;
+  sent.container.grow(300);
+  assert.deepEqual(sent.container.calls, []);
+
+  const restored = setup(t, { deferInitialScroll: true });
+  restored.render({ loading: false, messageCount: 20 });
+  restored.container.calls.length = 0;
+  restored.container.grow(300);
+  assert.deepEqual(restored.container.calls, []);
 });
 
 test("a sent prompt is scrolled to the top and held there while its run lasts", (t) => {

@@ -57,6 +57,9 @@ export function useTranscriptScroll({
   const [promptAnchorActive, setPromptAnchorActive] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const initialScrollDoneRef = useRef(deferInitialScroll);
+  // At the end, stay there as the last rows take their size: from the first jump, or "scroll to
+  // latest", until the reader presses something in the transcript.
+  const staysAtEndRef = useRef(!deferInitialScroll);
   const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollToUserRef = useRef(false);
   const isNearBottomRef = useRef(true);
@@ -88,6 +91,7 @@ export function useTranscriptScroll({
     // when it started, and a reply that grew meanwhile leaves it short of the reattach
     // tolerance. Attached, the scroll down keeps it so, and the next output reaches the bottom.
     isNearBottomRef.current = true;
+    staysAtEndRef.current = true;
     scrollToBottom("smooth");
   }, [scrollToBottom]);
 
@@ -105,6 +109,7 @@ export function useTranscriptScroll({
   }, [scrollToBottom]);
 
   const anchorPrompt = useCallback(() => {
+    staysAtEndRef.current = false;
     pendingScrollToUserRef.current = true;
     setPromptAnchorActive(true);
   }, []);
@@ -113,6 +118,7 @@ export function useTranscriptScroll({
     const container = scrollContainerRef.current;
     if (!container) return;
     cancelLiveFollow();
+    staysAtEndRef.current = false;
     initialScrollDoneRef.current = true;
     pendingScrollToUserRef.current = false;
     isNearBottomRef.current = false;
@@ -197,6 +203,30 @@ export function useTranscriptScroll({
       }
     }
   }, [messageCount, agentRunning, agentRunningRef, scrollToBottom, scrollUserMsgToTop]);
+
+  // A jump goes to the end as it is then. Screenshots, diagrams, formulas and Markdown images in the
+  // last rows take their size later, which moves the end down, out of view. The view follows it until
+  // the reader presses something in the transcript: a row that grows after that is one they opened,
+  // which stays where they pressed it.
+  const hasMessages = messageCount > 0;
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const content = container?.firstElementChild;
+    if (!container || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (staysAtEndRef.current && isNearBottomRef.current) scrollToBottom("instant");
+    });
+    observer.observe(content);
+    const letGo = () => { staysAtEndRef.current = false; };
+    // A click comes without a pointer from the keyboard and from a screen reader.
+    container.addEventListener("pointerdown", letGo, true);
+    container.addEventListener("click", letGo, true);
+    return () => {
+      observer.disconnect();
+      container.removeEventListener("pointerdown", letGo, true);
+      container.removeEventListener("click", letGo, true);
+    };
+  }, [hasMessages, loading, scrollToBottom]);
 
   // A follow still waiting for its frame when the chat closes.
   useEffect(() => cancelLiveFollow, [cancelLiveFollow]);
