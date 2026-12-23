@@ -17,6 +17,11 @@
 "error.showLog" = "Показать журнал";
 "error.serverStopped" = "Сервер остановился (код выхода %@).";
 "error.payloadMissing" = "Файлы приложения неполные. Скачайте Pi Web заново.";
+"update.checkMenu" = "Проверить обновления…";
+"update.checking" = "Проверка обновлений…";
+"update.upToDate" = "Pi Web %@ — последняя версия";
+"update.checkFailed" = "Не удалось проверить обновления";
+"update.tryLater" = "Повторите попытку позже.";
 "update.menu" = "Обновить до %@…";
 "update.title" = "Доступна версия Pi Web %@";
 "update.detail" = "При обновлении Pi Web перезапустится, запущенные сеансы остановятся.";
