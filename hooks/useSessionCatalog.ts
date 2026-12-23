@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { createServerClock } from "@/lib/unread-markers";
 import type { SessionInfo } from "@/lib/types";
+import type { SessionCatalogPayload } from "@/lib/session-catalog-types";
 
 // The sidebar's session catalog: the session list (a quick summary first, then the
 // details), the sets of sessions that run, wait for input, or wait for a subagent's
@@ -41,28 +42,31 @@ export interface SessionCatalogOptions {
   noteUiRevision: (revision: number | null | undefined) => void;
   /** Each list loaded, when it lands. */
   onSessionsLoaded?: (sessions: SessionInfo[]) => void;
+  /** Server-rendered first paint: rows are already in the HTML and need no loading state. */
+  initialCatalog?: SessionCatalogPayload | null;
 }
 
-export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded }: SessionCatalogOptions) {
+export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded, initialCatalog }: SessionCatalogOptions) {
   const onSessionsLoadedRef = useRef(onSessionsLoaded);
   onSessionsLoadedRef.current = onSessionsLoaded;
-  const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
+  const [allSessions, setAllSessions] = useState<SessionInfo[]>(() => initialCatalog?.sessions ?? []);
   // Tracked in a ref only: the version is compared against the polled value to
   // decide whether the list needs reloading, and no render reads it.
-  const sessionListVersionRef = useRef<number | null>(null);
+  const sessionListVersionRef = useRef<number | null>(initialCatalog?.sessionListVersion ?? null);
   const sessionLoadIdRef = useRef(0);
   // While the first summary list is in flight, the running poll must not take the
   // unknown list version for an invalidation and supersede it with a full scan.
   // Bounded: a summary request that stalls (a dropped phone connection) must not
   // keep the poll from loading the list forever.
   const initialSummaryStartedAtRef = useRef<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialCatalog);
   // The first paint lists summary rows (their time is the file's mtime); the
   // project order is first saved from the full details.
-  const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
+  const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(() =>
+    initialCatalog ? !initialCatalog.sessions.some((session) => session.detailsPending === true) : false);
   const [error, setError] = useState<string | null>(null);
-  const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
-  const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
+  const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set(initialCatalog?.runningSessionIds ?? []));
+  const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set(initialCatalog?.awaitingInputSessionIds ?? []));
   // Sessions whose subagents can still report back with a run there: not done yet (#1434).
   const [subagentsActiveSessionIds, setSubagentsActiveSessionIds] = useState<Set<string>>(() => new Set());
   // When (this page's clock) the running set was last observed (`latest`),
@@ -73,7 +77,9 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
   const runningObservedAtRef = useRef<{ latest: number | null; before: number | null }>({ latest: null, before: null });
   const serverClockRef = useRef<ReturnType<typeof createServerClock> | null>(null);
   serverClockRef.current ??= createServerClock();
-  const currentSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
+  const currentSuppressedCompletionSessionIdsRef = useRef<Set<string>>(
+    new Set(initialCatalog?.completionNotificationSuppressedSessionIds ?? []),
+  );
   // Once polling has delivered a snapshot it is the source of truth for
   // running state; late /api/sessions responses must not overwrite it.
   const runningPollAuthoritativeRef = useRef(false);
@@ -137,7 +143,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       // selected chat has had a chance to start loading, and only when the
       // summary has rows a full scan still owes.
       initialSummaryStartedAtRef.current = Date.now();
-      void loadSessions(true, false, true).then((needsDetails) => {
+      void loadSessions(!initialCatalog, false, true).then((needsDetails) => {
         initialSummaryStartedAtRef.current = null;
         if (!active || !needsDetails) return;
         detailsHydrationTimerRef.current = setTimeout(() => {

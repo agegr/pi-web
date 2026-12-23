@@ -86,10 +86,10 @@ async function readState(response: Response): Promise<SessionUiState> {
  * adopts broadcasts in turn only when the revision advanced again, so the tabs
  * converge instead of echoing.
  */
-export function useSessionUiState(): SessionUiStateApi {
-  const [state, setState] = useState<SessionUiState>(emptySessionUiState);
-  const [loaded, setLoaded] = useState(false);
-  const [synced, setSynced] = useState(false);
+export function useSessionUiState(initialState?: SessionUiState | null): SessionUiStateApi {
+  const [state, setState] = useState<SessionUiState>(() => initialState ?? emptySessionUiState());
+  const [loaded, setLoaded] = useState(Boolean(initialState));
+  const [synced, setSynced] = useState(Boolean(initialState));
   const [error, setError] = useState<string | null>(null);
 
   const serverStateRef = useRef<SessionUiState>(state);

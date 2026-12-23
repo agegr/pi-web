@@ -96,8 +96,10 @@ import {
   MAX_PROJECT_ORDER_KEYS,
   MAX_SESSION_UI_IDS_PER_REQUEST,
   type ProjectMovePosition,
+  type SessionUiState,
   type SessionUiStateRequest,
 } from "@/lib/session-ui-state-shared";
+import type { SessionCatalogPayload } from "@/lib/session-catalog-types";
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
 import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/useSessionCatalog";
@@ -293,6 +295,9 @@ interface Props {
    * stops rendering the panel once it has finished closing (`sidebar-settled`).
    */
   visible?: boolean;
+  /** Server-rendered first paint for the session list and its UI state. */
+  initialCatalog?: SessionCatalogPayload | null;
+  initialUiState?: SessionUiState | null;
 }
 
 /**
@@ -537,7 +542,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
+export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true, initialCatalog, initialUiState }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -741,7 +746,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     apply: applyUiStateRequest,
     snapshot: snapshotUiState,
     noteRevision: noteUiRevision,
-  } = useSessionUiState();
+  } = useSessionUiState(initialUiState);
 
   // The session list and who runs (hooks/useSessionCatalog.ts).
   const {
@@ -751,6 +756,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   } = useSessionCatalog({
     refreshKey,
     noteUiRevision,
+    initialCatalog,
     // Drop markers for deleted sessions and for hidden family members
     // (subagents, side chats), whose completion is intentionally silent
     // even if an older client marked them unread.

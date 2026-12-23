@@ -1,6 +1,7 @@
 "use client";
 
 import type { MessageKey } from "@/lib/i18n/types";
+import type { InitialSidebarData } from "@/lib/session-catalog-types";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -135,7 +136,7 @@ const subscribeNowhere = () => () => {};
 /** No toolbar feed to watch (no chat shown, or another session's): its state is the empty one. */
 const subscribeToNothing = () => () => {};
 
-export function AppShell() {
+export function AppShell({ initialSidebar }: { initialSidebar?: InitialSidebarData | null }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [initialNavigation, setInitialNavigation] = useState(() => getInitialNavigation(searchParams));
@@ -1943,6 +1944,8 @@ export function AppShell() {
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
+        initialCatalog={initialSidebar?.catalog}
+        initialUiState={initialSidebar?.uiState}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
