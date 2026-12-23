@@ -14,6 +14,7 @@ import {
   preferUserProjectCommandExtensions,
 } from "./project-command-env";
 import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, resolveSessionPath } from "./session-reader";
+import { isBlankUserMessage } from "./message-display";
 import { realPathOrResolved } from "./paths";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { notifySessionComplete, notifySessionWaiting } from "./web-push";
@@ -478,7 +479,7 @@ export function getRpcSessionInfos(options: { includeTransient?: boolean } = {})
     const header = manager.getHeader();
     const entries = manager.getEntries();
     const messages = entries.filter((entry): entry is SessionMessageEntry => entry.type === "message");
-    const firstUserMessage = messages.find((entry) => entry.message.role === "user");
+    const firstUserMessage = messages.find((entry) => entry.message.role === "user" && !isBlankUserMessage(entry.message));
     const sessionFile = manager.getSessionFile() ?? session.sessionFile;
     const persisted = Boolean(sessionFile && existsSync(sessionFile));
     const subagent = readSubagentRun(entries, header?.id ?? session.sessionId, sessionFile ?? "");

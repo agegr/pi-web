@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { hasTurnRef, isHiddenMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 
 export interface AssistantPreview {
@@ -206,7 +206,7 @@ export function useTurnNavigation({
 
       if (!currentTurn) continue;
       // A turn a hidden message opened starts where its first reply shows.
-      if (currentTurn.scrollTop === null && element && isHiddenCustomMessage(currentTurn.userMessage)) {
+      if (currentTurn.scrollTop === null && element && isHiddenMessage(currentTurn.userMessage)) {
         currentTurn.scrollTop = element.getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop;
       }
       currentTurn.toolCount += countToolCalls(message);
