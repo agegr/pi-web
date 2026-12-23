@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
+const { createElement: h } = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { EnabledModelsSection } = await jiti.import("./EnabledModelsSection.tsx");
 const {
   enabledModelsBulkActions,
   enabledModelsProviderToggle,
@@ -130,4 +134,14 @@ test("the provider switch is locked when it would empty the scope or the file is
     enabledModelsProviderToggle(readOnly, { ...readOnly.providers[0], kind: "custom" }),
     { checked: false, blocked: true, reason: "project-scope" },
   );
+});
+
+test("a provider missing from the switches reads as signed out only once they are read", () => {
+  // Saving a key lists the provider as configured at once; its models arrive with the next read.
+  const section = (loading) => renderToStaticMarkup(h(I18nProvider, null, h(EnabledModelsSection, {
+    providerId: "openai",
+    controller: { view: view([entry("sonnet", true)]), loading, pending: null, failure: null },
+  })));
+  assert.match(section(true), />Loading models\.\.\.</);
+  assert.match(section(false), />Sign in to this provider to choose its models\.</);
 });
