@@ -89,7 +89,7 @@ jobs:
               try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 $url).StatusCode -eq 200) { return $i } } catch { Start-Sleep -Seconds 1 }
             }
             if (Test-Path $log) { Get-Content $log }
-            throw "Pi Web did not answer on $url"
+            throw "no answer on $url"
           }
           function Stop-App($app) {
             Stop-Process -Id $app.Id -Force
@@ -106,10 +106,14 @@ jobs:
 
           # 1. The page, the update notice, and the hard stop.
           $feed = Join-Path $env:RUNNER_TEMP "feed"
+          $feedLog = Join-Path $env:RUNNER_TEMP "feed.log"
           New-Item -ItemType Directory $feed | Out-Null
           Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"Pi-Web-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/Pi-Web-windows-x64.zip"}]}'
-          $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden -RedirectStandardError $feedLog
           $env:PI_WEB_UPDATE_URL = "http://127.0.0.1:8765/latest.json"
+          # The app asks once, 5 s after it starts, then a day later: a feed
+          # that is not up yet on a slow runner would never be noticed.
+          $null = Wait-Page $env:PI_WEB_UPDATE_URL
           $app = Start-Process -FilePath $exe -PassThru
           $seconds = Wait-Page "http://127.0.0.1:$port/"
           if (Test-Path $log) { Get-Content $log }
@@ -119,7 +123,11 @@ jobs:
             Start-Sleep -Milliseconds 500
             $noticed = [bool](Select-String -Path $log -Pattern "Pi Web 99.0.0 is available" -SimpleMatch -Quiet)
           }
-          if (-not $noticed) { throw "the app did not notice v99.0.0" }
+          if (-not $noticed) {
+            "requests to the feed (the first is this script's):"
+            Get-Content $feedLog
+            throw "the app did not notice v99.0.0"
+          }
           $windows = Get-Windows $app.Id
           "update noticed; windows open: $($windows.Count)"
           if ($windows.Count) { throw "the update opened a window: $($windows[0].Current.Name)" }
