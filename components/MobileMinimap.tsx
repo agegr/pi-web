@@ -3,6 +3,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { AgentMessage } from "@/lib/types";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useTurnNavigation } from "@/hooks/useTurnNavigation";
 import { focusModalPanel, listenForStackedDialogEscape } from "@/lib/stacked-dialog";
@@ -69,6 +70,7 @@ export const MobileMinimap = memo(function MobileMinimap({
     if (!open) return;
     return listenForStackedDialogEscape(document, onClose);
   }, [open, onClose]);
+  useBackToClose(open, onClose);
 
   // Focus the panel and give focus back to the top-bar trigger when it closes.
   useLayoutEffect(() => {
