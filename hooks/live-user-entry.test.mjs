@@ -39,3 +39,14 @@ test("the run's prompt and a steer take the entry ids the wrapper names after th
   await emit({ type: "user_message_entry", entryId: "l1", timestamp: 300 });
   assert.equal(ids(), before);
 });
+
+test("a blank user message an extension command sends does not replace the command's bubble (#2222)", async (t) => {
+  const { hook, emit, step } = await renderSession(t);
+  await hook.result.handleSend("/context");
+  await step();
+  const [bubble] = hook.result.messages;
+  await emit({ type: "message_end", message: { role: "user", content: [], timestamp: 100 } });
+  await emit({ type: "user_message_entry", entryId: "b1", timestamp: 100 });
+  assert.deepEqual(hook.result.messages, [bubble]);
+  assert.equal(hook.result.liveUserEntryIds.size, 0);
+});

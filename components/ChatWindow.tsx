@@ -29,6 +29,7 @@ import {
   hasAssistantAnswer,
   hasTurnRef,
   isHiddenCustomMessage,
+  isHiddenMessage,
   splitFinalAssistantBlocks,
   liveOutputPreview,
   LIVE_OUTPUT_PREVIEW_LINES,
@@ -1267,7 +1268,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               const isAnchor = (idx: number) => idx >= displayOffset && Boolean(turnAnchors[idx - displayOffset]);
               let lastUserIdx = -1;
               for (let i = messages.length - 1; i >= displayOffset; i--) {
-                if (messages[i].role === "user") { lastUserIdx = i; break; }
+                if (messages[i].role === "user" && !isHiddenMessage(messages[i])) { lastUserIdx = i; break; }
               }
               // Anchor for live-tail detection. A compaction summary or subagent
               // completion can sit after the last user message and own the
@@ -1302,7 +1303,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     />
                   );
                 }
-                if (isHiddenCustomMessage(msg)) return null;
+                if (isHiddenMessage(msg)) return null;
                 // pi's notices.* (#1265): read from the stored message, not a turn view's copy.
                 const notices = options.withNotices === false ? [] : getTranscriptNotices(messages[idx]);
                 const isVisible = hasTurnRef(msg, isAnchor(idx));

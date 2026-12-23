@@ -10,7 +10,7 @@ import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionCon
 import { normalizeToolCalls } from "./normalize";
 import { withoutMessageSignatures } from "./message-signatures";
 import { withoutRepeatedToolDetails } from "./tool-result-display";
-import { getThinkingPreview, getTurnAnchors, type TurnAnchorMessage } from "./message-display";
+import { getBlankExchanges, getThinkingPreview, getTurnAnchors, isEmptyReply, type TurnAnchorMessage } from "./message-display";
 import { projectIdentityKey } from "./project-identity";
 import { sessionPathKey } from "./session-path";
 import { skillExpansionToCommand } from "./slash-display";
@@ -810,19 +810,17 @@ export function buildSessionContext(
   const turnsBefore = hasMore ? countTurnsBefore(entries, sliced) : 0;
 
   // Convert messages and their IDs together to keep fork/navigation targets aligned.
-  const messages: AgentMessage[] = [];
-  const entryIds: string[] = [];
+  const converted: { message: AgentMessage; entryId: string }[] = [];
   for (const entry of sliced) {
-    const m = entryToUiMessage(entry, options);
-    if (m) {
-      messages.push(m);
-      entryIds.push(entry.id);
-    }
+    const message = entryToUiMessage(entry, options);
+    if (message) converted.push({ message, entryId: entry.id });
   }
+  const blank = getBlankExchanges(converted.map(({ message }) => message));
+  const shown = converted.filter((_, idx) => !blank[idx]);
 
   return {
-    messages,
-    entryIds,
+    messages: shown.map(({ message }) => message),
+    entryIds: shown.map(({ entryId }) => entryId),
     oldestEntryId: sliced[0]?.id ?? null,
     hasMore,
     turnsBefore,
@@ -870,11 +868,15 @@ function countTurnsBefore(entries: readonly SessionEntry[], page: readonly Sessi
   }
   above.reverse();
   const shown = page.map(turnAnchorShape).filter((shape): shape is TurnAnchorMessage => shape !== null);
-  const onBranch = getTurnAnchors([...above, ...shown]);
-  const onPage = getTurnAnchors(shown);
+  // Left out as buildSessionContext() leaves them out of the pages.
+  const blank = getBlankExchanges([...above, ...shown]);
+  const aboveShown = above.filter((_, idx) => !blank[idx]);
+  const pageShown = shown.filter((_, idx) => !blank[above.length + idx]);
+  const onBranch = getTurnAnchors([...aboveShown, ...pageShown]);
+  const onPage = getTurnAnchors(pageShown);
   let turns = 0;
   for (let idx = 0; idx < onBranch.length; idx++) {
-    if (onBranch[idx] && (idx < above.length || !onPage[idx - above.length])) turns++;
+    if (onBranch[idx] && (idx < aboveShown.length || !onPage[idx - aboveShown.length])) turns++;
   }
   return turns;
 }
@@ -931,7 +933,9 @@ export function sliceActiveBranch(
   while (current) {
     chain.push(current);
     if (countsTowardTail(current)) visible++;
-    if (visible >= tail || chain.length >= rawCap) break;
+    // Never between an empty reply and what it answers: getBlankExchanges() reads the two together.
+    const splitsExchange = current.type === "message" && isEmptyReply(current.message as AgentMessage);
+    if ((visible >= tail || chain.length >= rawCap) && !splitsExchange) break;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
   chain.reverse();
