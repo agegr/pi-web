@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web may already be running.";
 "port.inUse.open" = "Open in Browser";
 "port.menu" = "Port: %@…";
+"login.menu" = "Start at Login";
+"login.failed" = "Pi Web could not change this setting";
+"login.moveFirst" = "Move Pi Web to the Applications folder and open it from there, then turn this on.";
 "port.title" = "Change the port?";
 "port.detail" = "Pi Web restarts at the new address and running sessions stop. Bookmarks, an installed web app and what the browser keeps for Pi Web, such as the theme, stay with the old address.";
 "port.inUse.other" = "Use Another Port…";
