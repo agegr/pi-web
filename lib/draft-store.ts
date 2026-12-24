@@ -32,10 +32,22 @@ export function parkedNewSessionDraftKey(cwd: string): string {
   return `${PARKED_NEW_SESSION_PREFIX}${cwd}`;
 }
 
+/** Fresh composer keys made by newSessionDraftKeyFor(), with their cwd's parked key. */
+const newSessionParkedKeys = new Map<string, string>();
+
+/** A fresh composer's key. Its id is no part of a cwd, so the key remembers which cwd it writes for. */
+export function newSessionDraftKeyFor(draftId: string, cwd: string): string {
+  const key = `${NEW_SESSION_PREFIX}${draftId}:${cwd}`;
+  newSessionParkedKeys.set(key, parkedNewSessionDraftKey(cwd));
+  return key;
+}
+
 // A session's draft text outlives a reload (#1718). Memory stays the source of
 // truth while the page lives; localStorage is a write-through copy, read once
 // per key the first time this page asks for that key. Images are never stored.
 // One storage key per draft, so a write rewrites only the draft that changed.
+// A fresh composer's draft is stored as its cwd's parked draft: after a reload
+// the next fresh composer there takes it back, as a parked draft is taken.
 const STORAGE_PREFIX = "pi-web:draft:";
 /** Stored drafts kept, the most recently written first. */
 export const MAX_STORED_DRAFTS = 50;
@@ -57,21 +69,33 @@ interface DraftStorage {
   removeItem(key: string): void;
 }
 
-/** Keys whose stored copy this page has read or replaced. */
+/** Stored keys this page has read or replaced. */
 const seededKeys = new Set<string>();
-const pendingStores = new Set<string>();
+/** Stored key -> the draft key whose text it waits to write. */
+const pendingStores = new Map<string, string>();
+/**
+ * Stored key -> the draft key that last wrote it, when not the stored key itself
+ * (a fresh composer's). Only that key's clear removes the copy: a composer left
+ * behind must not remove what its cwd's parked draft or the next composer wrote.
+ */
+const storedOwners = new Map<string, string>();
 /** Keys kept out of storage, with how many holds each has. */
 const storeHolds = new Map<string, number>();
 let storeTimer: ReturnType<typeof setTimeout> | null = null;
 let flushListenersAdded = false;
 
-/** A fresh composer's keys hold a per-composer id; only a session id means the same draft after a reload. */
-function isStoredDraftKey(key: string): boolean {
-  return !key.startsWith(NEW_SESSION_PREFIX) && !key.startsWith(PARKED_NEW_SESSION_PREFIX);
+/** The key a draft is stored under: its own, or for a fresh composer its cwd's parked key; null when kept in memory only. */
+function storedDraftKey(key: string): string | null {
+  if (key.startsWith(NEW_SESSION_PREFIX)) return newSessionParkedKeys.get(key) ?? null;
+  return key;
+}
+
+function storedCopyOwner(storedKey: string): string {
+  return storedOwners.get(storedKey) ?? storedKey;
 }
 
 function readStoredDraft(key: string): ChatDraft | null {
-  if (seededKeys.has(key) || !isStoredDraftKey(key)) return null;
+  if (seededKeys.has(key) || storedDraftKey(key) !== key) return null;
   seededKeys.add(key);
   const storage = getBrowserStorage();
   if (!storage) return null;
@@ -117,8 +141,8 @@ function evictOldStoredDrafts(storage: DraftStorage): void {
     .forEach(({ key }) => storage.removeItem(key));
 }
 
-function writeStoredDraft(storage: DraftStorage, key: string): void {
-  const storageKey = STORAGE_PREFIX + key;
+function writeStoredDraft(storage: DraftStorage, storedKey: string, key: string): void {
+  const storageKey = STORAGE_PREFIX + storedKey;
   const text = drafts.get(key)?.value ?? "";
   try {
     if (!text || text.length > MAX_STORED_DRAFT_LENGTH) {
@@ -142,11 +166,11 @@ function writeStoredDraft(storage: DraftStorage, key: string): void {
 export function flushStoredDrafts(): void {
   if (storeTimer !== null) clearTimeout(storeTimer);
   storeTimer = null;
-  const keys = [...pendingStores];
+  const writes = [...pendingStores];
   pendingStores.clear();
   const storage = getBrowserStorage();
   if (!storage) return;
-  for (const key of keys) writeStoredDraft(storage, key);
+  for (const [storedKey, key] of writes) writeStoredDraft(storage, storedKey, key);
 }
 
 function flushWhenHidden(): void {
@@ -154,8 +178,16 @@ function flushWhenHidden(): void {
 }
 
 function scheduleStoredDraft(key: string): void {
-  if (!isStoredDraftKey(key) || storeHolds.has(key) || !getBrowserStorage()) return;
-  pendingStores.add(key);
+  const storedKey = storedDraftKey(key);
+  if (!storedKey || storeHolds.has(key) || !getBrowserStorage()) return;
+  if (storedKey !== key) {
+    // A stored copy no key of this page read yet stays reachable as the parked draft.
+    readStoredDraft(storedKey);
+    storedOwners.set(storedKey, key);
+  } else {
+    storedOwners.delete(storedKey);
+  }
+  pendingStores.set(storedKey, key);
   if (!flushListenersAdded) {
     flushListenersAdded = true;
     window.addEventListener("pagehide", flushStoredDrafts);
@@ -167,12 +199,14 @@ function scheduleStoredDraft(key: string): void {
 
 /** Written at once: a reload right after a send must not bring the text back. */
 function removeStoredDraft(key: string): void {
-  pendingStores.delete(key);
-  if (!isStoredDraftKey(key)) return;
+  const storedKey = storedDraftKey(key);
+  if (!storedKey || storedCopyOwner(storedKey) !== key) return;
+  pendingStores.delete(storedKey);
+  storedOwners.delete(storedKey);
   const storage = getBrowserStorage();
   if (!storage) return;
   try {
-    storage.removeItem(STORAGE_PREFIX + key);
+    storage.removeItem(STORAGE_PREFIX + storedKey);
   } catch {
     // Storage is best-effort.
   }
@@ -237,7 +271,7 @@ export function setDraft(key: string, draft: ChatDraft): void {
     clearDraft(key);
     return;
   }
-  seededKeys.add(key);
+  if (storedDraftKey(key) === key) seededKeys.add(key);
   const previous = drafts.get(key);
   drafts.set(key, cloneDraft(draft));
   if (!draft.value) removeStoredDraft(key);
@@ -245,7 +279,7 @@ export function setDraft(key: string, draft: ChatDraft): void {
 }
 
 export function clearDraft(key: string): void {
-  seededKeys.add(key);
+  if (storedDraftKey(key) === key) seededKeys.add(key);
   drafts.delete(key);
   removeStoredDraft(key);
 }
@@ -327,8 +361,10 @@ export function rekeyDraft(
     ? cloneDraft(currentDraft)
     : storedPrevious;
   const next = getDraft(nextKey);
-  clearDraft(previousKey);
-  if (!previous) return next;
+  if (!previous) {
+    clearDraft(previousKey);
+    return next;
+  }
 
   const merged = next
     ? mergeRestoredSubmissionDraft(
@@ -341,5 +377,8 @@ export function rekeyDraft(
       )
     : previous;
   setDraft(nextKey, merged);
+  // After the write: a fresh composer and its cwd's parked draft share one
+  // stored copy, which nextKey now holds and previousKey's clear leaves alone.
+  clearDraft(previousKey);
   return cloneDraft(merged);
 }
