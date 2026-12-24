@@ -42,6 +42,15 @@ function effect(fn, deps) {
 }
 export const useEffect = effect;
 export const useLayoutEffect = effect;
+export function useSyncExternalStore(subscribe, getSnapshot) {
+  const [value, setValue] = useState(getSnapshot);
+  useEffect(() => {
+    const update = () => setValue(getSnapshot());
+    update();
+    return subscribe(update);
+  }, [subscribe]);
+  return value;
+}
 export function renderHook(hook, props) {
   const instance = { slots: [], index: 0, pending: [], dirty: false, props, result: undefined };
   const render = () => {

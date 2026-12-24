@@ -3,7 +3,7 @@ import type { Translate } from "@/lib/i18n/types";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type {
   AgentMessage,
   AssistantContentBlock,
@@ -1794,7 +1794,7 @@ const NOTICE_TEXT_PADDING_Y_PX = (NOTICE_MIN_HEIGHT_PX - 2 - NOTICE_LINE_BOX_PX)
 const NOTICE_MAX_HEIGHT_PX = 500;
 const NOTICE_TEXT_MAX_HEIGHT_PX = NOTICE_MAX_HEIGHT_PX - 2;
 
-function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: NoticeItem[]; floating?: boolean; onPauseChange?: (id: string | null) => void }) {
+export function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: NoticeItem[]; floating?: boolean; onPauseChange?: Dispatch<SetStateAction<string | null>> }) {
   if (notices.length === 0) return null;
   return (
     <div
@@ -1827,17 +1827,24 @@ function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: No
             : notice.type === "success"
               ? "var(--success)"
               : "var(--accent)";
+        // A notice lets go of its own hold only: the pointer may already rest on another.
+        const letGo = () => onPauseChange?.((held) => (held === notice.id ? null : held));
         return (
           <div
             key={notice.id}
             className="notice-shelf-item"
             onMouseEnter={() => onPauseChange?.(notice.id)}
+            // A click focuses the text too, but its focus holds no notice: it stays when the
+            // pointer leaves, and the notice would never go. The keyboard's does, and so does
+            // a tap where nothing hovers: a phone has no other way to keep one for reading.
             onMouseLeave={(event) => {
-              if (!event.currentTarget.contains(document.activeElement)) onPauseChange?.(null);
+              if (!event.currentTarget.querySelector(":focus-visible")) letGo();
             }}
-            onFocus={() => onPauseChange?.(notice.id)}
+            onFocus={(event) => {
+              if (event.target.matches(":focus-visible") || !window.matchMedia?.("(hover: hover)").matches) onPauseChange?.(notice.id);
+            }}
             onBlur={(event) => {
-              if (!event.currentTarget.matches(":hover")) onPauseChange?.(null);
+              if (!event.currentTarget.matches(":hover")) letGo();
             }}
             style={{
               display: "flex",
