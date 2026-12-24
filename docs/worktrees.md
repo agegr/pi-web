@@ -54,6 +54,14 @@ and you create branch `codex/worktree-help`, the worktree is created under:
 
 `PI_WEB_WORKTREE_BASE_SUFFIX` replaces the `-worktrees` in that path, and it is `-worktrees` when the variable is unset or blank. The same value names a removed worktree's repository, so checkouts made under a value the server no longer has group as a project of their own. Restart after changing it; existing worktrees stay where they are.
 
+A value that starts with `/` puts the folder inside the repository, for a parent folder you want to keep to repositories only:
+
+```bash
+PI_WEB_WORKTREE_BASE_SUFFIX=/.worktrees pi-web
+```
+
+The worktree above is then `/Users/alex/Documents/Workspace/pi-web/.worktrees/codex-worktree-help`. Git shows `.worktrees/` as untracked in the main checkout until you ignore it, in the repository's `.gitignore`, or in `.git/info/exclude` to keep that to yourself.
+
 If the branch already exists, Pi Web adds a worktree for that branch. If it does not exist, Pi Web creates the branch from the current `HEAD`.
 
 ## Removing a Worktree
