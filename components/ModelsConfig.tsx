@@ -1817,7 +1817,6 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
       setApiKey("");
       if (llama) {
         setServerUrl("");
-        enabledModels.refresh();
         if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
       }
       setSavedOk(true);
@@ -2169,6 +2168,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     })
     .catch(() => false)
     .finally(() => setAuthListed(true)), []);
+
+  // A key or a sign-in decides which providers have models, so the switches are read again too.
+  const { refresh: refreshEnabledModels } = enabledModels;
+  const refreshAfterAuthChange = useCallback(() => {
+    void refreshAuthProviders();
+    refreshEnabledModels();
+  }, [refreshAuthProviders, refreshEnabledModels]);
 
   useEffect(() => {
     fetch("/api/models-config")
@@ -2579,12 +2585,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];
@@ -2864,7 +2870,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || savedOk || loadError !== null}
+            disabled={saving || savedOk || !dirty}
             className={savedOk ? "is-success" : undefined}
           >
             {savedOk && (
