@@ -88,10 +88,12 @@ test("streamed output is followed at the tail, and no longer once the reader scr
   hook.result.followLiveOutput();
   runFrames();
   assert.deepEqual(container.calls, [{ top: 5600, behavior: "auto" }]);
+  assert.equal(hook.result.isReadingHistory(), false);
 
   container.userScrollTo(1000);
   hook.flush();
   assert.equal(hook.result.showScrollToBottom, true);
+  assert.equal(hook.result.isReadingHistory(), true);
   container.calls.length = 0;
   container.scrollHeight = 6000;
   hook.result.followLiveOutput();

@@ -42,13 +42,16 @@ export interface WebPushNotifier {
   addSubscription: (subscription: PushSubscriptionRecord) => void;
   /** The browser turned notifications off; an endpoint not on record is ignored. */
   removeSubscription: (endpoint: string) => void;
-  /** `sessionName` titles the notification; without one it reads "Session complete". */
-  notifySessionComplete: (sessionId: string, sessionName?: string) => Promise<void>;
   /**
-   * A run waits on a dialog: the session's name titles it (else "Pi needs your attention"),
+   * A run ended: `title` (the session's title, sessionNotificationTitle()) titles it, else it reads
+   * "Session complete"; the body says whether the run `failed`, never what the error was.
+   */
+  notifySessionComplete: (sessionId: string, title?: string, failed?: boolean) => Promise<void>;
+  /**
+   * A run waits on a dialog: the session's title titles it (else "Pi needs your attention"),
    * what the dialog asks is the body (else "An extension is waiting for your input.").
    */
-  notifySessionWaiting: (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => Promise<void>;
+  notifySessionWaiting: (sessionId: string, title: string | undefined, requestId: string, message: string) => Promise<void>;
 }
 
 /**
@@ -126,7 +129,7 @@ function pushStatusCode(error: unknown): number | undefined {
  * Locale lookup for push payloads. The browser reports its UI locale when it
  * subscribes; unknown locales fall back to English.
  */
-type PushTextKey = "sessionComplete" | "taskFinished" | "attentionNeeded" | "extensionInputNeeded";
+type PushTextKey = "sessionComplete" | "taskFinished" | "taskFailed" | "attentionNeeded" | "extensionInputNeeded";
 
 /** Whether a subscription wants pushes of `kind`; only an explicit `false` opts out. */
 export function subscriptionWants(subscription: PushSubscriptionRecord, kind: NotificationKind): boolean {
@@ -166,17 +169,17 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
       state.subscriptions = kept;
       saveState();
     },
-    notifySessionComplete(sessionId, sessionName) {
+    notifySessionComplete(sessionId, title, failed = false) {
       return sendAll("turnComplete", (locale) => ({
-        title: sessionName ?? localeText(locale, "sessionComplete"),
-        body: localeText(locale, "taskFinished"),
+        title: title ?? localeText(locale, "sessionComplete"),
+        body: localeText(locale, failed ? "taskFailed" : "taskFinished"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         tag: `pi-session-complete:${sessionId}`,
       }));
     },
-    notifySessionWaiting(sessionId, sessionName, requestId, message) {
+    notifySessionWaiting(sessionId, title, requestId, message) {
       return sendAll("needsInput", (locale) => ({
-        title: sessionName ?? localeText(locale, "attentionNeeded"),
+        title: title ?? localeText(locale, "attentionNeeded"),
         body: sliceText(message.trim(), 0, MAX_PUSH_BODY_CHARS) || localeText(locale, "extensionInputNeeded"),
         url: `/?session=${encodeURIComponent(sessionId)}`,
         // The page's own notification for this dialog (AppShell's handleAttentionNeeded) has the
@@ -235,12 +238,12 @@ export function removeSubscription(endpoint: string): Promise<void> {
   return getNotifier().then((notifier) => notifier.removeSubscription(endpoint));
 }
 
-export async function notifySessionComplete(sessionId: string, sessionName?: string): Promise<void> {
+export async function notifySessionComplete(sessionId: string, title?: string, failed?: boolean): Promise<void> {
   const notifier = await getNotifier();
-  await notifier.notifySessionComplete(sessionId, sessionName);
+  await notifier.notifySessionComplete(sessionId, title, failed);
 }
 
-export async function notifySessionWaiting(sessionId: string, sessionName: string | undefined, requestId: string, message: string): Promise<void> {
+export async function notifySessionWaiting(sessionId: string, title: string | undefined, requestId: string, message: string): Promise<void> {
   const notifier = await getNotifier();
-  await notifier.notifySessionWaiting(sessionId, sessionName, requestId, message);
+  await notifier.notifySessionWaiting(sessionId, title, requestId, message);
 }

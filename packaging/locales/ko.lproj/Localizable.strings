@@ -17,6 +17,11 @@
 "error.showLog" = "로그 보기";
 "error.serverStopped" = "서버가 중지되었습니다(종료 코드 %@).";
 "error.payloadMissing" = "앱 파일이 불완전합니다. Pi Web을 다시 다운로드하세요.";
+"update.checkMenu" = "업데이트 확인…";
+"update.checking" = "업데이트 확인 중…";
+"update.upToDate" = "Pi Web %@은(는) 최신 버전입니다";
+"update.checkFailed" = "업데이트를 확인할 수 없습니다";
+"update.tryLater" = "나중에 다시 시도하세요.";
 "update.menu" = "%@(으)로 업데이트…";
 "update.title" = "Pi Web %@을(를) 사용할 수 있습니다";
 "update.detail" = "업데이트하면 Pi Web이 다시 시작되며 실행 중인 세션이 중지됩니다.";

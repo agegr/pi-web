@@ -40,6 +40,8 @@ type Connection = {
   lastSeenAt: number | null;
   lastHeartbeatAt: number | null;
   events: number;
+  /** A read that got no answer beside this stream was tried again once (`readAgain()`). */
+  readTriedAgain: boolean;
 };
 
 type FailReason = NonNullable<DebugEventConnectionSnapshot["lastError"]>["reason"];
@@ -59,6 +61,7 @@ export interface AgentEventConnectionOptions {
   /**
    * A stream that was live dropped and is connected again (after its `connected` event): events
    * sent meanwhile are gone, so the page reads what it missed. Not called after a deliberate close.
+   * Called too for a session whose read got no answer (`readAgain()`).
    */
   onResumed?(sessionId: string): void;
 }
@@ -71,7 +74,7 @@ export class AgentEventConnection {
   private retry: { sessionId: string; timer: ReturnType<typeof setTimeout>; dueAt: number } | null = null;
   private retryGeneration = 0;
   private endedSessionId: string | null = null;
-  /** The session whose live stream dropped; its next `connected` resumes it (`onResumed`). */
+  /** The session whose live stream dropped, or whose read got no answer; its next `connected` resumes it (`onResumed`). */
   private lostSessionId: string | null = null;
   // Bookkeeping for snapshot() only: nothing here decides what the connection does.
   private opens = 0;
@@ -91,6 +94,28 @@ export class AgentEventConnection {
     this.stopRetrying();
     if (this.current) this.discard(this.current, new AgentEventConnectionError("closed"));
     this.lostSessionId = null;
+  }
+
+  /**
+   * The page's read of the session got no answer (back before the network, a server restarting): the
+   * stream's next `connected` reads again, as after a drop. Beside a stream that is up already (the
+   * read hung on a connection that died while the phone slept) it is read again after the reconnect
+   * delay, once per stream, so a read that keeps failing never loops.
+   */
+  readAgain(sessionId: string): void {
+    this.lostSessionId = sessionId;
+    const connection = this.current;
+    if (connection?.sessionId !== sessionId || !connection.attempt.ready || connection.readTriedAgain) return;
+    connection.readTriedAgain = true;
+    setTimeout(() => {
+      if (this.current === connection) this.resumeLost(sessionId);
+    }, this.options.reconnectDelayMs);
+  }
+
+  private resumeLost(sessionId: string): void {
+    if (this.lostSessionId !== sessionId) return;
+    this.lostSessionId = null;
+    this.options.onResumed?.(sessionId);
   }
 
   /** What the connection holds now, as a plain copy. Reads fields only: it opens, closes and arms nothing. */
@@ -210,6 +235,7 @@ export class AgentEventConnection {
       lastSeenAt: null,
       lastHeartbeatAt: null,
       events: 0,
+      readTriedAgain: false,
     };
     this.current = connection;
     // One per stream, as on the server: a new stream starts with whole outputs again.
@@ -260,10 +286,7 @@ export class AgentEventConnection {
       const decoded = toolOutputs.decode(event);
       if (!decoded) return;
       this.options.onEvent(decoded);
-      if (event.type === "connected" && this.lostSessionId === sessionId && this.current === connection) {
-        this.lostSessionId = null;
-        this.options.onResumed?.(sessionId);
-      }
+      if (event.type === "connected" && this.current === connection) this.resumeLost(sessionId);
     };
     source.onerror = () => {
       this.fail(connection, new AgentEventConnectionError("closed"), "error");

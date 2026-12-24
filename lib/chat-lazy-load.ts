@@ -119,6 +119,36 @@ export function getPromptAnchorSpacerHeight(
   ));
 }
 
+/** A stretch of the active branch: its messages, their entry ids, and what is above it. */
+export interface HistoryWindow {
+  messages: readonly unknown[];
+  entryIds: readonly string[];
+  oldestEntryId: string | null;
+  hasMore: boolean;
+  turnsBefore: number;
+}
+
+/**
+ * A new read of the branch, starting where the loaded history starts: a reader
+ * up there keeps their place, with nothing gone or added above them. What is
+ * above an entry never changes, so the loaded part stands as it is. A read that
+ * shares no entry with it (another branch, more new messages than one read
+ * holds) stays as it came.
+ */
+export function fromLoadedStart<W extends HistoryWindow>(read: W, loaded: Pick<W, keyof HistoryWindow>): W {
+  const above = loaded.entryIds.indexOf(read.entryIds[0]);
+  const extra = read.entryIds.indexOf(loaded.entryIds[0]);
+  if (above < 0 && extra < 0) return read;
+  return {
+    ...read,
+    messages: [...loaded.messages.slice(0, Math.max(above, 0)), ...read.messages.slice(Math.max(extra, 0))],
+    entryIds: [...loaded.entryIds.slice(0, Math.max(above, 0)), ...read.entryIds.slice(Math.max(extra, 0))],
+    oldestEntryId: loaded.oldestEntryId,
+    hasMore: loaded.hasMore,
+    turnsBefore: loaded.turnsBefore,
+  };
+}
+
 // Older history, page by page. The cursor of the older page asked for last is
 // kept until the next cursor renders: the page lands, and loadingOlderRef
 // clears, a moment before that render, and an observer report in between still

@@ -70,6 +70,18 @@ test("a phone stacks the streaming buttons under the draft instead of beside it"
   assert.equal(stacksComposerLayout(true, true, false), true);
 });
 
+test("a desktop run keeps Stop in the controls row, never beside Steer and Follow-up", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true,
+    })),
+  );
+  const [composerRow, controls] = html.split('class="chat-input-controls"');
+  assert.doesNotMatch(composerRow, /title="Stop agent"/);
+  assert.match(controls, /title="Stop agent"/);
+  assert.match(composerRow, /<span class="chat-composer-run-label">Steer<\/span>/);
+});
+
 // composerKeyAction's state from the composer's own names (the cases below were written
 // against them), with a streaming, idle-menu composer as the default. `enterSendMode` is
 // the Send key stored on this browser ("unset": none), turned into the shortcut in effect
@@ -383,6 +395,34 @@ test("shows the follow-up shortcut in the button tooltip", () => {
 
   assert.match(html, /title="Queue this message after the agent finishes \(Alt\/Option\+Enter\)"/);
   assert.match(html, /aria-keyshortcuts="Alt\+Enter"/);
+});
+
+test("while an extension's question waits beside a run, the composer says so and its queue buttons wait", (t) => {
+  // A draft typed before the question came: the buttons would otherwise take it.
+  const draftKey = "waiting-extension-draft";
+  setDraft(draftKey, { value: "my answer", images: [] });
+  t.after(() => clearDraft(draftKey));
+  const render = (awaitsAnswer) => renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true, extensionUiWaiting: true, awaitsAnswer, draftKey,
+    })),
+  );
+  const queueButtons = (html) => [...html.matchAll(/<button [^>]*aria-label="(?:Steer|Follow-up)"[^>]*>/g)].map((match) => match[0]);
+
+  const waiting = render(true);
+  assert.match(waiting, />my answer<\/textarea>/);
+  assert.match(waiting, /placeholder="Waiting for your answer above…"/);
+  assert.equal(queueButtons(waiting).length, 2);
+  for (const button of queueButtons(waiting)) {
+    assert.match(button, /\bdisabled=""/);
+    assert.match(button, /title="Waiting for your answer above…"/);
+  }
+
+  // A panel a command opened is there too, but asks nothing.
+  const running = render(false);
+  assert.match(running, /placeholder="Steer now \/ queue follow-up\.\.\."/);
+  assert.equal(queueButtons(running).length, 2);
+  for (const button of queueButtons(running)) assert.doesNotMatch(button, /\bdisabled=""/);
 });
 
 test("scrolls a long queue inside its own box, under the count and Recall (#1428)", () => {
@@ -822,6 +862,7 @@ test("while a run streams, a bare /mcp opens Settings or is queued as before", a
   const run = async (value, handled, { mode = "steer", images = [], references = [] } = {}) => {
     const calls = { builtin: [], prompts: [], steered: [], steered: [], cleared: 0 };
     queueDraft(mode, {
+      awaitsAnswer: false,
       value,
       attachedImages: images,
       attachedReferencesRef: { current: references },
@@ -853,6 +894,36 @@ test("while a run streams, a bare /mcp opens Settings or is queued as before", a
   const token = "[old chat](#session:11111111-2222-3333-4444-555555555555)";
   assert.deepEqual(await run("see this", false, { references: [reference] }), { builtin: [], prompts: [], steered: [`see this\n\n${token}`], cleared: 1 });
   assert.deepEqual(await run("", false, { mode: "followup", references: [reference] }), { builtin: [], prompts: [], steered: [token], cleared: 1 });
+});
+
+test("while an extension's question waits beside a run, no message is queued and the draft stays", async () => {
+  // Typed as the answer, it reached the agent as another message.
+  const run = async (value, { mode = "steer", images = [], handled = false } = {}) => {
+    const calls = [];
+    queueDraft(mode, {
+      awaitsAnswer: true,
+      value,
+      attachedImages: images,
+      attachedReferencesRef: { current: [] },
+      clearInput: () => calls.push("cleared"),
+      onBuiltinCommand: async () => ({ handled }),
+      runBuiltinCommand: async (message) => { calls.push(`ran ${message}`); return handled; },
+      handleSend: async () => calls.push("sent"),
+      onPromptWithStreamingBehavior: () => calls.push("queued"),
+      onSteer: () => calls.push("queued"),
+      onFollowUp: () => calls.push("queued"),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return calls;
+  };
+  assert.deepEqual(await run("staging first please"), []);
+  assert.deepEqual(await run("staging first please", { mode: "followup" }), []);
+  assert.deepEqual(await run("like this", { images: [{}] }), []);
+  assert.deepEqual(await run("/skill:docx draft it"), []);
+  assert.deepEqual(await run("/mcp"), ["ran /mcp"]);
+  // A shell command and the composer's own commands are no message to the agent.
+  assert.deepEqual(await run("!git log -1"), ["sent"]);
+  assert.deepEqual(await run("/copy", { handled: true }), ["ran /copy"]);
 });
 
 test("handleSend lets a handled /mcp through while streaming and sends an unowned one when idle", async () => {
