@@ -69,6 +69,8 @@ jobs:
       # 2. with access from other devices on (stored as the app stores it),
       #    it listens on every interface and asks the LAN address for the
       #    password. The port chosen in the menu (stored too) wins over PORT.
+      #    It is started as at login, and its Start at Login entry, left with
+      #    another folder's path, follows it to this one.
       - name: Start the x64 app
         shell: powershell
         run: |
@@ -144,8 +146,14 @@ jobs:
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 1 -Type DWord
           $port = 30198
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name Port -Value $port -Type DWord
-          $app = Start-Process -FilePath $exe -PassThru
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          if (-not (Test-Path $run)) { New-Item -Path $run | Out-Null }
+          Set-ItemProperty -Path $run -Name "Pi Web" -Value '"C:\moved\Pi Web.exe" --login'
+          $app = Start-Process -FilePath $exe -ArgumentList "--login" -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
+          $entry = (Get-ItemProperty -Path $run)."Pi Web"
+          "starts at login: $entry"
+          if ($entry -ne "`"$exe`" --login") { throw "the login entry did not follow the app" }
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
           "listening on: $($listen -join ', ')"
           if ($listen -notcontains "0.0.0.0") { throw "not listening on every interface" }

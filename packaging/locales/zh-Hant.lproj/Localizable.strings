@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web 可能已在執行。";
 "port.inUse.open" = "在瀏覽器中打開";
 "port.menu" = "連接埠：%@…";
+"login.menu" = "登入時啟動";
+"login.failed" = "Pi Web 無法更改這項設定";
+"login.moveFirst" = "請先將 Pi Web 移到「應用程式」檔案夾，從那裡打開它，再開啟這一項。";
 "port.title" = "更改連接埠？";
 "port.detail" = "Pi Web 會以新位址重新啟動，正在執行的工作階段會停止。書籤、已安裝的網頁應用程式，以及瀏覽器為 Pi Web 儲存的內容（例如主題）都屬於舊位址，不會帶過來。";
 "port.inUse.other" = "使用其他連接埠…";
