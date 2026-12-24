@@ -512,24 +512,18 @@ function inlineMathProtectedRanges(line: string): Array<[number, number]> {
     const start = match.index ?? 0;
     ranges.push([start, start + match[0].length]);
   }
-  // Protect inline link and image destinations, including escapes and balanced
-  // parentheses inside them: `[label](foo\(bar\))`.
-  for (const match of line.matchAll(/\]\s*\(/g)) {
-    const open = (match.index ?? 0) + match[0].length - 1;
-    let depth = 1;
-    let cursor = open + 1;
-    for (; cursor < line.length; cursor++) {
-      if (line[cursor] === "\\" && cursor + 1 < line.length) {
-        cursor++;
-        continue;
-      }
-      if (line[cursor] === "(") depth++;
-      else if (line[cursor] === ")" && --depth === 0) {
-        cursor++;
-        break;
-      }
+  // Inline link and image destinations, with the escapes and balanced parentheses
+  // inside them: `[label](foo\(bar\))`. One pass, so many brackets stay cheap; a
+  // parenthesis after a space (`[0, 1] (…)`) or never closed makes no link.
+  const open: Array<{ at: number; afterBracket: boolean }> = [];
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index];
+    if (char === "\\") index++;
+    else if (char === "(") open.push({ at: index, afterBracket: line[index - 1] === "]" && line[index - 2] !== "\\" });
+    else if (char === ")") {
+      const start = open.pop();
+      if (start?.afterBracket) ranges.push([start.at, index + 1]);
     }
-    ranges.push([open, cursor]);
   }
   return ranges;
 }
