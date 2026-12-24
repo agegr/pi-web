@@ -275,6 +275,28 @@ test("a running session keeps its stream while hidden and lets go a grace after 
   }
 });
 
+test("a run that ended on an error reaches the page as failed, a stopped one as stopped", async () => {
+  const state = await setup();
+  try {
+    const source = state.open()[0];
+    for (const settled of [
+      { type: "agent_settled", aborted: false, failed: true },
+      { type: "agent_settled", aborted: false },
+      { type: "agent_settled", aborted: true },
+    ]) {
+      source.emit({ type: "connected", sessionId: "s1", isStreaming: true });
+      await settle();
+      state.hook.flush();
+      source.emit(settled);
+      await settle();
+      state.hook.flush();
+    }
+    assert.deepEqual(state.ends, [{ aborted: false, failed: true }, { aborted: false }, { aborted: true }]);
+  } finally {
+    await teardown(state);
+  }
+});
+
 test("the server's own run at the end of the grace keeps the stream", async () => {
   const state = await setup();
   try {
