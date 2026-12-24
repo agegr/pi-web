@@ -614,7 +614,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // The cursor of the older page asked for last, kept until the next cursor
   // renders (loadOlderHistoryPage() in lib/chat-lazy-load.ts).
   const requestedCursorRef = useRef<string | null>(null);
-  const loadOlderPage = useCallback((sid: string, before: string, options?: { tail?: number; signal?: AbortSignal }) => (
+  const loadOlderPage = useCallback((sid: string, before: string, options?: { tail?: number; through?: string; signal?: AbortSignal }) => (
     loadOlderHistoryPage(requestedCursorRef, before, () => loadContext(sid, activeLeafId, before, options))
   ), [activeLeafId, loadContext]);
   useEffect(() => {
@@ -726,30 +726,48 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   useEffect(() => {
     if (!searchTarget || loading) return;
     const controller = new AbortController();
+    // An aborted page never lands (loadContext() drops it), so the abort lets go of the history at once.
+    let holdsHistory = false;
+    const letGo = () => {
+      if (holdsHistory) loadingOlderRef.current = false;
+      holdsHistory = false;
+    };
     const locate = async () => {
       const history = searchHistoryRef.current;
       let found = history.entryIds.includes(searchTarget.entryId);
-      if (!found && !sessionBusy && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
+      let loaded = 0;
+      if (!found && history.hasEarlierMessages && history.historyCursor && !loadingOlderRef.current) {
         loadingOlderRef.current = true;
+        holdsHistory = true;
         captureAnchor();
-        // ponytail: one extra page of 200 entries; deeper or other-branch hits just open the session.
-        const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, { tail: 200, signal: controller.signal });
-        loadingOlderRef.current = false;
-        found = Boolean(context?.entryIds.includes(searchTarget.entryId));
+        try {
+          // One page down through the hit, however far up it is; none when it is on another branch.
+          const context = await loadOlderPage(searchTarget.sessionId, history.historyCursor, { through: searchTarget.entryId, signal: controller.signal });
+          found = Boolean(context?.entryIds.includes(searchTarget.entryId));
+          loaded = context?.entryIds.length ?? 0;
+          // Nothing landed: no place to hold.
+          if (!context) scrollAnchorRef.current = null;
+        } finally {
+          letGo();
+        }
       }
       if (controller.signal.aborted) return;
       if (found) {
         // The hit's own scroll takes the reader there.
         scrollAnchorRef.current = null;
-        setVisibleCount((current) => Math.max(current, (searchHistoryRef.current.entryIds.length + 200) * 2));
+        // Rows from the hit to the end: an answer and its thinking are two.
+        setVisibleCount((current) => Math.max(current, (history.entryIds.length + loaded) * 2));
         setPendingSearchScroll(searchTarget);
       } else {
         onSearchTargetHandled?.(searchTarget);
       }
     };
     void locate();
-    return () => controller.abort();
-  }, [searchTarget, loading, sessionBusy, loadOlderPage, onSearchTargetHandled, captureAnchor]);
+    return () => {
+      controller.abort();
+      letGo();
+    };
+  }, [searchTarget, loading, loadOlderPage, onSearchTargetHandled, captureAnchor]);
 
   useLayoutEffect(() => {
     if (!pendingSearchScroll || pendingSearchScroll !== searchTarget) return;

@@ -857,7 +857,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, setToolPresetState, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
-  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
+  const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; through?: string; signal?: AbortSignal }) => {
     try {
       const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", deferUploads: "1" });
       if (leafId) params.set("leafId", leafId);
@@ -865,34 +865,36 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // then prepend them. Omitting `before` fetches the most-recent `tail`.
       if (before) params.set("before", before);
       if (options?.tail) params.set("tail", String(options.tail));
+      if (options?.through) params.set("through", options.through);
       const url = `/api/sessions/${encodeURIComponent(sid)}/context?${params}`;
       const res = await fetch(url, { signal: options?.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const d = await res.json() as { context: SessionData["context"] };
-      if (sessionIdRef.current !== sid || options?.signal?.aborted || !sessionHookMountedRef.current) return;
-      setHistoryCursor(d.context.oldestEntryId);
-      setHasEarlierMessages(d.context.hasMore);
-      setEarlierTurnCount(d.context.turnsBefore ?? 0);
+      // No context: `through` is not on this branch.
+      const { context: page } = await res.json() as { context: SessionData["context"] | null };
+      if (sessionIdRef.current !== sid || options?.signal?.aborted || !sessionHookMountedRef.current || !page) return;
+      setHistoryCursor(page.oldestEntryId);
+      setHasEarlierMessages(page.hasMore);
+      setEarlierTurnCount(page.turnsBefore ?? 0);
       setData((prev) => {
         if (!prev || prev.sessionId !== sid) return prev;
         const context = before ? {
           ...prev.context,
-          messages: [...d.context.messages, ...prev.context.messages],
-          entryIds: [...d.context.entryIds, ...prev.context.entryIds],
-          oldestEntryId: d.context.oldestEntryId,
-          hasMore: d.context.hasMore,
-          turnsBefore: d.context.turnsBefore,
-        } : d.context;
+          messages: [...page.messages, ...prev.context.messages],
+          entryIds: [...page.entryIds, ...prev.context.entryIds],
+          oldestEntryId: page.oldestEntryId,
+          hasMore: page.hasMore,
+          turnsBefore: page.turnsBefore,
+        } : page;
         return { ...prev, context };
       });
       if (before) {
         // Older page: prepend so scroll position stays anchored.
-        setMessages((prev) => [...d.context.messages, ...prev]);
-        setEntryIds((prev) => [...d.context.entryIds, ...prev]);
+        setMessages((prev) => [...page.messages, ...prev]);
+        setEntryIds((prev) => [...page.entryIds, ...prev]);
         // Record the paged-in ids in the cached view so the unmount check
         // (`snapshotCoversLoadedEntries`) keeps the wider window instead of
         // dropping the snapshot.
-        const addedEntryIds = d.context.entryIds ?? [];
+        const addedEntryIds = page.entryIds ?? [];
         const snapshot = getSessionViewSnapshot(sid);
         if (snapshot && addedEntryIds.length > 0) {
           setSessionViewSnapshot({
@@ -901,10 +903,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           });
         }
       } else {
-        setMessages(d.context.messages);
-        setEntryIds(d.context.entryIds ?? []);
+        setMessages(page.messages);
+        setEntryIds(page.entryIds ?? []);
       }
-      return d.context;
+      return page;
     } catch (e) {
       if (!options?.signal?.aborted) console.error("Failed to load context:", e);
     }

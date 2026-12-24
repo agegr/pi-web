@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveSessionPath, openSessionManager, buildSessionContext } from "@/lib/session-reader";
+import { resolveSessionPath, openSessionManager, buildSessionContext, branchHolds } from "@/lib/session-reader";
 import { getLiveRpcSession } from "@/lib/rpc-manager";
 import { attachTranscriptNotices, readSessionTranscriptNotices } from "@/lib/transcript-notices-server";
 
@@ -18,6 +18,8 @@ export async function GET(
   const rawTail = Number(url.searchParams.get("tail"));
   const tail = Number.isFinite(rawTail) && rawTail > 0 ? Math.min(rawTail, 1000) : 50;
   const before = url.searchParams.get("before") ?? undefined;
+  // `through` (a search hit) extends the page down to that entry, however far.
+  const through = url.searchParams.get("through") ?? undefined;
 
   try {
     const liveRpc = getLiveRpcSession(id);
@@ -32,6 +34,10 @@ export async function GET(
     const entries = sm.getEntries();
     // Without a leaf, pi's own, as the full read walks from: the reply names it.
     const branchLeafId = leafId ?? sm.getLeafId();
+    // A hit on another branch: no page, rather than the whole branch searched for it.
+    if (through && !branchHolds(entries, before ?? branchLeafId, through)) {
+      return NextResponse.json({ context: null, tail, before: before ?? null, leafId: branchLeafId });
+    }
     const transcriptNotices = readSessionTranscriptNotices({
       entries: entries,
       cwd: sm.getHeader()?.cwd ?? "",
@@ -44,6 +50,7 @@ export async function GET(
       deferUploads: url.searchParams.get("deferUploads") === "1",
       tail,
       excludeLeaf: Boolean(before),
+      through,
       sessionId: id,
     }), transcriptNotices);
 
