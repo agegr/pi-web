@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web 可能已在运行。";
 "port.inUse.open" = "在浏览器中打开";
 "port.menu" = "端口：%@…";
+"login.menu" = "登录时启动";
+"login.failed" = "Pi Web 无法更改这项设置";
+"login.moveFirst" = "请先将 Pi Web 移到“应用程序”文件夹，从那里打开它，再开启这一项。";
 "port.title" = "更改端口？";
 "port.detail" = "Pi Web 会以新地址重启，正在运行的会话会停止。书签、已安装的网页应用，以及浏览器为 Pi Web 保存的内容（例如主题）都属于旧地址，不会带过来。";
 "port.inUse.other" = "使用其他端口…";

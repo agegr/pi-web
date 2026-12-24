@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web이 이미 실행 중일 수 있습니다.";
 "port.inUse.open" = "브라우저에서 열기";
 "port.menu" = "포트: %@…";
+"login.menu" = "로그인 시 시작";
+"login.failed" = "이 설정을 변경할 수 없습니다";
+"login.moveFirst" = "Pi Web을 응용 프로그램 폴더로 옮긴 다음 그곳에서 열고 이 항목을 켜세요.";
 "port.title" = "포트를 변경할까요?";
 "port.detail" = "Pi Web이 새 주소로 다시 시작되고 실행 중인 세션은 중지됩니다. 북마크, 설치한 웹 앱, 그리고 테마처럼 브라우저가 Pi Web용으로 저장한 내용은 이전 주소에 남습니다.";
 "port.inUse.other" = "다른 포트 사용…";

@@ -29,12 +29,12 @@ namespace PiWeb
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var app = new TrayApp();
-            if (app.Start()) Application.Run(app);
+            if (app.Start(Array.IndexOf(args, LoginItem.Argument) >= 0)) Application.Run(app);
         }
     }
 
@@ -74,7 +74,7 @@ namespace PiWeb
 
         /// False when there is nothing to run: another copy serves the page,
         /// or the port is taken and the user chose.
-        public bool Start()
+        public bool Start(bool atLogin)
         {
             ui.CreateControl();
 
@@ -83,9 +83,10 @@ namespace PiWeb
             single = new Mutex(true, @"Local\io.github.agegr.pi-web", out first);
             if (!first)
             {
-                OpenUrl();
+                if (!atLogin) OpenUrl();
                 return false;
             }
+            LoginItem.Refresh();
 
             // Something already answers there: most often a Pi Web that runs
             // already (`npx @agegr/pi-web`, `pi-web`), so offer to open it.
@@ -108,20 +109,22 @@ namespace PiWeb
             BuildTray();
             try
             {
-                StartServer();
+                StartServer(!atLogin);
             }
             catch (Exception error)
             {
                 Fail(error.Message, false);
                 return false;
             }
-            StartUpdateChecks();
+            // At login the network may not be up yet, and a failed check
+            // waits a day for the next one.
+            StartUpdateChecks(atLogin ? 5 * 60 * 1000 : 5000);
             return true;
         }
 
         // MARK: Server
 
-        void StartServer()
+        void StartServer(bool opensPage = true)
         {
             var payload = Path.Combine(appDir, "payload");
             var nodeDir = Path.Combine(payload, "node");
@@ -156,6 +159,7 @@ namespace PiWeb
             };
             var env = info.EnvironmentVariables;
             env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+            if (!opensPage) env["PI_WEB_NO_OPEN"] = "1";
             // The bundled Node comes last: a Node the user installed stays the
             // one their own projects get.
             env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
@@ -326,6 +330,8 @@ namespace PiWeb
             menu.Items.Add(remoteItem);
             portItem = new ToolStripMenuItem("", null, (s, e) => ChangePort());
             menu.Items.Add(portItem);
+            var loginItem = new ToolStripMenuItem(L.T("login.menu"), null, (s, e) => ToggleLoginItem());
+            menu.Items.Add(loginItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(AppName + " " + UpdateCheck.Current, null, (s, e) => Open(ReleasesUrl));
             updateItem = new ToolStripMenuItem(L.T("update.checkMenu"), null, (s, e) =>
@@ -339,6 +345,7 @@ namespace PiWeb
             menu.Opening += (s, e) =>
             {
                 portItem.Text = L.T("port.menu", port);
+                loginItem.Checked = LoginItem.Enabled;
                 RefreshRemoteItems(menu);
                 UpdateSeen();
             };
@@ -388,6 +395,12 @@ namespace PiWeb
             if (logPath != null) Process.Start("explorer.exe", "/select," + Quote(logPath));
         }
 
+        static void ToggleLoginItem()
+        {
+            try { LoginItem.Enabled = !LoginItem.Enabled; }
+            catch (Exception error) { Dialog.Show(L.T("login.failed"), error.Message, L.T("button.ok")); }
+        }
+
         // MARK: Remote access
 
         void ToggleRemoteAccess()
@@ -431,12 +444,12 @@ namespace PiWeb
 
         // MARK: Updates
 
-        /// At start and once a day. The app does not replace itself (Windows
+        /// Soon after the start and once a day. The app does not replace itself (Windows
         /// keeps a running .exe locked): it downloads the new zip in the
         /// browser and says how to put it in place.
-        void StartUpdateChecks()
+        void StartUpdateChecks(int delay)
         {
-            updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            updateTimer = new System.Windows.Forms.Timer { Interval = delay };
             updateTimer.Tick += async (s, e) =>
             {
                 updateTimer.Interval = 24 * 60 * 60 * 1000;

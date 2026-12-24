@@ -27,11 +27,12 @@ pi 通过 Bash 执行命令，而 Windows 自带的系统里没有 Bash。可以
 ## 使用
 
 - Pi Web 会在默认浏览器中打开。
-- 这个应用没有窗口，它在通知区域（系统托盘）中显示为 Pi Web 图标：单击打开 Pi Web，右键点击可以选择 打开 Pi Web、显示服务器日志、端口、版本号、检查更新、退出 Pi Web。Windows 可能会把它收进 **^** 箭头里，把它拖出来就能一直看到。
+- 这个应用没有窗口，它在通知区域（系统托盘）中显示为 Pi Web 图标：单击打开 Pi Web，右键点击可以选择 打开 Pi Web、显示服务器日志、端口、登录时启动、版本号、检查更新、退出 Pi Web。Windows 可能会把它收进 **^** 箭头里，把它拖出来就能一直看到。
 - Pi Web 运行时再次运行 Pi Web.exe，会打开页面。
 - 退出会同时停止服务。用其他方式结束 Pi Web.exe（包括任务管理器），服务也会一起停止。
 - 如果端口已被占用（多半是用 `npx` 或 `pi-web` 启动的 Pi Web），应用会提示你打开正在那里运行的 Pi Web，或换一个端口。
 - 托盘图标菜单里的**端口：30141…**可以更改端口。Pi Web 会以新地址重启；书签、已安装的网页应用（PWA）以及浏览器为 Pi Web 保存的内容（例如主题）都属于旧地址，不会带过来。
+- 在托盘图标的菜单里勾选**登录时启动**，每次登录 Windows 后 Pi Web 会自动启动，但不打开页面：单击图标即可打开。任务管理器的“启动应用”里会列出它，在那里也可以关闭。电脑重启后，要等你登录，Pi Web 才能访问。
 - 菜单语言跟随 Windows 的显示语言：英文、简体中文、繁体中文、韩文和俄文。
 
 Windows 版 Pi Web 读写的 `%USERPROFILE%\.pi\agent` 和 `pi` 命令行、npm 版 Pi Web 是同一个：会话、设置、模型和插件都是共用的。应用自带的 Node.js 排在命令所用 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
@@ -58,7 +59,7 @@ Pi Web 启动时会检查一次新版本，之后每天检查一次；想马上�
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | 最近一次运行的服务器日志（托盘图标 → 显示服务器日志） |
 | `%USERPROFILE%\.pi\agent\` | pi 的数据，与命令行共用 |
 
-卸载：退出 Pi Web，删除 `Pi Web` 文件夹（用 Shift+Delete 跳过回收站，删除几千个文件会快很多）、`%LOCALAPPDATA%\Pi Web` 和注册表项 `HKEY_CURRENT_USER\Software\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
+卸载：如果开启了**登录时启动**，先把它关掉；然后退出 Pi Web，删除 `Pi Web` 文件夹（用 Shift+Delete 跳过回收站，删除几千个文件会快很多）、`%LOCALAPPDATA%\Pi Web` 和注册表项 `HKEY_CURRENT_USER\Software\Pi Web`。除非也想删除 pi 的数据，否则保留 `%USERPROFILE%\.pi\agent`。
 
 ## 构建
 

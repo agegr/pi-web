@@ -39,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var updating = false
     private var remoteItem: NSMenuItem?
     private var portItem: NSMenuItem?
+    private var loginItem: NSMenuItem?
+    /// Opened by macOS at login: the first server start opens no page.
+    private var openedAtLogin = false
     private static let remoteDetailTag = 7
     private let updater = Updater()
     private var quitting = false
@@ -48,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        openedAtLogin = LoginItem.openedApp
+        LoginItem.restoreAfterUpdate()
         port = Port.initial
         while Port.isInUse(port) {
             guard let other = portInUse() else { return }
@@ -213,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         var serverEnv = env
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
         if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
+        if runtimeURL == nil && openedAtLogin { serverEnv["PI_WEB_NO_OPEN"] = "1" }
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
@@ -228,7 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         if runtimeURL == nil {
             updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
-            updater.start()
+            // At login the network may not be up yet, and a failed check
+            // waits a day for the next one.
+            updater.start(after: openedAtLogin ? 5 * 60 : 0)
         }
         runtimeURL = runtime
     }
@@ -433,12 +441,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if alert.runModal() == .alertFirstButtonReturn { install(update) }
     }
 
+    /// Opened where it was downloaded, the app runs from a read-only copy at
+    /// a random path, which cannot be replaced.
+    private static var isTranslocated: Bool { Bundle.main.bundleURL.path.contains("/AppTranslocation/") }
+
     private func install(_ update: AvailableUpdate) {
         guard !updating else { return }
         let appURL = Bundle.main.bundleURL
-        // Opened where it was downloaded, the app runs from a read-only
-        // translocated copy that cannot be replaced.
-        guard !appURL.path.contains("/AppTranslocation/") else {
+        guard !Self.isTranslocated else {
             return notice(L("update.failed"), L("update.moveFirst"))
         }
         updating = true
@@ -456,6 +466,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// The only part that stops the server: everything that can fail
     /// without it already passed.
     private func swap(to newApp: URL, at appURL: URL) {
+        // Asked of the app that registered, before another takes its place.
+        let startsAtLogin = LoginItem.enabled
         stopServer {
             do {
                 _ = try FileManager.default.replaceItemAt(appURL, withItemAt: newApp)
@@ -464,14 +476,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 if let update = self.updater.available { self.updateFailed(error, update) }
                 return
             }
-            self.relaunch(appURL)
+            self.relaunch(appURL, startsAtLogin: startsAtLogin)
         }
     }
 
     /// Starts the new app once this one is gone. It runs the new binary
     /// directly so it keeps this process's environment, and opens no browser
     /// tab: the pages already open reconnect by themselves.
-    private func relaunch(_ appURL: URL) {
+    private func relaunch(_ appURL: URL, startsAtLogin: Bool) {
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = [
@@ -480,6 +492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         ]
         var env = ProcessInfo.processInfo.environment
         env["PI_WEB_NO_OPEN"] = "1"
+        if startsAtLogin { LoginItem.passOn(to: &env) }
         helper.environment = env
         helper.standardInput = FileHandle.nullDevice
         helper.standardOutput = FileHandle.nullDevice
@@ -531,6 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(.separator())
         remoteItem = menu.addItem(withTitle: L("remote.menu"), action: #selector(toggleRemoteAccess), keyEquivalent: "")
         portItem = menu.addItem(withTitle: "", action: #selector(changePort), keyEquivalent: "")
+        loginItem = menu.addItem(withTitle: L("login.menu"), action: #selector(toggleLoginItem), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "\(appName) \(Updater.currentVersion)", action: #selector(openReleases), keyEquivalent: "")
         updateItem = menu.addItem(withTitle: L("update.checkMenu"), action: #selector(updateClicked), keyEquivalent: "")
@@ -546,6 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// rebuilt each time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         portItem?.title = L("port.menu", port)
+        loginItem?.state = LoginItem.enabled ? .on : .off
         guard let remoteItem else { return }
         for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
         remoteItem.state = serverRemote ? .on : .off
@@ -563,6 +578,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         for item in menu.items[(menu.index(of: remoteItem) + 1)...index] {
             item.tag = Self.remoteDetailTag
             item.target = self
+        }
+    }
+
+    // MARK: Start at login
+
+    @objc private func toggleLoginItem() {
+        do {
+            if LoginItem.enabled { return try LoginItem.disable() }
+            // macOS would register the translocated copy, gone at the next login.
+            guard !Self.isTranslocated else { return notice(L("login.failed"), L("login.moveFirst")) }
+            try LoginItem.enable()
+        } catch {
+            notice(L("login.failed"), error.localizedDescription)
         }
     }
 

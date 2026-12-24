@@ -38,9 +38,10 @@ final class Updater {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    func start() {
-        check()
-        timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in self?.check() }
+    func start(after delay: TimeInterval) {
+        let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 24 * 60 * 60, repeats: true) { [weak self] _ in self?.check() }
+        RunLoop.main.add(timer, forMode: .default)
+        self.timer = timer
     }
 
     private struct Release: Decodable {
@@ -53,7 +54,7 @@ final class Updater {
         let assets: [Asset]
     }
 
-    /// At start and once a day, in silence: a failure waits for the next one.
+    /// Soon after the start and once a day, in silence: a failure waits for the next one.
     private func check() {
         Task {
             guard let found = try? await latest() else { return }

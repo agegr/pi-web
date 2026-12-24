@@ -27,11 +27,12 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 ## Using It
 
 - Pi Web opens in your default browser.
-- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Port, the version, Check for Updates and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
+- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Port, Start at Login, the version, Check for Updates and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
 - Run Pi Web.exe again while it runs and it opens the page.
 - Quit stops the server. Ending Pi Web.exe any other way, Task Manager included, stops it too.
 - If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
 - **Port: 30141…** in the tray icon's menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
+- **Start at Login** in the tray icon's menu starts Pi Web each time you sign in to Windows, without opening the page: click the icon to open it. Task Manager lists it under Startup apps, where you can turn it off too. After a restart, Pi Web answers only once you have signed in.
 - Menus follow the Windows display language: English, Simplified and Traditional Chinese, Korean and Russian.
 
 Pi Web for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared. The app's own Node.js comes last in the `PATH` its commands see: a Node.js you installed stays the one your projects use.
@@ -58,7 +59,7 @@ Pi Web looks for a new version when it starts and once a day; **Check for Update
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | The last run's server log (tray icon → Show Server Log) |
 | `%USERPROFILE%\.pi\agent\` | pi's data, shared with the CLI |
 
-To uninstall, quit Pi Web and delete the `Pi Web` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
+To uninstall, turn off **Start at Login** if you use it, then quit Pi Web and delete the `Pi Web` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
 
 ## Building It
 
