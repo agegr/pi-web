@@ -1923,6 +1923,7 @@ export const ruLocale: LocalePlugin = {
     "diff.unchangedLines": "{count} неизменённых строк",
     "i18n.sessionComplete": "Сеанс завершён",
     "i18n.taskFinished": "Задача завершена.",
+    "i18n.taskFailed": "Задача остановлена из-за ошибки.",
     "i18n.attentionNeeded": "Pi требует вашего внимания",
     "i18n.extensionInputNeeded": "Расширение ждёт вашего ответа.",
   },

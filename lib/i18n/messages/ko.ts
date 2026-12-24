@@ -1923,6 +1923,7 @@ export const koLocale: LocalePlugin = {
     "diff.unchangedLines": "변경 없는 줄 {count}개",
     "i18n.sessionComplete": "작업 완료",
     "i18n.taskFinished": "요청한 작업이 완료되었습니다.",
+    "i18n.taskFailed": "요청한 작업이 오류로 중단되었습니다.",
     "i18n.attentionNeeded": "Pi에서 확인이 필요합니다",
     "i18n.extensionInputNeeded": "익스텐션이 사용자 입력을 기다리고 있습니다.",
   },

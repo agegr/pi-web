@@ -22,8 +22,8 @@ export type ServerAgentEvent =
   | Exclude<AgentSessionEvent, { type: "message_end" | "agent_settled" | "tool_execution_start" }>
   /** With the notices pi's TUI shows under the message (`notices.*`, #1265). */
   | (SdkEvent<"message_end"> & { transcriptNotices?: TranscriptNotice[] })
-  /** `subagentsActive` while a subagent may still start a run here. */
-  | (SdkEvent<"agent_settled"> & { subagentsActive?: true })
+  /** `failed` when the run ended on an error, `subagentsActive` while a subagent may still start a run here. */
+  | (SdkEvent<"agent_settled"> & { failed?: true; subagentsActive?: true })
   /** A start replayed to a stream that opened mid-call says how long the call has run. */
   | (SdkEvent<"tool_execution_start"> & { elapsedMs?: number })
   | PiWebAgentEvent;
@@ -115,8 +115,11 @@ export type PiWebAgentEvent =
   /** An extension command's `ctx.newSession()` opened `newSessionId` for this session: the page goes there, as after a fork. */
   | { type: "session_replaced"; sessionId: string; newSessionId: string }
   | { type: "session_shutdown" }
-  /** A prompt sent through the wrapper settled; `subagentsActive` while a subagent may still run here. */
-  | { type: "prompt_done"; aborted?: true; subagentsActive?: true }
+  /**
+   * A prompt sent through the wrapper settled; `failed` when its run ended on an error,
+   * `subagentsActive` while a subagent may still run here.
+   */
+  | { type: "prompt_done"; aborted?: true; failed?: true; subagentsActive?: true }
   | { type: "prompt_error"; errorMessage: string }
   | { type: "extension_error"; extensionPath: string; event: string; error: string }
   /** The entry pi appended for the user message just delivered (#1746). */
@@ -137,7 +140,7 @@ export type AgentWireEvent =
   | { type: "message_start"; message: AnnouncedMessage }
   | MessageEndWireEvent
   | { type: "agent_end" }
-  | { type: "agent_settled"; aborted: boolean; subagentsActive?: true }
+  | { type: "agent_settled"; aborted: boolean; failed?: true; subagentsActive?: true }
   | ToolExecutionStartWireEvent
   | ToolExecutionUpdateWireEvent
   | ToolExecutionEndWireEvent

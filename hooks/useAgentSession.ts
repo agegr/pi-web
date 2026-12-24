@@ -185,6 +185,8 @@ export interface PendingBash {
 export interface AgentEndInfo {
   /** The run was stopped (Esc, Stop, another client's abort), not finished: nothing to announce. */
   aborted: boolean;
+  /** The run ended on an error (a refused key, a quota, retries used up): announced as such. */
+  failed?: boolean;
   /**
    * Subagents of this session are still at work and will report back with a run of their own:
    * the task is not done yet, so nothing to announce either (#1434).
@@ -197,7 +199,7 @@ export interface UseAgentSessionOptions {
   sessionRunning?: boolean;
   newSessionCwd: string | null;
   newSessionDraftKey: string | null;
-  /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`). */
+  /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`), `failed` when it ended on an error. */
   onAgentEnd?: (end: AgentEndInfo) => void;
   /** An extension's `ctx.shutdown()` ended this session's runtime, as pi quits. Its file may remain. */
   onSessionEnded?: (sessionId: string) => void;
@@ -266,6 +268,15 @@ const BASH_STATE_RECONCILE_MS = 1_000;
 export { peekPageId };
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** How the run behind a `prompt_done` or `agent_settled` ended, as the wrapper marked it. */
+function agentEndInfo(event: { aborted?: boolean; failed?: true; subagentsActive?: true }): AgentEndInfo {
+  return {
+    aborted: event.aborted === true,
+    ...(event.failed === true ? { failed: true } : {}),
+    ...(event.subagentsActive === true ? { subagentsActive: true } : {}),
+  };
 }
 
 function readCompactResult(result: unknown, reason: string): CompactResultInfo | null {
@@ -1242,10 +1253,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     return wasRunning;
   }, [dispatch]);
 
-  const notifyPromptStage = useCallback((runId: number, aborted = false, subagentsActive = false) => {
+  const notifyPromptStage = useCallback((runId: number, end: AgentEndInfo = { aborted: false }) => {
     if (notifiedPromptRunIdRef.current === runId) return false;
     notifiedPromptRunIdRef.current = runId;
-    onAgentEnd?.({ aborted, ...(subagentsActive ? { subagentsActive } : {}) });
+    onAgentEnd?.(end);
     return true;
   }, [onAgentEnd]);
 
@@ -1578,7 +1589,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           scheduleEventStreamClose(sid);
         }
         if (wasRunning) {
-          onAgentEnd?.({ aborted: event.aborted === true, ...(event.subagentsActive === true ? { subagentsActive: true } : {}) });
+          onAgentEnd?.(agentEndInfo(event));
         }
         break;
       }
@@ -1589,7 +1600,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const promptWasPending = rpcPromptPendingRef.current;
           rpcPromptPendingRef.current = false;
           optimisticUserMessageKeyRef.current = null;
-          const firstNotification = notifyPromptStage(runId, event.aborted === true, event.subagentsActive === true);
+          const firstNotification = notifyPromptStage(runId, agentEndInfo(event));
           if (!promptWasPending && !firstNotification) break;
 
           const sid = sessionIdRef.current;

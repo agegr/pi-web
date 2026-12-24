@@ -1923,6 +1923,7 @@ export const arLocale: LocalePlugin = {
     "diff.unchangedLines": "الأسطر دون تغيير: {count}",
     "i18n.sessionComplete": "اكتملت الجلسة",
     "i18n.taskFinished": "انتهت المهمة.",
+    "i18n.taskFailed": "توقفت المهمة بسبب خطأ.",
     "i18n.attentionNeeded": "يحتاج Pi إلى انتباهك",
     "i18n.extensionInputNeeded": "يوجد امتداد ينتظر إدخالك.",
   },
