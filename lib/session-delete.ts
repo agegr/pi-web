@@ -23,14 +23,13 @@ import {
   invalidateSessionPathCache,
   listAllSessions,
   mergeSessionLists,
+  readSessionHead,
   readSessionHeader,
   resolveSessionPath,
 } from "./session-reader";
 import { sessionPathKey } from "./session-path";
 import { forgetSessionUiState } from "./session-ui-state";
-import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
-import { readSideRelation } from "./side-session";
-import type { SessionEntry } from "./types";
+import { SUBAGENT_META_TYPE } from "./subagents";
 import { errorMessage } from "./errors";
 
 // The ids deleted here, newest last, so a page still on one is told it ended
@@ -118,6 +117,8 @@ export async function deleteSessions(
     }
   }
   const sessionPaths = new Map(sessions.map((session) => [session.id, session.path]));
+  // The header's parentSession of each file read here, for the re-parenting below.
+  const headerParents = new Map<string, string | undefined>();
   // Include local files even when the global catalogue is stale or incomplete.
   for (const dir of targetDirs) {
     try {
@@ -125,23 +126,12 @@ export async function deleteSessions(
         const childPath = join(dir, file);
         if (targetPathKeys.has(sessionPathKey(childPath))) continue;
         try {
-          const lines = readFileSync(childPath, "utf8").split("\n");
-          const header = JSON.parse(lines[0]) as { type?: string; id?: string };
-          if (header.type !== "session" || typeof header.id !== "string") continue;
-          const entries = lines.slice(1).flatMap((line) => {
-            try { return [JSON.parse(line) as SessionEntry]; } catch { return []; }
-          });
-          const subagent = readSubagentRun(entries, header.id, childPath);
-          if (subagent) {
-            addChild(childrenByParent, subagent.parentSessionId, header.id);
-            sessionPaths.set(header.id, childPath);
-            continue;
-          }
-          const side = readSideRelation(entries);
-          if (side) {
-            addChild(childrenByParent, side.parentSessionId, header.id);
-            sessionPaths.set(header.id, childPath);
-          }
+          const head = readSessionHead(childPath);
+          if (!head) continue;
+          headerParents.set(sessionPathKey(childPath), head.header.parentSession);
+          if (head.familyParentId === null) continue;
+          addChild(childrenByParent, head.familyParentId, head.header.id);
+          sessionPaths.set(head.header.id, childPath);
         } catch { /* skip malformed or concurrently removed sessions */ }
       }
     } catch { /* skip if dir unreadable */ }
@@ -209,8 +199,11 @@ export async function deleteSessions(
         for (const file of files) {
           const childPath = join(dir, file);
           try {
-            // The bounded header says whether it needs a rewrite at all.
-            const childParent = readSessionHeader(childPath)?.parentSession;
+            // The header says whether it needs a rewrite at all.
+            const childKey = sessionPathKey(childPath);
+            const childParent = headerParents.has(childKey)
+              ? headerParents.get(childKey)
+              : readSessionHeader(childPath)?.parentSession;
             if (!childParent || !deletedPathKeys.has(sessionPathKey(childParent))) continue;
             const parentSessionPath = survivingParent(childParent);
             let parentSessionId: string | undefined;
