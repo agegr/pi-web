@@ -1207,8 +1207,10 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
     ...(result ? { result: { content: result.content, details: result.details } } : {}),
   }), [block.toolCallId, block.toolName, block.input, webCardStatus, result]);
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
   const toggleExpanded = () => {
     const next = !expanded;
+    if (!next) holdPlace();
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
   };
@@ -1274,20 +1276,29 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
   const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
+  const background = isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)";
+
   return (
     <div
+      data-transcript-card=""
       data-tool-state={isError ? "error" : pending ? "pending" : "done"}
       style={{
         borderRadius: 7,
-        overflow: "hidden",
+        overflow: "clip",
         fontSize: 12,
         border: isError ? "1px solid rgba(248,113,113,0.45)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
+        background,
       }}
     >
       {/* ── Tool call header ── */}
-      <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
+      <div
+        ref={headerRef}
+        className={`transcript-card-header${expanded ? " is-open" : ""}`}
+        // Stuck over the body, the card's tint needs the page's color under it.
+        style={{ display: "flex", alignItems: "stretch", minWidth: 0, background: expanded ? `linear-gradient(${background}, ${background}), var(--bg)` : undefined }}
+      >
         <button
+          aria-expanded={expanded}
           onClick={toggleExpanded}
           style={{
             display: "flex",
@@ -1922,6 +1933,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
   const { t } = useI18n();
   // Collapsed by default, as in pi's TUI: a summary can run to pages.
   const [expanded, setExpanded] = useState(false);
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
   const summary = getMessageText(message.content);
   const time = formatTime(message.timestamp);
   const tokensBefore = (message.details as { tokensBefore?: unknown } | undefined)?.tokensBefore;
@@ -1931,6 +1943,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
   return (
     <div style={{ marginBottom: 16 }}>
       <div
+        data-transcript-card=""
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
@@ -1957,18 +1970,24 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
 
         <div style={{ padding: "11px 13px 12px" }}>
           <button
+            ref={headerRef}
             type="button"
             aria-expanded={expanded}
             title={expanded ? t("i18n.collapse") : t("i18n.expand")}
-            onClick={() => setExpanded((v) => !v)}
+            className={`transcript-card-header${expanded ? " is-open" : ""}`}
+            onClick={() => {
+              if (expanded) holdPlace();
+              setExpanded((v) => !v);
+            }}
             style={{
               display: "flex",
               alignItems: "flex-start",
               gap: 8,
               width: "100%",
-              padding: 0,
+              // Open, the text scrolls away under it: 6px of the gap below are its own.
+              padding: expanded ? "0 0 6px" : 0,
               border: "none",
-              background: "transparent",
+              background: "var(--bg)",
               color: "var(--text)",
               cursor: "pointer",
               font: "inherit",
@@ -2006,7 +2025,9 @@ export function CompactionSummaryDetails({ summary }: { summary: string }) {
   const parsedSummary = useMemo(() => parseCompactionSummary(summary), [summary]);
 
   return (
-    <div style={{ marginTop: 10 }}>
+    // The card's own header is the one that sticks: its height varies, so a fence's
+    // in here would have no fixed place under it.
+    <div style={{ marginTop: 4, "--stuck-top": "auto" } as CSSProperties}>
       {parsedSummary.body ? (
         <MarkdownBody className="markdown-compaction-message">{parsedSummary.body}</MarkdownBody>
       ) : (
@@ -2057,6 +2078,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
   const { t } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(contentExpanded);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const text = getMessageText(message.content);
@@ -2074,6 +2096,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
       onMouseLeave={() => setHovered(false)}
     >
       <div
+        data-transcript-card=""
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
@@ -2082,6 +2105,8 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
         }}
       >
         <div
+          ref={headerRef}
+          className={`transcript-card-header${contentExpanded ? " is-open" : ""}`}
           style={{
             display: "flex",
             alignItems: "center",
@@ -2095,7 +2120,10 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
         >
           <button
             type="button"
-            onClick={() => setContentExpanded((v) => !v)}
+            onClick={() => {
+              if (contentExpanded) holdPlace();
+              setContentExpanded((v) => !v);
+            }}
             aria-expanded={contentExpanded}
             title={contentExpanded ? t("i18n.collapse") : t("i18n.expand")}
             style={{
@@ -2129,7 +2157,8 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
 
         {contentExpanded && (
           <>
-            <div style={{ padding: "6px 9px" }}>
+            {/* A fence's header stops under the card's, 31px tall. */}
+            <div style={{ padding: "6px 9px", "--stuck-top": "calc(var(--card-stuck-top, calc(var(--spacing) * -4)) + 31px)" } as CSSProperties}>
               {images.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: text ? 8 : 0 }}>
                   {images.map((img, i) => {

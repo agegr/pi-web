@@ -1953,6 +1953,15 @@ pre, code {
   top: var(--stuck-top, calc(var(--spacing) * -4));
   z-index: 1;
 }
+/* An open card's header (a tool call's, a custom message's, a compaction's) does the
+   same at `--card-stuck-top`, over its body: above a fence's header or a diff's own
+   (1), below that of the Process details around it (3). A body that holds fences sets
+   their `--stuck-top` to stop under it. */
+.chat-transcript .transcript-card-header.is-open {
+  position: sticky;
+  top: var(--card-stuck-top, calc(var(--spacing) * -4));
+  z-index: 2;
+}
 .markdown-code-lang {
   color: var(--text-muted);
   font-family: var(--font-mono);
