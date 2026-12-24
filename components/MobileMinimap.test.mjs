@@ -43,7 +43,7 @@ test("the phone minimap is a full-screen panel like the file panel", () => {
 
 test("the desktop preview and phone panel share ChatMinimapTurnsList and its styles", () => {
   assert.match(minimap, /export const ChatMinimapTurnsList = memo/);
-  assert.match(minimap, /<ChatMinimapTurnsList[\s\S]*?activeIndex=\{nearestNodeIndex\}/);
+  assert.match(minimap, /<ChatMinimapTurnsList[\s\S]*?activeIndex=\{nearestNodeIndex \?\? activeIndex\}/);
   assert.match(panel, /<ChatMinimapTurnsList[\s\S]*?activeIndex=\{activeIndex\}/);
   assert.match(minimap, /data-minimap-preview-index=/);
   assert.match(minimap, /data-minimap-preview-earlier=/);

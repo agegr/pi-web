@@ -24,6 +24,7 @@ import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
+import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
@@ -541,6 +542,10 @@ try {
       }, "Loading older pages must not renumber minimap turns");
     }
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
+
+    if (viewport.width > 600) {
+      await checkMinimapPreviewOpensAtReadingTurn(page, { url: `${base}/?session=${SHAPE}`, lastAnswer: shapeAnswer(39) });
+    }
 
     // A landing in a window wider than the loaded messages, after a re-read,
     // on a session whose page starts inside a turn: the leading segment is a
