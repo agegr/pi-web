@@ -3500,6 +3500,42 @@ span.token.table {
   }
 }
 
+/* Centered on the toast's first line, in the 58px one line leaves between its borders. */
+.notice-shelf-close {
+  --notice-close-size: 24px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--notice-close-size);
+  height: var(--notice-close-size);
+  margin-top: calc((58px - var(--notice-close-size)) / 2);
+  margin-inline-end: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.notice-shelf-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+
+.notice-shelf-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .notice-shelf-close {
+    --notice-close-size: 36px;
+    margin-inline-end: -8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .notice-shelf-item {
     animation-duration: 0.001ms !important;

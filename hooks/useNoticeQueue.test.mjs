@@ -21,6 +21,9 @@ function setup(t) {
     globalThis.document = saved;
   });
   return {
+    close: (message) => { hook.result.dismissNotice(hook.result.notices.find((notice) => notice.message === message).id); hook.flush(); },
+    hold: (message) => { hook.result.setNoticePaused(hook.result.notices.find((notice) => notice.message === message).id); hook.flush(); },
+    onShelf: () => hook.result.notices.map((notice) => notice.message),
     say: (message) => { hook.result.addNotice({ message }); hook.flush(); },
     /** Lets `ms` pass; every timer that falls due renders before the next. */
     pass: (ms) => { for (let left = ms; left > 0; left -= 10) { mock.timers.tick(Math.min(10, left)); hook.flush(); } },
@@ -68,4 +71,43 @@ test("the newest notices of a hidden page wait for the reader, no more than the 
   show(true);
   pass(NOTICE_VISIBLE_MS);
   assert.deepEqual(shown(), newest.slice(1), "each then gets its time, oldest first");
+});
+
+test("a closed notice leaves at once, and the oldest one's countdown goes on from what was left", (t) => {
+  const { say, pass, close, shown } = setup(t);
+  say("first");
+  say("second");
+  say("third");
+  pass(3_000);
+  close("second");
+  assert.deepEqual(shown(), ["first", "third"]);
+  pass(NOTICE_EXIT_ANIMATION_MS);
+  pass(NOTICE_VISIBLE_MS - 3_010);
+  assert.deepEqual(shown(), ["first", "third"]);
+  pass(10);
+  assert.deepEqual(shown(), ["third"]);
+});
+
+test("closing the oldest gives the next its whole time", (t) => {
+  const { say, pass, close, shown } = setup(t);
+  say("first");
+  say("second");
+  pass(4_000);
+  close("first");
+  pass(NOTICE_EXIT_ANIMATION_MS);
+  pass(NOTICE_VISIBLE_MS - 10);
+  assert.deepEqual(shown(), ["second"]);
+  pass(10);
+  assert.deepEqual(shown(), []);
+});
+
+test("the pointer landing on the next notice does not keep a closed one on the shelf", (t) => {
+  const { say, pass, close, hold, onShelf } = setup(t);
+  say("first");
+  say("second");
+  close("first");
+  pass(NOTICE_EXIT_ANIMATION_MS - 10);
+  hold("second");
+  pass(10);
+  assert.deepEqual(onShelf(), ["second"]);
 });

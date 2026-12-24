@@ -107,3 +107,17 @@ test("a clicked notice goes on leaving once the pointer is off it; the keyboard'
   card.onBlur(event(false, false));
   assert.equal(held, null, "until the next one elsewhere");
 });
+
+test("each notice has a close button that closes that one", () => {
+  const closed = [];
+  const notices = ["n1", "n2"].map((id) => ({ id, message: "Saved", type: "info" }));
+  const cards = NoticeShelf({ notices, floating: true, onClose: (id) => closed.push(id), closeLabel: "Close" }).props.children;
+  const button = cards[1].props.children.find((child) => child.type === "button");
+  assert.equal(button.props["aria-label"], "Close");
+  button.props.onClick();
+  assert.deepEqual(closed, ["n2"]);
+
+  // Centered on the first line: what one line leaves of the card between its two borders.
+  const minHeight = Number(source.match(/const NOTICE_MIN_HEIGHT_PX = (\d+);/)[1]);
+  assert.equal(Number(globals.match(/\.notice-shelf-close \{[\s\S]*?margin-top: calc\(\((\d+)px/)[1]), minHeight - 2);
+});
