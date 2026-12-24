@@ -192,35 +192,32 @@ function visibleCharPositions(text: string): Array<{ start: number; end: number;
   return positions;
 }
 
-function removeVisibleCharAt(text: string, index: number): string {
-  const positions = visibleCharPositions(text);
-  const pos = positions[index];
-  if (!pos) return text;
-  return text.slice(0, pos.start) + text.slice(pos.end);
-}
+const isVerticalBorder = (char: string | undefined) => char === "│" || char === "┃";
 
-function firstVisibleChar(text: string): string | undefined {
-  return visibleCharPositions(text)[0]?.char;
-}
+/**
+ * A panel line without the frame's vertical borders, the space after the left one, and the
+ * trailing spaces it shows as nothing; the escapes among them stay. The line is scanned once.
+ */
+function stripPanelFrame(line: string): string {
+  const cells = visibleCharPositions(line);
+  const isBlank = (index: number) => cells[index].char.trim() === "";
+  const start = !isVerticalBorder(cells[0]?.char) ? 0 : cells[1]?.char === " " ? 2 : 1;
+  let border = cells.length - 1;
+  while (border >= start && isBlank(border)) border--;
+  if (border < start || !isVerticalBorder(cells[border].char)) border = -1;
+  let end = cells.length;
+  while (end > start && (end - 1 === border || (!cells[end - 1].painted && isBlank(end - 1)))) end--;
 
-function lastNonSpaceVisibleCharIndex(text: string): number {
-  const positions = visibleCharPositions(text);
-  for (let i = positions.length - 1; i >= 0; i--) {
-    if (positions[i].char.trim() !== "") return i;
-  }
-  return -1;
-}
-
-/** Drops the trailing spaces a line shows as nothing, keeping the escapes between them. */
-function trimEndVisibleSpaces(text: string): string {
-  const positions = visibleCharPositions(text);
-  let next = text;
-  for (let i = positions.length - 1; i >= 0; i--) {
-    const position = positions[i];
-    if (position.painted || position.char.trim() !== "") break;
-    next = next.slice(0, position.start) + next.slice(position.end);
-  }
-  return next;
+  let kept = "";
+  let from = 0;
+  const drop = (index: number) => {
+    kept += line.slice(from, cells[index].start);
+    from = cells[index].end;
+  };
+  for (let index = 0; index < start; index++) drop(index);
+  if (border !== -1 && border < end) drop(border);
+  for (let index = end; index < cells.length; index++) drop(index);
+  return kept + line.slice(from);
 }
 
 export function normalizeCustomPanelLines(lines: string[]): string[] {
@@ -232,20 +229,7 @@ export function normalizeCustomPanelLines(lines: string[]): string[] {
     const plain = stripAnsi(lineWithoutCursor).trimEnd();
     if (horizontalFrameLine.test(plain)) continue;
 
-    let line = lineWithoutCursor;
-    const first = firstVisibleChar(line);
-    if (first === "│" || first === "┃") {
-      line = removeVisibleCharAt(line, 0);
-      if (firstVisibleChar(line) === " ") line = removeVisibleCharAt(line, 0);
-    }
-
-    const rightBorderIndex = lastNonSpaceVisibleCharIndex(line);
-    const rightBorder = rightBorderIndex >= 0 ? visibleCharPositions(line)[rightBorderIndex]?.char : undefined;
-    if (rightBorder === "│" || rightBorder === "┃") {
-      line = removeVisibleCharAt(line, rightBorderIndex);
-    }
-
-    normalized.push(trimEndVisibleSpaces(line));
+    normalized.push(stripPanelFrame(lineWithoutCursor));
   }
 
   // A row of painted spaces shows: a `Box`'s vertical padding, a bar, an empty input's cursor.
