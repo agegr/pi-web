@@ -836,6 +836,7 @@ export const arLocale: LocalePlugin = {
     "settings.noticesDescription": "تنبيهات pi نفسه في المحادثة: رد يعيد فوترة جزء كبير من ذاكرة التخزين المؤقت للموجّه، وتكلفة تسخين ذاكرة التخزين المؤقت وعمليات الضغط، و Provider يسقط الاستدلال من طلب. تُحفظ في settings.json العام؛ ويمكن لملف .pi/settings.json في المشروع تجاوز كل منها.",
     "chat.filesWritten": "الملفات المتغيّرة",
     "chat.openWrittenFile": "فتح {name}",
+    "chat.copyWrittenFilePath": "نسخ مسار {name}",
     "chat.loadEarlier": "مرّر لأعلى لتحميل الرسائل الأقدم",
     "chat.entryLabel": "تسمية: {label}",
     "chat.scrollToLatest": "الانتقال إلى الأحدث",

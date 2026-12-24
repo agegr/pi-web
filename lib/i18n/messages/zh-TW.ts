@@ -836,6 +836,7 @@ export const zhTWLocale: LocalePlugin = {
     "settings.noticesDescription": "pi 在對話中顯示的提示：回覆重新計費了大部分提示快取、快取預熱和壓縮的費用、服務商從請求中捨棄了推理內容。儲存到全域 settings.json，專案的 .pi/settings.json 可以逐項覆寫。",
     "chat.filesWritten": "已變更的檔案",
     "chat.openWrittenFile": "開啟 {name}",
+    "chat.copyWrittenFilePath": "複製 {name} 的路徑",
     "chat.loadEarlier": "向上捲動以載入較早的訊息",
     "chat.entryLabel": "標籤：{label}",
     "chat.scrollToLatest": "回到最新訊息",

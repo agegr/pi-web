@@ -836,6 +836,7 @@ export const ruLocale: LocalePlugin = {
     "settings.noticesDescription": "собственные уведомления pi в чате: ответ, пересчет большой части кэша подсказок, сколько стоит прогрев и сжатие кэша, сброс провайдером рассуждений из запроса. Сохранено в глобальные настройки.json; .pi/settings.json проекта может переопределить каждый из них.",
     "chat.filesWritten": "Изменены файлы",
     "chat.openWrittenFile": "Открыть {name}",
+    "chat.copyWrittenFilePath": "Копировать путь к {name}",
     "chat.loadEarlier": "Прокрутите вверх, чтобы загрузить предыдущие сообщения",
     "chat.entryLabel": "Метка: {label}",
     "chat.scrollToLatest": "Прокрутить к последнему",
