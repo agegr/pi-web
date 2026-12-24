@@ -405,6 +405,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const transcriptScrollRef = useRef<TranscriptScroll | null>(null);
   const anchorSentPrompt = useCallback(() => transcriptScrollRef.current?.anchorPrompt(), []);
   const followStreamOutput = useCallback(() => transcriptScrollRef.current?.followLiveOutput(), []);
+  const isReadingHistory = useCallback(() => transcriptScrollRef.current?.isReadingHistory() ?? false, []);
   // The page's toolbar reads this chat through one feed (lib/chat-toolbar-feed.ts): the session
   // hook's reports go into it, and AppShell subscribes to it.
   const [toolbarFeed] = useState(createChatToolbarFeed);
@@ -454,6 +455,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ...toolbarReports,
     onPromptSent: anchorSentPrompt,
     onStreamOutput: followStreamOutput,
+    isReadingHistory,
   });
   const transcriptScroll = useTranscriptScroll({
     messageCount: messages.length,

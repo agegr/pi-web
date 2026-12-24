@@ -30,6 +30,7 @@ import {
   snapshotCoversLoadedEntries,
 } from "@/lib/session-view-cache";
 import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
+import { fromLoadedStart, VISIBLE_PAGE_SIZE } from "@/lib/chat-lazy-load";
 import type { EntryLabels } from "@/lib/entry-labels";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
@@ -228,6 +229,8 @@ export interface UseAgentSessionOptions {
   onPromptSent?: () => void;
   /** Streamed output arrived: the transcript follows it at the tail (`followLiveOutput`). */
   onStreamOutput?: () => void;
+  /** Whether the reader has scrolled up from the tail (useTranscriptScroll's): a read then leaves the history above it loaded. */
+  isReadingHistory?: () => boolean;
   /** A fresh composer's model and reasoning picks to start with: the composer it replaces had them. */
   initialNewSessionChoices?: NewSessionChoices | null;
   /** A fresh composer reports its own model and reasoning picks, on mount and as they change. */
@@ -336,7 +339,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
-    onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput,
+    onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput, isReadingHistory,
   } = opts;
 
   const isNew = session === null && newSessionCwd !== null;
@@ -504,6 +507,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   historyCursorRef.current = historyCursor;
   hasEarlierMessagesRef.current = hasEarlierMessages;
   earlierTurnCountRef.current = earlierTurnCount;
+  const isReadingHistoryRef = useRef(isReadingHistory);
+  isReadingHistoryRef.current = isReadingHistory;
   isCompactingRef.current = isCompacting;
   extensionUiCountRef.current = openExtensionUiCount;
 
@@ -716,7 +721,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const afterRun = !agentRunningRef.current;
     try {
       if (showLoading) setLoading(true);
-      const res = await fetch(sessionViewReadUrl(sid, options?.force));
+      // For a reader up in the history the read goes below what is loaded (fromLoadedStart()), so it
+      // must reach back past what a run added since: messages with no entry id yet. A window counts
+      // user and assistant messages only.
+      const added = isReadingHistoryRef.current?.()
+        ? messagesRef.current.slice(entryIdsRef.current.length).filter(({ role }) => role === "user" || role === "assistant").length
+        : 0;
+      const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? VISIBLE_PAGE_SIZE + added : undefined));
       if (res.status === 404) {
         if (showLoading) {
           setData(null);
@@ -749,7 +760,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // Freshness check: when the window on screen has the disk's revision,
       // keep any history the user already paged in instead of collapsing back
       // to the fresh 50-entry window. The state hooks then only need the
-      // server's tree/leaf/stats — never a history reset.
+      // server's tree/leaf/stats — never a history reset. With new entries it
+      // does collapse, so a chat left open does not grow with every run, but
+      // not under a reader who scrolled up: they would lose their place.
       const cached = getSessionViewSnapshot(sid);
       const shown = shownRevisionRef.current;
       const revisionUnchanged = Boolean(
@@ -759,20 +772,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         && entryIdsRef.current.length >= (d.context.entryIds ?? []).length,
       );
       shownRevisionRef.current = d.snapshotRevision ? { sid, revision: d.snapshotRevision } : null;
-      const persistedMessages = revisionUnchanged ? messagesRef.current : d.context.messages;
-      setData(revisionUnchanged
-        ? {
-            ...d,
-            context: {
-              ...d.context,
-              messages: messagesRef.current,
-              entryIds: entryIdsRef.current,
-              oldestEntryId: historyCursorRef.current,
-              hasMore: hasEarlierMessagesRef.current,
-              turnsBefore: earlierTurnCountRef.current,
-            },
-          }
-        : d);
+      const loaded = {
+        messages: messagesRef.current,
+        entryIds: entryIdsRef.current,
+        oldestEntryId: historyCursorRef.current,
+        hasMore: hasEarlierMessagesRef.current,
+        turnsBefore: earlierTurnCountRef.current,
+      };
+      const view: SessionData = revisionUnchanged
+        ? { ...d, context: { ...d.context, ...loaded } }
+        : isReadingHistoryRef.current?.() ? { ...d, context: fromLoadedStart(d.context, loaded) } : d;
+      setData(view);
       setActiveLeafId(d.leafId);
       if (revisionUnchanged) {
         // Refresh the cached snapshot with the newest leaf/tree/stats while
@@ -795,16 +805,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           loadedEntryIds: entryIdsRef.current,
         });
       } else {
-        const previous = { messages: messagesRef.current, entryIds: entryIdsRef.current };
-        const next = { messages: persistedMessages, entryIds: d.context.entryIds ?? [] };
-        setMessageKeyAliases((aliases) => carryMessageKeys({ ...previous, aliases }, next));
+        const next = { messages: view.context.messages, entryIds: view.context.entryIds ?? [] };
+        setMessageKeyAliases((aliases) => carryMessageKeys({ ...loaded, aliases }, next));
         // The read has their entry ids in `entryIds`.
         setLiveUserEntryIds(new Map());
         setMessages(next.messages);
         setEntryIds(next.entryIds);
-        setHistoryCursor(d.context.oldestEntryId);
-        setHasEarlierMessages(d.context.hasMore);
-        setEarlierTurnCount(d.context.turnsBefore ?? 0);
+        setHistoryCursor(view.context.oldestEntryId);
+        setHasEarlierMessages(view.context.hasMore);
+        setEarlierTurnCount(view.context.turnsBefore ?? 0);
       }
       // Tool-preset state is independent of the view cache: it must be applied
       // on every read, cached window or not (#700).
@@ -813,7 +822,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // Without the live state, the read's own reasoning level shows.
       applySessionRead(includeState ? null : d.context.thinkingLevel);
       setError(null);
-      const readSnapshot = revisionUnchanged ? null : snapshotOfSessionRead(sid, d);
+      const readSnapshot = revisionUnchanged ? null : snapshotOfSessionRead(sid, view);
       if (readSnapshot) setSessionViewSnapshot(readSnapshot);
       if (d.wrapperRebuilt) {
         closeEvents("rebuilt");
