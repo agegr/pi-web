@@ -138,6 +138,7 @@ async function checkStartPort({ port, hostname, openBrowser }, {
   open = openInBrowser,
   isAnswering = records.isServerAnswering,
   isOurs = records.isRecordProcess,
+  interactive = Boolean(process.stdout.isTTY),
   error = console.error,
 } = {}) {
   if (port === "0" || !(await inUse(port, hostname))) return null;
@@ -146,7 +147,8 @@ async function checkStartPort({ port, hostname, openBrowser }, {
   const pi = running.find((record) => record.hostname === hostname) ?? running[0];
   if (pi) {
     error(`Pi Web is already running at ${pi.url}. To start another one, pass --port <port>.`);
-    if (openBrowser) open(pi.url);
+    // Only for a person at a terminal: a supervisor's retries would open a tab each.
+    if (openBrowser && interactive) open(pi.url);
     return 1;
   }
   // A Pi Web that was going down may have let go of the port since.
