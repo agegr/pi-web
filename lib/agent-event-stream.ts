@@ -3,7 +3,14 @@ import {
   isEventIncludedInSnapshot,
   toClientAgentEvent,
 } from "./agent-event-wire";
-import type { AgentWireEvent, PiWebAgentEvent, ServerAgentEvent, ToolExecutionUpdateWireEvent } from "./agent-events";
+import type {
+  AgentWireEvent,
+  ClientAssistantMessageEvent,
+  ClientMessageUpdateEvent,
+  PiWebAgentEvent,
+  ServerAgentEvent,
+  ToolExecutionUpdateWireEvent,
+} from "./agent-events";
 import type { DebugEventStream } from "./debug-types";
 import { errorMessage } from "./errors";
 import { ToolOutputEncoder } from "./tool-output-delta";
@@ -55,6 +62,23 @@ let lastBackpressureLogAt = 0;
  * inside the window reaches the client as one event per tool call.
  */
 export const TOOL_UPDATE_COALESCE_MS = 150;
+
+/**
+ * How long a reply's `*_delta` events wait to be joined. A provider sends a few characters
+ * at a time, and the event around them is some twenty times their size. The first delta goes
+ * at once; those of the same block that follow within the window go as one delta of the same
+ * type, their text one after another, which the page appends as it would each of them.
+ */
+export const REPLY_DELTA_COALESCE_MS = 50;
+
+type ReplyDelta = Extract<ClientAssistantMessageEvent, { type: "text_delta" | "thinking_delta" | "toolcall_delta" }>;
+
+function replyDeltaOf(event: AgentWireEvent): ReplyDelta | null {
+  if (event.type !== "message_update") return null;
+  const update = event.assistantMessageEvent;
+  return (update.type === "text_delta" || update.type === "thinking_delta" || update.type === "toolcall_delta")
+    && typeof update.delta === "string" ? update : null;
+}
 
 /**
  * Whether a later event repairs this one if it is dropped. A `*_delta` only
@@ -195,6 +219,9 @@ export function createAgentEventStream(
       const pendingToolUpdates = new Map<string, ToolExecutionUpdateWireEvent>();
       let toolUpdateTimer: ReturnType<typeof setTimeout> | null = null;
       const toolOutputs = outputDeltas ? new ToolOutputEncoder() : null;
+      // The reply's deltas since the last one sent, joined; the timer runs from that one.
+      let pendingReplyDelta: ReplyDelta | null = null;
+      let replyDeltaTimer: ReturnType<typeof setTimeout> | null = null;
 
       // "error": hard-terminate the response (SSE client sees a broken
       // stream and reconnects). Used on process shutdown: a plain close() is
@@ -212,6 +239,8 @@ export function createAgentEventStream(
         if (heartbeat !== null) clearInterval(heartbeat);
         if (toolUpdateTimer !== null) clearTimeout(toolUpdateTimer);
         pendingToolUpdates.clear();
+        if (replyDeltaTimer !== null) clearTimeout(replyDeltaTimer);
+        pendingReplyDelta = null;
         unsubscribe?.();
         unsubscribe = null;
         if (abortHandler) req.signal.removeEventListener("abort", abortHandler);
@@ -284,10 +313,36 @@ export function createAgentEventStream(
           if (encode(toolOutputs?.encode(update) ?? update, { droppable: true })) toolOutputs?.note(update);
         }
       };
+      const sendReplyDelta = (assistantMessageEvent: ReplyDelta) => {
+        const update: ClientMessageUpdateEvent = { type: "message_update", assistantMessageEvent };
+        encode(update, { droppable: true });
+        if (replyDeltaTimer !== null) clearTimeout(replyDeltaTimer);
+        replyDeltaTimer = setTimeout(() => {
+          replyDeltaTimer = null;
+          flushReplyDelta();
+        }, REPLY_DELTA_COALESCE_MS);
+      };
+      const flushReplyDelta = () => {
+        const delta = pendingReplyDelta;
+        pendingReplyDelta = null;
+        if (delta) sendReplyDelta(delta);
+      };
       const sendClientEvent = (clientEvent: AgentWireEvent) => {
         if (clientEvent.type === "tool_execution_update") {
           pendingToolUpdates.set(clientEvent.toolCallId, clientEvent);
           toolUpdateTimer ??= setTimeout(flushToolUpdates, TOOL_UPDATE_COALESCE_MS);
+          return;
+        }
+        const delta = replyDeltaOf(clientEvent);
+        if (delta && pendingReplyDelta?.type === delta.type && pendingReplyDelta.contentIndex === delta.contentIndex) {
+          pendingReplyDelta = { ...delta, delta: pendingReplyDelta.delta + delta.delta };
+          return;
+        }
+        // Every other event keeps its place after the text before it.
+        flushReplyDelta();
+        if (delta) {
+          if (replyDeltaTimer === null) sendReplyDelta(delta);
+          else pendingReplyDelta = delta;
           return;
         }
         // The end supersedes a partial result still waiting here, and the client
@@ -320,6 +375,7 @@ export function createAgentEventStream(
           let snapshotPublished = false;
           const handleEvent = (event: ServerAgentEvent) => {
             if (event.type === "session_ended") {
+              flushReplyDelta();
               encode(event);
               cleanup(true);
               return;
