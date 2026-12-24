@@ -835,6 +835,7 @@ export const enMessages = {
   "settings.noticesDescription": "pi's own notices in the chat: a reply re-billing a large part of the prompt cache, what cache warming and compactions cost, a provider dropping reasoning from a request. Saved to the global settings.json; a project's .pi/settings.json can override each one.",
   "chat.filesWritten": "Files changed",
   "chat.openWrittenFile": "Open {name}",
+  "chat.copyWrittenFilePath": "Copy path of {name}",
   "chat.loadEarlier": "Scroll up to load earlier messages",
   "chat.entryLabel": "Label: {label}",
   "chat.scrollToLatest": "Scroll to latest",

@@ -835,6 +835,7 @@ export const zhCNLocale: LocalePlugin = {
     "settings.noticesDescription": "pi 在对话中显示的提示：回复重新计费了大部分提示缓存、缓存预热和压缩的费用、服务商从请求中丢弃了推理内容。保存到全局 settings.json，项目的 .pi/settings.json 可以逐项覆盖。",
     "chat.filesWritten": "改动的文件",
     "chat.openWrittenFile": "打开 {name}",
+    "chat.copyWrittenFilePath": "复制 {name} 的路径",
     "chat.loadEarlier": "向上滚动以加载更早的消息",
     "chat.entryLabel": "标签：{label}",
     "chat.scrollToLatest": "回到最新消息",

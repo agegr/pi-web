@@ -835,6 +835,7 @@ export const koLocale: LocalePlugin = {
     "settings.noticesDescription": "채팅 흐름 사이에 표시되는 pi 시스템 알림입니다: 프롬프트 캐시 대량 재과금, 캐시 워밍·컨텍스트 압축 비용, 프로바이더가 이전 사고/추론 블록을 제외한 내역을 보여줍니다. 전역 settings.json에 저장되며 프로젝트별 .pi/settings.json에서 개별 오버라이드할 수 있습니다.",
     "chat.filesWritten": "변경한 파일",
     "chat.openWrittenFile": "{name} 열기",
+    "chat.copyWrittenFilePath": "{name} 경로 복사",
     "chat.loadEarlier": "위로 스크롤해 이전 메시지 불러오기",
     "chat.entryLabel": "라벨: {label}",
     "chat.scrollToLatest": "맨 아래로 이동",
