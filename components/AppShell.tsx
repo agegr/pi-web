@@ -1703,7 +1703,15 @@ export function AppShell() {
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
   const handleSessionEnded = useCallback((sessionId: string) => {
+    const shown = selectedSessionRef.current?.id === sessionId;
     handleSessionDeleted(sessionId);
+    // Ended or deleted elsewhere: what was typed there goes to the fresh composer in its place.
+    const draftKey = activeNewSessionDraftKeyRef.current;
+    if (shown && draftKey) {
+      const input = chatInputRef.current;
+      if (input) input.rekeyDraft(sessionId, draftKey);
+      else rekeyDraft(sessionId, draftKey);
+    }
     handleCloseFileTab(`agent:${sessionId}`);
   }, [handleSessionDeleted, handleCloseFileTab]);
 

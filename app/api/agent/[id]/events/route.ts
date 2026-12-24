@@ -1,6 +1,8 @@
 import { createAgentEventStream } from "@/lib/agent-event-stream";
 import { resolveSessionPath } from "@/lib/session-reader";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
+import { wasSessionDeleted } from "@/lib/session-delete";
+import type { AgentWireEvent } from "@/lib/agent-events";
 import { isValidLivenessHolder } from "@/lib/session-liveness";
 import { describeStreamClient } from "@/lib/stream-client";
 
@@ -28,7 +30,10 @@ export async function GET(
   } else {
     const filePath = await resolveSessionPath(id);
     if (!filePath) {
-      return new Response("Session not found", { status: 404 });
+      if (!wasSessionDeleted(id)) return new Response("Session not found", { status: 404 });
+      // A page still on a session deleted elsewhere leaves it, as after ctx.shutdown(); a 404 only made it retry.
+      const ended: AgentWireEvent = { type: "session_ended", sessionId: id };
+      return new Response(`data: ${JSON.stringify(ended)}\n\n`, { headers: SSE_HEADERS });
     }
     if (req.signal.aborted) return new Response(null, { status: 204 });
     sessionPromise = startRpcSession(id, filePath, undefined).then((result) => result.session);
@@ -37,12 +42,12 @@ export async function GET(
   const outputDeltas = query.get("outputDeltas") === "1";
   const stream = createAgentEventStream(req, id, sessionPromise, { holder, ...describeStreamClient(req.headers) }, { outputDeltas });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return new Response(stream, { headers: SSE_HEADERS });
 }
+
+const SSE_HEADERS = {
+  "Content-Type": "text/event-stream",
+  "Cache-Control": "no-cache, no-transform",
+  Connection: "keep-alive",
+  "X-Accel-Buffering": "no",
+};

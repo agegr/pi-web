@@ -33,6 +33,28 @@ import { readSideRelation } from "./side-session";
 import type { SessionEntry } from "./types";
 import { errorMessage } from "./errors";
 
+// The ids deleted here, newest last, so a page still on one is told it ended
+// (`wasSessionDeleted()`, the events route) instead of retrying a 404. An
+// unknown id alone does not say that: pi writes a new session's file only
+// with its first reply, so a restart mid-reply forgets that session too.
+const DELETED_IDS_KEY = Symbol.for("pi-web:deleted-session-ids");
+const MAX_DELETED_IDS = 1000;
+
+function deletedIds(): Set<string> {
+  const store = globalThis as { [DELETED_IDS_KEY]?: Set<string> };
+  return store[DELETED_IDS_KEY] ??= new Set();
+}
+
+export function wasSessionDeleted(id: string): boolean {
+  return deletedIds().has(id);
+}
+
+function rememberDeleted(id: string): void {
+  const ids = deletedIds();
+  ids.add(id);
+  if (ids.size > MAX_DELETED_IDS) ids.delete([...ids][0]);
+}
+
 /** Most ids one POST /api/sessions/delete takes; the sidebar sends a bigger project in parts. */
 export const MAX_SESSION_DELETE_IDS = 500;
 
@@ -248,6 +270,7 @@ export async function deleteSessions(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    rememberDeleted(deletedId);
     invalidateSessionPathCache(deletedId);
     invalidateSessionManagerCache(deletedPath);
   }
