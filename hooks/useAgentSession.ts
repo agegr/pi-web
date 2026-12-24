@@ -1800,7 +1800,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setCompactResult(null);
         } else if (!event.aborted) {
           setCompactResult(readCompactResult(event.result, event.reason ?? "auto"));
-          if (sessionIdRef.current) loadSession(sessionIdRef.current);
+          if (sessionIdRef.current) {
+            loadSession(sessionIdRef.current);
+            // What is left is unknown until the next reply; the old figure is not it.
+            void refreshContextUsage(sessionIdRef.current);
+          }
         }
         break;
       case "bash_output": {

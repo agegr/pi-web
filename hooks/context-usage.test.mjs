@@ -157,6 +157,25 @@ test("only completed assistant messages trigger an immediate usage read", async 
   assert.deepEqual(state.reads.map((read) => read.url), ["/api/agent/a?systemPrompt=0"]);
 });
 
+test("a finished compaction reads usage: what it left is unknown until the next reply", async (t) => {
+  const state = await setup(t);
+  await state.refresh();
+  await state.reply(0, usage(9_000));
+  assert.deepEqual(state.usage(), usage(9_000));
+
+  await state.emit({ type: "compaction_start", reason: "manual" }, { type: "compaction_end", reason: "manual", result: { summary: "short", tokensBefore: 9_000 } });
+  assert.equal(state.reads.length, 2);
+  // What pi answers until an assistant replies after the compaction.
+  const unknown = { percent: null, contextWindow: 10_000, tokens: null };
+  await state.reply(1, unknown);
+  assert.deepEqual(state.usage(), unknown);
+
+  // A failed or cancelled one left the context as it was.
+  await state.emit({ type: "compaction_end", reason: "manual", errorMessage: "Compaction failed: offline" });
+  await state.emit({ type: "compaction_end", reason: "manual", aborted: true });
+  assert.equal(state.reads.length, 2);
+});
+
 test("each event stream connection reads usage, since connecting resumes an idle-reaped session", async (t) => {
   const state = await setup(t);
   for (const isStreaming of [false, true]) {
