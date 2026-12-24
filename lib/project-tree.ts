@@ -198,12 +198,13 @@ export function projectTreeForResponse<T extends ProjectableTreeNode<T>>(
         projectedParent.children.push(cloneNode(node, compressedEntryIds, nextPreview));
       }
 
+      // A node that is not kept has one child, so its list goes on to that child alone:
+      // added to, not copied, or a long chain costs the square of its length.
+      if (!keep.has(node)) compressedEntryIds.push(node.entry.id);
       for (let i = node.children.length - 1; i >= 0; i--) {
         pending.push({
           node: node.children[i],
-          compressedEntryIds: keep.has(node)
-            ? []
-            : [...compressedEntryIds, node.entry.id],
+          compressedEntryIds: keep.has(node) ? [] : compressedEntryIds,
           branchPreview: keep.has(node) ? undefined : nextPreview,
         });
       }
