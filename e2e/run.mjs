@@ -568,12 +568,31 @@ try {
         }
         assert.ok(await page.locator(".transcript-rows > *").count() > rowsBeforePaging * 2,
           "Two older pages must widen the rendered window");
-        // A `!` command ends a run and the history is read again: the loaded
-        // messages fall back to one page while the window keeps its wider size.
-        const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`);
-        await page.locator(".chat-input-textarea").fill("!echo e2e");
-        await page.locator(".chat-input-textarea").press("Control+Enter");
-        await reread;
+        // A `!` command ends a run and the history is read again. Under a reader
+        // who scrolled up the older pages stay, and their row with them.
+        const rereadAfter = async (command) => {
+          const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`);
+          await page.locator(".chat-input-textarea").fill(command);
+          await page.locator(".chat-input-textarea").press("Control+Enter");
+          await reread;
+        };
+        const place = () => page.locator(".transcript-rows").evaluate((rows) => {
+          const top = rows.closest(".scrollbar-subtle").getBoundingClientRect().top;
+          const row = Array.from(rows.children).find((child) => child.dataset.entryId && child.getBoundingClientRect().bottom > top + 1);
+          return { entry: row?.dataset.entryId, offset: row && Math.round(row.getBoundingClientRect().top - top) };
+        });
+        const placeBefore = await place();
+        await rereadAfter("!echo e2e");
+        await page.waitForTimeout(300);
+        assert.deepEqual(await place(), placeBefore, "A run's end must leave a reader who scrolled up where they are");
+        // At the end the loaded messages fall back to one page, while the window
+        // keeps its wider size.
+        await page.locator(".transcript-rows").evaluate((rows) => new Promise((resolve) => {
+          const container = rows.closest(".scrollbar-subtle");
+          container.addEventListener("scroll", resolve, { once: true });
+          container.scrollTop = container.scrollHeight;
+        }));
+        await rereadAfter("!echo e2e again");
         await page.waitForFunction((rows) => document.querySelectorAll(".transcript-rows > *").length <= rows + 2, rowsBeforePaging);
         // The loaded page starts with a Process details group (no entry id) and
         // then the turn's answer row.
