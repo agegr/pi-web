@@ -174,6 +174,17 @@ export function parseUnifiedPatch(text: string): SplitDiffFile[] | null {
   return parsed.length > 0 ? parsed : null;
 }
 
+/**
+ * Whether every line of a patch is on one side: a file created or deleted
+ * whole. An edit keeps unchanged lines on both sides, even one that only adds.
+ */
+export function isOneSidedPatch(patch: string): boolean {
+  const rows = (parseUnifiedPatch(patch) ?? []).flatMap((file) => file.rows)
+    .filter((row): row is Extract<SplitDiffRow, { type: "line" }> => row.type === "line");
+  return rows.length > 0
+    && (rows.every((row) => row.left.type === "empty") || rows.every((row) => row.right.type === "empty"));
+}
+
 /** One line of a single-column diff: old and new numbering, whichever applies. */
 export interface UnifiedDiffLine {
   type: "context" | "removed" | "added";
