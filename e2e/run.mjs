@@ -26,6 +26,7 @@ import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mj
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
 import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
+import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
@@ -67,6 +68,7 @@ const COMPACTED = "e2e-compacted-session";
 const APPEND = "e2e-external-append-session";
 const CODE_BACKGROUND = "e2e-code-background";
 const SHAPE = "e2e-turn-shape-session";
+const LONG_CARDS = "e2e-long-cards";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const shapeAnswer = (i) => `E2E shape answer ${String(i).padStart(3, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
@@ -138,6 +140,7 @@ try {
     shapeMessage("assistant", [{ type: "text", text: shapeAnswer(i) }]);
   }
   writeSession(SHAPE, shapeEntries);
+  writeSession(LONG_CARDS, longCardsEntries(timestamp));
   writeSession(BRANCH, [
     message("root", null, "user", "Branch root"),
     message("old", "root", "assistant", "Inactive branch answer"),
@@ -269,7 +272,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, SHAPE, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, SHAPE, LONG_CARDS, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -734,6 +737,9 @@ try {
     // The only fence in there; its text is gone once folded.
     const longFence = page.locator("[data-process-details] .markdown-code-block");
     await checkFoldsFromAnywhere(page, longFence.locator(".markdown-code-fold"), { block: ".markdown-code-block", what: "a long code block" });
+    await checkLongCards(page, { url: `${base}/?session=${LONG_CARDS}` });
+    await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /^Process details/ }).click();
     await page.getByText("echo E2E tool output", { exact: true }).waitFor();
     await page.getByRole("button", { name: /bash.*echo E2E tool output/ }).click();
     await page.getByText("E2E tool output", { exact: true }).waitFor();
@@ -877,6 +883,8 @@ try {
     context = undefined;
     page = undefined;
   }
+  // One session more would push the ones below out of the sidebar's first rows.
+  await deleteSession(LONG_CARDS);
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
   await checkSessionNavigation({

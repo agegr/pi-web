@@ -284,7 +284,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
         data-process-header=""
         // A sticky box stops at its scroller's padding edge: the negative top undoes the
         // transcript's `pt-4`, so no strip of the steps shows above the stuck header.
-        style={expanded || reveal ? { position: "sticky", top: "calc(var(--spacing) * -4)", zIndex: 2, background: "var(--bg)" } : undefined}
+        style={expanded || reveal ? { position: "sticky", top: "calc(var(--spacing) * -4)", zIndex: 3, background: "var(--bg)" } : undefined}
       >
         <button
           type="button"
@@ -322,8 +322,8 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
         </button>
       </div>
       {(expanded || reveal) && (
-        // A code fence's header stops under this group's, 24px tall.
-        <div style={{ marginTop: 8, "--stuck-top": "calc(24px - var(--spacing) * 4)" } as CSSProperties}>
+        // A code fence's header, or an open card's, stops under this group's, 24px tall.
+        <div style={{ marginTop: 8, "--stuck-top": "calc(24px - var(--spacing) * 4)", "--card-stuck-top": "calc(24px - var(--spacing) * 4)" } as CSSProperties}>
           {children}
         </div>
       )}
