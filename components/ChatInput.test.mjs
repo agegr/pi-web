@@ -70,6 +70,18 @@ test("a phone stacks the streaming buttons under the draft instead of beside it"
   assert.equal(stacksComposerLayout(true, true, false), true);
 });
 
+test("a desktop run keeps Stop in the controls row, never beside Steer and Follow-up", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true,
+    })),
+  );
+  const [composerRow, controls] = html.split('class="chat-input-controls"');
+  assert.doesNotMatch(composerRow, /title="Stop agent"/);
+  assert.match(controls, /title="Stop agent"/);
+  assert.match(composerRow, /<span class="chat-composer-run-label">Steer<\/span>/);
+});
+
 // composerKeyAction's state from the composer's own names (the cases below were written
 // against them), with a streaming, idle-menu composer as the default. `enterSendMode` is
 // the Send key stored on this browser ("unset": none), turned into the shortcut in effect
