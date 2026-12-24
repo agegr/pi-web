@@ -601,7 +601,8 @@ export function AppShell() {
   // them, has its own Back.
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const closeRightPanel = useCallback(() => setRightPanelOpen(false), []);
-  useBackToClose(isMobile && sidebarOpen && !settingsSection, closeSidebar);
+  // Not before the drawer's first close: until then it is open and hidden.
+  useBackToClose(isMobile && mobileSidebarReady && sidebarOpen && !settingsSection, closeSidebar);
   useBackToClose(isMobile && rightPanelOpen && !settingsSection, closeRightPanel);
 
   const handleRightPanelToggle = useCallback(() => {

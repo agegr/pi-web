@@ -97,6 +97,11 @@ Coverage:
   chosen folder gets the fresh composer. Another project's "+" and New in a
   folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
+- Android's Back in a browser that never passes it to a `CloseWatcher`
+  (`back-button.mjs`, 390px with Opera's user agent): one Back each closes the
+  file panel, a menu sheet, the drawer, Settings' levels and the diagram
+  viewer; Forward opens nothing; a session picked in the drawer keeps its
+  address through a reload; with nothing open, Back leaves the page.
 
 Model prompts, live model streaming, and agent execution are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under
