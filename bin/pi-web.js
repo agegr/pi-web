@@ -22,7 +22,7 @@ const { getNextNodeArgs } = require("./pi-web-node-args");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { ignoreClosedOutput, wireChildProcessLifecycle } = require("./process-lifecycle");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { rotatePreviewSecrets, getRotationWarning } = require("./rotate-preview-secrets");
+const { preparePreviewSecrets } = require("./rotate-preview-secrets");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { openWhenServing } = require("./browser-opener");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -102,13 +102,8 @@ function startServer({ port, hostname, openBrowser }) {
     process.exit(1);
   }
 
-  // Replace the published preview-mode secrets with fresh random values so the
-  // previewModeId baked into the npm tarball cannot be used to skip the proxy
-  // (via the x-prerender-revalidate header). Must happen before `next start`.
-  const rotation = rotatePreviewSecrets(nextDir);
-  if (!rotation.ok) {
-    console.warn(getRotationWarning(rotation.reason));
-  }
+  // Fail closed even on loopback. Next caches these files at startup.
+  if (!preparePreviewSecrets(nextDir)) return;
 
   if (!loopbackHostnames.has(hostname)) {
     if (passwordEnabled) {
