@@ -15,3 +15,22 @@ export function safeLoginDestination(next: string | null, origin: string): strin
     return "/";
   }
 }
+
+/**
+ * The `code` of Pi Web's own 401 (`proxy.ts`): this browser's sign-in is
+ * missing or no longer valid. A proxy in front of Pi Web can answer 401 too,
+ * without it, and must never send the page to a login page it may not have.
+ */
+export const SIGNED_OUT_CODE = "signed_out";
+
+/** Whether `response` is Pi Web's own signed-out answer; reads a copy of the body. */
+export async function isSignedOutResponse(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null;
+  return body?.code === SIGNED_OUT_CODE;
+}
+
+/** The login page, which comes back to this page once signed in. */
+export function loginUrlFor(location: { pathname: string; search: string }): string {
+  return `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
+}

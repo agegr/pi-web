@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isSignedOutResponse, loginUrlFor } from "@/lib/login-destination";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { createServerClock } from "@/lib/unread-markers";
 import type { SessionInfo } from "@/lib/types";
@@ -78,6 +79,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
   // running state; late /api/sessions responses must not overwrite it.
   const runningPollAuthoritativeRef = useRef(false);
   const detailsHydrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leftToSignInRef = useRef(false);
 
   // `alongside` runs in the same render as the new list, when it lands: the
   // running poll's answer, so the two never show one state each.
@@ -195,7 +197,16 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
           signal: current.signal,
         });
         httpStatus = res.status;
-        if (!res.ok) return;
+        if (!res.ok) {
+          // Pi Web says this browser is signed out (the sign-in ran out, a new password, a
+          // sign-out in another tab): the login page brings it back here. Once a page, so a
+          // person who stays to keep unsaved file edits is not asked again every poll.
+          if (!leftToSignInRef.current && await isSignedOutResponse(res) && !stopped) {
+            leftToSignInRef.current = true;
+            window.location.replace(loginUrlFor(window.location));
+          }
+          return;
+        }
         outcome = "ok";
         const data = await res.json() as {
           sessionListVersion: number;
