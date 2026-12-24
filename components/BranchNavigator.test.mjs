@@ -245,6 +245,20 @@ test("a row stands for every entry of its chain, the server's folded ones includ
   assert.deepEqual(rowEntryLabels(["s0"], undefined), []);
 });
 
+test("a summary tree's row counts every folded entry and finds the leaf among the ids it names", () => {
+  const arm = {
+    entry: msg("a2", "assistant", "答一"),
+    children: [],
+    compressedEntryIds: ["u2"],
+    compressedEntryCount: 40,
+    branchPreview: { role: "user", text: "分支一" },
+  };
+  const root = node(info("s0"), [arm]);
+  assert.equal(compressChain(root).skipped, 41);
+  assert.deepEqual(compressChain(root).entryIds, ["s0", "u2", "a2"]);
+  assert.deepEqual([...buildActivePath([root], "u2")], ["s0", "a2"]);
+});
+
 test("a branch row shows the labels of the entries it stands for, as /tree does", () => {
   const tree = [node(msg("u1", "user", "question"), [
     {

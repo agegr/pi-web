@@ -56,6 +56,24 @@ test("a session with no labels sends no labels field", async (t) => {
   assert.equal("labels" in await read(id, "?tree=summary"), false);
 });
 
+test("a summary tree counts a long chain's entries and names only the leaf inside it", async (t) => {
+  const manager = SessionManager.create(agentDir);
+  manager.appendMessage({ role: "user", content: "start", timestamp: 1 });
+  const chain = [];
+  for (let index = 0; index < 100; index += 1) {
+    chain.push(manager.appendMessage({ role: "assistant", content: [{ type: "text", text: `step ${index}` }], timestamp: 2 + index }));
+  }
+  const id = manager.getSessionId();
+  cacheSessionPath(id, manager.getSessionFile());
+  t.after(() => invalidateSessionPathCache(id));
+
+  const end = (await read(id, "?tree=summary")).tree[0].children[0];
+  assert.equal(end.entry.id, chain[99]);
+  assert.equal(end.compressedEntryCount, 99);
+  assert.equal("compressedEntryIds" in end, false);
+  assert.ok(JSON.stringify(end).length < 500);
+});
+
 test("the session read carries the live labels beside the tree, whichever tree it sends", async (t) => {
   const { manager, id, ids } = branchedSessionOnDisk(t);
   manager.appendLabelChange(ids.u2, "old");
@@ -70,6 +88,15 @@ test("the session read carries the live labels beside the tree, whichever tree i
   const summary = await read(id, "?tree=summary");
   assert.equal(summary.treeFormat, "summary");
   assert.deepEqual(summary.labels, expected);
+
+  // Of the folded entries the summary names the labelled u2, which its branch's row looks up.
+  const [labelledArm, otherArm] = summary.tree[0].children[0].children;
+  const [, fullOtherArm] = full.tree[0].children[0].children;
+  assert.equal(labelledArm.entry.id, ids.a2);
+  assert.deepEqual(labelledArm.compressedEntryIds, [ids.u2]);
+  assert.equal(labelledArm.compressedEntryCount, 1);
+  assert.equal("compressedEntryIds" in otherArm, false);
+  assert.equal(otherArm.compressedEntryCount, fullOtherArm.compressedEntryIds.length);
 
   // The tree alone loses them: u2 is folded into its chain, and the summary keeps no label.
   const summaryText = JSON.stringify(summary.tree);

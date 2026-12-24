@@ -56,12 +56,12 @@ export async function GET(
     const filePath = liveRpc?.sessionFile || sm.getSessionFile() || resolvedPath || "";
     const entries = sm.getEntries();
     const leafId = sm.getLeafId();
-    const summaryTree = searchParams.get("tree") === "summary";
-    const tree = summaryTree
-      ? toSummaryTree(projectTreeForResponse(sm.getTree()))
-      : projectTreeForResponse(sm.getTree());
     // Beside the tree, not in it: the projection folds an entry into its chain, and the summary keeps no labels.
     const labels = readEntryLabels(entries, (entryId) => sm.getLabel(entryId));
+    const summaryTree = searchParams.get("tree") === "summary";
+    const tree = summaryTree
+      ? toSummaryTree(projectTreeForResponse(sm.getTree()), new Set([...(leafId ? [leafId] : []), ...Object.keys(labels ?? {})]))
+      : projectTreeForResponse(sm.getTree());
     perf?.span("tree");
     const deferThinking = searchParams.has("deferThinking");
     const deferToolResultImages = searchParams.has("deferMedia");

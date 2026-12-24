@@ -49,12 +49,17 @@ function isMessageEntry(entry: SessionEntry): boolean {
   return entry.type === "message" && "message" in entry && entry.message.role !== "system";
 }
 
+// How many entries the server folded into a node: a summary tree counts them.
+function foldedCount(node: SessionTreeNode): number {
+  return node.compressedEntryCount ?? node.compressedEntryIds?.length ?? 0;
+}
+
 // Compress a visible linear chain into the first branching/leaf node.
-// Server-side compressed IDs also count as skipped nodes.
+// Entries the server folded also count as skipped nodes.
 // branchPreview is the bounded preview of the first message on the source
 // chain. labelEntry keeps unprojected/test shapes working as a fallback.
-// entryIds are every entry the row stands for, in order, the server's
-// compressed ones included.
+// entryIds are the entries the row stands for, in order; of the ones the
+// server folded, those a summary tree names (the leaf, labelled ones).
 export function compressChain(node: SessionTreeNode): {
   node: SessionTreeNode;
   skipped: number;
@@ -65,13 +70,13 @@ export function compressChain(node: SessionTreeNode): {
   let current = node;
   let branchPreview = current.branchPreview;
   let labelEntry: SessionEntry | null = isMessageEntry(current.entry) ? current.entry : null;
-  let skipped = current.compressedEntryIds?.length ?? 0;
+  let skipped = foldedCount(current);
   const entryIds = [...(current.compressedEntryIds ?? []), current.entry.id];
   while (current.children.length === 1) {
     current = current.children[0];
     branchPreview ??= current.branchPreview;
     if (!labelEntry && isMessageEntry(current.entry)) labelEntry = current.entry;
-    skipped += 1 + (current.compressedEntryIds?.length ?? 0);
+    skipped += 1 + foldedCount(current);
     entryIds.push(...(current.compressedEntryIds ?? []), current.entry.id);
   }
   return { node: current, skipped, branchPreview, labelEntry: labelEntry ?? current.entry, entryIds };

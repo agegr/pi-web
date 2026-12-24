@@ -269,7 +269,10 @@ export interface SessionTreeNode {
   entry: SessionEntry;
   children: SessionTreeNode[];
   label?: string;
+  /** The entries folded into this node; in a summary tree only those the page looks up. */
   compressedEntryIds?: string[];
+  /** How many entries are folded into it, in a summary tree. */
+  compressedEntryCount?: number;
   branchPreview?: BranchPreview;
 }
 
