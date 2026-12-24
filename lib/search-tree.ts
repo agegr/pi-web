@@ -37,3 +37,20 @@ export function buildSearchTree(paths: string[]): SearchTreeNode[] {
   sort(roots);
   return roots;
 }
+
+/**
+ * The topmost file a reader sees in a folded tree: folders come first, so it
+ * may sit below them, and a closed folder hides what it holds.
+ */
+export function firstShownFile<T extends { isDir: boolean; children?: T[] }>(
+  nodes: T[],
+  isOpen: (folder: T) => boolean,
+): T | null {
+  for (const node of nodes) {
+    if (!node.isDir) return node;
+    if (!isOpen(node)) continue;
+    const file = firstShownFile(node.children ?? [], isOpen);
+    if (file) return file;
+  }
+  return null;
+}

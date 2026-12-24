@@ -30,7 +30,7 @@ import {
   type UploadResponse,
 } from "@/lib/file-upload-client";
 import { formatImageBytes } from "@/lib/model-image-limits";
-import { buildSearchTree, type SearchTreeNode } from "@/lib/search-tree";
+import { buildSearchTree, firstShownFile, type SearchTreeNode } from "@/lib/search-tree";
 import type { FileTreeHiddenReason } from "@/lib/file-tree-visibility";
 import { createExpandedPathsMemory } from "@/lib/file-tree-expansion";
 import { loadChangesViewMode, saveChangesViewMode, type ChangesViewMode } from "@/lib/sidebar-prefs";
@@ -1157,6 +1157,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState<Set<string>>(new Set());
+  // The query `searchPaths` answers, and one whose Enter waits for its results.
+  const searchPathsQueryRef = useRef<string | null>(null);
+  const [searchEnterQuery, setSearchEnterQuery] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
@@ -1194,9 +1197,13 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     const timer = setTimeout(() => {
       fetch(`/api/file-index?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}`, { signal: controller.signal })
         .then((response) => response.ok ? response.json() as Promise<{ matches?: FileIndexEntry[] }> : Promise.reject(new Error("Search failed")))
-        .then((data) => setSearchPaths((data.matches ?? []).filter((entry) => !entry.isDir).map((entry) => entry.path)))
+        .then((data) => {
+          searchPathsQueryRef.current = query;
+          setSearchPaths((data.matches ?? []).filter((entry) => !entry.isDir).map((entry) => entry.path));
+        })
         .catch(() => {
           if (!controller.signal.aborted) {
+            searchPathsQueryRef.current = query;
             setSearchPaths([]);
             setSearchError(true);
           }
@@ -1245,6 +1252,21 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     });
     return buildSearchTree(searchPaths).map(toFileNode);
   }, [cwd, searchPaths]);
+
+  // An Enter typed before its results landed opens the first one now, unless
+  // the text changed or the search closed meanwhile. Landing results open
+  // every folder holding a match, so the tree's first file is the one on top.
+  useEffect(() => {
+    if (searchEnterQuery === null) return;
+    if (!fileSearchOpen || searchEnterQuery !== searchQuery.trim()) {
+      setSearchEnterQuery(null);
+      return;
+    }
+    if (searchLoading || searchPathsQueryRef.current !== searchEnterQuery) return;
+    setSearchEnterQuery(null);
+    const file = firstShownFile(searchRoots, () => true);
+    if (file) onOpenFile(file.fullPath, file.name);
+  }, [fileSearchOpen, onOpenFile, searchEnterQuery, searchLoading, searchQuery, searchRoots]);
 
   const gitStatusByPath = useMemo(() => new Map(
     gitFiles.map((status) => [normalizeFilePathSlashes(status.filePath), status]),
@@ -1810,6 +1832,21 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                // Opens the first file as the tree shows it, as a click on it
+                // would; an Enter that ends an IME composition stays the IME's.
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                event.preventDefault();
+                const query = searchQuery.trim();
+                if (!query) return;
+                if (searchLoading || searchPathsQueryRef.current !== query) {
+                  setSearchEnterQuery(query);
+                  return;
+                }
+                const file = firstShownFile(searchRoots, (folder) => searchExpanded.has(folder.fullPath));
+                if (file) onOpenFile(file.fullPath, file.name);
+                return;
+              }
               if (event.key !== "Escape") return;
               // Handled here: the debug panel and other document listeners leave this Escape alone.
               event.preventDefault();
