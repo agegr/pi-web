@@ -13,6 +13,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const { POST: deleteSessionsRoute } = await jiti.import("./delete/route.ts");
 const { DELETE: deleteSessionRoute } = await jiti.import("./[id]/route.ts");
+const { GET: eventsRoute } = await jiti.import("../agent/[id]/events/route.ts");
 const { MAX_SESSION_DELETE_IDS } = await jiti.import("../../../lib/session-delete.ts");
 const { PROJECT_DELETE_IDS_PER_REQUEST } = await jiti.import("../../../lib/sidebar-actions.ts");
 const { invalidateSessionListCache, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
@@ -132,6 +133,31 @@ test("deletes a project's sessions in one request, with their subagents, keeping
   assert.equal(forkHeader.parentSession, keepRoot);
   // Pins and archive times go with the sessions; the others stay.
   assert.deepEqual(Object.keys(readSessionUiState().sessions), ["keep-root"]);
+});
+
+// A page still on a deleted session leaves it on `session_ended`; a 404 made
+// it retry every second. An id never deleted here (a session pi has not
+// written yet, across a restart) is still just not found, and a deleted one
+// whose file is back (a backup) opens again.
+test("a deleted session's event stream says it ended; an unknown or restored one's does not", async (t) => {
+  const { sessionsDir, ids } = await scratchAgentDir(t);
+  await writeSession(sessionsDir, "gone", { id: "gone-here", cwd: "/work/alpha" });
+  ids.push("gone-here");
+  const events = (id) => eventsRoute(new Request(`http://localhost/api/agent/${id}/events`), { params: Promise.resolve({ id }) });
+
+  assert.equal((await deleteSessionRoute(new Request("http://localhost/api/sessions/gone-here", { method: "DELETE", headers: { host: "localhost" } }), { params: Promise.resolve({ id: "gone-here" }) })).status, 200);
+  const ended = await events("gone-here");
+  assert.equal(ended.status, 200);
+  assert.equal(ended.headers.get("Content-Type"), "text/event-stream");
+  assert.deepEqual(JSON.parse((await ended.text()).replace(/^data: /, "")), { type: "session_ended", sessionId: "gone-here" });
+  assert.equal((await events("never-written")).status, 404);
+
+  await writeSession(sessionsDir, "2026-10-01T00-00-00-000Z_gone-here", { id: "gone-here", cwd: "/work/alpha" });
+  // Leaves once the file is found, before pi starts.
+  const leaving = new Request("http://localhost/api/agent/gone-here/events");
+  let looks = 0;
+  Object.defineProperty(leaving, "signal", { value: { get aborted() { return looks++ > 0; } } });
+  assert.equal((await eventsRoute(leaving, { params: Promise.resolve({ id: "gone-here" }) })).status, 204);
 });
 
 test("deletes one side chat alone, and still takes the rest with its parent", async (t) => {

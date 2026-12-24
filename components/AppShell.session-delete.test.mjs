@@ -50,21 +50,43 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
   return state;
 }
 
-test("an extension's session end leaves the session and closes only its panel", () => {
+// Runs handleSessionEnded with `shown` the main chat's session; handleSessionDeleted
+// gives it a fresh composer whose draft key is `new:fresh:/project`.
+function runHandleSessionEnded(sessionId, shown) {
   assert.match(source, /onSessionEnded=\{handleSessionEnded\}/);
   const start = source.indexOf("  const handleSessionEnded = useCallback");
   const end = source.indexOf("  // The Agents switcher's Delete", start);
-  const state = { deleted: [], closed: [] };
+  const state = { deleted: [], closed: [], moved: [] };
+  const activeNewSessionDraftKeyRef = { current: null };
   const context = vm.createContext({
     useCallback: (callback) => callback,
-    handleSessionDeleted: (id) => state.deleted.push(id),
+    selectedSessionRef: { current: { id: shown } },
+    activeNewSessionDraftKeyRef,
+    chatInputRef: { current: { rekeyDraft: (from, to) => state.moved.push([from, to]) } },
+    rekeyDraft: () => assert.fail("the composer's own rekey keeps its live text"),
+    handleSessionDeleted: (id) => {
+      state.deleted.push(id);
+      if (id === shown) activeNewSessionDraftKeyRef.current = "new:fresh:/project";
+    },
     handleCloseFileTab: (id) => state.closed.push(id),
   });
   vm.runInContext(stripTypeScriptTypes(`${source.slice(start, end)}
-    handleSessionEnded("side-session");
+    handleSessionEnded(${JSON.stringify(sessionId)});
   `), context);
+  return state;
+}
+
+test("an extension's session end leaves the session and closes only its panel", () => {
+  const state = runHandleSessionEnded("side-session", "main-session");
   assert.deepEqual(state.deleted, ["side-session"]);
   assert.deepEqual(state.closed, ["agent:side-session"]);
+  assert.deepEqual(state.moved, [], "the main chat's draft stays");
+});
+
+test("the main chat's session ending, or deleted elsewhere, hands its draft to the fresh composer", () => {
+  const state = runHandleSessionEnded("main-session", "main-session");
+  assert.deepEqual(state.deleted, ["main-session"]);
+  assert.deepEqual(state.moved, [["main-session", "new:fresh:/project"]]);
 });
 
 test("a delete completing after the user navigated away keeps the new chat", () => {
