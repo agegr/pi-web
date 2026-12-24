@@ -24,6 +24,7 @@ import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
+import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
 import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
@@ -157,7 +158,7 @@ try {
       { type: "thinking", thinking: "" },
       { type: "thinking", thinking: "E2E follow-up reasoning\nFollow-up thinking details." },
       { type: "text", text: "E2E process note" },
-      { type: "thinking", thinking: "E2E final reasoning\nFinal thinking details." },
+      { type: "thinking", thinking: "E2E final reasoning\nFinal thinking details." + "\nOne more line of it.".repeat(100) },
       { type: "text", text:
         "E2E final answer\n```js\nconsole.log('E2E code');\n```\n\n"
         + "| Kind | " + "Long headings should wrap without stretching the table. ".repeat(8) + " |\n| --- | --- |\n"
@@ -729,6 +730,7 @@ try {
     assert.ok(processText.indexOf("E2E process note") < processText.indexOf("E2E final reasoning"));
     assert.equal(processText.split("E2E final reasoning").length - 1, 1);
     assert.ok(!(await finalMessage.last().innerText()).includes("E2E final reasoning"));
+    await checkFoldsFromAnywhere(page, thinking.last(), { block: "[data-thinking]", what: "long thinking" });
     await page.getByText("echo E2E tool output", { exact: true }).waitFor();
     await page.getByRole("button", { name: /bash.*echo E2E tool output/ }).click();
     await page.getByText("E2E tool output", { exact: true }).waitFor();

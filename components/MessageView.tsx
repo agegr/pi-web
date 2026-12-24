@@ -11,6 +11,7 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
@@ -1006,6 +1007,14 @@ function ThinkingText({ text: rawText }: { text: string }) {
   return pieces.map((piece, index) => <div key={index} style={{ unicodeBidi: "plaintext", textAlign: "start" }}>{piece.text}</div>);
 }
 
+/**
+ * Open, the thinking's lamp follows the reading down its own column, so long thinking
+ * folds from anywhere in it (#2248). It stops under the stuck header of the Process
+ * details around it, 24px tall at the scroller's edge; a sticky offset counts from
+ * below the transcript's `pt-4`.
+ */
+const THINKING_TOGGLE_TOP = "calc(30px - var(--spacing) * 4)";
+
 export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, blockIndex }: {
   block: ThinkingContent;
   duration?: number;
@@ -1033,6 +1042,7 @@ export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, 
   const tRef = useRef(t);
   tRef.current = t;
   const preview = getThinkingPreview(block.thinking);
+  const { ref: toggleRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
 
   // Keep already-mounted blocks in sync when the preference changes.
   useEffect(() => {
@@ -1073,7 +1083,7 @@ export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, 
   }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
 
   return (
-    <div style={{
+    <div data-thinking="" style={{
       display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
       border: "1px solid var(--border)",
       borderRadius: 7,
@@ -1084,12 +1094,17 @@ export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, 
       lineHeight: 1.5,
     }}>
       <button
+        ref={toggleRef}
         type="button"
         aria-expanded={expanded}
         aria-label={`${t("i18n.thinking")}${preview ? `: ${preview}` : ""}`}
         title={t("i18n.thinking")}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => {
+          if (expanded) holdPlace();
+          setExpanded((v) => !v);
+        }}
         style={{
+          ...(expanded ? { position: "sticky", top: THINKING_TOGGLE_TOP } : {}),
           display: "inline-flex",
           alignItems: "center",
           gap: 6,

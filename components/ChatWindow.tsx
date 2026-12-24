@@ -69,6 +69,7 @@ import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, u
 import type { StreamingStore } from "@/lib/streaming-message";
 import { streamRateKey } from "@/lib/stream-token-rate";
 import { useDragDrop } from "@/hooks/useDragDrop";
+import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
@@ -261,24 +262,12 @@ function getUserInputText(message: AgentMessage): string | null {
 
 function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, cacheMisses, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; durationMs?: number; cost?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: Translate }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const headerRef = useRef<HTMLDivElement>(null);
-  // Where the header stood on screen when it was clicked to fold (#2113).
-  const foldFromTopRef = useRef<number | null>(null);
+  // Open, the header sticks to the top of the transcript, so a long turn folds from
+  // wherever the reading is (#2113).
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
   useLayoutEffect(() => {
     if (reveal) setExpanded(true);
   }, [reveal]);
-  // Open, the header sticks to the top of the transcript, so a long turn folds from
-  // wherever the reading is. Folding drops the steps above the reading position; the
-  // header is put back where it was clicked, with the answer under it, instead of
-  // leaving the scroll offset to land in whatever now sits below the turn.
-  useLayoutEffect(() => {
-    const fromTop = foldFromTopRef.current;
-    foldFromTopRef.current = null;
-    const header = headerRef.current;
-    if (fromTop === null || !header) return;
-    const container = scrollParent(header);
-    if (container) container.scrollTop += header.getBoundingClientRect().top - fromTop;
-  }, [expanded]);
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
@@ -302,7 +291,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
           aria-expanded={expanded || reveal}
           aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
           onClick={() => {
-            if (expanded && headerRef.current) foldFromTopRef.current = headerRef.current.getBoundingClientRect().top;
+            if (expanded) holdPlace();
             setExpanded((v) => !v);
           }}
           style={{
@@ -339,14 +328,6 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
       )}
     </div>
   );
-}
-
-function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === "auto" || overflowY === "scroll") return parent;
-  }
-  return null;
 }
 
 /** Whether this page has already put the caret in the main composer once (#1973). */
