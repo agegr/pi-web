@@ -28,7 +28,7 @@ const { openWhenServing } = require("./browser-opener");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createRunRecordTracker, getOpenUrl, getRunDir } = require("./run-records");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { getPackageVersion, runCommand } = require("./pi-web-commands");
+const { checkStartPort, getPackageVersion, runCommand } = require("./pi-web-commands");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { formatReachableAddresses } = require("./network-addresses");
 
@@ -49,7 +49,12 @@ if (launchOptions.help) {
 }
 
 if (launchOptions.command === "start") {
-  startServer(launchOptions);
+  ignoreClosedOutput();
+  // A check that fails leaves the port to Next.js, as before it existed.
+  checkStartPort(launchOptions).catch(() => null).then((code) => {
+    if (code === null) startServer(launchOptions);
+    else exitWhenIdle(code);
+  });
 } else {
   runCommand(launchOptions).then(
     exitWhenIdle,
@@ -71,8 +76,6 @@ function exitWhenIdle(code) {
 }
 
 function startServer({ port, hostname, openBrowser }) {
-  ignoreClosedOutput();
-
   const pkgDir = path.join(__dirname, "..");
   const nextDir = path.join(pkgDir, ".next");
 
