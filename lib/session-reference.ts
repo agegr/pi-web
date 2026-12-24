@@ -47,10 +47,20 @@ export interface SessionReference {
   protected: boolean;
 }
 
-/** The range of the text that Markdown treats as code: fenced blocks, lines
- *  indented 4 spaces or a tab, and inline backtick spans. */
-function codeRanges(text: string): Array<[number, number]> {
-  const ranges: Array<[number, number]> = [];
+type TextRange = [start: number, end: number];
+
+/** Whether each position is inside one of `ranges` (in order, not overlapping), asked in ascending order. */
+function insideRanges(ranges: readonly TextRange[]): (position: number) => boolean {
+  let at = 0;
+  return (position) => {
+    while (at < ranges.length && ranges[at][1] <= position) at++;
+    return at < ranges.length && ranges[at][0] <= position;
+  };
+}
+
+/** The text Markdown treats as code blocks: fenced ones, and lines indented 4 spaces or a tab. */
+function codeBlockRanges(text: string): TextRange[] {
+  const ranges: TextRange[] = [];
   let fence: { char: string; length: number; start: number } | undefined;
   let offset = 0;
   for (const line of text.split("\n")) {
@@ -69,26 +79,43 @@ function codeRanges(text: string): Array<[number, number]> {
     offset += line.length + 1;
   }
   if (fence) ranges.push([fence.start, text.length]);
+  return ranges;
+}
 
-  const ticks = /`+/g;
-  for (let open = ticks.exec(text); open; open = ticks.exec(text)) {
-    if (ranges.some(([a, b]) => open.index >= a && open.index < b)) continue;
-    const closeTicks = /`+/g;
-    closeTicks.lastIndex = ticks.lastIndex;
-    for (let close = closeTicks.exec(text); close; close = closeTicks.exec(text)) {
-      if (ranges.some(([a, b]) => close.index >= a && close.index < b)) break;
-      if (close[0].length !== open[0].length) continue;
-      ranges.push([open.index, closeTicks.lastIndex]);
-      ticks.lastIndex = closeTicks.lastIndex;
-      break;
+/** The inline backtick spans outside those blocks: a run of backticks closes at the next run of its length before a block's. */
+function codeSpanRanges(text: string, blocks: readonly TextRange[]): TextRange[] {
+  const inBlock = insideRanges(blocks);
+  const runs = Array.from(text.matchAll(/`+/g), ({ index, 0: ticks }) => (
+    { start: index, end: index + ticks.length, inBlock: inBlock(index), close: -1 }
+  ));
+  // Each run's closing one, found from the end: a pasted file can hold tens of thousands of them.
+  const nextOfLength = new Map<number, number>();
+  for (let index = runs.length - 1; index >= 0; index--) {
+    const run = runs[index];
+    if (run.inBlock) {
+      nextOfLength.clear();
+      continue;
     }
+    run.close = nextOfLength.get(run.end - run.start) ?? -1;
+    nextOfLength.set(run.end - run.start, index);
+  }
+
+  const ranges: TextRange[] = [];
+  for (let index = 0; index < runs.length; index++) {
+    const { start, close } = runs[index];
+    if (close === -1) continue;
+    ranges.push([start, runs[close].end]);
+    index = close;
   }
   return ranges;
 }
 
 export function findSessionReferences(text: string): SessionReference[] {
-  const ranges = codeRanges(text);
-  const isProtected = (start: number) => ranges.some(([a, b]) => start >= a && start < b);
+  // Every prompt is searched, pastes included, and few hold a reference.
+  if (!text.includes("](#session:")) return [];
+  const blocks = codeBlockRanges(text);
+  const inBlock = insideRanges(blocks);
+  const inSpan = insideRanges(codeSpanRanges(text, blocks));
   const isEscaped = (start: number) => {
     let count = 0;
     while (start > 0 && text[--start] === "\\") count++;
@@ -101,7 +128,7 @@ export function findSessionReferences(text: string): SessionReference[] {
       end: match.index + match[0].length,
       title: match[1],
       id: match[2],
-      protected: isProtected(match.index) || isEscaped(match.index),
+      protected: inBlock(match.index) || inSpan(match.index) || isEscaped(match.index),
     });
   }
   return references;
