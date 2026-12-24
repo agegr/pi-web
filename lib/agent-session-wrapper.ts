@@ -2272,7 +2272,8 @@ export class AgentSessionWrapper {
     const forkedPath = sourceManager.createBranchedSession(entryId);
     if (!forkedPath) throw new Error("Failed to create forked session");
 
-    const newSessionId = SessionManager.open(forkedPath, sessionDir).getSessionId();
+    // The manager that wrote the copy is on it now; opening the file again would parse all of it for the id.
+    const newSessionId = sourceManager.getSessionId();
     cacheSessionPath(newSessionId, forkedPath);
     invalidateSessionListCache();
     return { cancelled: false, newSessionId };
@@ -2308,7 +2309,8 @@ export class AgentSessionWrapper {
       const clonedPath = sourceManager.createBranchedSession(leafId);
       if (!clonedPath || !existsSync(clonedPath)) throw new Error("Failed to clone current session branch");
 
-      const newSessionId = SessionManager.open(clonedPath, sessionDir).getSessionId();
+      // As fork_branch: the manager that wrote the copy knows its id.
+      const newSessionId = sourceManager.getSessionId();
       cacheSessionPath(newSessionId, clonedPath);
       invalidateSessionListCache();
       await this.shutdownAfterSessionReplacement("clone");
