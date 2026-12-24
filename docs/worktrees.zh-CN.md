@@ -54,6 +54,14 @@ Pi Web 会把 checkout 放在：
 
 `PI_WEB_WORKTREE_BASE_SUFFIX` 就是路径里那个 `-worktrees`，未设置或是空白时它还是 `-worktrees`。同一个值也用来认出已删除 worktree 的仓库，所以在服务端已经没有的值下面建的 checkout，会作为一个独立项目分组。修改后需要重启服务；已有的 worktree 位置不变。
 
+以 `/` 开头的值会把这个文件夹放进仓库内部，适合不想让上级目录混入其他文件夹的情况：
+
+```bash
+PI_WEB_WORKTREE_BASE_SUFFIX=/.worktrees pi-web
+```
+
+上面的 worktree 就会创建在 `/Users/alex/Documents/Workspace/pi-web/.worktrees/codex-worktree-help`。在忽略 `.worktrees/` 之前，Git 会在主 checkout 里把它显示为未跟踪；可以写进仓库的 `.gitignore`，只想自己忽略就写进 `.git/info/exclude`。
+
 如果这个 branch 已存在，Pi Web 会为它添加 worktree。如果 branch 不存在，Pi Web 会从当前 `HEAD` 创建这个 branch。
 
 ## 删除 Worktree

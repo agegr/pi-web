@@ -36,15 +36,24 @@ export async function checkPanelSizes({ browser, base, project }) {
   const sizes = (page) => Promise.all(["sidebar-files", "sidebar", "right-panel"].map(
     (name) => handle(page, name).getAttribute("aria-valuenow"),
   ));
+  // The session list comes only once the panel is open: its arrival must not close it.
+  let listGate;
+  await context.route(/\/api\/sessions(\?|$)/, async (route) => {
+    await listGate;
+    await route.continue();
+  });
   const load = async (page) => {
+    let opened;
+    listGate = new Promise((resolve) => { opened = resolve; });
     if (page) await page.reload({ waitUntil: "domcontentloaded" });
     else {
       page = await context.newPage();
       await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     }
-    // Let the project open before toggling the right panel: a project switch can close it.
     await page.locator(".new-session-hero").waitFor();
     await page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    opened();
+    await page.locator("a.session-tree-main").first().waitFor();
     return page;
   };
   try {
