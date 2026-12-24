@@ -302,7 +302,17 @@ export const LIVE_OUTPUT_PREVIEW_LINES = 20;
 
 /** A running `!` command's last lines (`LIVE_OUTPUT_PREVIEW_LINES`); the page caps their rows. */
 export function liveOutputPreview(output: string): string {
-  return output.replace(/\n+$/, "").split("\n").slice(-LIVE_OUTPUT_PREVIEW_LINES).join("\n");
+  // Read from the end, on every snapshot: `/\n+$/` tries each line break of a run of blank
+  // lines in turn, which froze the page on a command that prints thousands of them.
+  let end = output.length;
+  while (end > 0 && output[end - 1] === "\n") end--;
+  let start = end;
+  for (let lines = 0; lines < LIVE_OUTPUT_PREVIEW_LINES; lines++) {
+    const lineBreak = start > 0 ? output.lastIndexOf("\n", start - 1) : -1;
+    if (lineBreak === -1) return output.slice(0, end);
+    start = lineBreak;
+  }
+  return output.slice(start + 1, end);
 }
 
 /** The messages' summed `usage.cost.total`, as their usage lines show it; undefined when none costs anything. */
