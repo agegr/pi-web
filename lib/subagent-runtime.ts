@@ -862,7 +862,12 @@ export function createSubagentController(
         : createProjectCommandShellExtensions({
             cwd: childCwd,
             settings: settingsManager,
-            tools: resolveShellTools(profile.tools, settingsManager.getDefaultTools()),
+            // Extension tools are discovered only after the loader runs. Either
+            // shell name can then resolve to the other built-in, so prepare both
+            // inactive adapters. Only activeTools below grants shell access.
+            tools: profile.loadExtensions
+              ? ["bash", "powershell"]
+              : resolveShellTools(profile.tools, settingsManager.getDefaultTools()),
           });
       const extensionFactories = [
         ...(codemodeExtension ? [codemodeExtension] : []),
