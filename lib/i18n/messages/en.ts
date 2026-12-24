@@ -595,6 +595,7 @@ export const enMessages = {
   "sidebar.toggleSessionSearch": "Search conversations",
   "sidebar.sessionSearching": "Searching...",
   "sidebar.sessionSearchEmpty": "No matching conversations",
+  "sidebar.sessionSearchCountOne": "{count} matching conversation",
   "sidebar.sessionSearchCount": "{count} matching conversations",
   "sidebar.sideChatOf": "Side chat of {name}",
   "sidebar.sessionSearchPartial": "Search limit reached. Results may be incomplete.",

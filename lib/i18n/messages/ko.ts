@@ -595,6 +595,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.toggleSessionSearch": "세션 검색",
     "sidebar.sessionSearching": "검색 중...",
     "sidebar.sessionSearchEmpty": "일치하는 세션 없음",
+    "sidebar.sessionSearchCountOne": "일치하는 세션 {count}개",
     "sidebar.sessionSearchCount": "일치하는 세션 {count}개",
     "sidebar.sideChatOf": "{name}의 사이드 채팅",
     "sidebar.sessionSearchPartial": "검색 한도에 도달해 일부 결과만 표시됩니다.",

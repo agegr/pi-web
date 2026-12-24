@@ -595,6 +595,7 @@ export const arLocale: LocalePlugin = {
     "sidebar.toggleSessionSearch": "بحث في المحادثات",
     "sidebar.sessionSearching": "جارٍ البحث...",
     "sidebar.sessionSearchEmpty": "لا توجد محادثات مطابقة",
+    "sidebar.sessionSearchCountOne": "{count} محادثة مطابقة",
     "sidebar.sessionSearchCount": "المحادثات المطابقة: {count}",
     "sidebar.sideChatOf": "محادثة جانبية لـ {name}",
     "sidebar.sessionSearchPartial": "تم بلوغ حد البحث. قد تكون النتائج غير كاملة.",
