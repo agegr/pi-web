@@ -3625,6 +3625,20 @@ span.token.table {
     min-width: 0;
   }
 }
+/* The desktop top bar's chat actions drop their labels for their icons once
+   the bar itself is narrower than they need (a file open beside the chat, a
+   half-screen window, a longer language); the usage figures keep the room.
+   The container holds none of the bar's position: fixed panels: a size
+   container is their containing block. */
+.top-bar-actions {
+  container-type: inline-size;
+}
+@container (max-width: 879px) {
+  .top-bar-label {
+    display: none;
+  }
+}
+
 /* The right panel's own buttons at the end of its tab bar. Phones drop
    .file-panel-expand-button: the panel is full width there already. */
 .right-panel-header-button {
