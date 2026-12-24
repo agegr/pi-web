@@ -3,6 +3,7 @@
 import { useCallback, type RefObject } from "react";
 import { subscribeChatAppearance } from "@/hooks/useChatAppearance";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
+import { scrollParent } from "@/lib/scroll-parent";
 
 /** Inside this band past the scroll container's edges (a share of its height) a row is laid out. */
 const NEAR_MARGIN = "100% 0px";
@@ -15,14 +16,6 @@ const NEAR_MARGIN = "100% 0px";
 const FAR_MARGIN = "125% 0px";
 /** A width change re-measures the skipped rows once it has settled. */
 const RESIZE_SETTLE_MS = 200;
-
-function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const overflow = getComputedStyle(parent).overflowY;
-    if (overflow === "auto" || overflow === "scroll") return parent;
-  }
-  return null;
-}
 
 function contentBlockSize(element: HTMLElement): number {
   const style = getComputedStyle(element);
