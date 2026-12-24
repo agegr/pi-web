@@ -210,7 +210,9 @@ test("the diff takes two columns only where the viewer's own box has room for th
   // The box's width decides, never the window's: a desktop window holds a file
   // panel as narrow as a phone.
   assert.match(source, /setLayout\(box\.clientWidth >= SPLIT_DIFF_MIN_WIDTH \? "split" : "stacked"\)/);
-  assert.match(source, /const diffLayout = useDiffLayout\(contentBox\);/);
+  assert.match(source, /const boxDiffLayout = useDiffLayout\(contentBox\);/);
+  // A file created or deleted whole stays in one column: the other would be empty.
+  assert.match(source, /const diffLayout: DiffLayout = diffOneSided \? "stacked" : boxDiffLayout;/);
   assert.match(source, /ref=\{attachContentBox\}\s+className="file-viewer-content"/);
   assert.match(source, /<MemoizedDiffView[\s\S]{0,400}layout=\{diffLayout\}[\s\S]{0,40}\/>/);
   // The panel's default width on a desktop (at least 360px, 42% of the window:
