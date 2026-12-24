@@ -1995,12 +1995,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // Rejection only describes this submission. Another tab or an event we
       // missed may still have a real run active for the same session, so keep
       // its SSE connection until server state says the wrapper is idle.
-      if (sentSessionId) {
+      if (sentSessionId && promptRequestStarted) {
         void reconcileAgentState(sentSessionId);
         return;
       }
+      // A prompt that never left the page leaves it as idle as before the send:
+      // no server proof is needed, and none comes while the server is away. The
+      // open session's stream keeps reconnecting, so a run another tab started
+      // still shows (`connected`).
       agentRunningRef.current = false;
-      closeEvents("send_failed");
+      if (!session) closeEvents("send_failed");
       setAgentRunning(false);
       setAgentPhase(null);
       dispatch({ type: "end" });
