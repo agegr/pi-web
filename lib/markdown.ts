@@ -132,6 +132,7 @@ function replaceNotPrecededBy(
   notAfter: string,
   pattern: RegExp,
   replace: (match: RegExpExecArray) => string,
+  isBlocked?: (start: number, end: number) => boolean,
 ): string {
   let result = "";
   let copied = 0;
@@ -140,6 +141,7 @@ function replaceNotPrecededBy(
     pattern.lastIndex = index;
     const match = pattern.exec(value);
     if (!match) continue;
+    if (isBlocked?.(index, pattern.lastIndex)) continue;
     result += value.slice(copied, index) + replace(match);
     copied = pattern.lastIndex;
     index = copied - 1;
@@ -500,15 +502,34 @@ function updateInlineCodeMarker(line: string, initialMarkerSize: number): number
 // `\(` … `\)` whose closing backslash is not itself escaped.
 const inlineLatexMathPattern = /\\\(([^`\r\n$]*?[^`\r\n$\\])\\\)/y;
 
-function normalizeInlineLatexMath(line: string): string {
-  if (
-    /^\s{0,3}\[[^\]]+\]:/.test(line) ||
-    /]\s*\(/.test(line) ||
-    /<(?:!--|\/?[A-Za-z][^>]*>)/.test(line) ||
-    /\b(?:https?|file|mailto):/i.test(line)
-  ) {
-    return line;
+function inlineMathProtectedRanges(line: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const match of line.matchAll(/<!--[\s\S]*?-->|<\/?[A-Za-z][^>]*>/g)) {
+    const start = match.index ?? 0;
+    ranges.push([start, start + match[0].length]);
   }
+  for (const match of line.matchAll(/\b(?:https?|file|mailto):[^\s<>]+/gi)) {
+    const start = match.index ?? 0;
+    ranges.push([start, start + match[0].length]);
+  }
+  // Inline link and image destinations, with the escapes and balanced parentheses
+  // inside them: `[label](foo\(bar\))`. One pass, so many brackets stay cheap; a
+  // parenthesis after a space (`[0, 1] (…)`) or never closed makes no link.
+  const open: Array<{ at: number; afterBracket: boolean }> = [];
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index];
+    if (char === "\\") index++;
+    else if (char === "(") open.push({ at: index, afterBracket: line[index - 1] === "]" && line[index - 2] !== "\\" });
+    else if (char === ")") {
+      const start = open.pop();
+      if (start?.afterBracket) ranges.push([start.at, index + 1]);
+    }
+  }
+  return ranges;
+}
+
+function normalizeInlineLatexMath(line: string): string {
+  if (/^\s{0,3}\[[^\]]+\]:/.test(line)) return line;
 
   if (/\b[A-Za-z]:\\/.test(line)) {
     // A map such as \(F:\Sigma\to S^3\) is not a drive path. Check only
@@ -517,8 +538,16 @@ function normalizeInlineLatexMath(line: string): string {
     if (/\b[A-Za-z]:\\/.test(outsideMath)) return line;
   }
 
-  return replaceNotPrecededBy(line, "\\(", "\\", inlineLatexMathPattern, ([match, math]) =>
-    math.trim() ? `$${math}$` : match,
+  const protectedRanges = inlineMathProtectedRanges(line);
+  const isProtected = (start: number, end: number): boolean =>
+    protectedRanges.some(([rangeStart, rangeEnd]) => start < rangeEnd && end > rangeStart);
+  return replaceNotPrecededBy(
+    line,
+    "\\(",
+    "\\",
+    inlineLatexMathPattern,
+    ([match, math]) => (math.trim() ? `$${math}$` : match),
+    isProtected,
   );
 }
 
