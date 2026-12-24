@@ -41,6 +41,7 @@ namespace PiWeb
     sealed class TrayApp : ApplicationContext
     {
         public const string AppName = "Pi Web";
+        const string ReleasesUrl = "https://github.com/agegr/pi-web/releases";
 
         readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
         string port = Port.Initial;
@@ -50,6 +51,7 @@ namespace PiWeb
         NotifyIcon tray;
         ToolStripMenuItem remoteItem;
         ToolStripMenuItem portItem;
+        /// Check for Updates, or once one is found, Download Pi Web <version>.
         ToolStripMenuItem updateItem;
         readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
         System.Windows.Forms.Timer updateTimer;
@@ -325,6 +327,14 @@ namespace PiWeb
             portItem = new ToolStripMenuItem("", null, (s, e) => ChangePort());
             menu.Items.Add(portItem);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(AppName + " " + UpdateCheck.Current, null, (s, e) => Open(ReleasesUrl));
+            updateItem = new ToolStripMenuItem(L.T("update.checkMenu"), null, (s, e) =>
+            {
+                if (updates.Available != null) OfferUpdate(updates.Available);
+                else CheckForUpdates();
+            });
+            menu.Items.Add(updateItem);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
             menu.Opening += (s, e) =>
             {
@@ -430,21 +440,39 @@ namespace PiWeb
             updateTimer.Tick += async (s, e) =>
             {
                 updateTimer.Interval = 24 * 60 * 60 * 1000;
-                var update = await updates.Latest();
+                AvailableUpdate update;
+                try { update = await updates.Latest(); }
+                catch (Exception) { return; }  // Nobody asked: try again tomorrow.
                 if (update != null && !quitting) UpdateAvailable(update);
             };
             updateTimer.Start();
         }
 
+        /// The user asked, so this check answers in a dialog whatever it finds.
+        async void CheckForUpdates()
+        {
+            updateItem.Text = L.T("update.checking");
+            updateItem.Enabled = false;
+            var failed = false;
+            try { await updates.Latest(); }
+            catch (Exception) { failed = true; }
+            if (quitting) return;
+            updateItem.Enabled = true;
+            // The daily check may have found one meanwhile.
+            if (updates.Available != null)
+            {
+                UpdateAvailable(updates.Available);
+                UpdateSeen();
+                OfferUpdate(updates.Available);
+                return;
+            }
+            updateItem.Text = L.T("update.checkMenu");
+            if (failed) Dialog.Show(L.T("update.checkFailed"), L.T("update.tryLater"), L.T("button.ok"));
+            else Dialog.Show(L.T("update.upToDate", UpdateCheck.Current), "", L.T("button.ok"));
+        }
+
         void UpdateAvailable(AvailableUpdate update)
         {
-            var menu = tray.ContextMenuStrip;
-            if (updateItem == null)
-            {
-                updateItem = new ToolStripMenuItem("", null, (s, e) => OfferUpdate(updates.Available));
-                menu.Items.Insert(0, updateItem);
-                menu.Items.Insert(1, new ToolStripSeparator());
-            }
             updateItem.Text = L.T("update.downloadMenu", update.Version);
             WriteLog("[Pi Web] Pi Web " + update.Version + " is available");
             // A red dot on the tray icon, not a dialog: nothing interrupts.
@@ -508,7 +536,6 @@ namespace PiWeb
 
         void OfferUpdate(AvailableUpdate update)
         {
-            if (update == null) return;
             var choice = Dialog.Show(L.T("update.title", update.Version), L.T("update.downloadDetail"),
                 L.T("update.download"), L.T("update.later"));
             if (choice == 0) Open(update.Url);
@@ -659,7 +686,7 @@ namespace PiWeb
                 Font = new Font(form.Font.FontFamily, form.Font.Size * 1.2f, FontStyle.Bold),
                 Margin = new Padding(0, 0, 0, 8),
             });
-            layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
+            if (text != "") layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
             form.Controls.Add(layout);
             return layout;
         }

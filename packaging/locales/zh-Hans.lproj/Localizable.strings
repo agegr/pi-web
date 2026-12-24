@@ -17,6 +17,11 @@
 "error.showLog" = "显示日志";
 "error.serverStopped" = "服务器已停止（退出码 %@）。";
 "error.payloadMissing" = "App 文件不完整，请重新下载 Pi Web。";
+"update.checkMenu" = "检查更新…";
+"update.checking" = "正在检查更新…";
+"update.upToDate" = "Pi Web %@ 已是最新版本";
+"update.checkFailed" = "Pi Web 无法检查更新";
+"update.tryLater" = "请稍后再试。";
 "update.menu" = "更新到 %@…";
 "update.title" = "Pi Web %@ 已推出";
 "update.detail" = "更新会重启 Pi Web，正在运行的会话将停止。";
