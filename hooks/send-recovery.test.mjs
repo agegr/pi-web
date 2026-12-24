@@ -34,6 +34,8 @@ const outcomes = {
   network: () => { throw new TypeError("Failed to fetch"); },
   proxy503: () => new Response("Service Unavailable", { status: 503 }),
   rejected: () => json({ error: "Rejected by the server", code: "prompt_rejected", accepted: false }, 500),
+  // proxy.ts, before any route: the page's sign-in ran out.
+  signedOut: () => json({ error: "Authentication required", code: "signed_out" }, 401),
   accepted: () => json({ success: true, data: null }),
 };
 
@@ -401,6 +403,16 @@ test("normal send: a definite refusal gives the text back at once and drops the 
     assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
     assert.ok(!env.bubble());
     assert.deepEqual(env.notices(), [["error", "Rejected by the server"]]);
+  });
+});
+
+test("normal send: Pi Web's own sign-in refusal gives the text back at once, as a refusal does", async () => {
+  await withSetup({}, async (env) => {
+    const { sending } = await sendNormal(env);
+    await env.answer("signedOut");
+    await sending;
+    assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
+    assert.ok(!env.bubble());
   });
 });
 
