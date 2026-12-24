@@ -119,6 +119,8 @@ export async function sendDraft(composer: SendComposer): Promise<void> {
 }
 
 export interface QueueComposer extends ComposerDraft {
+  /** An extension asked something the person has not answered yet. */
+  awaitsAnswer: boolean;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
   onPromptWithStreamingBehavior?: (message: string, behavior: "steer" | "followUp", images?: AttachedImage[]) => void;
   onSteer?: (message: string, images?: AttachedImage[]) => void;
@@ -131,7 +133,7 @@ export interface QueueComposer extends ComposerDraft {
 export function queueDraft(mode: "steer" | "followup", composer: QueueComposer): void {
   const {
     value, attachedReferencesRef, attachedImages, handleSend, onAudioUnlock, onPromptWithStreamingBehavior, clearInput,
-    onSteer, onFollowUp, onBuiltinCommand, runBuiltinCommand,
+    onSteer, onFollowUp, onBuiltinCommand, runBuiltinCommand, awaitsAnswer,
   } = composer;
   const text = value.trim();
   // A steer or follow-up carries the chips too: clearInput() drops them.
@@ -145,6 +147,9 @@ export function queueDraft(mode: "steer" | "followup", composer: QueueComposer):
   onAudioUnlock?.();
   const images = attachedImages.length ? attachedImages : undefined;
   const queue = () => {
+    // pi's TUI puts the question in the editor's place, so the agent never gets a message typed
+    // beside it, least of all one meant as its answer: the draft stays until it is answered.
+    if (awaitsAnswer) return;
     const streamingBehavior = mode === "steer" ? "steer" : "followUp";
     if (msg.startsWith("/") && onPromptWithStreamingBehavior) {
       clearInput();

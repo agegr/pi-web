@@ -503,6 +503,7 @@ export class AgentSessionWrapper {
         const scope = commandPromptScope.getStore();
         return scope?.wrapper === this ? scope : undefined;
       },
+      isCommandsOwnUi: () => this.isCommandsOwnUi(),
       webPlugins: options.webPlugins,
       rememberWebCards: options.rememberWebCards === true,
     });
@@ -1334,6 +1335,17 @@ export class AgentSessionWrapper {
   }
 
   /**
+   * An extension command opens a dialog or a custom UI for itself: the person just typed the
+   * command, and no run waits for it. pi runs a command typed mid-run at once, so `isStreaming`
+   * alone would count its UI as the run's. A run the command started itself (sendUserMessage while
+   * idle) opens its own.
+   */
+  private isCommandsOwnUi(): boolean {
+    const command = commandPromptScope.getStore();
+    return command?.wrapper === this && (command.duringRun || !this.inner.isStreaming);
+  }
+
+  /**
    * A main session's run parked on a dialog until the person answers: pushed once per request
    * if it is still unanswered after the delay, so whoever sits at the page is not alerted.
    * Nothing else is: a command's own dialog (the person just typed it), a dialog with a timeout
@@ -1342,10 +1354,7 @@ export class AgentSessionWrapper {
    */
   private scheduleAwaitingInputPush(request: BlockingExtensionUiRequest): void {
     if (!this.onAwaitingInput || this.suppressCompletionNotifications || !this.inner.isStreaming) return;
-    // pi runs a command typed mid-run at once, so `isStreaming` alone would count its dialog as the
-    // run's. A run the command starts itself (sendUserMessage while idle) still counts.
-    const command = commandPromptScope.getStore();
-    if (command?.wrapper === this && command.duringRun) return;
+    if (this.isCommandsOwnUi()) return;
     if (this.awaitingInputPushes.has(request.id)) return;
     if ("expiresAt" in request && request.expiresAt !== undefined) return;
     if (this.ui.blockedMessage(request) === undefined) return;

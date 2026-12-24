@@ -67,6 +67,8 @@ type ActiveCustomUi = {
   inPanel: boolean;
   /** pi's `custom(…, { blocked })`: the extension says it waits on the person, and for what. */
   blockedMessage?: string;
+  /** No run waits for it (ExtensionUiRequest's `besideRun`). */
+  besideRun: boolean;
 };
 
 /**
@@ -111,6 +113,13 @@ function firstLine(text: string): string {
   return text.split(/\r?\n/, 1)[0]?.trim() ?? "";
 }
 
+/** The `overlayOptions` of pi's `custom()`: an object, or a function that returns one. */
+function overlayOptionsOf(options: unknown): { width?: unknown; nonCapturing?: unknown } {
+  const given = (options as { overlayOptions?: unknown } | null | undefined)?.overlayOptions;
+  const resolved: unknown = typeof given === "function" ? given() : given;
+  return resolved && typeof resolved === "object" ? resolved : {};
+}
+
 /** An extension's dialog on a wrapper already disposed, which no page can answer. */
 function closedSessionUiError(): Error {
   return new Error("The session has closed; no dialog can be shown");
@@ -129,6 +138,8 @@ export interface ExtensionUiHostOptions {
   toolNameOfCall(toolCallId: string): string | undefined;
   /** The extension command running in this session right now (`commandPromptScope`), if any. */
   commandScope(): { command: McpCommandCandidate; release: () => void } | undefined;
+  /** What is being opened is a command's own: no run waits for it. */
+  isCommandsOwnUi(): boolean;
   webPlugins?: WebPluginHost;
   /** Remember this session's cards for its folder (a normal session's, not a subagent's). */
   rememberWebCards: boolean;
@@ -536,12 +547,7 @@ export class ExtensionUiHost {
     this.renderExtensionWidget(active);
   }
 
-  private getCustomUiWidth(options: unknown): number {
-    if (!options || typeof options !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const overlayOptions = (options as { overlayOptions?: unknown }).overlayOptions;
-    const resolved = typeof overlayOptions === "function" ? overlayOptions() : overlayOptions;
-    if (!resolved || typeof resolved !== "object") return DEFAULT_CUSTOM_UI_COLUMNS;
-    const width = (resolved as { width?: unknown }).width;
+  private getCustomUiWidth(width: unknown): number {
     return typeof width === "number" && Number.isFinite(width)
       ? Math.max(40, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.round(width)))
       : DEFAULT_CUSTOM_UI_COLUMNS;
@@ -581,6 +587,7 @@ export class ExtensionUiHost {
       id,
       method: "custom",
       lines,
+      ...(custom.besideRun ? { besideRun: true } : {}),
       ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
     };
     this.pendingUiRequests.set(id, event);
@@ -750,7 +757,11 @@ export class ExtensionUiHost {
     if (stopSignal.aborted) return Promise.reject(stopSignal.reason);
 
     const id = randomUUID();
-    const width = this.getCustomUiWidth(options);
+    const overlay = overlayOptionsOf(options);
+    const width = this.getCustomUiWidth(overlay.width);
+    // pi's TUI leaves the keys to the editor beside a `nonCapturing` overlay.
+    const besideRun = this.options.isCommandsOwnUi()
+      || (Boolean((options as { overlay?: unknown } | null | undefined)?.overlay) && overlay.nonCapturing === true);
     const scope = this.options.commandScope();
 
     return new Promise<T>((resolve, reject) => {
@@ -819,6 +830,7 @@ export class ExtensionUiHost {
             settled: false,
             inPanel,
             blockedMessage: customUiBlockedMessage(options),
+            besideRun,
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {

@@ -888,6 +888,7 @@ export const ruLocale: LocalePlugin = {
     "chat.indexTruncated": " · индекс усечен",
     "chat.steerPlaceholder": "Вклинить сейчас / задача в очередь…",
     "chat.agentPlaceholder": "Агент выполняет задание…",
+    "chat.waitingForAnswer": "Ждём вашего ответа на вопрос выше…",
     "chat.messagePlaceholder": "Сообщение… Введите / для команд, @ для файлов",
     "chat.sideChat": "Боковой чат",
     "chat.sideChatHint": "Спросить об этом в боковом чате. Выполнение продолжается.",

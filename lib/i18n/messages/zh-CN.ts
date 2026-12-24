@@ -888,6 +888,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.indexTruncated": " · 索引不完整",
     "chat.steerPlaceholder": "立即引导 / 排队后续消息...",
     "chat.agentPlaceholder": "Agent 运行中…",
+    "chat.waitingForAnswer": "正在等你回答上方的问题…",
     "chat.messagePlaceholder": "消息…输入 / 使用命令，输入 @ 查找文件",
     "chat.sideChat": "侧聊",
     "chat.sideChatHint": "在侧聊里问，不影响正在运行的任务",
