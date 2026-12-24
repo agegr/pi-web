@@ -356,6 +356,17 @@ async function fetchEntries(dirPath: string, showHidden = false): Promise<FileNo
   }));
 }
 
+/**
+ * What a tree refresh does to a folder's listing: an open folder lists again,
+ * a collapsed one forgets it and lists when next opened (a file dropped onto
+ * its row). An open folder whose listing failed asks again too, as the network
+ * may be back; one never listed has nothing to refresh.
+ */
+export function listingOnRefresh(folder: { open: boolean; loaded: boolean; loading: boolean; failed: boolean }): "list" | "forget" | null {
+  if (folder.loaded) return folder.open ? "list" : "forget";
+  return folder.open && folder.failed && !folder.loading ? "list" : null;
+}
+
 // Sends the target the operator was shown, so a link pointed elsewhere since
 // the listing is refused instead of granting a directory nobody looked at.
 async function allowOutsideLink(linkPath: string, target: string): Promise<void> {
@@ -505,11 +516,12 @@ export function TreeNode({
   const loadChildren = useCallback(async (force = false) => {
     if (loaded && !force) return;
     setLoading(true);
-    setLoadError(null);
     try {
       const entries = await fetchEntries(node.fullPath, showHidden);
       setChildren(entries);
       setLoaded(true);
+      // Cleared only now, so a retry that fails again keeps its line in place.
+      setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
@@ -537,12 +549,12 @@ export function TreeNode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Re-fetch children when the tree refreshes: an open directory now, a
-  // collapsed one when it next opens (a file dropped onto its row).
+  // Re-fetch children when the tree refreshes (see listingOnRefresh).
   useEffect(() => {
-    if (refreshToken === undefined || !loaded || pendingLinkTarget) return;
-    if (open) loadChildren(true);
-    else setLoaded(false);
+    if (refreshToken === undefined || pendingLinkTarget) return;
+    const action = listingOnRefresh({ open, loaded, loading, failed: loadError !== null });
+    if (action === "list") loadChildren(true);
+    else if (action === "forget") setLoaded(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshToken]);
 
@@ -1719,11 +1731,16 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }, [cwd, refreshKey, treeRefreshKey, showHidden]);
 
   // Files changed outside pi-web (an editor, a terminal) show up once the
-  // window is back in front (#1144).
+  // window is back in front (#1144), and a listing that failed offline once
+  // the network is back.
   useEffect(() => {
     const refresh = () => setTreeRefreshKey((key) => key + 1);
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+    };
   }, []);
 
   useEffect(() => {
