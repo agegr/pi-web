@@ -155,6 +155,16 @@ test("CodeBlock owns the pre background without a competing shorthand", () => {
   }
 });
 
+test("a code block shows its code open, its language the button that folds it (#2244)", () => {
+  const html = renderCode({ code: "const x = 1;", lang: "javascript" });
+  assert.match(html, /<button type="button" class="markdown-code-lang markdown-code-fold" aria-expanded="true" title="Collapse"><svg[\s\S]*?<\/svg>javascript<\/button>/);
+  assert.match(html, /const/);
+  // The block mounts anew when its reply ends, which would open a folded one again.
+  const streaming = renderCode({ code: "const x = 1;", lang: "javascript", isStreaming: true });
+  assert.match(streaming, /<span class="markdown-code-lang">javascript<\/span>/);
+  assert.doesNotMatch(streaming, /markdown-code-fold/);
+});
+
 test("CodeBlock renders plain text without tokenization while streaming", () => {
   const html = renderCode({ code: "const x = 1;", lang: "javascript", isStreaming: true });
 

@@ -137,7 +137,7 @@ function SafeMarkdownBody({ children, className, maxHeight, ...props }: React.Co
 
   if (children.length <= MAX_MARKDOWN_CHARS) {
     const body = <MarkdownBody className={className} {...props}>{children}</MarkdownBody>;
-    return maxHeight === undefined ? body : <div style={{ maxHeight, overflowY: "auto", minWidth: 0 }}>{body}</div>;
+    return maxHeight === undefined ? body : <div style={{ maxHeight, overflowY: "auto", minWidth: 0, "--stuck-top": "0px" } as CSSProperties}>{body}</div>;
   }
   if (!showRaw) {
     return (
@@ -1934,7 +1934,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
-          overflow: "hidden",
+          overflow: "clip",
           background: "var(--bg)",
         }}
       >
@@ -2077,7 +2077,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
-          overflow: "hidden",
+          overflow: "clip",
           background: "var(--bg)",
         }}
       >
