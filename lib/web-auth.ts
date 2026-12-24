@@ -66,6 +66,30 @@ export function createWebSessionToken(
   return `${payload}.${sessionSignature(payload, password)}`;
 }
 
+function isSecureRequest(request: Request): boolean {
+  return new URL(request.url).protocol === "https:"
+    || request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() === "https";
+}
+
+/** The session cookie as the login sets it and the proxy renews it; an empty value with `maxAge` 0 clears it. */
+export function webSessionCookie(request: Request, value: string, maxAge = PI_WEB_SESSION_MAX_AGE) {
+  return {
+    name: PI_WEB_SESSION_COOKIE,
+    value,
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge,
+  };
+}
+
+/** Whether a valid token was made more than a day ago: opening the page then renews it. */
+export function isWebSessionTokenDayOld(token: string, now = Date.now()): boolean {
+  const expiresAt = Number(token.split(".")[1]);
+  return expiresAt - Math.floor(now / 1000) < PI_WEB_SESSION_MAX_AGE - 24 * 60 * 60;
+}
+
 export function isValidWebSessionToken(
   token: string | undefined,
   password = process.env.PI_WEB_PASSWORD,

@@ -13,15 +13,10 @@ import {
   isValidWebSessionToken,
   isWebPasswordEnabled,
   PI_WEB_SESSION_COOKIE,
-  PI_WEB_SESSION_MAX_AGE,
+  webSessionCookie,
 } from "@/lib/web-auth";
 
 export const dynamic = "force-dynamic";
-
-function isSecureRequest(request: Request): boolean {
-  return new URL(request.url).protocol === "https:"
-    || request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() === "https";
-}
 
 function tooManyAttempts(retryAfterMs: number): NextResponse {
   return NextResponse.json(
@@ -34,18 +29,6 @@ function tooManyAttempts(retryAfterMs: number): NextResponse {
       },
     },
   );
-}
-
-function clearSessionCookie(response: NextResponse, request: Request): void {
-  response.cookies.set({
-    name: PI_WEB_SESSION_COOKIE,
-    value: "",
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isSecureRequest(request),
-    path: "/",
-    maxAge: 0,
-  });
 }
 
 export async function GET(request: NextRequest) {
@@ -96,15 +79,7 @@ export async function POST(request: NextRequest) {
 
   recordAuthSuccess();
   const response = NextResponse.json({ ok: true });
-  response.cookies.set({
-    name: PI_WEB_SESSION_COOKIE,
-    value: createWebSessionToken(password),
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isSecureRequest(request),
-    path: "/",
-    maxAge: PI_WEB_SESSION_MAX_AGE,
-  });
+  response.cookies.set(webSessionCookie(request, createWebSessionToken(password)));
   return response;
 }
 
@@ -114,6 +89,6 @@ export async function DELETE(request: NextRequest) {
   }
 
   const response = NextResponse.json({ ok: true });
-  clearSessionCookie(response, request);
+  response.cookies.set(webSessionCookie(request, "", 0));
   return response;
 }

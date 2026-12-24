@@ -11,10 +11,13 @@ import {
 } from "@/lib/request-security";
 import { pageFramingHeaders } from "@/lib/frame-ancestors";
 import {
+  createWebSessionToken,
   isValidWebSessionToken,
   isValidBasicAuthorization,
   isWebPasswordEnabled,
+  isWebSessionTokenDayOld,
   PI_WEB_SESSION_COOKIE,
+  webSessionCookie,
 } from "@/lib/web-auth";
 
 function tooManyAttempts(retryAfterMs: number): NextResponse {
@@ -70,7 +73,8 @@ function routeRequest(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  let authenticated = isValidWebSessionToken(request.cookies.get(PI_WEB_SESSION_COOKIE)?.value, password);
+  const sessionToken = request.cookies.get(PI_WEB_SESSION_COOKIE)?.value ?? "";
+  let authenticated = isValidWebSessionToken(sessionToken, password);
   const authorization = isApiRequest ? request.headers.get("authorization") : null;
   if (!authenticated && authorization && /^Basic\s/i.test(authorization)) {
     // Every Basic header is a password guess, so it shares the login form's
@@ -108,7 +112,14 @@ function routeRequest(request: NextRequest): NextResponse {
     });
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  // Opening the page renews its sign-in once a day, so a browser in use is not
+  // signed out every 30 days. An API answer never does: one that left before a
+  // sign-out could arrive after it and sign the browser in again.
+  if (!isApiRequest && isWebSessionTokenDayOld(sessionToken)) {
+    response.cookies.set(webSessionCookie(request, createWebSessionToken(password)));
+  }
+  return response;
 }
 
 export const config = { matcher: ["/", "/login", "/api/:path*"] };
