@@ -37,7 +37,6 @@ export function TurnWrittenFiles({ files, onOpenFile }: {
               background: "var(--bg-subtle)",
               border: "1px solid var(--border)",
               borderRadius: 6,
-              overflow: "hidden",
             }}
           >
             <button
@@ -56,6 +55,7 @@ export function TurnWrittenFiles({ files, onOpenFile }: {
                 color: "inherit",
                 background: "none",
                 border: "none",
+                borderRadius: "5px 0 0 5px",
                 cursor: "pointer",
               }}
             >
@@ -102,6 +102,7 @@ function WrittenFileCopyButton({ filePath, name }: { filePath: string; name: str
         background: "none",
         border: "none",
         borderInlineStart: "1px solid var(--border)",
+        borderRadius: "0 5px 5px 0",
         color: copied ? "var(--accent)" : "var(--text-dim)",
         cursor: "pointer",
         transition: "color 0.12s",
