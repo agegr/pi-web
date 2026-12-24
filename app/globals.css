@@ -1931,10 +1931,53 @@ pre, code {
   align-items: center;
   gap: 8px;
 }
+.markdown-code-header.is-folded {
+  border-bottom: 0;
+}
+/* In the transcript a long block's header stays at the top while its code scrolls,
+   so Copy and the fold are in reach. `clip`, unlike `hidden`, makes no scroll container
+   the header would stick in instead; `flow-root` keeps the text's margins inside, as
+   `hidden` did. `--stuck-top` is where: a sticky box stops at its scroller's padding
+   edge, so by default minus the transcript's `pt-4`; Process details and the boxes
+   that scroll by themselves set their own. */
+.chat-transcript .markdown-body {
+  display: flow-root;
+  overflow: visible;
+  overflow-x: clip;
+}
+.chat-transcript .markdown-code-block {
+  overflow: clip;
+}
+.chat-transcript .markdown-code-header {
+  position: sticky;
+  top: var(--stuck-top, calc(var(--spacing) * -4));
+  z-index: 1;
+}
 .markdown-code-lang {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-weight: 650;
+}
+.markdown-code-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  cursor: pointer;
+}
+.markdown-code-fold:hover {
+  color: var(--text);
+}
+.markdown-code-fold svg {
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+.markdown-code-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 .markdown-code-actions {
   display: flex;

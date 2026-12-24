@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 
 /** A block a user message carries that the user did not type out: a quoted
@@ -86,7 +86,8 @@ export function ExpandableBlock({ label, title, details, children }: {
             fontSize: "calc(13px + var(--chat-font-size-offset, 0px))",
             lineHeight: 1.55,
             wordBreak: "break-word",
-          }}
+            "--stuck-top": "-7px",
+          } as CSSProperties}
         >
           {children}
         </div>

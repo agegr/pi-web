@@ -7,6 +7,7 @@ import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import { vs } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { useTheme } from "@/hooks/useTheme";
+import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { useI18n } from "@/hooks/useI18n";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { copyText } from "@/lib/clipboard";
@@ -491,7 +492,7 @@ function StreamingCodeChunks({ code }: { code: string }) {
 }
 
 /**
- * Syntax-highlighted code block with copy button.
+ * Syntax-highlighted code block with copy button, folded to its header by its language.
  * Used as the "source" view for mermaid blocks and for all non-mermaid code fences.
  *
  * Memoized: parent markdown re-renders (e.g. streaming updates elsewhere in
@@ -508,6 +509,10 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
   const { isDark } = useTheme();
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  // Folding waits for the reply to end: its blocks mount anew then, and one folded
+  // before would open again under the reader.
+  const [open, setOpen] = useState(true);
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(open);
   // The block's language loads as it mounts, streaming or not, so a streamed
   // reply usually finds it ready when it ends.
   const languageReady = usePrismLanguage(lang);
@@ -531,8 +536,24 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
 
   return (
     <div className="markdown-code-block" dir="ltr">
-      <div className="markdown-code-header">
-        <span className="markdown-code-lang">{lang || "text"}</span>
+      <div ref={headerRef} className={`markdown-code-header${open ? "" : " is-folded"}`}>
+        {isStreaming ? <span className="markdown-code-lang">{lang || "text"}</span> : (
+          <button
+            type="button"
+            className="markdown-code-lang markdown-code-fold"
+            aria-expanded={open}
+            title={t(open ? "i18n.collapse" : "i18n.expand")}
+            onClick={() => {
+              if (open) holdPlace();
+              setOpen(!open);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="4 2.5 7.5 6 4 9.5" />
+            </svg>
+            {lang || "text"}
+          </button>
+        )}
         <div className="markdown-code-actions">
           {headerAction}
           <button
@@ -543,7 +564,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
           </button>
         </div>
       </div>
-      {isStreaming ? (
+      {!open ? null : isStreaming ? (
         <pre
           style={{
             margin: 0,
