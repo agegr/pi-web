@@ -57,6 +57,25 @@ test("a tool call's web card waits in its card until it falls back to the panel"
   assert.deepEqual(ui().waitingCustomUis.map((item) => item.id), ["tool", "float"]);
 });
 
+test("only a question holds the composer's messages: not a panel a command opened, nor a passive overlay", () => {
+  const { ui, request } = setup();
+  assert.equal(ui().awaitsAnswer, false);
+  request({ ...custom("viewer"), besideRun: true });
+  request({ ...custom("game", { placement: "panel" }), besideRun: true });
+  assert.equal(ui().awaitsAnswer, false);
+  request(custom("tool", { toolCallId: "call-1" }));
+  assert.equal(ui().awaitsAnswer, true, "a tool's web card");
+  ui().fallBackWebCard("tool");
+  assert.equal(ui().awaitsAnswer, true, "and the panel it falls back to");
+  request({ ...custom("tool"), closed: true });
+  assert.equal(ui().awaitsAnswer, false);
+  // A command's own dialog asks as well.
+  request(dialog("d1"));
+  assert.equal(ui().awaitsAnswer, true);
+  ui().removeExtensionDialog("d1");
+  assert.equal(ui().awaitsAnswer, false);
+});
+
 test("a reconnect keeps only the requests the server still holds and renews the cards", () => {
   const { ui, request } = setup();
   request(dialog("d1"));

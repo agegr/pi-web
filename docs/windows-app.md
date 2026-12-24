@@ -27,7 +27,7 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 ## Using It
 
 - Pi Web opens in your default browser.
-- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Port and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
+- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Port, the version, Check for Updates and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
 - Run Pi Web.exe again while it runs and it opens the page.
 - Quit stops the server. Ending Pi Web.exe any other way, Task Manager included, stops it too.
 - If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
@@ -44,7 +44,9 @@ Anyone on that network who has the password can run commands on this PC, and the
 
 ## Updates
 
-When a new version is released, a red dot appears on the tray icon, and its menu shows **Download Pi Web <version>…**. The dot goes once you open the menu; the item stays until you update. Downloading opens the new zip in your browser. Then quit Pi Web and extract the zip over your Pi Web folder: Windows keeps a running app's files locked, so the app does not replace itself.
+When a new version is released, a red dot appears on the tray icon, and **Check for Updates…** in its menu becomes **Download Pi Web <version>…**. The dot goes once you open the menu; the item stays until you update. Downloading opens the new zip in your browser. Then quit Pi Web and extract the zip over your Pi Web folder: Windows keeps a running app's files locked, so the app does not replace itself.
+
+Pi Web looks for a new version when it starts and once a day; **Check for Updates…** looks right away. The version above it opens the [releases page](https://github.com/agegr/pi-web/releases), with what changed in each version.
 
 ## Files
 

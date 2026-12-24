@@ -214,6 +214,11 @@ export type ExtensionUiRequest =
       lines: string[];
       closed?: boolean;
       /**
+       * pi-web's own: no run waits for this one, so messages go to the agent beside it. A command
+       * opened it for itself, or it is an overlay that leaves the keys to the editor.
+       */
+      besideRun?: true;
+      /**
        * pi-web's own: a web card answers this request (ADR 0008), and `lines` are its fallback.
        * A tool call's card, or the card a command's `custom()` named: its placement and the
        * JSON its `props()` returned at this render.

@@ -204,8 +204,7 @@ namespace PiWeb
     }
 
     /// The latest published release (a draft is not one) of the repository,
-    /// when it is newer than this app and has this app's zip:
-    /// Pi-Web-windows-<arch>.zip.
+    /// and this app's zip in it: Pi-Web-windows-<arch>.zip.
     sealed class UpdateCheck
     {
         /// Set PI_WEB_UPDATE_URL to try it against a local copy of the feed.
@@ -248,28 +247,23 @@ namespace PiWeb
             }
         }
 
-        /// Null when there is none, or the feed cannot be read now.
+        /// Null when the latest release is not newer than this app. Throws
+        /// when that cannot be told: offline, rate-limited, a feed in another
+        /// shape, or a newer release without this app's zip.
         public async Task<AvailableUpdate> Latest()
         {
-            try
-            {
-                var json = await Http.GetStringAsync(feed);
-                Release release;
-                using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                    release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
-                var version = (release.Tag ?? "").TrimStart('v');
-                if (!IsNewer(version, Current)) return null;
-                var name = "Pi-Web-windows-" + Arch + ".zip";
-                var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
-                if (asset == null || asset.Url == null) return null;
-                Available = new AvailableUpdate { Version = version, Url = asset.Url };
-                return Available;
-            }
-            catch (Exception)
-            {
-                // Offline, rate-limited, or a feed in another shape: try again tomorrow.
-                return null;
-            }
+            var json = await Http.GetStringAsync(feed);
+            Release release;
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
+                release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
+            if (release.Tag == null) throw new InvalidDataException("no tag_name in the feed");
+            var version = release.Tag.TrimStart('v');
+            if (!IsNewer(version, Current)) return null;
+            var name = "Pi-Web-windows-" + Arch + ".zip";
+            var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
+            if (asset == null || asset.Url == null) throw new InvalidDataException("no " + name + " in " + release.Tag);
+            Available = new AvailableUpdate { Version = version, Url = asset.Url };
+            return Available;
         }
 
         public static bool IsNewer(string candidate, string current)

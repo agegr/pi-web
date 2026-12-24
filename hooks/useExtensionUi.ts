@@ -243,6 +243,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
   return {
     /** Dialogs and custom UIs open in the page: while any is, the session's stream stays. */
     openExtensionUiCount: extensionDialogs.length + extensionCustomUis.length,
+    /** Something was asked: a dialog, or the panel or web card a run opened and waits for. */
+    awaitsAnswer: extensionDialogs.length > 0 || extensionCustomUis.some((request) => !request.besideRun),
     extensionDialog,
     waitingExtensionDialogCount,
     waitingCustomUis,

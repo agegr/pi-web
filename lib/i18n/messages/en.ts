@@ -888,6 +888,7 @@ export const enMessages = {
   "chat.indexTruncated": " · index truncated",
   "chat.steerPlaceholder": "Steer now / queue follow-up...",
   "chat.agentPlaceholder": "Agent is running…",
+  "chat.waitingForAnswer": "Waiting for your answer above…",
   "chat.messagePlaceholder": "Message… Type / for commands, @ for files",
   "chat.sideChat": "Side chat",
   "chat.sideChatHint": "Ask this in a side chat. The run keeps going.",
@@ -1922,6 +1923,7 @@ export const enMessages = {
   "diff.unchangedLines": "{count} unchanged lines",
   "i18n.sessionComplete": "Session complete",
   "i18n.taskFinished": "Task finished.",
+  "i18n.taskFailed": "Task stopped with an error.",
   "i18n.attentionNeeded": "Pi needs your attention",
   "i18n.extensionInputNeeded": "An extension is waiting for your input.",
 } satisfies Record<string, string>;

@@ -31,10 +31,11 @@ export interface SessionViewRead {
   totalActiveMs?: number;
 }
 
-/** The read the chat makes when it opens a session; `force` also checks the file for appends. */
-export function sessionViewReadUrl(sessionId: string, force = false): string {
+/** The read the chat makes when it opens a session; `force` also checks the file for appends, `tail` asks for a longer window. */
+export function sessionViewReadUrl(sessionId: string, force = false, tail?: number): string {
   const params = new URLSearchParams({ deferThinking: "1", deferMedia: "1", deferUploads: "1", tree: "summary" });
   if (force) params.set("force", "1");
+  if (tail) params.set("tail", String(tail));
   return `/api/sessions/${encodeURIComponent(sessionId)}?${params}`;
 }
 

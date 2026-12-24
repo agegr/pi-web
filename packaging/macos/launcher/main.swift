@@ -14,6 +14,7 @@ import AppKit
 
 let appName = "Pi Web"
 let defaultPort = "30141"
+let releasesURL = URL(string: "https://github.com/agegr/pi-web/releases")!
 
 /// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
 /// (the languages of Pi Web's own interface). The app name is never translated.
@@ -30,7 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var serverRemote = false
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
+    /// Check for Updates, or once one is found, Update to <version>.
     private var updateItem: NSMenuItem?
+    private var checking = false
     /// From Update to the new app's start: one update at a time, and no
     /// server restart from the π menu in between.
     private var updating = false
@@ -366,14 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: Update
 
     private func updateAvailable(_ update: AvailableUpdate) {
-        guard !updating, let menu = statusItem?.menu else { return }
-        if updateItem == nil {
-            let item = NSMenuItem(title: "", action: #selector(updateClicked), keyEquivalent: "")
-            item.target = self
-            menu.insertItem(item, at: 0)
-            menu.insertItem(.separator(), at: 1)
-            updateItem = item
-        }
+        guard !updating else { return }
         updateItem?.title = L("update.menu", update.version)
         // A red dot on the π, not an alert: nothing interrupts. Clicking the
         // menu item still asks before the restart.
@@ -383,14 +379,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func updateClicked() {
-        if let update = updater.available { offerUpdate(update) }
+        if let update = updater.available { offerUpdate(update) } else { checkForUpdates() }
+    }
+
+    /// The user asked, so this check answers in a dialog whatever it finds.
+    private func checkForUpdates() {
+        checking = true
+        updateItem?.title = L("update.checking")
+        Task { @MainActor in
+            var failed = false
+            do { try await updater.checkNow() } catch { failed = true }
+            checking = false
+            guard !quitting else { return }
+            // The daily check may have found one meanwhile.
+            if let update = updater.available {
+                updateAvailable(update)
+                updateSeen()
+                return offerUpdate(update)
+            }
+            updateItem?.title = L("update.checkMenu")
+            if failed {
+                notice(L("update.checkFailed"), L("update.tryLater"))
+            } else {
+                notice(L("update.upToDate", Updater.currentVersion), "")
+            }
+        }
+    }
+
+    @objc private func openReleases() {
+        NSWorkspace.shared.open(releasesURL)
     }
 
     /// The menu enables its items itself (autoenablesItems), so an item's
     /// isEnabled set by hand does not hold: it asks here instead.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(updateClicked), #selector(toggleRemoteAccess), #selector(changePassword), #selector(changePort):
+        case #selector(updateClicked):
+            return !updating && !checking
+        case #selector(toggleRemoteAccess), #selector(changePassword), #selector(changePort):
             return !updating
         default:
             return true
@@ -505,6 +531,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(.separator())
         remoteItem = menu.addItem(withTitle: L("remote.menu"), action: #selector(toggleRemoteAccess), keyEquivalent: "")
         portItem = menu.addItem(withTitle: "", action: #selector(changePort), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "\(appName) \(Updater.currentVersion)", action: #selector(openReleases), keyEquivalent: "")
+        updateItem = menu.addItem(withTitle: L("update.checkMenu"), action: #selector(updateClicked), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: L("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for entry in menu.items where entry.action != #selector(NSApplication.terminate(_:)) { entry.target = self }
@@ -645,6 +674,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Opening the menu is seeing the update: the dot goes, for this version
     /// for good; the menu item stays.
     func menuWillOpen(_ menu: NSMenu) {
+        updateSeen()
+    }
+
+    private func updateSeen() {
         guard let update = updater.available,
               UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version else { return }
         UserDefaults.standard.set(update.version, forKey: Self.seenUpdateKey)

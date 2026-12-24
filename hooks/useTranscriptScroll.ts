@@ -45,6 +45,8 @@ export interface TranscriptScroll {
   anchorPrompt: () => void;
   /** Streamed output arrived: follow it if the reader is at the tail. */
   followLiveOutput: () => void;
+  /** Whether the reader has scrolled up from the tail: what they read must stay where it is. */
+  isReadingHistory: () => boolean;
 }
 
 export function useTranscriptScroll({
@@ -103,6 +105,8 @@ export function useTranscriptScroll({
       });
     }
   }, [scrollToBottom]);
+
+  const isReadingHistory = useCallback(() => !isNearBottomRef.current, []);
 
   const anchorPrompt = useCallback(() => {
     pendingScrollToUserRef.current = true;
@@ -212,5 +216,6 @@ export function useTranscriptScroll({
     scrollUserMsgToTop,
     anchorPrompt,
     followLiveOutput,
+    isReadingHistory,
   };
 }

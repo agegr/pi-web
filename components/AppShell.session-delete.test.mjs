@@ -25,6 +25,7 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     sessionKey: 0,
     routerReplaced: null,
     refreshBumped: false,
+    draftsMoved: [],
   };
   const context = vm.createContext({
     crypto: globalThis.crypto,
@@ -34,6 +35,9 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     selectedSession: capturedSelectedSession, // the stale closure value, if the code reads it
     selectedSessionRef: { current: active },
     activeNewSessionDraftKeyRef: { current: null },
+    newSessionDraftKeyFor: (draftId, cwd) => `new:${draftId}:${cwd}`,
+    parkedNewSessionDraftKey: (cwd) => `parked-new:${cwd}`,
+    rekeyDraft: (from, to) => { state.draftsMoved.push([from, to]); },
     invalidateWorkspaceRestore() {},
     clearTabOpenSession() {},
     setRefreshKey: () => { state.refreshBumped = true; },
@@ -109,6 +113,7 @@ test("a delete completing while the user is still on it falls back to the empty 
   assert.deepEqual(state.setNewSessionCwd, ["/project-a"]);
   assert.ok(state.newSessionDraftId);
   assert.equal(state.sessionKey, 1, "chat remounts as a fresh composer");
+  assert.deepEqual(state.draftsMoved, [["parked-new:/project-a", `new:${state.newSessionDraftId}:/project-a`]], "with what was left unsent in the project");
   assert.equal(state.routerReplaced, `?cwd=${encodeURIComponent("/project-a")}`);
 });
 

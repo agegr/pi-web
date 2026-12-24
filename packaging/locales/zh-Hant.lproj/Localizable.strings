@@ -17,6 +17,11 @@
 "error.showLog" = "顯示記錄";
 "error.serverStopped" = "伺服器已停止（結束代碼 %@）。";
 "error.payloadMissing" = "App 檔案不完整，請重新下載 Pi Web。";
+"update.checkMenu" = "檢查更新…";
+"update.checking" = "正在檢查更新…";
+"update.upToDate" = "Pi Web %@ 已是最新版本";
+"update.checkFailed" = "Pi Web 無法檢查更新";
+"update.tryLater" = "請稍後再試。";
 "update.menu" = "更新到 %@…";
 "update.title" = "Pi Web %@ 已推出";
 "update.detail" = "更新會重新啟動 Pi Web，執行中的工作階段將停止。";

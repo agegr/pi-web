@@ -10,6 +10,7 @@ import {
   isHtmlPreviewRequest,
 } from "@/lib/request-security";
 import { pageFramingHeaders } from "@/lib/frame-ancestors";
+import { SIGNED_OUT_CODE } from "@/lib/login-destination";
 import {
   isValidWebSessionToken,
   isValidBasicAuthorization,
@@ -25,6 +26,28 @@ function tooManyAttempts(retryAfterMs: number): NextResponse {
       "Retry-After": String(retryAfterSeconds(retryAfterMs)),
     },
   });
+}
+
+/**
+ * A request Pi Web's own page made: a fetch, its event streams, an image. A
+ * Basic challenge there makes the browser ask for a username over the page,
+ * which goes to the login page itself instead. Fetch Metadata is not sent to a
+ * plain-http LAN address, the usual way a password is used, but the page's
+ * requests name it as their Referer by default. `curl -u`, `wget --user` and
+ * an /api URL opened directly send neither, and keep the challenge.
+ */
+function isOwnPageRequest(request: NextRequest): boolean {
+  const destination = request.headers.get("sec-fetch-dest");
+  if (destination && destination !== "document") return true;
+  const referer = request.headers.get("referer");
+  const host = request.headers.get("host");
+  if (!referer || !host) return false;
+  try {
+    const from = new URL(referer);
+    return from.host === new URL(`${from.protocol}//${host}`).host;
+  } catch {
+    return false;
+  }
 }
 
 function isApiPath(pathname: string): boolean {
@@ -99,11 +122,13 @@ function routeRequest(request: NextRequest): NextResponse {
       }
       return NextResponse.redirect(loginUrl);
     }
-    return new NextResponse("Authentication required", {
+    // The code tells the page that Pi Web itself, not a proxy in front of
+    // it, refused: the request reached no route, and the page signs in again.
+    return NextResponse.json({ error: "Authentication required", code: SIGNED_OUT_CODE }, {
       status: 401,
       headers: {
         "Cache-Control": "no-store",
-        "WWW-Authenticate": 'Basic realm="Pi Web", charset="UTF-8"',
+        ...(isOwnPageRequest(request) ? {} : { "WWW-Authenticate": 'Basic realm="Pi Web", charset="UTF-8"' }),
       },
     });
   }
