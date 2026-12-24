@@ -54,6 +54,7 @@ import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
+import { CloseIcon } from "./SidebarIcons";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
 import { createLongLivedUiFeed, type LongLivedUiFeed } from "@/lib/long-lived-ui-feed";
@@ -413,7 +414,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, setNoticePaused, addNotice,
+    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, setNoticePaused, addNotice, dismissNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -1244,7 +1245,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             pointerEvents: "none",
           }}
         >
-          <NoticeShelf notices={notices} floating onPauseChange={setNoticePaused} />
+          <NoticeShelf notices={notices} floating onPauseChange={setNoticePaused} onClose={dismissNotice} closeLabel={t("chat.close")} />
         </div>
         {extensionDialog && (
           <ExtensionDialog key={extensionDialog.id} request={extensionDialog} waitingCount={waitingExtensionDialogCount} onRespond={respondToExtensionUi} />
@@ -1796,7 +1797,13 @@ const NOTICE_TEXT_PADDING_Y_PX = (NOTICE_MIN_HEIGHT_PX - 2 - NOTICE_LINE_BOX_PX)
 const NOTICE_MAX_HEIGHT_PX = 500;
 const NOTICE_TEXT_MAX_HEIGHT_PX = NOTICE_MAX_HEIGHT_PX - 2;
 
-export function NoticeShelf({ notices, floating = false, onPauseChange }: { notices: NoticeItem[]; floating?: boolean; onPauseChange?: Dispatch<SetStateAction<string | null>> }) {
+export function NoticeShelf({ notices, floating = false, onPauseChange, onClose, closeLabel }: {
+  notices: NoticeItem[];
+  floating?: boolean;
+  onPauseChange?: Dispatch<SetStateAction<string | null>>;
+  onClose: (id: string) => void;
+  closeLabel: string;
+}) {
   if (notices.length === 0) return null;
   return (
     <div
@@ -1936,6 +1943,15 @@ export function NoticeShelf({ notices, floating = false, onPauseChange }: { noti
                 </a>
               ) : piece.text)}</Fragment>)}
             </span>
+            <button
+              type="button"
+              className="notice-shelf-close"
+              aria-label={closeLabel}
+              title={closeLabel}
+              onClick={() => onClose(notice.id)}
+            >
+              <CloseIcon size={12} />
+            </button>
           </div>
         );
       })}
