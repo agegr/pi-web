@@ -533,7 +533,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const readAfterReattachRef = useRef<(sid: string) => void>(() => {});
   const {
     ensureEventsConnected, maintainEventsConnected, closeEvents,
-    cancelEventStreamGrace, scheduleEventStreamClose, withSessionStartStream,
+    cancelEventStreamGrace, scheduleEventStreamClose, withSessionStartStream, readAgain,
   } = useSessionEventStream({
     selectedSessionId: session?.id,
     idle: !agentRunning && !bashRunning && !isCompacting && openExtensionUiCount === 0,
@@ -709,6 +709,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (inflight) return inflight;
   const flight = (async (): Promise<SessionLoad> => {
     let messagesLoaded = false;
+    let answered = false;
     const readSeq = ++sessionReadSeqRef.current;
     // pi writes a `!` result held during a run before the run settles: a read
     // started once the run is over has it, and the card that showed it goes.
@@ -731,8 +732,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         deleteSessionViewSnapshot(sid);
         return { status: "missing" };
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        // Above 500 a proxy says that the server behind it does not answer.
+        answered = res.status <= 500;
+        throw new Error(`HTTP ${res.status}`);
+      }
       const d = await res.json() as SessionData;
+      answered = true;
       if (sessionIdRef.current !== sid) return { status: "stale" };
       // A run ended while this read was out: its snapshot lacks the run's last
       // messages, so read again rather than show it.
@@ -846,7 +852,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return { status: "loaded", agentState: null };
       }
     } catch (e) {
-      setError(String(e));
+      // No answer (a page back before the network, a server restarting) says nothing about the
+      // session: the chat on screen stays, and is read again once the server can be reached. The
+      // error takes the chat's place only if Pi Web did answer, or while nothing is shown yet.
+      if (!answered && sessionIdRef.current === sid) readAgain(sid);
+      if (answered || (!dataRef.current && messagesRef.current.length === 0)) setError(String(e));
+      else console.error("Failed to read the session:", e);
       return { status: "error" };
     } finally {
       if (showLoading && !messagesLoaded) setLoading(false);
@@ -857,7 +868,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return flight;
-  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, readAgain, setToolPresetState, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
