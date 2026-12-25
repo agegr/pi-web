@@ -174,13 +174,14 @@ export function countAgentEventStreams(): number {
  * `meta` (the page's id, the request's reported address and browser label) only labels the
  * stream for the debug panel. `outputDeltas`: the page puts a running tool's output together from
  * its changes (lib/tool-output-delta.ts); without it every update carries the whole output.
+ * `callDeltas`: the same for the calls a codemode script made.
  */
 export function createAgentEventStream(
   req: Request,
   sessionId: string,
   sessionPromise: Promise<AgentEventStreamSession>,
   meta?: { holder?: string | null; address?: string | null; client?: string | null },
-  { outputDeltas = false }: { outputDeltas?: boolean } = {},
+  { outputDeltas = false, callDeltas = false }: { outputDeltas?: boolean; callDeltas?: boolean } = {},
 ): ReadableStream<Uint8Array> {
   let cancelStream: (closeController: boolean | "error") => void = () => {};
 
@@ -281,7 +282,7 @@ export function createAgentEventStream(
         const updates = [...pendingToolUpdates.values()];
         pendingToolUpdates.clear();
         for (const update of updates) {
-          if (encode(toolOutputs?.encode(update) ?? update, { droppable: true })) toolOutputs?.note(update);
+          if (encode(toolOutputs?.encode(update, callDeltas) ?? update, { droppable: true })) toolOutputs?.note(update);
         }
       };
       const sendClientEvent = (clientEvent: AgentWireEvent) => {
