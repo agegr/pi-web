@@ -787,7 +787,7 @@ export const ruLocale: LocalePlugin = {
     "chat.runningToolsMore": "Выполняются {names} (+{count})…",
     "chat.waitingModel": "Ожидание модели…",
     "chat.runningCommand": "Выполнение команды…",
-    "chat.bashAlreadyRunning": "Команда bash уже выполняется. Нажмите Esc, чтобы сначала отменить её.",
+    "chat.bashAlreadyRunning": "Команда bash уже выполняется. Сначала остановите её.",
     "chat.thinking": "Размышляет…",
     "chat.processDetails": "Сведения о процессе",
     "chat.message": "сообщение",

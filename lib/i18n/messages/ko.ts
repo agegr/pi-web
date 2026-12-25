@@ -787,7 +787,7 @@ export const koLocale: LocalePlugin = {
     "chat.runningToolsMore": "{names} 외 {count}개 실행 중...",
     "chat.waitingModel": "모델 응답 대기 중...",
     "chat.runningCommand": "명령 실행 중...",
-    "chat.bashAlreadyRunning": "이미 실행 중인 Bash 명령이 있습니다. 먼저 Esc를 눌러 취소하세요.",
+    "chat.bashAlreadyRunning": "이미 실행 중인 Bash 명령이 있습니다. 먼저 중지하세요.",
     "chat.thinking": "생각 중...",
     "chat.processDetails": "작업 과정",
     "chat.message": "메시지",

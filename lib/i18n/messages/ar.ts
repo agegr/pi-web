@@ -787,7 +787,7 @@ export const arLocale: LocalePlugin = {
     "chat.runningToolsMore": "جارٍ تشغيل {names} (+{count})...",
     "chat.waitingModel": "بانتظار النموذج...",
     "chat.runningCommand": "جارٍ تشغيل الأمر...",
-    "chat.bashAlreadyRunning": "يوجد أمر bash قيد التشغيل بالفعل. اضغط Esc لإلغائه أولًا.",
+    "chat.bashAlreadyRunning": "يوجد أمر bash قيد التشغيل بالفعل. أوقفه أولًا.",
     "chat.thinking": "جارٍ التفكير...",
     "chat.processDetails": "تفاصيل العملية",
     "chat.message": "رسالة",
