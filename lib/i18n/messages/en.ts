@@ -1859,7 +1859,6 @@ export const enMessages = {
   "i18n.submit": "Submit",
   "i18n.login": "Login",
   "i18n.relogin": "Re-login",
-  "i18n.disconnect": "Disconnect",
   "i18n.networkError": "Network error",
   "i18n.continuing": "Continuing…",
   "i18n.skills": "Skills",

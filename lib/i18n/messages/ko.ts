@@ -1859,7 +1859,6 @@ export const koLocale: LocalePlugin = {
     "i18n.submit": "확인",
     "i18n.login": "로그인",
     "i18n.relogin": "다시 로그인",
-    "i18n.disconnect": "연결 해제",
     "i18n.networkError": "네트워크 오류",
     "i18n.continuing": "계속 진행 중…",
     "i18n.skills": "스킬",

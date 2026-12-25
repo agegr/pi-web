@@ -1672,7 +1672,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
                   size="small"
                   onClick={handleLogout}
                 >
-                   {t("i18n.disconnect")}
+                   {t("i18n.delete")}
                 </ConfigButton>
               )}
             </>
@@ -1802,7 +1802,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   const { t } = useI18n();
   const canSave = Boolean(llama ? serverUrl.trim() : apiKey.trim());
   const hasKey = provider.configured || Boolean(provider.unresolved);
-  // Disconnect deletes the key in auth.json. One from the server's environment is not there.
+  // Delete removes the key in auth.json. One from the server's environment is not there.
   const hasStoredKey = provider.source === "stored" || Boolean(provider.unresolved);
   const configuredText = !provider.sourceLabel
     ? t("i18n.configured")
@@ -1872,7 +1872,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
               onClick={handleRemove}
               disabled={removing}
             >
-               {removing ? t("i18n.removing") : t("i18n.disconnect")}
+               {removing ? t("i18n.removing") : t("i18n.delete")}
             </ConfigButton>
           )}
         </ConfigDetailActions>
