@@ -30,7 +30,6 @@ import {
   AT_RESULT_LIMIT,
   buildEntriesFromFiles,
   buildAtInsertText,
-  absoluteMentionPath,
   nextAtQuery,
   filterFileEntries,
   narrowPathListing,
@@ -1311,7 +1310,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     // Completing inside a quoted token ("my dir/… with the caret before the
     // closing quote): replace that old quote too, since the insertion has one.
     const replaceEnd = cursor + (atQuery.quoted && ta.value[cursor] === '"' ? 1 : 0);
-    const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted, cwd);
+    const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted);
     const newPos = atQuery.start + insert.cursorOffset;
     replaceTextareaRange(ta, atQuery.start, replaceEnd, insert.text, insert.cursorOffset);
     // The native input event updates the controlled value. Re-derive using the
@@ -1320,7 +1319,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     pickedFileRef.current = entry.isDir ? undefined : { before, inserted: insert.text.trimEnd() };
     const folder = entry.isDir ? { before, inserted: insert.text.slice(0, insert.cursorOffset) } : undefined;
     setAtQuery(nextAtQuery(folder ? { ...atQuery, folder } : null, ta.value, newPos));
-  }, [atQuery, cwd]);
+  }, [atQuery]);
 
   useEffect(() => {
     atItemRefs.current.length = atMatches.length;
@@ -2367,25 +2366,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     flexShrink: 0,
                   }}
                 >
-                  <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span>
-                      {indexLoading
-                         ? t("chat.loadingFiles")
-                         : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
-                    </span>
-                    {cwd && (
-                      <span
-                        title={cwd}
-                        style={{
-                          fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-dim)",
-                          maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                        }}
-                      >
-                        {cwd}
-                      </span>
-                    )}
-                  </div>
-                   <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                  <span>
+                    {indexLoading
+                       ? t("chat.loadingFiles")
+                       : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
+                  </span>
+                   <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
                 </div>
                 <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
                   {!indexLoading && atMatches.length === 0 ? (
@@ -2397,7 +2383,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       const active = index === atActiveIndex;
                       const name = entry.path.slice(lastPathSeparator(entry.path) + 1) || entry.path;
                       const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
-                      const fullPath = absoluteMentionPath(cwd, entry.path);
                       return (
                         <button
                           key={`${entry.isDir ? "d" : "f"}:${entry.path}`}
@@ -2405,7 +2390,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             atItemRefs.current[index] = node;
                           }}
                           type="button"
-                          title={fullPath}
                           onMouseDown={(e) => {
                             e.preventDefault();
                             applyAtCompletion(entry);
@@ -2431,7 +2415,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             {entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14)}
                           </span>
                           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            <span style={{ color: "var(--text-dim)" }}>{dirPrefix || "./"}</span>
+                            {dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
                             {name}
                             {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
                           </span>

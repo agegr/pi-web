@@ -1,15 +1,15 @@
 import type { ClipboardEvent } from "react";
 import { replaceLinksWithMarkdown, replaceTextareaRange, scrollTextareaCaretIntoView } from "./composer-textarea";
 
-// A paste into the composer: images attach, other files take the chat's attach path (upload to
-// the working directory), links in copied HTML become Markdown links, and plain text stays the
-// browser's own insertion unless the browser drops it (#1513).
+// A paste into the composer: images attach, other files take the attach button's path (upload
+// into the cwd and a mention), links in copied HTML become Markdown links, and plain text stays
+// the browser's own insertion unless the browser drops it (#1513).
 
 export interface ComposerPasteTarget {
-  /** The quote composer attaches no images. */
+  /** The quote composer attaches no files. */
   compact: boolean;
   processImageFiles: (files: File[]) => void;
-  /** The chat's attach handler: non-image files upload into the working directory and get mentioned (attach button / drop path). */
+  /** The attach button's handler; without it, pasted files other than images are ignored. */
   onAttachFiles?: (files: File[]) => void;
   /** The text paste no input event has followed yet; the composer's handleInput clears it. */
   pendingPasteRef: { current: object | null };
@@ -25,13 +25,10 @@ export function pasteIntoComposer(e: ClipboardEvent<HTMLTextAreaElement>, target
     compact, processImageFiles, onAttachFiles, pendingPasteRef, valueRef, setValue, setHistoryMenuOpen, updateAtQuery, updateHashQuery,
   } = target;
   const items = Array.from(e.clipboardData?.items ?? []);
-  // Clipboard files can be images (prompt attachments) or other files (uploaded into cwd through
-  // the chat's attach handler, like the attach button and drops). Text stays the browser's own
-  // insertion unless the clipboard carries files.
   const files = items
-    .filter((item) => item.kind === "file" || item.type.startsWith("image/"))
+    .filter((item) => item.kind === "file")
     .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null && file !== undefined);
+    .filter((file): file is File => file !== null);
   const imageFiles = files.filter((file) => file.type.startsWith("image/"));
   const otherFiles = files.filter((file) => !file.type.startsWith("image/"));
   if (!compact && (imageFiles.length > 0 || (otherFiles.length > 0 && onAttachFiles))) {

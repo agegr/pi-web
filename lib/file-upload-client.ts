@@ -208,12 +208,11 @@ export function uploadTopEntries(paths: readonly string[]): Array<{ path: string
  * order: a file, or a dropped folder (`folder/`) rather than each of its files.
  * @param items The dropped files
  * @param present Paths the upload reports as written or already there
- * @param cwd Directory the paths are relative to; when given, mentions are absolute
  * @returns Mentions ready to insert, or an empty string
  */
-export function dropMentionText(items: readonly UploadItem[], present: string[], cwd?: string | null): string {
+export function dropMentionText(items: readonly UploadItem[], present: string[]): string {
   const paths = new Set(present);
-  return buildAtMentionsText(uploadTopEntries(items.filter((item) => paths.has(item.path)).map((item) => item.path)), cwd);
+  return buildAtMentionsText(uploadTopEntries(items.filter((item) => paths.has(item.path)).map((item) => item.path)));
 }
 
 /**
