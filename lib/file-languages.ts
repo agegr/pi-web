@@ -1,4 +1,5 @@
-// The language `/api/files ?type=read` names for a file, by its extension.
+// A file's language by its extension: `/api/files ?type=read` names it, and a
+// tool card colors a read or written file with it.
 // The source view highlights every language here but text, pdf and word with
 // the Prism grammar of that name (lib/prism-language-table.ts); a name it lacks renders
 // plain. "html" and "markdown" also turn on FileViewer's Preview, so templates
@@ -24,3 +25,13 @@ export const EXT_TO_LANGUAGE: Record<string, string> = {
   env: "bash", gitignore: "bash", txt: "text",
   pdf: "pdf", docx: "word",
 };
+
+/** The language of the file at `path`, by its name or extension; `text` for any other. */
+export function languageOfFile(path: string): string {
+  const base = (path.split(/[/\\]/).pop() ?? "").toLowerCase();
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) return "dockerfile";
+  if (base === ".env" || base.startsWith(".env.")) return "bash";
+  if (base === "makefile" || base === "gnumakefile") return "makefile";
+  const extension = base.split(".").pop() ?? "";
+  return Object.hasOwn(EXT_TO_LANGUAGE, extension) ? EXT_TO_LANGUAGE[extension] : "text";
+}

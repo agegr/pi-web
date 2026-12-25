@@ -9,10 +9,8 @@ import { vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { useTheme } from "@/hooks/useTheme";
 import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { useI18n } from "@/hooks/useI18n";
-import { usePrismLanguage } from "@/hooks/usePrismLanguages";
+import { useHighlightTurn } from "@/hooks/usePrismLanguages";
 import { copyText } from "@/lib/clipboard";
-import { takeHighlightBudget, waitForHighlight } from "@/lib/highlight-queue";
-import { prismLanguageReady } from "@/lib/prism-languages";
 
 interface MermaidBlockProps {
   code: string;
@@ -515,15 +513,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, headerAction, isS
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(open);
   // The block's language loads as it mounts, streaming or not, so a streamed
   // reply usually finds it ready when it ends.
-  const languageReady = usePrismLanguage(lang);
-  const [highlighted, setHighlighted] = useState(
-    () => !isStreaming && prismLanguageReady(lang) && takeHighlightBudget(code.length),
-  );
-
-  useEffect(() => {
-    if (isStreaming || highlighted || !languageReady) return;
-    return waitForHighlight(() => setHighlighted(true));
-  }, [isStreaming, highlighted, languageReady]);
+  const highlighted = useHighlightTurn(lang, code.length, !isStreaming);
 
   const copy = () => {
     // A refused copy is silent: no "Copied", and the rejection is handled
