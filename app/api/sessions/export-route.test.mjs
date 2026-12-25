@@ -1,6 +1,58 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import test from "node:test";
+import childProcess from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after } from "node:test";
+import { promisify } from "node:util";
+import { createJiti } from "jiti";
+
+const root = await mkdtemp(join(tmpdir(), "pi-web-export-test-"));
+after(() => rm(root, { recursive: true, force: true }));
+process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+const sessionDir = join(process.env.PI_CODING_AGENT_DIR, "sessions", "--work--");
+await mkdir(sessionDir, { recursive: true });
+
+// The route promisifies execFile when it loads.
+const started = [];
+const execFileAsync = promisify(childProcess.execFile);
+childProcess.execFile = Object.assign(() => {}, {
+  [promisify.custom]: (file, args, options) => { started.push(args); return execFileAsync(file, args, options); },
+});
+syncBuiltinESMExports();
+const { GET } = await createJiti(import.meta.url, { tsconfigPaths: true }).import("./[id]/export/route.ts");
+
+async function writeSession(id, text) {
+  const at = "2026-12-01T00:00:00.000Z";
+  await writeFile(join(sessionDir, `2026-12-01T00-00-00-000Z_${id}.jsonl`), [
+    { type: "session", version: 3, id, timestamp: at, cwd: root },
+    { type: "message", id: "00000001", parentId: null, timestamp: at, message: { role: "user", content: text, timestamp: 1 } },
+  ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+}
+
+async function exported(id) {
+  const response = await GET(new Request(`http://localhost/api/sessions/${id}/export`), { params: Promise.resolve({ id }) });
+  const html = await response.text();
+  assert.equal(response.status, 200, html.slice(0, 500));
+  const data = html.match(/<script id="session-data"[^>]*>([^<]*)</)[1];
+  return JSON.parse(Buffer.from(data, "base64").toString("utf8"));
+}
+
+test("a session is exported without starting the pi CLI, a long one outside the server", async () => {
+  const short = "0191a000-0000-7000-8000-000000000001";
+  await writeSession(short, "hello export");
+  const data = await exported(short);
+  assert.equal(data.header.id, short);
+  assert.equal(data.entries[0].message.content, "hello export");
+  assert.deepEqual(started, [], "no process for a short session");
+
+  const long = "0191a000-0000-7000-8000-000000000002";
+  await writeSession(long, "x".repeat(5 * 1024 * 1024));
+  assert.equal((await exported(long)).entries[0].message.content.length, 5 * 1024 * 1024);
+  assert.equal(started.length, 1);
+  assert.ok(!started[0].includes("--export"), "not the CLI");
+});
 
 const source = await readFile(new URL("./[id]/export/route.ts", import.meta.url), "utf8");
 

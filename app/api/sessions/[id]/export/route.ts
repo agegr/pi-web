@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { basename, dirname, join } from "path";
 import { promisify } from "util";
@@ -20,6 +20,10 @@ type PiCodingAgentModule = {
 type ExportHtmlModule = {
   exportFromFile: (inputPath: string, outputPath: string) => Promise<string>;
 };
+
+// The exporter is synchronous: about 20 ms per MB, which no other request may wait out for a long session.
+const IN_PROCESS_MAX_BYTES = 4 * 1024 * 1024;
+const EXPORT_SCRIPT = "const [url, input, output] = process.argv.slice(1); await (await import(url)).exportFromFile(input, output);";
 
 async function getPiPackageDir(): Promise<string | null> {
   try {
@@ -67,26 +71,35 @@ async function getPiCliPath(): Promise<string | null> {
   return null;
 }
 
+async function runNode(args: string[]): Promise<void> {
+  await execFileAsync(process.execPath, args, {
+    cwd: process.cwd(),
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      PI_OFFLINE: "1",
+      PI_SKIP_VERSION_CHECK: "1",
+    },
+    maxBuffer: 1024 * 1024,
+  });
+}
+
+/** What `pi --export` runs, without starting the CLI, whose modules take seconds to load. */
 async function exportSession(filePath: string, outputPath: string): Promise<void> {
-  const cliPath = await getPiCliPath();
-  if (cliPath) {
-    await execFileAsync(process.execPath, [cliPath, "--export", filePath, outputPath], {
-      cwd: process.cwd(),
-      timeout: 30_000,
-      env: {
-        ...process.env,
-        PI_OFFLINE: "1",
-        PI_SKIP_VERSION_CHECK: "1",
-      },
-      maxBuffer: 1024 * 1024,
-    });
+  const packageDir = await getPiPackageDir();
+  const exporterPath = packageDir && join(packageDir, "dist", "core", "export-html", "index.js");
+  if (!exporterPath || !existsSync(exporterPath)) {
+    const cliPath = await getPiCliPath();
+    if (!cliPath) throw new Error("pi CLI not found");
+    await runNode([cliPath, "--export", filePath, outputPath]);
     return;
   }
 
-  const packageDir = await getPiPackageDir();
-  if (!packageDir) throw new Error("pi CLI not found");
-
-  const exporterUrl = pathToFileURL(join(packageDir, "dist", "core", "export-html", "index.js")).href;
+  const exporterUrl = pathToFileURL(exporterPath).href;
+  if (statSync(filePath).size > IN_PROCESS_MAX_BYTES) {
+    await runNode(["--input-type=module", "-e", EXPORT_SCRIPT, exporterUrl, filePath, outputPath]);
+    return;
+  }
   // The specifier is a runtime file URL, so webpack cannot analyze it and warns
   // "Critical dependency: the request of a dependency is an expression" (a
   // static context module that could never match). The target always exists on
