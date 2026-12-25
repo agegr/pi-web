@@ -11,6 +11,7 @@ const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const React = await jiti.import("react");
 const { createRoot } = await jiti.import("react-dom/client");
 const { useSessionCatalog } = await jiti.import("./useSessionCatalog.ts");
+const { readListedSessions } = await jiti.import("@/lib/listed-sessions");
 
 // What createRoot and a commit read of the DOM when the tree renders nothing.
 function fakeContainer() {
@@ -109,4 +110,23 @@ test("details that never come are waited for no longer than a second", async (t)
   await React.act(() => sleep(900));
   assert.equal(page.catalog.detailsSettled, true);
   assert.equal(page.catalog.sessionDetailsLoaded, false);
+});
+
+test("the composer's # picker reads the sidebar's list, not the server's again", async (t) => {
+  const asked = serve(t);
+  const page = await mount(t, true);
+  await React.act(() => sleep(100));
+  const before = asked.length;
+  assert.equal(await readListedSessions(), page.catalog.allSessions);
+  assert.equal(asked.length, before);
+});
+
+test("until the details land, the # picker asks for the whole list itself", async (t) => {
+  const asked = serve(t);
+  await mount(t, false);
+  await React.act(() => sleep(100));
+  assert.ok(!asked.includes("/api/sessions"));
+  const [listed] = await readListedSessions();
+  assert.equal(listed.messageCount, 2);
+  assert.ok(asked.includes("/api/sessions"));
 });
