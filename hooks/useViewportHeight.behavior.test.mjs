@@ -108,3 +108,73 @@ test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
     }
   }
 });
+
+test("a window hanging over the taskbar caps the shell, and the keyboard never grows it", () => {
+  const originals = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement };
+  class Element { constructor(tagName) { this.tagName = tagName; this.isContentEditable = false; } }
+  globalThis.HTMLElement = Element;
+  const frames = new Map();
+  let nextId = 0;
+  const viewport = emitter({ height: 972, scale: 1 });
+  const properties = new Map();
+  const root = { dataset: {}, style: {
+    setProperty: (key, value) => properties.set(key, value),
+    removeProperty: (key) => properties.delete(key),
+  } };
+  const document = emitter({ documentElement: root, activeElement: new Element("TEXTAREA") });
+  const window = emitter({
+    visualViewport: viewport, innerHeight: 972, outerHeight: 1072, outerWidth: 1912,
+    screenX: 4, screenY: 4, scrollX: 0, scrollY: 0,
+    // The taskbar covers the bottom 48px of the screen; the window's bottom is
+    // 4px above the screen's bottom, so 44px of the shell sit behind it (#2277).
+    screen: { availTop: 0, availLeft: 0, availHeight: 1032, availWidth: 1920 },
+    requestAnimationFrame: (fn) => { const id = ++nextId; frames.set(id, fn); return id; },
+    cancelAnimationFrame: (id) => frames.delete(id),
+    setTimeout: (fn) => { const id = ++nextId; frames.set(id, fn); return id; },
+    clearTimeout: (id) => frames.delete(id),
+    scrollTo: () => {},
+  });
+  globalThis.window = window;
+  globalThis.document = document;
+  const flush = () => {
+    while (frames.size) {
+      const [id, fn] = frames.entries().next().value;
+      frames.delete(id);
+      fn();
+    }
+  };
+  const hook = renderHook(useViewportHeight);
+  try {
+    flush();
+    assert.equal(properties.get("--app-viewport-height"), "928px", "the shell ends at the taskbar's edge");
+    assert.equal(root.dataset.keyboardOpen, undefined);
+
+    viewport.height = 500;
+    viewport.emit("resize");
+    flush();
+    assert.equal(properties.get("--app-viewport-height"), "500px", "the keyboard's height is smaller than the cap");
+    assert.equal(root.dataset.keyboardOpen, "true");
+
+    viewport.height = 972;
+    viewport.emit("resize");
+    flush();
+    assert.equal(properties.get("--app-viewport-height"), "928px", "the cap returns once the keyboard is gone");
+    assert.equal(root.dataset.keyboardOpen, undefined);
+
+    // A window the work area holds keeps its own height: nothing is set.
+    window.outerHeight = 1000;
+    window.screenY = 20;
+    window.innerHeight = 928;
+    viewport.height = 928;
+    viewport.emit("resize");
+    flush();
+    assert.equal(properties.has("--app-viewport-height"), false);
+  } finally {
+    hook.unmount();
+    assert.equal(properties.has("--app-viewport-height"), false, "unmount leaves no height behind");
+    for (const [key, value] of Object.entries(originals)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
+});

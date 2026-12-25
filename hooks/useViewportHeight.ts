@@ -9,6 +9,78 @@ interface ViewportHeightState {
   viewportScale: number;
 }
 
+/** The window's box and its screen's work area, in CSS pixels. */
+export interface WorkAreaState {
+  innerHeight: number;
+  outerHeight?: number;
+  outerWidth?: number;
+  screenX?: number;
+  screenY?: number;
+  availTop?: number;
+  availLeft?: number;
+  availHeight?: number;
+  availWidth?: number;
+}
+
+/**
+ * The deepest a taskbar, dock or panel can cover a window's bottom edge. A
+ * larger difference is not one: page zoom, another display's origin or a
+ * half-off-screen window reports numbers that do not describe this window's
+ * bottom edge, so those are left alone.
+ */
+export const WORK_AREA_MAX_HIDDEN_PX = 160;
+
+function finite(value: number | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * The part of the window's viewport the screen's work area shows.
+ *
+ * A window may hang over the taskbar: Windows lets one be sized or placed past
+ * the work area, and a maximized window sits under an auto-hiding taskbar while
+ * it is up. The page still fills the window's inner height, so the shell's
+ * bottom — the extension status shelf, the sidebar's Models / Skills / Settings
+ * row, the minimap's lock — ends up behind the taskbar (#2277). Capping the
+ * shell to the work area keeps that bar on screen; the height is the window's
+ * own when nothing covers it.
+ *
+ * `screenX`/`screenY` count from the primary display's origin while the
+ * `avail*` values belong to the screen the window is on, so the window's centre
+ * has to fall inside that work area before the numbers are compared.
+ */
+export function workAreaViewportHeight({
+  innerHeight,
+  outerHeight,
+  outerWidth,
+  screenX,
+  screenY,
+  availTop,
+  availLeft,
+  availHeight,
+  availWidth,
+}: WorkAreaState): number {
+  const height = Number.isFinite(innerHeight) && innerHeight > 0 ? innerHeight : 0;
+  if (height === 0) return height;
+  // Without window chrome (phones, fullscreen, an embedded webview) the
+  // window's outer box says nothing about where its bottom edge lies.
+  if (!finite(outerHeight) || outerHeight <= height) return height;
+  if (!finite(availTop) || !finite(availLeft) || !finite(availHeight) || !finite(availWidth)) return height;
+  if (availHeight <= 0 || availWidth <= 0) return height;
+  if (finite(screenX) && finite(outerWidth) && outerWidth > 0) {
+    const centerX = screenX + outerWidth / 2;
+    if (centerX < availLeft || centerX > availLeft + availWidth) return height;
+  }
+  if (!finite(screenY)) return height;
+  // The browser draws its chrome at the top: the viewport's top is the outer
+  // window's top plus the height that chrome takes.
+  const clientTop = screenY + (outerHeight - height);
+  const visible = availTop + availHeight - clientTop;
+  if (visible <= 0 || visible >= height) return height;
+  if (height - visible > WORK_AREA_MAX_HIDDEN_PX) return height;
+  return Math.floor(visible);
+}
+
 /**
  * Smallest visual-viewport shrink that can only come from the on-screen
  * keyboard. Safari toolbar and safe-area changes stay well below this, so a
@@ -78,13 +150,34 @@ export function useViewportHeight(): void {
         viewportHeight: viewport.height,
         viewportScale: viewport.scale,
       });
+      // The window can hang over the screen's taskbar (#2277): the work area is
+      // what the screen shows, and the shell never grows past it either.
+      // `availTop`/`availLeft` are in CSSOM View but missing from lib.dom.
+      const screenInsets = (window.screen ?? {}) as Screen & { availTop?: number; availLeft?: number };
+      const workAreaHeight = workAreaViewportHeight({
+        innerHeight: window.innerHeight,
+        outerHeight: window.outerHeight,
+        outerWidth: window.outerWidth,
+        screenX: window.screenX,
+        screenY: window.screenY,
+        availTop: screenInsets.availTop,
+        availLeft: screenInsets.availLeft,
+        availHeight: window.screen?.availHeight,
+        availWidth: window.screen?.availWidth,
+      });
+      const shellHeight = keyboardOpen
+        ? Math.min(viewport.height, workAreaHeight)
+        : workAreaHeight < window.innerHeight ? workAreaHeight : null;
+      if (shellHeight !== null) {
+        root.style.setProperty("--app-viewport-height", `${shellHeight}px`);
+      } else {
+        root.style.removeProperty("--app-viewport-height");
+      }
       if (keyboardOpen) {
-        root.style.setProperty("--app-viewport-height", `${viewport.height}px`);
         // CSS collapses secondary composer chrome while typing so the few
         // hundred pixels above the keyboard go to the conversation.
         root.dataset.keyboardOpen = "true";
       } else {
-        root.style.removeProperty("--app-viewport-height");
         delete root.dataset.keyboardOpen;
       }
 
