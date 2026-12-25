@@ -50,6 +50,7 @@ import { readSessionToolSelection } from "./session-tool-selection";
 import { isThinkingLevel } from "./thinking-levels";
 import { ExtensionUiHost } from "./extension-ui-host";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
+import { isRecord } from "./is-record";
 
 // AgentSessionWrapper: one pi AgentSession as pi-web runs it (commands, events,
 // extension UI, idle shutdown). lib/rpc-manager.ts keeps the registry of live
@@ -805,7 +806,7 @@ export class AgentSessionWrapper {
           : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunFailed(liveEvent))
             : liveEvent,
       );
-      if (event.type === "message_end") this.announceUserMessageEntry(event.message);
+      if (event.type === "message_end") this.announceMessageEntry(event.message);
       if (event.type === "agent_settled") this.notifyAgentRunCompleteIfIdle();
       this.checkExtensionShutdown();
     });
@@ -818,19 +819,23 @@ export class AgentSessionWrapper {
    * same synchronous step, and announces the id to no one; the chat's "New session" on that
    * message needs it before the run's end reads the file (#1746). The entry holds the very
    * message object the event carried. `timestamp` is the message's, for the page to match it.
+   * `tool_result_entry` does the same for a tool result with images: a page that left their
+   * data off its stream loads them by this id.
    */
-  private announceUserMessageEntry(message: unknown): void {
-    if (this.listeners.size === 0 || (message as { role?: unknown } | undefined)?.role !== "user") return;
+  private announceMessageEntry(message: unknown): void {
+    if (this.listeners.size === 0 || !isRecord(message)) return;
+    const { role, toolCallId, content } = message;
+    const imageResult = role === "toolResult" && typeof toolCallId === "string"
+      && Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "image");
+    if (role !== "user" && !imageResult) return;
     queueMicrotask(() => {
       const branch = this.inner.sessionManager.getBranch();
       for (let i = branch.length - 1; i >= 0; i--) {
         const entry = branch[i];
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
-        this.emitPiWeb({
-          type: "user_message_entry",
-          entryId: entry.id,
-          timestamp: (message as { timestamp?: unknown }).timestamp,
-        });
+        this.emitPiWeb(imageResult
+          ? { type: "tool_result_entry", entryId: entry.id, toolCallId }
+          : { type: "user_message_entry", entryId: entry.id, timestamp: message.timestamp });
         return;
       }
     });

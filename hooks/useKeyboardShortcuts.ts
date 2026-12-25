@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { isInterruptKey, setInterruptKeys } from "@/lib/interrupt-key";
 
 // ---------------------------------------------------------------------------
 // Module-level registry — ChatWindow registers the abort handler here so that
@@ -17,7 +18,8 @@ export function registerAbortHandler(handler: (() => void) | null): void {
 }
 
 /**
- * The global Esc shortcut: stops the running agent, unless the key belongs to
+ * The global Esc shortcut, or the keys pi's `app.interrupt` names instead
+ * (`lib/interrupt-key.ts`): stops the running agent, unless the key belongs to
  * something else. Typed into a textarea or input, it is that field's (ChatInput
  * has its own Esc logic). Marked handled already (`defaultPrevented`), it was
  * something nearer's: Settings, a menu or a viewer that closed on it. Those
@@ -26,7 +28,7 @@ export function registerAbortHandler(handler: (() => void) | null): void {
  * agent.
  */
 export function handleGlobalEscape(event: KeyboardEvent): boolean {
-  if (event.key !== "Escape" || event.defaultPrevented || !globalAbortHandler) return false;
+  if (event.defaultPrevented || !globalAbortHandler || !isInterruptKey(event)) return false;
 
   const tag = (event.target as HTMLElement | null)?.tagName;
   // Let textarea/input handle Esc internally (ChatInput menus / stop).
@@ -76,7 +78,8 @@ interface UseGlobalKeyboardShortcutsOptions {
  * Register global keyboard shortcuts for the application.
  *
  * Shortcuts handled here:
- *   Esc          – stop the running agent (via module-level abort handler)
+ *   Esc          – stop the running agent (via module-level abort handler), or
+ *                  the keys pi's keybindings.json binds `app.interrupt` to
  *   Ctrl+Alt+N   – create a new session in the active project directory
  *                  (see `isNewSessionShortcut()` for macOS and AltGr)
  *
@@ -91,13 +94,20 @@ export function useGlobalKeyboardShortcuts(
 ): void {
   const { onNewSession, activeCwd } = options;
 
+  // Until this answers, and when it cannot, Esc stops the agent, pi's default.
+  useEffect(() => {
+    fetch("/api/keybindings")
+      .then((response) => response.ok ? response.json() : null)
+      .then((data: { interrupt?: string[] } | null) => {
+        if (Array.isArray(data?.interrupt)) setInterruptKeys(data.interrupt);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
       // ---- Esc: stop agent ----
-      if (e.key === "Escape") {
-        handleGlobalEscape(e);
-        return;
-      }
+      if (handleGlobalEscape(e)) return;
 
       // ---- Ctrl+Alt+N: new session ----
       if (isNewSessionShortcut(e)) {

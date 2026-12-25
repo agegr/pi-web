@@ -123,6 +123,8 @@ export type PiWebAgentEvent =
   | { type: "extension_error"; extensionPath: string; event: string; error: string }
   /** The entry pi appended for the user message just delivered (#1746). */
   | { type: "user_message_entry"; entryId: string; timestamp: unknown }
+  /** The entry pi appended for a tool result with images, which the page loads by it (lib/live-images.ts). */
+  | { type: "tool_result_entry"; entryId: string; toolCallId: string }
   /** The output tail of a running `!` command. */
   | { type: "bash_output"; command: string; output: string }
   | { type: "editor_paste"; text: string }

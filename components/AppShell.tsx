@@ -2916,6 +2916,7 @@ export function AppShell() {
               )}
               {activeTopPanel === "system" && (
                 <SystemPromptPanel
+                  cwd={selectedSession?.cwd ?? effectiveNewSessionCwd}
                   loading={systemInfoLoading}
                   prompt={systemPrompt}
                   translate={translate}

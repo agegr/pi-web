@@ -2,7 +2,7 @@ import type { Content, Link, Parent, Root } from "mdast";
 import type { Element as HastElement, Root as HastRoot, RootContent as HastContent } from "hast";
 import { defaultUrlTransform, type Options as ReactMarkdownOptions } from "react-markdown";
 import type RehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
+import type RehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
@@ -923,7 +923,7 @@ function rehypeDisplayMathSource() {
 // KaTeX is almost a tenth of the page's JavaScript and most chats hold no formula, so it loads when the
 // first one is rendered. react-markdown runs its plugins synchronously: until KaTeX is there a
 // formula shows its LaTeX, and `onLoaded` tells the component to render again
-// (hooks/useMathPlugins.ts).
+// (hooks/useLazyMarkdownPlugins.ts).
 type RenderMath = ReturnType<typeof RehypeKatex>;
 
 let renderMath: RenderMath | null = null;
@@ -981,8 +981,54 @@ export function rehypeMath({ onLoaded }: { onLoaded?: () => void } = {}) {
   };
 }
 
+// The HTML parser (parse5) is a twelfth of the page's JavaScript and few replies hold HTML, so it
+// loads as KaTeX does. Markdown without any has nothing to parse and skips it for good.
+type ParseHtml = ReturnType<typeof RehypeRaw>;
+
+let parseHtml: ParseHtml | null = null;
+let loadingHtmlParser: Promise<void> | null = null;
+
+/** Loads the HTML parser once; a failed chunk load may be retried. */
+export function loadHtmlParser(): Promise<void> {
+  loadingHtmlParser ??= import("rehype-raw").then(
+    (raw) => {
+      parseHtml = raw.default();
+    },
+    (error: unknown) => {
+      loadingHtmlParser = null;
+      throw error;
+    },
+  );
+  return loadingHtmlParser;
+}
+
+type RawNode = { type: "raw"; value: string };
+
+/** Calls `visit` for each raw HTML node until it returns true. */
+function someRawHtml(parent: HastRoot | HastElement, visit: (node: RawNode, siblings: HastContent[], index: number) => boolean): boolean {
+  return parent.children.some((child, index) => {
+    const node = child as HastContent | RawNode;
+    if (node.type === "raw") return visit(node, parent.children as HastContent[], index);
+    return node.type === "element" && someRawHtml(node, visit);
+  });
+}
+
+/** rehype-raw, once it is loaded; until then the HTML shows as written. */
+export function rehypeRawHtml({ onLoaded }: { onLoaded?: () => void } = {}) {
+  return (tree: HastRoot, file: Parameters<ParseHtml>[1]): HastRoot | undefined => {
+    if (!someRawHtml(tree, () => true)) return undefined;
+    if (parseHtml) return parseHtml(tree, file) as HastRoot;
+    someRawHtml(tree, ({ value }, siblings, index) => {
+      siblings[index] = { type: "text", value };
+      return false;
+    });
+    loadHtmlParser().then(onLoaded, () => { /* Stays as written; the next render with HTML retries. */ });
+    return undefined;
+  };
+}
+
 export const markdownRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  rehypeRaw,
+  rehypeRawHtml,
   ...markdownSanitizePlugins,
   rehypeMatchClobberedIds,
   rehypeDisplayMathSource,
@@ -1015,7 +1061,7 @@ function markdownHeadingAnchors() {
 // A document whose `#fragment` links lead to its headings (Settings › Skills).
 // Anchors come before KaTeX, which writes each formula's text twice.
 export const markdownDocumentRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  rehypeRaw,
+  rehypeRawHtml,
   ...markdownSanitizePlugins,
   markdownHeadingAnchors,
   rehypeDisplayMathSource,
@@ -1023,7 +1069,7 @@ export const markdownDocumentRehypePlugins: ReactMarkdownOptions["rehypePlugins"
 ];
 
 export const markdownPreviewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  rehypeRaw,
+  rehypeRawHtml,
   ...markdownSanitizePlugins,
   rehypeMatchClobberedIds,
   rehypeMath,

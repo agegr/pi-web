@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import fs, { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
+
+// In place before the imports below, which take the function as it is when they load.
+const sessionFilesReadWhole = [];
+const originalReadFileSync = fs.readFileSync;
+fs.readFileSync = function (path, ...args) {
+  if (typeof path === "string" && path.endsWith(".jsonl")) sessionFilesReadWhole.push(path);
+  return originalReadFileSync.call(this, path, ...args);
+};
+syncBuiltinESMExports();
+test.after(() => {
+  fs.readFileSync = originalReadFileSync;
+  syncBuiltinESMExports();
+});
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
@@ -133,6 +147,31 @@ test("deletes a project's sessions in one request, with their subagents, keeping
   assert.equal(forkHeader.parentSession, keepRoot);
   // Pins and archive times go with the sessions; the others stay.
   assert.deepEqual(Object.keys(readSessionUiState().sessions), ["keep-root"]);
+});
+
+test("reads only the start of the sessions beside a deleted one, and still finds a subagent whose prompt is long", async (t) => {
+  const { sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = "/work/alpha";
+  const parent = await writeSession(sessionsDir, "parent", { id: "big-parent", cwd });
+  const fork = await writeSession(sessionsDir, "fork", { id: "big-fork", cwd, parentSession: join(sessionsDir, "elsewhere.jsonl") });
+  const other = await writeSession(sessionsDir, "other", { id: "big-other", cwd });
+  const side = await writeSession(sessionsDir, "side", { id: "big-side", cwd, parentSession: parent, sideOf: { id: "big-parent" } });
+  const sub = await writeSession(sessionsDir, "sub", { id: "big-sub", cwd, parentSession: parent, subagentOf: { id: "big-parent", path: parent } });
+  // The metadata entry holds the subagent's prompt: past the 256 KB the session list reads of it.
+  const [header, meta, ...rest] = readFileSync(sub, "utf8").split("\n");
+  const longMeta = JSON.parse(meta);
+  longMeta.data.resourceSnapshot = { version: 1, appendSystemPrompt: ["p".repeat(300 * 1024)], tools: [] };
+  await writeFile(sub, [header, JSON.stringify(longMeta), ...rest].join("\n"));
+  ids.push("big-parent", "big-fork", "big-other", "big-side", "big-sub");
+
+  sessionFilesReadWhole.length = 0;
+  const response = await post({ ids: ["big-parent"] });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).deleted.toSorted(), ["big-parent", "big-side", "big-sub"]);
+  for (const path of [parent, side, sub]) assert.equal(existsSync(path), false, path);
+  for (const path of [fork, other]) assert.equal(existsSync(path), true, path);
+  assert.deepEqual(sessionFilesReadWhole, []);
 });
 
 // A page still on a deleted session leaves it on `session_ended`; a 404 made
