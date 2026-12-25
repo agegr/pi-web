@@ -19,6 +19,7 @@ interface TerminalRecord {
   pty: IPty;
   cwd: string;
   listeners: Set<TerminalListener>;
+  /** The newest output, up to twice MAX_BACKLOG; a new stream replays the last MAX_BACKLOG of it. */
   backlog: string;
   offset: number;
   exited: boolean;
@@ -192,7 +193,9 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
   scheduleCleanup(id, record);
 
   pty.onData((data) => {
-    record.backlog = (record.backlog + data).slice(-MAX_BACKLOG);
+    record.backlog += data;
+    // Cut back once it has doubled, not on every chunk: each cut copies the whole replay.
+    if (record.backlog.length > 2 * MAX_BACKLOG) record.backlog = record.backlog.slice(-MAX_BACKLOG);
     record.offset += data.length;
     emit(record, { type: "output", data, offset: record.offset });
   });
@@ -251,12 +254,13 @@ export function subscribeTerminal(
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupTimer = null;
   record.cleanupAt = null;
-  const start = record.offset - record.backlog.length;
+  const backlog = record.backlog.slice(-MAX_BACKLOG);
+  const start = record.offset - backlog.length;
   const reset = after === undefined || after < start || after > record.offset;
   return {
     output: {
       type: "output",
-      data: reset ? record.backlog : record.backlog.slice(after - start),
+      data: reset ? backlog : backlog.slice(after - start),
       offset: record.offset,
       reset,
     },

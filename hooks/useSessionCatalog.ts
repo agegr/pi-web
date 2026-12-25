@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keepListedSessions } from "@/lib/listed-sessions";
 import { isSignedOutResponse, loginUrlFor } from "@/lib/login-destination";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { createServerClock } from "@/lib/unread-markers";
@@ -115,6 +116,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       if (loadId !== sessionLoadIdRef.current) return false;
       sessionListVersionRef.current = data.sessionListVersion;
       setAllSessions(data.sessions);
+      keepListedSessions(data.sessions);
       alongside?.();
       // A summary row whose file changed since the last scan is the only one
       // without its details; the others were checked against their file's stat.
@@ -140,6 +142,9 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       if (loadId === sessionLoadIdRef.current) setLoading(false);
     }
   }, []);
+
+  // Nobody keeps the list current once the sidebar is gone.
+  useEffect(() => () => keepListedSessions(null), []);
 
   const initialLoadDone = useRef(false);
   useEffect(() => {
