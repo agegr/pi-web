@@ -1689,6 +1689,7 @@ export const koLocale: LocalePlugin = {
     "models.optionalApiKey": "API 키 (선택)",
     "models.llamaEmptyCatalog": "llama.cpp 라우터에 모델을 로드한 뒤 카탈로그 새로고침을 누르세요.",
     "models.replaceApiKey": "교체할 새 API 키 입력…",
+    "models.keyFromEnvironment": "환경 변수 {name}",
     "models.storedKeyUnresolved": "저장된 키 값을 불러올 수 없음",
     "models.connectionLost": "연결이 끊어졌습니다",
     "models.verifying": "확인 중…",

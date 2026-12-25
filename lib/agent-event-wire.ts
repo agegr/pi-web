@@ -126,12 +126,13 @@ function toClientToolExecutionEvent(
 ): ToolExecutionStartWireEvent | ToolExecutionUpdateWireEvent | ToolExecutionEndWireEvent | null {
   const nested = isNestedToolExecutionEvent(event);
   if (event.type === "tool_execution_start") {
-    if (!nested) return event;
+    // Without `args`: the reply's tool call has them already, and a `write`'s hold the whole file.
     return {
       type: "tool_execution_start",
       toolCallId: event.toolCallId,
       toolName: event.toolName,
-      parentToolCallId: event.parentToolCallId,
+      ...(nested ? { parentToolCallId: event.parentToolCallId } : {}),
+      ...("elapsedMs" in event && event.elapsedMs !== undefined ? { elapsedMs: event.elapsedMs } : {}),
     };
   }
   if (event.type === "tool_execution_update") {

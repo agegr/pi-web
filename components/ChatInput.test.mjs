@@ -57,6 +57,44 @@ test("preserves pasted HTML links as Markdown without changing plain text layout
   assert.equal(replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]), null);
 });
 
+test("pasted non-image files take the chat attach path, images stay prompt images", () => {
+  const img = { name: "shot.png", type: "image/png" };
+  const pdf = { name: "doc.pdf", type: "application/pdf" };
+  const txt = { name: "notes.txt", type: "text/plain" };
+  const item = (file) => (typeof file.getAsFile === "function" ? file : { kind: "file", type: file.type, getAsFile: () => file });
+
+  function paste(files, { compact = false, withAttach = true } = {}) {
+    const images = [];
+    const attached = [];
+    const nativeEvent = { defaultPrevented: false };
+    pasteIntoComposer({
+      clipboardData: { items: files.map((file) => item(file)), getData: () => "" },
+      currentTarget: { selectionStart: 0, selectionEnd: 0, isConnected: true },
+      nativeEvent,
+      preventDefault() { nativeEvent.defaultPrevented = true; },
+    }, {
+      compact,
+      processImageFiles: (list) => images.push(...list),
+      ...(withAttach ? { onAttachFiles: (list) => attached.push(...list) } : {}),
+      pendingPasteRef: { current: null },
+      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {},
+    });
+    return { images, attached, prevented: nativeEvent.defaultPrevented };
+  }
+
+  // One upload path for paste, attach button and chat drop; the clipboard's empty text is not pasted.
+  assert.deepEqual(paste([pdf]), { images: [], attached: [pdf], prevented: true });
+  // Images keep going straight to prompt attachments, even when a chat attach handler exists.
+  assert.deepEqual(paste([img]), { images: [img], attached: [], prevented: true });
+  assert.deepEqual(paste([img, pdf, txt]), { images: [img], attached: [pdf, txt], prevented: true });
+  // Without an attach handler (quote composer or a bare ChatInput) non-image files stay ignored.
+  assert.deepEqual(paste([pdf], { withAttach: false }), { images: [], attached: [], prevented: false });
+  assert.deepEqual(paste([img, pdf], { compact: true }), { images: [], attached: [], prevented: false });
+  // A file item the browser refuses to expose has no effect.
+  const nullFile = { kind: "file", type: "application/pdf", getAsFile: () => null };
+  assert.deepEqual(paste([nullFile]), { images: [], attached: [], prevented: false });
+});
+
 test("a phone stacks the streaming buttons under the draft instead of beside it", () => {
   // Two buttons in the draft's row leave the placeholder about 150px on a 360px
   // phone. Only a streaming run has those buttons; idle keeps the icon-only send

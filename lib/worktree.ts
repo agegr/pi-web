@@ -257,18 +257,38 @@ function refreshProject(cwd: string): Promise<ProjectInfo> {
   return task;
 }
 
+const REPOSITORY_PATH_ARGS = ["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel"];
+
+/** git's refusal of `HEAD` as a revision: a branch with no commit yet (a fresh `git init`). */
+function isUnbornHeadError(error: unknown): boolean {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  return typeof stderr === "string" && stderr.includes("ambiguous argument 'HEAD': unknown revision");
+}
+
+/**
+ * The common git dir, git dir, top level and current branch (`HEAD` when detached),
+ * in one git run. Before the first commit `--abbrev-ref HEAD` has no revision to name
+ * and fails the whole run, so the paths are asked again without it and the branch
+ * is read from where HEAD points.
+ */
+async function readRepositoryAndBranch(cwd: string): Promise<string[]> {
+  try {
+    const out = await git(cwd, [...REPOSITORY_PATH_ARGS, "--abbrev-ref", "HEAD"]);
+    return out.split("\n").map((l) => l.trim());
+  } catch (error) {
+    if (!isUnbornHeadError(error)) throw error;
+    const paths = (await git(cwd, REPOSITORY_PATH_ARGS)).split("\n").map((l) => l.trim());
+    return [...paths.slice(0, 3), await git(cwd, ["symbolic-ref", "-q", "--short", "HEAD"])];
+  }
+}
+
 async function resolveProjectUncached(cwd: string): Promise<ProjectInfo> {
   let info: ProjectInfo;
   try {
     if (!await pathExists(cwd)) {
       return (await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
     }
-    const out = await git(cwd, [
-      "rev-parse", "--path-format=absolute",
-      "--git-common-dir", "--git-dir", "--show-toplevel",
-      "--abbrev-ref", "HEAD",
-    ]);
-    const [commonDirRaw, gitDirRaw, toplevelRaw, ref] = out.split("\n").map((l) => l.trim());
+    const [commonDirRaw, gitDirRaw, toplevelRaw, ref] = await readRepositoryAndBranch(cwd);
     // Only the first three lines are paths — `ref` is a branch name and must
     // keep its forward slashes (`feature/foo`).
     const [commonDir, gitDir, toplevel] = [commonDirRaw, gitDirRaw, toplevelRaw].map(toNativePath);
