@@ -39,7 +39,7 @@ import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
-import { noteSessionNavigation } from "@/lib/session-view-prefetch";
+import { noteSessionNavigation, sessionViewReadUrl } from "@/lib/session-view-prefetch";
 import { copyText } from "@/lib/clipboard";
 import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
@@ -1235,17 +1235,24 @@ export function AppShell() {
 
   // Client-built transient SessionInfo (new session / fork) lacks the
   // server-computed projectKey, which the same-project check in
-  // handleCwdChange relies on. Hydrate it from the session list so switching
-  // worktrees right after creating a session doesn't close the chat.
+  // handleCwdChange relies on. Hydrate it from the session's own read so switching
+  // worktrees right after creating a session doesn't close the chat. Not from the
+  // session list, which the sidebar already reloads: it grows with every session.
   const hydrateSelectedSession = useCallback((sessionId: string) => {
-    void fetch("/api/sessions", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ sessions: SessionInfo[] }>) : null))
+    void fetch(sessionViewReadUrl(sessionId, false, 1), { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ info: SessionInfo | null }>) : null))
       .then((d) => {
-        const full = d?.sessions.find((s) => s.id === sessionId);
+        const full = d?.info;
         if (!full) return;
         setSelectedSession((prev) => (
           prev?.id === sessionId
-            ? { ...prev, ...full, transient: full.transient ?? false }
+            ? {
+              ...prev,
+              ...full,
+              // The read's first message is the prompt as sent (a skill expanded); the row keeps its title.
+              firstMessage: (full.messageCount > 0 && prev.firstMessage) || full.firstMessage,
+              transient: full.transient ?? false,
+            }
             : prev
         ));
       })

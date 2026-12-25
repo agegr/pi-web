@@ -541,3 +541,36 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
   context.navigate.handleNewSession("kb-2", "/p1");
   assert.equal(frames.length, 0);
 });
+
+test("a new session's row is completed from its own read, not from the whole session list", async () => {
+  const { sessionViewReadUrl } = await jiti.import("@/lib/session-view-prefetch");
+  const typed = { id: "new", cwd: "/p", path: "", created: "", modified: "", messageCount: 1, firstMessage: "/skill:review now", transient: true };
+  const run = async (info, prev = typed) => {
+    const urls = [];
+    let selected = prev;
+    const context = vm.createContext({
+      sessionViewReadUrl,
+      useCallback: (callback) => callback,
+      fetch: async (url) => { urls.push(url); return { ok: info !== undefined, json: async () => ({ info }) }; },
+      setSelectedSession: (update) => { selected = update(selected); },
+    });
+    vm.runInContext(stripTypeScriptTypes(`${callbackBody("hydrateSelectedSession", "handleSessionCreated")}
+      globalThis.hydrate = hydrateSelectedSession;`), context);
+    context.hydrate("new");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(urls, [sessionViewReadUrl("new", false, 1)]);
+    return selected;
+  };
+  const read = { id: "new", cwd: "/p", path: "/new.jsonl", projectKey: "/p-key", messageCount: 1, firstMessage: "<skill name=\"review\">...", transient: false };
+
+  const completed = await run(read);
+  assert.equal(completed.projectKey, "/p-key");
+  assert.equal(completed.path, "/new.jsonl");
+  assert.equal(completed.transient, false);
+  assert.equal(completed.firstMessage, "/skill:review now", "the title, not the expanded prompt");
+  // A fork from before the first message holds none of its source's.
+  assert.equal((await run({ ...read, messageCount: 0, firstMessage: "(no messages)" })).firstMessage, "(no messages)");
+  assert.equal(await run(undefined), typed, "a failed read changes nothing");
+  const other = { ...typed, id: "other" };
+  assert.equal(await run(read, other), other, "another session was opened meanwhile");
+});
