@@ -74,7 +74,6 @@ export type ToolExecutionStartWireEvent = {
   type: "tool_execution_start";
   toolCallId: string;
   toolName: string;
-  args?: unknown;
   /** Set for a call another tool made (a codemode script's), which belongs to its parent's card. */
   parentToolCallId?: string;
   elapsedMs?: number;
