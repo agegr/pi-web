@@ -188,6 +188,7 @@ export function WebCardFrame({ title, loadModule, tool, props, requestId, fill =
       title={title}
       srcDoc={shell}
       sandbox="allow-scripts"
+      allowFullScreen
       onLoad={() => setFrameLoaded(true)}
       data-web-card={title}
       style={{
