@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 // GET /api/agent/[id]/events?holder=<page id> - SSE stream of agent events. The holder, the
 // request's reported address and its browser label only label the stream for the debug panel: the
 // page's lease renewals keep the session alive, never the stream (#1283). &outputDeltas=1: a running
-// tool's output comes as its changes (lib/tool-output-delta.ts).
+// tool's output comes as its changes (lib/tool-output-delta.ts). &deferImages=1: a message's
+// images come without their data (lib/live-images.ts).
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -40,7 +41,7 @@ export async function GET(
   }
 
   const outputDeltas = query.get("outputDeltas") === "1";
-  const stream = createAgentEventStream(req, id, sessionPromise, { holder, ...describeStreamClient(req.headers) }, { outputDeltas });
+  const stream = createAgentEventStream(req, id, sessionPromise, { holder, ...describeStreamClient(req.headers) }, { outputDeltas, deferImages: query.get("deferImages") === "1" });
 
   return new Response(stream, { headers: SSE_HEADERS });
 }

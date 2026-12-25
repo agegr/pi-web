@@ -42,6 +42,7 @@ import { formatSessionSummary } from "@/lib/session-stats-format";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { carryMessageKeys, messageRenderKeys, withLiveUserEntryId, type DeliveredUserMessage } from "@/lib/message-keys";
 import { createIdleMessageReads, entriesAfter } from "@/lib/idle-message-read";
+import { withImageUrls } from "@/lib/live-images";
 import { isBlankUserMessage, isHiddenCustomMessage } from "@/lib/message-display";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { peekPageId } from "@/lib/page-debug";
@@ -1653,9 +1654,30 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       case "user_message_entry": {
         // The entry pi appended for the user message_end just before (#1746).
-        const delivered = deliveredUserMessageRef.current;
+        let delivered = deliveredUserMessageRef.current;
         deliveredUserMessageRef.current = null;
+        // Its images came without their data: a message with no bubble of this page's own (a
+        // steer, another page's prompt) can load them now that its entry has a name.
+        const shown = delivered?.messages.at(-1);
+        const sid = sessionIdRef.current;
+        if (delivered && sid && shown?.role === "user" && event.timestamp === delivered.timestamp) {
+          const loadable = withImageUrls(shown, sid, event.entryId);
+          if (loadable !== shown) {
+            delivered = { ...delivered, messages: [...delivered.messages, loadable] };
+            setMessages((prev) => (prev.includes(shown) ? prev.map((message) => (message === shown ? loadable : message)) : prev));
+          }
+        }
         setLiveUserEntryIds((ids) => withLiveUserEntryId(ids, delivered, event));
+        break;
+      }
+      case "tool_result_entry": {
+        const sid = sessionIdRef.current;
+        if (!sid) break;
+        setMessages((prev) => {
+          const index = prev.findLastIndex((message) => message.role === "toolResult" && message.toolCallId === event.toolCallId);
+          const loadable = index < 0 ? null : withImageUrls(prev[index], sid, event.entryId);
+          return loadable && loadable !== prev[index] ? [...prev.slice(0, index), loadable, ...prev.slice(index + 1)] : prev;
+        });
         break;
       }
       case "message_end": {

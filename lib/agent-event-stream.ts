@@ -6,6 +6,7 @@ import {
 import type { AgentWireEvent, PiWebAgentEvent, ServerAgentEvent, ToolExecutionUpdateWireEvent } from "./agent-events";
 import type { DebugEventStream } from "./debug-types";
 import { errorMessage } from "./errors";
+import { withoutImageData } from "./live-images";
 import { ToolOutputEncoder } from "./tool-output-delta";
 
 export interface AgentEventStreamSession {
@@ -174,13 +175,14 @@ export function countAgentEventStreams(): number {
  * `meta` (the page's id, the request's reported address and browser label) only labels the
  * stream for the debug panel. `outputDeltas`: the page puts a running tool's output together from
  * its changes (lib/tool-output-delta.ts); without it every update carries the whole output.
+ * `deferImages`: it loads a message's images by URL (lib/live-images.ts).
  */
 export function createAgentEventStream(
   req: Request,
   sessionId: string,
   sessionPromise: Promise<AgentEventStreamSession>,
   meta?: { holder?: string | null; address?: string | null; client?: string | null },
-  { outputDeltas = false }: { outputDeltas?: boolean } = {},
+  { outputDeltas = false, deferImages = false }: { outputDeltas?: boolean; deferImages?: boolean } = {},
 ): ReadableStream<Uint8Array> {
   let cancelStream: (closeController: boolean | "error") => void = () => {};
 
@@ -304,7 +306,9 @@ export function createAgentEventStream(
       const forwardEvent = (event: ServerAgentEvent, snapshot: unknown) => {
         if (isEventIncludedInSnapshot(event, snapshot)) return;
         const clientEvent = toClientAgentEvent(event);
-        if (clientEvent) sendClientEvent(clientEvent);
+        if (deferImages && clientEvent?.type === "message_end") {
+          sendClientEvent({ ...clientEvent, message: withoutImageData(clientEvent.message) });
+        } else if (clientEvent) sendClientEvent(clientEvent);
       };
 
       const publishSession = async () => {
