@@ -1689,6 +1689,7 @@ export const ruLocale: LocalePlugin = {
     "models.optionalApiKey": "API-ключ (необязательно)",
     "models.llamaEmptyCatalog": "Загрузите модель чата в маршрутизатор llama.cpp, затем обновите каталог.",
     "models.replaceApiKey": "Введите новый ключ для замены…",
+    "models.keyFromEnvironment": "переменная окружения {name}",
     "models.storedKeyUnresolved": "сохранённый ключ не разрешён",
     "models.connectionLost": "Подключение потеряно",
     "models.verifying": "Проверка…",

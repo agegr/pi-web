@@ -9,7 +9,11 @@ export async function checkProviderKey(page) {
   const fixtures = {
     "**/api/models-config": (route) => route.fulfill({ json: { providers: {} } }),
     "**/api/auth/providers": (route) => route.fulfill({ json: {
-      oauthProviders: [], apiKeyProviders: [{ id: "acme", displayName: "Acme", configured, modelCount: 2 }],
+      oauthProviders: [],
+      apiKeyProviders: [
+        { id: "acme", displayName: "Acme", configured, ...(configured ? { source: "stored" } : {}), modelCount: 2 },
+        { id: "envco", displayName: "Envco", configured: true, source: "environment", sourceLabel: "ENVCO_API_KEY", modelCount: 1 },
+      ],
     } }),
     "**/api/auth/api-key/acme": (route) => {
       configured = route.request().method() === "POST";
@@ -45,8 +49,13 @@ export async function checkProviderKey(page) {
     assert.ok(reads > before);
     await settings.getByRole("button", { name: "Disconnect", exact: true }).click();
     await settings.getByText("Acme Deep", { exact: true }).waitFor({ state: "detached" });
+    // A key from the server's environment is not Pi Web's to remove: the pane names it instead (#2315).
+    await settings.getByRole("button", { name: "Envco", exact: true }).click();
+    await settings.getByText("environment variable ENVCO_API_KEY", { exact: true }).waitFor();
+    assert.equal(await settings.getByRole("button", { name: "Disconnect", exact: true }).count(), 0);
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     console.log("PASS: a saved API key lists its models at once, and the footer's Save leaves it alone");
+    console.log("PASS: a key from an environment variable is named, with no Disconnect");
   } finally {
     for (const url of Object.keys(fixtures)) await page.unroute(url);
   }
