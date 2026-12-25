@@ -43,6 +43,7 @@ import { isPlantUmlLang } from "@/lib/plantuml";
 import { DelimitedTable } from "./DelimitedTable";
 import { FrontmatterCard } from "./FrontmatterCard";
 import { FileTextEditor } from "./FileTextEditor";
+import { HighlightedText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import {
   endFileDraft,
@@ -391,64 +392,6 @@ function diffLines(patch: string): Array<DiffLine | DiffGap> {
   return files.flatMap(unifiedDiffLines);
 }
 
-// Renders one diff line's text through the same Prism pipeline the source view
-// uses. The red/green row background, gutter and +/- marker are drawn by the
-// row itself; this only colors the code tokens, with no <pre> wrapper so the
-// inline flow layout stays intact. The theme's <pre> rules (vs draws a border,
-// both set `white-space: pre` and their own font) would land on the wrapper
-// span: they are reset so the row keeps its 20.8px line box. The code span's
-// `white-space` is the highlighter's own (`wrapLongLines`), so the wrap toggle
-// reaches it as a prop. Memoized: a render of the view for any other reason
-// reuses each line's tokens instead of running Prism on every line again.
-const DiffLineCode = memo(function DiffLineCode({
-  text,
-  language,
-  prismReady,
-  isDark,
-  wrapLines,
-}: {
-  text: string;
-  language: string;
-  prismReady: boolean;
-  isDark: boolean;
-  wrapLines: boolean;
-}) {
-  if (!prismReady || language === "text" || !text) {
-    return <>{text || "\u00a0"}</>;
-  }
-  return (
-    <SyntaxHighlighter
-      language={language}
-      style={isDark ? fileViewerDarkTheme : vs}
-      showLineNumbers={false}
-      wrapLongLines={wrapLines}
-      PreTag="span"
-      CodeTag="span"
-      customStyle={{
-        margin: 0,
-        padding: 0,
-        border: 0,
-        backgroundColor: "transparent",
-        display: "inline",
-        overflow: "visible",
-        fontFamily: "inherit",
-        fontSize: "inherit",
-        lineHeight: "inherit",
-        whiteSpace: "inherit",
-        overflowWrap: "inherit",
-      }}
-      codeTagProps={{
-        style: {
-          fontFamily: "var(--font-mono)",
-          fontWeight: "var(--font-mono-weight)",
-        },
-      }}
-    >
-      {text}
-    </SyntaxHighlighter>
-  );
-});
-
 /** Two code columns side by side, or one column; the chat's patch cards take the same two. */
 type DiffLayout = "split" | "stacked";
 
@@ -669,7 +612,7 @@ export function DiffView({
               >
                 {highlight
                   ? (
-                    <DiffLineCode
+                    <HighlightedText
                       text={line.text || ""}
                       language={language}
                       prismReady={prismReady}
@@ -757,7 +700,7 @@ export function SplitDiffView({
         }}
       >
         {highlight && cell.type !== "empty"
-          ? <DiffLineCode text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines />
+          ? <HighlightedText text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines />
           : (cell.text || " ")}
       </span>
     </div>

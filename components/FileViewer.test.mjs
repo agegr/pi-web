@@ -100,9 +100,8 @@ test("the diff view wraps when the viewer wraps, and the key reaches the diff", 
   assert.match(source, /\(editing \|\| effectiveDisplayMode === "source" \|\| \(effectiveDisplayMode === "diff" && diffLayout === "stacked"\)\) && !isBinary/);
 });
 
-test("a highlighted diff line keeps the row's line box, wrap and background", () => {
-  const lineCode = source.slice(source.indexOf("function DiffLineCode"), source.indexOf("function DiffView"));
-  assert.notEqual(source.indexOf("function DiffLineCode"), -1);
+test("a highlighted diff line keeps the row's line box, wrap and background", async () => {
+  const lineCode = await readFile(new URL("./HighlightedText.tsx", import.meta.url), "utf8");
   const customStyle = lineCode.slice(lineCode.indexOf("customStyle={{"), lineCode.indexOf("}}", lineCode.indexOf("customStyle={{")));
   // The theme's <pre> rules land on the inline wrapper: vs draws a border, both
   // set their own font and `white-space: pre`, which grew every row by a pixel
@@ -117,7 +116,7 @@ test("a highlighted diff line keeps the row's line box, wrap and background", ()
   // The code span's own white-space comes from the highlighter.
   assert.match(lineCode, /wrapLongLines=\{wrapLines\}/);
   // Unrelated renders reuse the tokens instead of running Prism on every line.
-  assert.match(source, /const DiffLineCode = memo\(function DiffLineCode/);
+  assert.match(lineCode, /const HighlightedText = memo\(function HighlightedText/);
   assert.match(source, /const MemoizedDiffView = memo\(DiffView\);/);
 });
 

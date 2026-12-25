@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useState } from "react";
+import { takeHighlightBudget, waitForHighlight } from "@/lib/highlight-queue";
 import { loadPrismLanguage, prismLanguageReady } from "@/lib/prism-languages";
 
 /**
@@ -22,4 +23,21 @@ export function usePrismLanguage(lang: string | undefined, enabled = true): bool
     return () => { active = false; };
   }, [enabled, lang, ready]);
   return ready;
+}
+
+/**
+ * True once a text of `chars` characters may take `lang`'s colors: at once while its language is
+ * loaded and this task has room for it, else in a later idle slice (lib/highlight-queue.ts). While
+ * not `enabled` it waits, and its language loads meanwhile.
+ */
+export function useHighlightTurn(lang: string | undefined, chars: number, enabled = true): boolean {
+  const languageReady = usePrismLanguage(lang);
+  const [highlighted, setHighlighted] = useState(
+    () => enabled && prismLanguageReady(lang) && takeHighlightBudget(chars),
+  );
+  useEffect(() => {
+    if (!enabled || highlighted || !languageReady) return;
+    return waitForHighlight(() => setHighlighted(true));
+  }, [enabled, highlighted, languageReady]);
+  return highlighted;
 }
