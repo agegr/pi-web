@@ -49,6 +49,12 @@ import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSess
 import { readSessionToolSelection } from "./session-tool-selection";
 import { isThinkingLevel } from "./thinking-levels";
 import { ExtensionUiHost } from "./extension-ui-host";
+import {
+  PlannotatorHost,
+  PLANNOTATOR_PLAN_MODE_COMMAND,
+  type PlannotatorEventBus,
+  type PlannotatorPlanModeRequest,
+} from "./plannotator-host";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
 import { isRecord } from "./is-record";
 
@@ -148,6 +154,8 @@ type AgentSessionWrapperOptions = {
    * (a subagent the controller registers), the session has no cards and claims go unheard.
    */
   webPlugins?: WebPluginHost;
+  /** The session's pi event bus, which carries Plannotator's plan-mode requests and review events. */
+  eventBus?: PlannotatorEventBus;
   /** A normal session: its cards are what its folder's sessions read without a runtime draw with. */
   rememberWebCards?: boolean;
   exactSystemPrompt?: () => string;
@@ -292,6 +300,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   get_session_stats: { readOnly: true },
   get_last_assistant_text: { readOnly: true },
   get_tools: { readOnly: true },
+  set_plan_mode: { waitsForExtensions: true },
   extension_ui_response: { readOnly: true },
   extension_ui_input: { readOnly: true },
   extension_ui_resize: { readOnly: true },
@@ -402,6 +411,8 @@ export class AgentSessionWrapper {
   private pendingParallelToolCalls = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
   readonly ui: ExtensionUiHost;
+  /** Plannotator plan mode and plan review over the session's event bus (`lib/plannotator-host.ts`). */
+  readonly plannotator: PlannotatorHost | null;
   private pendingPromptCount = 0;
   /** Prompts that reached send() and wait on the extensions or their admission, not counted yet. */
   private arrivingPromptCount = 0;
@@ -516,6 +527,13 @@ export class AgentSessionWrapper {
       rememberWebCards: options.rememberWebCards === true,
     });
     this.onAgentRunComplete = options.onAgentRunComplete;
+    this.plannotator = options.eventBus
+      ? new PlannotatorHost({
+        bus: options.eventBus,
+        emit: (event) => this.emitPiWeb(event),
+        hasExtension: () => this.hasPlanModeExtension(),
+      })
+      : null;
     this.onAwaitingInput = options.onAwaitingInput;
     this.awaitingInputPushDelayMs = options.awaitingInputPushDelayMs ?? AWAITING_INPUT_PUSH_DELAY_MS;
     this.onDirectTurnSettled = options.onDirectTurnSettled;
@@ -586,6 +604,7 @@ export class AgentSessionWrapper {
     return this.inner.sessionId;
   }
 
+  /** The open Plannotator plan review with its plan, read server-side; null when none is open. */
   get sessionFile(): string {
     return this.inner.sessionFile ?? "";
   }
@@ -1200,6 +1219,7 @@ export class AgentSessionWrapper {
       if (this._alive && !this.closing) await this.afterSessionStart?.();
       this.extensionsBound = true;
       this.ui.rememberCwdWebCards();
+      void this.plannotator?.refresh();
       console.log(`[pi-web] session_start dispatched to extensions for session ${this.inner.sessionId}`);
     })().catch((err) => {
       this.extensionBindingError = err;
@@ -1257,6 +1277,16 @@ export class AgentSessionWrapper {
     }
   }
 
+  /** Whether the loaded extensions include Plannotator's plan-mode command. */
+  private hasPlanModeExtension(): boolean {
+    try {
+      return this.inner.extensionRunner.getRegisteredCommands()
+        .some((command) => command.invocationName === PLANNOTATOR_PLAN_MODE_COMMAND);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * get_state waits for the binding, so a fresh session reports the model and prompt its
    * session_start handlers left, but not past a blocking dialog one of them waits on: the dialog
@@ -1305,6 +1335,8 @@ export class AgentSessionWrapper {
     const activeBefore = this.inner.getActiveToolNames();
     const result = await this.inner.navigateTree(targetId, options);
     if (result.cancelled || this.chatOnly) return { cancelled: result.cancelled };
+    // A branch switch re-derives the plugin's plan phase from the new branch's state.
+    void this.plannotator?.refresh();
 
     const entries = this.inner.sessionManager.getEntries();
     if (!readSubagentSessionResources(entries)) {
@@ -1403,6 +1435,16 @@ export class AgentSessionWrapper {
   }
 
   private emit(event: AgentEvent): void {
+    // Plannotator writes its phase label under its own status key on every phase change:
+    // follow the phase from the plugin's request channel whenever that status moves.
+    if (
+      event.type === "extension_ui_request"
+      && event.method === "setStatus"
+      && event.statusKey === "plannotator"
+      && this.extensionsBound
+    ) {
+      void this.plannotator?.refresh();
+    }
     // A session_start handler that throws as the session starts is one of its startup issues, as
     // pi's TUI shows it then: every stream the page opens hears it, not only one open at that moment.
     if (event.type === "extension_error" && event.event === "session_start" && this.startupNotices && !this.extensionsBound) {
@@ -1534,6 +1576,7 @@ export class AgentSessionWrapper {
     }
     this.listeners.add(listener);
     if (this.replacedBy) listener({ type: "session_replaced", sessionId: this.sessionId, newSessionId: this.replacedBy });
+    for (const event of this.plannotator?.snapshotEvents() ?? []) listener(event);
     for (const event of this.ui.pendingUiRequests.values()) listener(event);
     // A replayed start says how long the call has run (`elapsedMs`, this process's clock): the
     // page's live elapsed time on its card counts from the start it saw, which a reload missed.
@@ -1881,6 +1924,11 @@ export class AgentSessionWrapper {
         const toolNames = command.toolNames as string[];
         this.setActiveToolSelection(toolNames);
         return null;
+      }
+
+      case "set_plan_mode": {
+        if (!this.plannotator) throw refusal("Plan mode is not available in this session", 409);
+        return await this.plannotator.setPlanMode(command.mode as PlannotatorPlanModeRequest);
       }
 
       case "reload":
@@ -2344,6 +2392,7 @@ export class AgentSessionWrapper {
     // again; carry that result so a tool one switched off during reload stays off.
     this.setActiveToolSelection(activeToolNames);
     this.ui.rememberCwdWebCards();
+    void this.plannotator?.refresh();
     if (typeof this.inner.bindExtensions !== "function") {
       this.inner.extensionRunner.setUIContext?.(this.ui.createExtensionUiContext(), EXTENSION_MODE);
     }
@@ -2436,6 +2485,7 @@ export class AgentSessionWrapper {
     this.idleDeadlineAt = null;
     if (this.inner.isBashRunning) this.inner.abortBash();
     this.unsubscribe?.();
+    this.plannotator?.dispose();
     this.ui.cancelExtensionUi();
     this.ui.pendingUiResponses.clear();
     this.ui.pendingUiRequests.clear();

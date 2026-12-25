@@ -1126,6 +1126,7 @@ export async function startRpcSession(
       : undefined;
     const wrapper = new AgentSessionWrapper(inner, {
       webPlugins,
+      eventBus,
       rememberWebCards: !chatOnly && !subagentResources && !isSideChat,
       exactSystemPrompt,
       chatOnly,

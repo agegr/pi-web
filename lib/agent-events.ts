@@ -102,6 +102,21 @@ export type ToolExecutionEndWireEvent = {
   parentToolCallId?: string;
 };
 
+/** Plannotator plan mode's phase, as its extension reports it; `idle` when off. */
+export type PlanModePhase = "idle" | "planning" | "executing";
+
+/** An open Plannotator plan review, as the plugin's session-opened event announces it. */
+export type PlanReviewSummary = {
+  id: string;
+  url: string;
+  openedAt: number;
+};
+
+/** How a Plannotator review ended: with a decision or without one. */
+export type PlanReviewOutcome = "approved" | "submitted" | "closed";
+/** Who or what ended a review that closed without a decision. */
+export type PlanReviewClosedBy = "reviewer" | "agent" | "stopped" | "error";
+
 /** The events pi-web's server adds to pi's own. */
 export type PiWebAgentEvent =
   /** The stream's first event; the server then replays what the session still holds. */
@@ -132,6 +147,17 @@ export type PiWebAgentEvent =
   | { type: "extension_footer"; lines: string[] | null }
   | { type: "extension_header"; lines: string[] | null }
   | { type: "extension_ui_closed"; id: string }
+  /** Plannotator plan mode: whether the plugin serves plan mode here, and its session phase. */
+  | { type: "plannotator_plan_mode"; available: boolean; phase: PlanModePhase }
+  /** A Plannotator plan review opened (its successor on a replayed stream / a reload). */
+  | { type: "plannotator_plan_review_opened"; review: PlanReviewSummary }
+  /** The open Plannotator plan review closed: decided, or stopped with the session. */
+  | {
+    type: "plannotator_plan_review_closed";
+    id: string;
+    outcome?: PlanReviewOutcome;
+    closedBy?: PlanReviewClosedBy;
+  }
   | ExtensionUiRequest;
 
 /** One event on a session's stream, as the browser receives it. */

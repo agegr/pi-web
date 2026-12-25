@@ -135,6 +135,8 @@ interface Props {
    * and usage, the debug panel's reader); null once this chat unmounts.
    */
   onToolbarFeed?: (feed: ChatToolbarFeed | null) => void;
+  /** The plan-review tab was closed while the review is still open: the bar offers reopening it. */
+  planReviewTabDismissed?: boolean;
   /**
    * The main chat's long-lived custom UIs (a game a command opened), for the right panel's tabs;
    * null once this chat unmounts. A panel chat keeps its own in the floating extension panel.
@@ -336,7 +338,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
 let composerFocusedOnPageLoad = false;
 const noop = () => {};
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, planReviewTabDismissed = false, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -417,6 +419,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     slashCommands, slashCommandsLoading, queuedMessages,
     notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, setNoticePaused, addNotice, dismissNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
+    planMode, planReview, handleTogglePlanMode,
     isAutoModelSelection,
     isAutoThinkingSelection,
     defaultModel,
@@ -440,6 +443,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     onStreamOutput: followStreamOutput,
     isReadingHistory,
   });
+  useEffect(() => {
+    if (panel) return;
+    toolbarFeed.set({ planReview });
+  }, [panel, planReview, toolbarFeed]);
   const transcriptScroll = useTranscriptScroll({
     messageCount: messages.length,
     loading,
@@ -1155,6 +1162,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       slashCommandsLoading={slashCommandsLoading}
       onLoadSlashCommands={loadSlashCommands}
       onGetArgumentCompletions={requestArgumentCompletions}
+      planMode={!panel ? planMode : undefined}
+      onTogglePlanMode={!panel ? handleTogglePlanMode : undefined}
       extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
       extensionUiWaiting={extensionUiWaiting}
       awaitsAnswer={awaitsAnswer}
@@ -1673,6 +1682,43 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   {newSessionContextBar}
                 </>
               )}
+            </div>
+          </div>
+        )}
+        {!panel && planReview && planReviewTabDismissed && (
+          <div style={{ paddingLeft: 16, paddingRight: `calc(${isMobile ? 16 : 52}px + var(--chat-scrollbar, 0px))`, paddingBottom: 6 }}>
+            <div
+              style={{
+                maxWidth: "var(--chat-content-max-width, 820px)",
+                margin: "0 auto",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "6px 10px",
+                border: "1px solid var(--border)",
+                borderRadius: 10,
+                background: "var(--bg-panel)",
+                fontSize: 12,
+                color: "var(--text-muted)",
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 0 }}>{t("plan.pendingReview")}</span>
+              <button
+                type="button"
+                onClick={() => toolbarFeed.openPlanReviewTab()}
+                style={{
+                  flexShrink: 0,
+                  padding: "4px 10px",
+                  borderRadius: 7,
+                  border: "1px solid var(--accent)",
+                  background: "var(--bg-selected)",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                }}
+              >
+                {t("plan.viewPlan")}
+              </button>
             </div>
           </div>
         )}

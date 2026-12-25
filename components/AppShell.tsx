@@ -115,6 +115,10 @@ const SystemPromptPanel = dynamic(() => loadPagePart(() => import("./SystemPromp
 const ToolDefinitionsPanel = dynamic(() => loadPagePart(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel)), { ssr: false });
 const DebugPanel = dynamic(() => loadPagePart(() => import("./DebugPanel").then((mod) => mod.DebugPanel)), { ssr: false });
 const TerminalPanel = dynamic(() => loadPagePart(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel)), { ssr: false });
+const PlanReviewPanel = dynamic(() => loadPagePart(() => import("./PlanReviewPanel").then((mod) => mod.PlanReviewPanel)), { ssr: false });
+
+/** Panel tab id prefix of the open Plannotator plan review; the rest is its id. */
+const PLAN_REVIEW_TAB_PREFIX = "plan-review:";
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -444,6 +448,7 @@ export function AppShell() {
     branchTree, branchActiveLeafId, branchLabels, branchSwitchLocked,
     systemPrompt, systemTools, systemInfoLoading,
     sessionStats, contextUsage, hasTurns,
+    planReview,
   } = useSyncExternalStore(
     toolbarFeed?.subscribe ?? subscribeToNothing,
     () => toolbarFeed?.getState() ?? EMPTY_CHAT_TOOLBAR_STATE,
@@ -724,6 +729,24 @@ export function AppShell() {
   const [panelTabOrder, setPanelTabOrder] = useState<string[]>([]);
   // The main chat's long-lived extension UIs, one tab each while they are open (LongLivedUiTab).
   const [longLivedUiFeed, setLongLivedUiFeed] = useState<LongLivedUiFeed | null>(null);
+  // A plan review's tab the reader closed while the review stays open; its pending bar reopens it.
+  const [dismissedPlanReviewId, setDismissedPlanReviewId] = useState<string | null>(null);
+  const planReviewAutoOpenedRef = useRef<string | null>(null);
+  const planReviewId = planReview?.id ?? null;
+  const planReviewTabId = planReviewId ? `${PLAN_REVIEW_TAB_PREFIX}${planReviewId}` : null;
+  const planReviewTabDismissed = Boolean(planReviewId && dismissedPlanReviewId === planReviewId);
+  // Shows (or re-selects) the plan-review tab for a review, bringing the panel forward
+  // on a phone as a file does.
+  const openPlanReviewTab = useCallback((reviewId: string) => {
+    setDismissedPlanReviewId(null);
+    setActiveFileTabId(`${PLAN_REVIEW_TAB_PREFIX}${reviewId}`);
+    setRightPanelOpen(true);
+    if (isMobile) {
+      setSidebarOpen(false);
+      setActiveTopPanel(null);
+      setMobileToolbarMoreOpen(false);
+    }
+  }, [isMobile]);
   const longLivedTabs = useSyncExternalStore(
     longLivedUiFeed?.subscribe ?? subscribeNowhere,
     longLivedUiFeed?.getTabs ?? noLongLivedUiTabs,
@@ -754,6 +777,14 @@ export function AppShell() {
       filePath: tab.label || translate("chat.extensionPanel"),
       kind: "extension" as const,
     })),
+    ...(planReviewTabId && !planReviewTabDismissed
+      ? [{
+          id: planReviewTabId,
+          label: translate("plan.reviewTab"),
+          filePath: translate("plan.reviewTab"),
+          kind: "plan-review" as const,
+        }]
+      : []),
   ], panelTabOrder);
   // A closed tab leaves the saved order, so reopening it appends it like any new tab.
   // A key that changes only with the ids, in JSON: a file tab's id holds its path, and a
@@ -765,6 +796,28 @@ export function AppShell() {
     const open = new Set(panelStripIds);
     setPanelTabOrder((order) => order.every((id) => open.has(id)) ? order : order.filter((id) => open.has(id)));
   }, [panelStripIds]);
+
+  // A plan review that just opened (or was replayed on reconnect): show its tab in the right
+  // panel, bringing the panel forward on a phone as a file does. A new review id resets any
+  // dismissal of an earlier one.
+  useEffect(() => {
+    if (!planReviewId) {
+      planReviewAutoOpenedRef.current = null;
+      return;
+    }
+    if (planReviewAutoOpenedRef.current === planReviewId) return;
+    planReviewAutoOpenedRef.current = planReviewId;
+    openPlanReviewTab(planReviewId);
+  }, [planReviewId, openPlanReviewTab]);
+
+  // The review ended (decided or stopped): its tab goes, and the panel with its last tab.
+  useEffect(() => {
+    if (planReviewId) return;
+    if (!activeFileTabId || !activeFileTabId.startsWith(PLAN_REVIEW_TAB_PREFIX)) return;
+    const next = panelTabs.at(-1)?.id ?? null;
+    setActiveFileTabId(next);
+    if (!next) setRightPanelOpen(false);
+  }, [planReviewId, activeFileTabId, panelTabs]);
 
   useEffect(() => {
     try {
@@ -1670,6 +1723,15 @@ export function AppShell() {
       longLivedUiFeed?.close(tabId.slice(LONG_LIVED_UI_TAB_PREFIX.length));
       return;
     }
+    // A plan review's tab only dismisses it here: the review keeps waiting in the plugin,
+    // and the chat's pending bar can bring the same tab back until the review ends.
+    if (tabId.startsWith(PLAN_REVIEW_TAB_PREFIX)) {
+      const next = panelTabAfterClosing(panelStripIds, [tabId]);
+      setDismissedPlanReviewId(tabId.slice(PLAN_REVIEW_TAB_PREFIX.length));
+      setActiveFileTabId((cur) => (cur === tabId ? next : cur));
+      if (!next) setRightPanelOpen(false);
+      return;
+    }
     if (terminalTabs.some((tab) => tab.id === tabId)) {
       setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
       return;
@@ -1692,6 +1754,18 @@ export function AppShell() {
     setActiveFileTabId((cur) => (cur === tabId ? next : cur));
     if (!next) setRightPanelOpen(false);
   }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
+
+  // The chat's pending-plan bar asks for the review tab back after the reader closed it.
+  const handleOpenPlanReviewTab = useCallback(() => {
+    if (planReviewId) openPlanReviewTab(planReviewId);
+  }, [openPlanReviewTab, planReviewId]);
+  useEffect(() => {
+    if (!toolbarFeed) return;
+    toolbarFeed.setActions({ openPlanReviewTab: handleOpenPlanReviewTab });
+    return () => {
+      toolbarFeed.setActions({ openPlanReviewTab: undefined });
+    };
+  }, [handleOpenPlanReviewTab, toolbarFeed]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -1907,6 +1981,7 @@ export function AppShell() {
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
   const activeLongLivedTab = longLivedTabs.find((tab) => tab.id === activeFileTabId) ?? null;
+  const activePlanReviewTab = Boolean(planReviewTabId && activeFileTabId === planReviewTabId);
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
@@ -3192,6 +3267,7 @@ export function AppShell() {
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onToolbarFeed={handleToolbarFeed}
+              planReviewTabDismissed={planReviewTabDismissed}
               onLongLivedUiFeed={setLongLivedUiFeed}
               onSessionStatsPanelOpen={openSessionStatsPanel}
               onOpenSettings={openSettingsSection}
@@ -3392,7 +3468,7 @@ export function AppShell() {
               </div>
             );
           })}
-          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab && (
+          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab && !activePlanReviewTab && (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
                {translate("files.noneOpen")}
             </div>
@@ -3409,6 +3485,11 @@ export function AppShell() {
               />
             </div>
           ))}
+          {activePlanReviewTab && planReview && selectedSession?.id && (
+            <div key={planReview.id} style={{ width: "100%", height: "100%" }}>
+              <PlanReviewPanel sessionId={selectedSession.id} review={planReview} />
+            </div>
+          )}
           {activeLongLivedTab && longLivedUiFeed && (
             <LongLivedUiTab key={activeLongLivedTab.id} feed={longLivedUiFeed} requestId={activeLongLivedTab.requestId} />
           )}

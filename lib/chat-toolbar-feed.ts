@@ -1,4 +1,5 @@
 import type { DebugClientSession } from "./debug-types";
+import type { PlanReviewSummary } from "./agent-events";
 import type { SessionStatsInfo } from "./pi-types";
 import type { EntryLabels } from "./entry-labels";
 import type { ToolEntry } from "./tool-presets";
@@ -27,6 +28,8 @@ export interface ChatToolbarState {
   contextUsage: ChatContextUsage | null;
   /** The chat has at least one turn the phone's minimap can list. */
   hasTurns: boolean;
+  /** The open Plannotator plan review announced by the chat's stream. */
+  planReview: PlanReviewSummary | null;
 }
 
 /** What the toolbar asks of the chat. */
@@ -36,6 +39,8 @@ export interface ChatToolbarActions {
   loadSystemInfo(): Promise<void>;
   /** The debug panel's read of the chat's stream and lease. */
   readDebugSnapshot(): DebugClientSession;
+  /** Opens (or re-selects) the right panel's plan-review tab (registered by AppShell). */
+  openPlanReviewTab(): void;
 }
 
 /**
@@ -55,6 +60,8 @@ export interface ChatToolbarFeed {
   changeLeaf(leafId: string | null): void;
   /** Loads the system prompt and tools unless a load is under way; `systemInfoLoading` while it runs. */
   loadSystemInfo(): void;
+  /** Opens the plan-review tab the reader dismissed while its review is still open. */
+  openPlanReviewTab(): void;
   readonly debugSnapshotReader: (() => DebugClientSession) | null;
   /** An auto-named session's title, shown in Session info until the chat's stats next change. */
   renameSession(sessionId: string, name: string): void;
@@ -71,6 +78,7 @@ export const EMPTY_CHAT_TOOLBAR_STATE: ChatToolbarState = {
   sessionStats: null,
   contextUsage: null,
   hasTurns: false,
+  planReview: null,
 };
 
 export function createChatToolbarFeed(): ChatToolbarFeed {
@@ -115,6 +123,9 @@ export function createChatToolbarFeed(): ChatToolbarFeed {
       }).finally(() => {
         if (systemInfoLoadId === loadId) update({ systemInfoLoading: false });
       });
+    },
+    openPlanReviewTab() {
+      actions.openPlanReviewTab?.();
     },
     get debugSnapshotReader() {
       return actions.readDebugSnapshot ?? null;

@@ -13,6 +13,7 @@ import {
 import { cwdAccessRefusal, getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";
+import { packageEntrySource, isDisabledPackageEntry } from "@/lib/package-entry";
 import { isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
 import { invalidateModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import type {
@@ -41,27 +42,13 @@ function keyFor(source: string, scope: PluginScope): string {
   return `${scope}\0${source}`;
 }
 
-function getPackageSource(entry: PackageSource): string {
-  return typeof entry === "string" ? entry : entry.source;
-}
-
-function isDisabledPackage(entry: PackageSource): boolean {
-  if (typeof entry === "string") return false;
-  return (
-    Array.isArray(entry.extensions) && entry.extensions.length === 0 &&
-    Array.isArray(entry.skills) && entry.skills.length === 0 &&
-    Array.isArray(entry.prompts) && entry.prompts.length === 0 &&
-    Array.isArray(entry.themes) && entry.themes.length === 0
-  );
-}
-
 function getDisabledPackages(settingsManager: SettingsManager): Map<string, boolean> {
   const disabled = new Map<string, boolean>();
   for (const entry of settingsManager.getGlobalSettings().packages ?? []) {
-    disabled.set(keyFor(getPackageSource(entry), "global"), isDisabledPackage(entry));
+    disabled.set(keyFor(packageEntrySource(entry), "global"), isDisabledPackageEntry(entry));
   }
   for (const entry of settingsManager.getProjectSettings().packages ?? []) {
-    disabled.set(keyFor(getPackageSource(entry), "project"), isDisabledPackage(entry));
+    disabled.set(keyFor(packageEntrySource(entry), "project"), isDisabledPackageEntry(entry));
   }
   return disabled;
 }
@@ -72,7 +59,7 @@ function getDisabledPackages(settingsManager: SettingsManager): Map<string, bool
  * copy, so enabling it again cannot bring the filters back.
  */
 function hasEntrySettings(entry: PackageSource): boolean {
-  return typeof entry === "object" && !isDisabledPackage(entry);
+  return typeof entry === "object" && !isDisabledPackageEntry(entry);
 }
 
 const FILTERED_PACKAGE_ERROR =
@@ -102,10 +89,10 @@ function setPackagesDisabled(
   const kept = new Set<string>();
   let changed = false;
   const next = current.map((entry): PackageSource => {
-    const source = getPackageSource(entry);
+    const source = packageEntrySource(entry);
     if (!sources.includes(source)) return entry;
     missing.delete(source);
-    if (isDisabledPackage(entry) === disabled) return entry;
+    if (isDisabledPackageEntry(entry) === disabled) return entry;
     if (disabled && keepEntrySettings && hasEntrySettings(entry)) {
       kept.add(source);
       return entry;
@@ -158,7 +145,7 @@ async function removePackage(
   const current = scope === "project"
     ? settingsManager.getProjectSettings().packages ?? []
     : settingsManager.getGlobalSettings().packages ?? [];
-  const next = current.filter((entry) => getPackageSource(entry).trim() !== source);
+  const next = current.filter((entry) => packageEntrySource(entry).trim() !== source);
   if (next.length === current.length) return false;
   await packageManager.remove(source, { local: scope === "project" });
   if (scope === "project") settingsManager.setProjectPackages(next);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { AgentWireEvent } from "@/lib/agent-events";
+import type { AgentWireEvent, PlanModePhase, PlanReviewSummary } from "@/lib/agent-events";
 import { useExtensionUi, type ExtensionUiDialogRequest } from "./useExtensionUi";
 import { useNoticeQueue } from "./useNoticeQueue";
 import { useSessionEventStream, type EventStreamGraceCheck } from "./useSessionEventStream";
@@ -400,6 +400,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [agentPhase, setAgentPhase] = useState<AgentPhase>(null);
   const [slashCommands, setSlashCommands] = useState<SlashCommandInfo[]>([]);
   const [slashCommandsLoading, setSlashCommandsLoading] = useState(false);
+  // Plannotator plan mode: the plugin's phase as its events report it (null = no report yet),
+  // and the plan review open on this session. The configured package is the pre-session guess
+  // for a fresh composer's switch, before any runtime exists to report availability.
+  const [planMode, setPlanMode] = useState<{ available: boolean; phase: PlanModePhase }>({ available: false, phase: "idle" });
+  const [planModeSeen, setPlanModeSeen] = useState(false);
+  const [plannotatorConfigured, setPlannotatorConfigured] = useState(false);
+  const planModeRef = useRef(planMode);
+  planModeRef.current = planMode;
+  const [planReview, setPlanReview] = useState<PlanReviewSummary | null>(null);
+  const planReviewRef = useRef<PlanReviewSummary | null>(null);
+  planReviewRef.current = planReview;
   const { notices, addNotice, dismissNotice, setNoticePaused } = useNoticeQueue();
   const [sessionStatsOverride, setSessionStatsOverride] = useState<SessionStatsInfo | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -1106,6 +1117,37 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const loadSlashCommands = useCallback(async () => (await requestSlashCommands()) ?? [], [requestSlashCommands]);
 
+  // One transition for plan-mode state from the bus and from a toggle reply: remember it,
+  // mark it authoritative, and refresh the session's tools when availability or phase moves.
+  const applyPlanModeState = useCallback((next: { available: boolean; phase: PlanModePhase }) => {
+    const changed = next.available !== planModeRef.current.available || next.phase !== planModeRef.current.phase;
+    planModeRef.current = next;
+    setPlanModeSeen(true);
+    if (changed) {
+      setPlanMode(next);
+      const sid = sessionIdRef.current;
+      if (sid) void loadTools(sid);
+    }
+  }, [loadTools]);
+
+  // Whether a fresh composer's folder configures the Plannotator plan-mode package:
+  // read once while no session exists. Once a session does, its bus events decide.
+  const availabilityCwd = isNew && newSessionCwd ? newSessionCwd : null;
+  useEffect(() => {
+    if (!availabilityCwd) return;
+    let cancelled = false;
+    fetch(`/api/plannotator/availability?cwd=${encodeURIComponent(availabilityCwd)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { available?: unknown } | null) => {
+        if (cancelled || !data || typeof data.available !== "boolean") return;
+        setPlannotatorConfigured(data.available);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [availabilityCwd]);
+
   const requestArgumentCompletions = useCallback(async (name: string, prefix: string, signal: AbortSignal) => {
     const sid = sessionIdRef.current ?? await ensureNewSession();
     if (!sid || signal.aborted || sid !== sessionIdRef.current) return null;
@@ -1514,6 +1556,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "connected": {
         dispatch({ type: "end" });
         extensionUiConnected(Array.isArray(event.pendingExtensionUiIds) ? event.pendingExtensionUiIds : undefined);
+        // The stream replays an open review right after this event; a review that closed
+        // while the stream was down sends no close event, so clear the last state first.
+        planReviewRef.current = null;
+        setPlanReview(null);
         // The replay that follows brings each running call's start with its elapsed time.
         setToolClocks(endedToolClocks);
         if (event.isStreaming === true) {
@@ -1891,9 +1937,55 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "extension_ui_closed":
         removeExtensionDialog(event.id);
         break;
+      case "plannotator_plan_mode": {
+        applyPlanModeState({ available: event.available === true, phase: event.phase });
+        break;
+      }
+      case "plannotator_plan_review_opened": {
+        const review = event.review;
+        if (!review || typeof review.id !== "string" || typeof review.url !== "string") break;
+        const next: PlanReviewSummary = {
+          id: review.id,
+          url: review.url,
+          openedAt: typeof review.openedAt === "number" ? review.openedAt : Date.now(),
+        };
+        planReviewRef.current = next;
+        setPlanReview(next);
+        break;
+      }
+      case "plannotator_plan_review_closed": {
+        if (planReviewRef.current && planReviewRef.current.id !== event.id) break;
+        planReviewRef.current = null;
+        setPlanReview(null);
+        break;
+      }
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, applyPlanModeState, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
+
+  // Toggles Plannotator plan mode for this session through the plugin's own plan-mode action.
+  const handleTogglePlanMode = useCallback(async () => {
+    try {
+      const sid = sessionIdRef.current ?? await ensureNewSession();
+      if (!sid) return;
+      const mode = planModeRef.current.phase === "idle" ? "enter" : "exit";
+      const result = await sendAgentCommand<{
+        status?: "handled" | "unavailable" | "timeout" | "error";
+        available?: boolean;
+        phase?: PlanModePhase;
+        error?: string;
+      }>(sid, { type: "set_plan_mode", mode });
+      if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
+      if (result && typeof result.available === "boolean" && result.phase) {
+        applyPlanModeState({ available: result.available, phase: result.phase });
+        if (result.status !== "handled") {
+          addNotice({ type: "warning", message: result.error || translate("plan.modeUnavailable") });
+        }
+      }
+    } catch (e) {
+      addNotice({ type: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }, [addNotice, applyPlanModeState, ensureNewSession, translate]);
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
     const trimmedMessage = message.trim();
@@ -2789,6 +2881,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     slashCommands, slashCommandsLoading, queuedMessages,
     notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
+    planMode: {
+      available: planModeSeen
+        ? planMode.available
+        : (commandSessionId ?? session?.id) ? false : plannotatorConfigured,
+      phase: planModeSeen ? planMode.phase : "idle" as PlanModePhase,
+    },
+    planReview,
+    handleTogglePlanMode,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,
     defaultModel: newSessionDefaultModel,

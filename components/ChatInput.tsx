@@ -1,5 +1,6 @@
 "use client";
 
+import type { PlanModePhase } from "@/lib/agent-events";
 import type { MessageKey } from "@/lib/i18n/types";
 import React, {
   memo,
@@ -152,6 +153,11 @@ interface Props {
   onRecallQueue?: () => void;
   slashCommands?: SlashCommandInfo[];
   slashCommandsLoading?: boolean;
+  /** Plannotator plan mode: whether the plugin serves it here and its session phase. */
+  planMode?: { available: boolean; phase: PlanModePhase };
+  onTogglePlanMode?: () => void;
+  /** A run or compaction is under way: the switch waits for the session to be at rest. */
+  planModeDisabled?: boolean;
   /**
    * An extension's dialog or panel is open over the chat. Its layer sits under the composer's
    * menus, so the history, `/` and `@` menus hide meanwhile and come back once it closes: typing
@@ -467,6 +473,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
+  planMode, onTogglePlanMode, planModeDisabled = false,
   extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
@@ -1804,6 +1811,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     ? `${compactResult.reason && compactResult.reason !== "manual" ? `${compactResult.reason[0].toUpperCase()}${compactResult.reason.slice(1)} ` : t("chat.compacted")} ${formatCompactCount(compactResult.tokensBefore)} -> ${formatCompactCount(compactResult.estimatedTokensAfter)} tokens (${t("chat.tokensSaved", { saved: formatCompactCount(compactSavedTokens) })})`
     : null;
   const resolvedThinkingLevel = thinkingLevel && thinkingLevel !== "auto" ? thinkingLevel : null;
+  const planPhase = planMode?.phase ?? "idle";
+  const planActive = planPhase !== "idle";
+  const planToggleDisabled = Boolean(isStreaming || isCompacting || planModeDisabled);
+  const planLabel = t("plan.mode");
+  const planToggleTitle = planActive ? t("plan.exitHint") : t("plan.enterHint");
   const thinkingDisplayLabel = (() => {
     const lvl = resolvedThinkingLevel ?? "auto";
     if (lvl === "auto" || !thinkingLevelMap) return lvl;
@@ -2893,6 +2905,45 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 backdropFilter: "blur(10px)",
               } : null),
             }}>
+            {planMode?.available && onTogglePlanMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (planToggleDisabled) return;
+                  setThinkingDropdownOpen(false);
+                  setToolDropdownOpen(false);
+                  if (isMobile) setControlsMenuOpen(false);
+                  onTogglePlanMode();
+                }}
+                disabled={planToggleDisabled}
+                aria-pressed={planActive}
+                title={planToggleTitle}
+                aria-label={`${planLabel} · ${planToggleTitle}`}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+                  padding: isMobile ? "0 10px" : "8px 12px",
+                  width: isMobile ? "auto" : undefined,
+                  height: controlSize,
+                  background: planActive ? "var(--bg-hover)" : "none",
+                  border: "none",
+                  borderRadius: 9,
+                  color: planActive ? "var(--accent)" : "var(--text-muted)",
+                  boxShadow: planActive ? "inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent)" : "none",
+                  cursor: planToggleDisabled ? "not-allowed" : "pointer",
+                  fontSize: 12,
+                  fontWeight: planActive ? 600 : 400,
+                  opacity: planToggleDisabled ? 0.5 : 1,
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 5h10M9 12h10M9 19h10" />
+                  <polyline points="3.5 5 4.5 6 6.5 4" />
+                  <polyline points="3.5 12 4.5 13 6.5 11" />
+                  <circle cx="4.5" cy="19" r="0.8" fill="currentColor" stroke="none" />
+                </svg>
+                {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{planLabel}</span>}
+              </button>
+            )}
             {onThinkingLevelChange && (
               <div ref={thinkingDropdownRef} style={{ position: "relative" }}>
                 <button
