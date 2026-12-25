@@ -102,7 +102,9 @@ export async function listDirectories(directory: string): Promise<BrowsableDirec
     }
   }));
 
+  // Hidden folders last: a home folder has dozens, and the projects stood below them all.
+  const isHidden = (entry: BrowsableDirectory) => Number(entry.name.startsWith("."));
   return candidates
     .filter((entry): entry is BrowsableDirectory => entry !== null)
-    .sort((left, right) => compareFileNames(left.name, right.name));
+    .sort((left, right) => isHidden(left) - isHidden(right) || compareFileNames(left.name, right.name));
 }
