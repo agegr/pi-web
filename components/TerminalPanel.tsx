@@ -10,9 +10,8 @@ import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { shortenPath } from "@/lib/display-path";
 import { readFontWeight } from "@/lib/font-preferences";
 import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
-import { pageId, trackEventSource } from "@/lib/page-debug";
+import { terminalStreamClient } from "@/lib/terminal-stream-client";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
-import type { TerminalEvent } from "@/lib/terminal-manager";
 import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
 import { attachTouchPaste, canReadClipboard, keepPasteOutOfTextarea } from "@/lib/terminal-touch-paste";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
@@ -40,6 +39,9 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
   const terminalRef = useRef<Terminal | null>(null);
   const startRef = useRef<Promise<void>>(Promise.resolve());
   const writerRef = useRef<ReturnType<typeof createTerminalWriter> | null>(null);
+  const detachRef = useRef<(() => void) | null>(null);
+  const closingRef = useRef(Boolean(tab.closing));
+  closingRef.current = Boolean(tab.closing);
   const callbacksRef = useRef({ onClosed, onCloseError });
   callbacksRef.current = { onClosed, onCloseError };
   const [status, setStatus] = useState<"connecting" | "ready" | "exited" | "error">("connecting");
@@ -74,11 +76,17 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const container = containerRef.current;
     if (!container) return;
     let disposed = false;
-    let events: EventSource | null = null;
+    let detachStream: (() => void) | null = null;
     let offset: number | undefined;
     let connected = false;
     let exited = false;
     let inputFailed = false;
+    const detach = () => {
+      const release = detachStream;
+      detachStream = null;
+      if (detachRef.current === detach) detachRef.current = null;
+      release?.();
+    };
     // Each connection's first output is history: what the shell printed before this page
     // connected. xterm answers the questions in it again (cursor position, colours, device
     // attributes) and the programs that asked have gone, so the shell would take the answers
@@ -133,7 +141,9 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const writer = createTerminalWriter(id, (reason) => {
       if (disposed) return;
       inputFailed = true;
+      connected = false;
       terminal.options.disableStdin = true;
+      detach();
       setError(reason.message);
       setStatus("error");
     });
@@ -162,52 +172,60 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const unsubscribeFonts = subscribeFontPreferences(updateFont);
 
     const connect = () => {
-      if (disposed || exited || !navigator.onLine) return;
-      events?.close();
-      // `holder`: the page, for the Debug panel's connected pages.
-      const query = new URLSearchParams({ holder: pageId() });
-      if (offset !== undefined) query.set("after", String(offset));
-      events = trackEventSource("terminal", new EventSource(`/api/terminal/${encodeURIComponent(id)}/events?${query}`), cwd);
-      events.onmessage = (message) => {
-        const event = JSON.parse(message.data) as TerminalEvent;
-        if (event.type === "output") {
-          const history = awaitingHistory;
-          awaitingHistory = false;
-          if (event.reset) terminal.reset();
-          else if (offset !== undefined && event.offset <= offset) return;
-          if (history && event.data) {
-            drawingHistory += 1;
-            terminal.write(event.data, () => { drawingHistory -= 1; });
+      if (disposed || exited || closingRef.current) return;
+      detach();
+      detachRef.current = detach;
+      detachStream = terminalStreamClient.subscribe(id, {
+        getAfter: () => offset,
+        onAttached: () => {
+          if (disposed || exited) return;
+          // Also runs when the shared stream reconnects by itself.
+          awaitingHistory = restored || reconnectKey > 0 || offset !== undefined;
+          connected = true;
+          if (inputFailed) return;
+          terminal.options.disableStdin = false;
+          setStatus("ready");
+          fitAndResize();
+          writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
+          if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
+        },
+        onEvent: (event) => {
+          if (disposed) return;
+          if (event.type === "output") {
+            const history = awaitingHistory;
+            awaitingHistory = false;
+            if (event.reset) terminal.reset();
+            else if (offset !== undefined && event.offset <= offset) return;
+            if (history && event.data) {
+              drawingHistory += 1;
+              terminal.write(event.data, () => { drawingHistory -= 1; });
+            } else {
+              terminal.write(event.data);
+            }
+            offset = event.offset;
           } else {
-            terminal.write(event.data);
+            exited = true;
+            connected = false;
+            terminal.options.disableStdin = true;
+            detach();
+            setExitCode(event.type === "exit" ? event.exitCode : null);
+            setStatus("exited");
           }
-          offset = event.offset;
-        } else {
-          exited = true;
+        },
+        onError: (closed, message) => {
+          if (disposed || exited) return;
           connected = false;
           terminal.options.disableStdin = true;
-          events?.close();
-          setExitCode(event.type === "exit" ? event.exitCode : null);
-          setStatus("exited");
-        }
-      };
-      events.onopen = () => {
-        // Also runs when the browser reconnects the stream by itself.
-        awaitingHistory = restored || reconnectKey > 0 || offset !== undefined;
-        connected = true;
-        if (inputFailed) return;
-        terminal.options.disableStdin = false;
-        setStatus("ready");
-        fitAndResize();
-        writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-        if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
-      };
-      events.onerror = () => {
-        if (disposed || exited) return;
-        connected = false;
-        terminal.options.disableStdin = true;
-        setStatus(events?.readyState === EventSource.CLOSED ? "error" : "connecting");
-      };
+          if (message) setError(message);
+          setStatus(closed ? "error" : "connecting");
+        },
+        onDisconnect: () => {
+          if (disposed || exited) return;
+          connected = false;
+          terminal.options.disableStdin = true;
+          if (!inputFailed) setStatus("connecting");
+        },
+      });
     };
 
     startRef.current = (async () => {
@@ -229,29 +247,14 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       setStatus("error");
     });
 
-    const pageHide = () => {
-      connected = false;
-      terminal.options.disableStdin = true;
-      events?.close();
-      if (!exited && !inputFailed) setStatus("connecting");
-    };
-    const pageShow = (event: PageTransitionEvent) => { if (event.persisted) connect(); };
-    window.addEventListener("pagehide", pageHide);
-    window.addEventListener("pageshow", pageShow);
-    window.addEventListener("offline", pageHide);
-    window.addEventListener("online", connect);
     return () => {
       disposed = true;
-      events?.close();
+      detach();
       void writer.stop();
       resizeObserver.disconnect();
       unsubscribeFonts();
       onData.dispose();
       onResize.dispose();
-      window.removeEventListener("pagehide", pageHide);
-      window.removeEventListener("pageshow", pageShow);
-      window.removeEventListener("offline", pageHide);
-      window.removeEventListener("online", connect);
       detachTouchPaste();
       detachPasteGuard();
       terminal.dispose();
@@ -280,8 +283,10 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     if (!tab.closing) return;
     let cancelled = false;
     if (terminalRef.current) terminalRef.current.options.disableStdin = true;
+    detachRef.current?.();
     void (async () => {
       await startRef.current;
+      detachRef.current?.();
       await writerRef.current?.stop();
       await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true });
       if (!cancelled) callbacksRef.current.onClosed();
