@@ -14,7 +14,7 @@ process.env.PI_CODING_AGENT_DIR = join(root, "agent");
 const sessionDir = join(process.env.PI_CODING_AGENT_DIR, "sessions", "--work--");
 await mkdir(sessionDir, { recursive: true });
 
-// The route promisifies execFile when it loads.
+// Records a process started the way `pi --export` used to be.
 const started = [];
 const execFileAsync = promisify(childProcess.execFile);
 childProcess.execFile = Object.assign(() => {}, {
@@ -39,19 +39,17 @@ async function exported(id) {
   return JSON.parse(Buffer.from(data, "base64").toString("utf8"));
 }
 
-test("a session is exported without starting the pi CLI, a long one outside the server", async () => {
+test("a session is exported without starting a process", async () => {
   const short = "0191a000-0000-7000-8000-000000000001";
   await writeSession(short, "hello export");
   const data = await exported(short);
   assert.equal(data.header.id, short);
   assert.equal(data.entries[0].message.content, "hello export");
-  assert.deepEqual(started, [], "no process for a short session");
 
   const long = "0191a000-0000-7000-8000-000000000002";
   await writeSession(long, "x".repeat(5 * 1024 * 1024));
   assert.equal((await exported(long)).entries[0].message.content.length, 5 * 1024 * 1024);
-  assert.equal(started.length, 1);
-  assert.ok(!started[0].includes("--export"), "not the CLI");
+  assert.deepEqual(started, []);
 });
 
 const source = await readFile(new URL("./[id]/export/route.ts", import.meta.url), "utf8");
