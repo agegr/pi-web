@@ -47,15 +47,15 @@ export async function checkProviderKey(page) {
     // The key is what gives the provider models to choose.
     await settings.getByText("Acme Deep", { exact: true }).waitFor();
     assert.ok(reads > before);
-    await settings.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await settings.getByRole("button", { name: "Delete", exact: true }).click();
     await settings.getByText("Acme Deep", { exact: true }).waitFor({ state: "detached" });
     // A key from the server's environment is not Pi Web's to remove: the pane names it instead (#2315).
     await settings.getByRole("button", { name: "Envco", exact: true }).click();
     await settings.getByText("environment variable ENVCO_API_KEY", { exact: true }).waitFor();
-    assert.equal(await settings.getByRole("button", { name: "Disconnect", exact: true }).count(), 0);
+    assert.equal(await settings.getByRole("button", { name: "Delete", exact: true }).count(), 0);
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     console.log("PASS: a saved API key lists its models at once, and the footer's Save leaves it alone");
-    console.log("PASS: a key from an environment variable is named, with no Disconnect");
+    console.log("PASS: a key from an environment variable is named, with no Delete");
   } finally {
     for (const url of Object.keys(fixtures)) await page.unroute(url);
   }

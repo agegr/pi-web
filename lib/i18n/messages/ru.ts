@@ -1859,7 +1859,6 @@ export const ruLocale: LocalePlugin = {
     "i18n.submit": "Отправить",
     "i18n.login": "Вход",
     "i18n.relogin": "Повторный вход",
-    "i18n.disconnect": "Отключить",
     "i18n.networkError": "Ошибка сети",
     "i18n.continuing": "Продолжение…",
     "i18n.skills": "Навыки",

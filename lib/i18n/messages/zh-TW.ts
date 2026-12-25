@@ -1859,7 +1859,6 @@ export const zhTWLocale: LocalePlugin = {
     "i18n.submit": "送出",
     "i18n.login": "登入",
     "i18n.relogin": "重新登入",
-    "i18n.disconnect": "中斷連線",
     "i18n.networkError": "網路錯誤",
     "i18n.continuing": "正在繼續…",
     "i18n.skills": "技能",
