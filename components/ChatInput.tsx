@@ -40,6 +40,7 @@ import {
 import { isOutsideCwdPathQuery, lastPathSeparator } from "@/lib/at-path";
 import { useDebouncedQuery } from "@/hooks/useDebouncedQuery";
 import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
+import { readListedSessions } from "@/lib/listed-sessions";
 import { canAddSessionReference, referenceTitle, withSessionReferences, type SessionReferenceTarget } from "@/lib/session-reference-target";
 import { formatShortRelativeTime } from "@/lib/i18n/format";
 import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/markdown-list-continuation";
@@ -1239,16 +1240,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   // Load from the token, not the visible rows: a pasted #query needs the
   // catalogue before it can have a match. Esc still dismisses that token.
+  // Each opening takes the sidebar's list as it is then.
   useEffect(() => {
-    if (!hashTokenOpen || hashSessions !== null || hashFetchingRef.current) return;
+    if (!hashTokenOpen || hashFetchingRef.current) return;
     hashFetchingRef.current = true;
     setHashLoading(true);
-    fetch("/api/sessions")
-      .then((res) => {
-        if (!res.ok) throw new Error(`sessions fetch failed: ${res.status}`);
-        return res.json() as Promise<{ sessions?: SessionInfo[] }>;
-      })
-      .then((data) => setHashSessions(data.sessions ?? []))
+    readListedSessions()
+      .then(setHashSessions)
       .catch(() => {
         // Leave the menu empty; the next open retries.
       })
@@ -1256,7 +1254,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         hashFetchingRef.current = false;
         setHashLoading(false);
       });
-  }, [hashTokenOpen, hashSessions]);
+  }, [hashTokenOpen]);
 
   const applyHashCompletion = useCallback((session: SessionInfo) => {
     if (!hashQuery) return;
