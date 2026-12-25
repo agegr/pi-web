@@ -19,7 +19,7 @@ import type {
   UserMessage,
 } from "@/lib/types";
 import { normalizeToolCalls } from "@/lib/normalize";
-import { AgentCommandError, agentStatusUrl, EXTENSION_REPORTED_CODE, isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
+import { AgentCommandError, agentStateUrl, agentStatusUrl, EXTENSION_REPORTED_CODE, isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { createSideChat, SIDE_REFUSAL_MESSAGES } from "@/lib/side-chat-client";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 import { forkFailureMessage } from "@/lib/sidebar-actions";
@@ -103,6 +103,7 @@ type AgentStateResponse = {
   /** Active time over the live wrapper's entries (the snapshot carries the same field). */
   totalActiveMs?: number;
   systemPrompt?: string;
+  systemPromptRevision?: string;
   thinkingLevel?: string;
   isStreaming?: boolean;
   isPromptRunning?: boolean;
@@ -391,6 +392,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // is newer, so a failed newer read never discards an older good one.
   const contextUsageAppliedIdRef = useRef(0);
   const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
+  // The revision of the prompt held above; null when its read gave none.
+  const systemPromptRevisionRef = useRef<string | null>(null);
+  // A read that named that revision leaves the prompt out while it is unchanged.
+  const showSystemPrompt = useCallback((state: AgentStateResponse | undefined) => {
+    if (state?.systemPrompt === undefined) return;
+    systemPromptRevisionRef.current = state.systemPromptRevision ?? null;
+    setSystemPrompt(state.systemPrompt ?? null);
+  }, []);
   const [forkingEntryId, setForkingEntryId] = useState<string | null>(null);
   const [isCompacting, setIsCompacting] = useState(false);
   const [autoCompactionEnabled, setAutoCompactionEnabled] = useState(true);
@@ -848,7 +857,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       try {
         const runId = promptRunIdRef.current;
         const usageRequestId = ++contextUsageRequestIdRef.current;
-        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
+        const known = systemPromptRevisionRef.current;
+        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state${known ? `?systemPrompt=${known}` : ""}`);
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as LoadedAgentState;
         if (sessionIdRef.current !== sid) return { status: "stale" };
@@ -859,7 +869,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         syncLiveModel(liveState);
         if (liveState) {
           applyLiveUsage(liveState, sid, runId, usageRequestId);
-          if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
+          showSystemPrompt(liveState);
           applyExtensionDisplays(liveState);
           if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
           if (liveState.autoCompactionEnabled !== undefined) setAutoCompactionEnabled(liveState.autoCompactionEnabled ?? true);
@@ -888,7 +898,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return flight;
-  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, readAgain, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, readAgain, setToolPresetState, showSystemPrompt, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; through?: string; signal?: AbortSignal }) => {
@@ -1054,8 +1064,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     ]);
     if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
     syncLiveModel(state);
-    setSystemPrompt(state.systemPrompt ?? "");
-  }, [ensureNewSession, loadTools, syncLiveModel]);
+    showSystemPrompt({ ...state, systemPrompt: state.systemPrompt ?? "" });
+  }, [ensureNewSession, loadTools, showSystemPrompt, syncLiveModel]);
 
   const replaceSlashCommands = useCallback((commands: SlashCommandInfo[]) => {
     slashCommandsRef.current = commands;
@@ -1159,11 +1169,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         thinkingLevel: state.thinkingLevel,
       }, selectedModel, selectedThinkingLevel);
       // Extensions may have changed the prompt the System panel shows as session_start went on.
-      if (state.systemPrompt !== undefined) setSystemPrompt(state.systemPrompt);
+      showSystemPrompt(state);
     } catch {
       // The composer keeps the model it shows; the first run's state corrects it.
     }
-  }, [applyNewSessionStartState, newSessionModelOverrideRef, removeExtensionDialog, thinkingLevelOverrideRef]);
+  }, [applyNewSessionStartState, newSessionModelOverrideRef, removeExtensionDialog, showSystemPrompt, thinkingLevelOverrideRef]);
 
   const translateRef = useRef(opts.t);
   translateRef.current = opts.t;
@@ -1377,11 +1387,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (state) {
         applyExtensionDisplays(state);
         // The poll leaves the prompt out: read the one the run ended with once, as agent_end does.
-        fetch(`/api/agent/${encodeURIComponent(sid)}`)
+        fetch(agentStateUrl(sid, systemPromptRevisionRef.current))
           .then((r) => r.ok ? r.json() : null)
           .then((d: { state?: AgentStateResponse } | null) => {
             if (!d || !sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
-            if (d.state?.systemPrompt !== undefined) setSystemPrompt(d.state.systemPrompt ?? null);
+            showSystemPrompt(d.state);
           })
           .catch(() => {});
       }
@@ -1389,7 +1399,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch {
       // Network still down — the next poll / visibility / online tick retries.
     }
-  }, [applyExtensionDisplays, applyLiveUsage, finishPromptWithoutStream, syncLiveModel]);
+  }, [applyExtensionDisplays, applyLiveUsage, finishPromptWithoutStream, showSystemPrompt, syncLiveModel]);
 
   // Recovery net for missed SSE events: while the agent is running, verify
   // against the server periodically and whenever the tab returns to the
@@ -1558,13 +1568,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const runId = promptRunIdRef.current;
           const usageRequestId = ++contextUsageRequestIdRef.current;
           loadSession(sid);
-          fetch(`/api/agent/${encodeURIComponent(sid)}`)
+          fetch(agentStateUrl(sid, systemPromptRevisionRef.current))
             .then((r) => r.ok ? r.json() : null)
             .then((d: { state?: AgentStateResponse } | null) => {
               if (!d || !sessionHookMountedRef.current || sessionIdRef.current !== sid || promptRunIdRef.current !== runId) return;
               syncLiveModel(d.state);
               applyLiveUsage(d.state, sid, runId, usageRequestId);
-              if (d.state?.systemPrompt !== undefined) setSystemPrompt(d.state.systemPrompt ?? null);
+              showSystemPrompt(d.state);
               applyExtensionDisplays(d.state);
               // Aborted turns can leave messages queued in pi (delivered with the
               // next turn); dead wrapper (no state) means the queue is gone.
@@ -1870,7 +1880,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         removeExtensionDialog(event.id);
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, showSystemPrompt, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2561,7 +2571,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         loadTools(activeSessionId),
       ]);
       if (sessionHookMountedRef.current && sessionIdRef.current === activeSessionId) {
-        setSystemPrompt(state.systemPrompt ?? "");
+        showSystemPrompt({ ...state, systemPrompt: state.systemPrompt ?? "" });
         syncLiveModel(state);
         // A tool change that kept the wrapper kept its extensions' displays too, and no event
         // will repeat them: the cleared ones come back from the state.
@@ -2570,7 +2580,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     } catch (e) {
       console.error("Failed to set tools:", e);
     }
-  }, [applyExtensionDisplays, cancelEventStreamGrace, clearSlashCommands, closeEvents, dropExtensionUiRequests, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, cancelEventStreamGrace, clearSlashCommands, closeEvents, dropExtensionUiRequests, loadTools, maintainEventsConnected, setToolPresetState, showSystemPrompt, syncLiveModel]);
 
   // What a session read with its state (`loadSession(…, includeState)`) says is
   // under way on the server: a run or command, a `!` command, a compaction. The
@@ -2597,11 +2607,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
     if (agentState?.state) {
       if (agentState.state.isCompacting !== undefined) setIsCompacting(agentState.state.isCompacting);
-      if (agentState.state.systemPrompt !== undefined) setSystemPrompt(agentState.state.systemPrompt ?? null);
+      showSystemPrompt(agentState.state);
       applyExtensionDisplays(agentState.state);
       if (agentState.state.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(agentState.state.queuedMessages));
     }
-  }, [applyExtensionDisplays, dispatch, loadTools, waitForBashSettlement, waitForPromptSettlement]);
+  }, [applyExtensionDisplays, dispatch, loadTools, showSystemPrompt, waitForBashSettlement, waitForPromptSettlement]);
 
   // A released stream opened again, or a dropped one reconnected
   // (useSessionEventStream): read what it missed, shown as the mount shows it.

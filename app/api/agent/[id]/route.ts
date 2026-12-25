@@ -4,6 +4,7 @@ import { startRpcSession, getRpcSession, evictStaleRpcSession, setRpcSessionTool
 import { cwdMissingBody, missingCwdFromBody } from "@/lib/missing-cwd";
 import { EXTENSION_REPORTED_CODE } from "@/lib/agent-client";
 import { errorMessage, httpErrorStatus, refusal } from "@/lib/errors";
+import { leaveOutKnownSystemPrompt } from "@/lib/system-prompt-revision";
 
 // POST /api/agent/[id] - Send a command to an existing session
 export async function POST(
@@ -97,8 +98,10 @@ export async function GET(
     }
 
     const state = await session.send({ type: "get_state" }) as Record<string, unknown>;
+    const prompt = new URL(req.url).searchParams.get("systemPrompt");
     // Status reads leave out the system prompt, most of the reply (agentStatusUrl()).
-    if (new URL(req.url).searchParams.get("systemPrompt") === "0") delete state.systemPrompt;
+    if (prompt === "0") delete state.systemPrompt;
+    else leaveOutKnownSystemPrompt(state, prompt);
     return NextResponse.json({ running: true, state });
   } catch (error) {
     return NextResponse.json({ error: errorMessage(error) }, { status: httpErrorStatus(error) });

@@ -27,15 +27,16 @@ test("status reads of a session's state leave out its system prompt (#1302)", as
   await writeFile(join(cwd, "AGENTS.md"), `# Notes\n\n${"- a project rule the agent must follow\n".repeat(8_000)}`);
   await writeFile(join(dir, "settings.json"), "{}");
 
-  const { agentStatusUrl } = await jiti.import("../../../lib/agent-client.ts");
+  const { agentStateUrl, agentStatusUrl } = await jiti.import("../../../lib/agent-client.ts");
   const { startRpcSession } = await jiti.import("../../../lib/rpc-manager.ts");
   const { GET } = await jiti.import("./[id]/route.ts");
+  const { GET: getSessionState } = await jiti.import("../sessions/[id]/state/route.ts");
   const started = await startRpcSession("__new__agent-state", "", cwd, {});
   session = started.session;
   const realSessionId = started.realSessionId;
 
-  const read = async (path) => {
-    const response = await GET(new Request(`http://localhost${path}`), { params: Promise.resolve({ id: realSessionId }) });
+  const read = async (path, get = GET) => {
+    const response = await get(new Request(`http://localhost${path}`), { params: Promise.resolve({ id: realSessionId }) });
     assert.equal(response.status, 200);
     const text = await response.text();
     return { bytes: Buffer.byteLength(text), body: JSON.parse(text) };
@@ -50,7 +51,24 @@ test("status reads of a session's state leave out its system prompt (#1302)", as
   // Everything else the polls read is still there, unchanged.
   const rest = { ...full.body.state };
   delete rest.systemPrompt;
+  delete rest.systemPromptRevision;
   assert.deepEqual(status.body.state, rest);
   assert.ok(full.bytes > 300_000);
   assert.ok(status.bytes < 2_000);
+
+  // A page that shows the prompt names the one it holds: only another one is sent.
+  const revision = full.body.state.systemPromptRevision;
+  const statePath = `/api/sessions/${encodeURIComponent(realSessionId)}/state`;
+  for (const [known, unknown, get] of [
+    [agentStateUrl(realSessionId, revision), agentStateUrl(realSessionId, "other"), GET],
+    [`${statePath}?systemPrompt=${revision}`, statePath, getSessionState],
+  ]) {
+    const same = await read(known, get);
+    assert.deepEqual(same.body, { running: true, state: rest });
+    const other = await read(unknown, get);
+    assert.equal(other.body.state.systemPrompt, full.body.state.systemPrompt);
+    assert.equal(other.body.state.systemPromptRevision, revision);
+    t.diagnostic(`${known.split("?")[0]}: ${other.bytes} bytes; prompt known: ${same.bytes} bytes`);
+  }
+  assert.equal(agentStateUrl(realSessionId, null), `/api/agent/${encodeURIComponent(realSessionId)}`);
 });

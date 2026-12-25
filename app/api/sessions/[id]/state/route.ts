@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 import { getRpcSession } from "@/lib/rpc-manager";
 import { resolveSessionPath } from "@/lib/session-reader";
+import { leaveOutKnownSystemPrompt } from "@/lib/system-prompt-revision";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
   try {
     const rpc = getRpcSession(id);
     if (rpc?.isAlive()) {
-      const state = await rpc.send({ type: "get_state" });
+      const state = await rpc.send({ type: "get_state" }) as Record<string, unknown>;
+      leaveOutKnownSystemPrompt(state, new URL(req.url).searchParams.get("systemPrompt"));
       return NextResponse.json({ running: true, state });
     }
 

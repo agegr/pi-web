@@ -48,6 +48,16 @@ export function agentStatusUrl(sessionId: string): string {
   return `/api/agent/${encodeURIComponent(sessionId)}?systemPrompt=0`;
 }
 
+/**
+ * GET /api/agent/[id] for a page that shows the system prompt and holds the one of
+ * `promptRevision` (a state's `systemPromptRevision`): the reply leaves that one out and
+ * carries any other.
+ */
+export function agentStateUrl(sessionId: string, promptRevision: string | null): string {
+  const url = `/api/agent/${encodeURIComponent(sessionId)}`;
+  return promptRevision ? `${url}?systemPrompt=${promptRevision}` : url;
+}
+
 export async function sendAgentCommand<T = unknown>(
   sessionId: string,
   command: Record<string, unknown>,
