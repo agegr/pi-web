@@ -15,6 +15,7 @@ import { invalidateModelsCache } from "./models-cache";
 import { invalidateModelRuntimeWithExtensions } from "./model-runtime";
 import { findDeferredModel } from "./deferred-provider-models";
 import { isBlockingExtensionUiRequest } from "./extension-ui-queue";
+import { liveOutputPreview } from "./message-display";
 import { createProjectCommandBashOperations } from "./project-command-env";
 import {
   cacheSessionPath,
@@ -199,7 +200,7 @@ export function chatOnlyExtensionModelError(provider: string, modelId: string): 
 
 export const MCP_WAIT_STOPPED_MESSAGE = "Stopped while MCP servers were connecting; the message was not sent.";
 
-/** A running `!` command's output tail sent to the page (UTF-16 units), and how often (createBashOutputSnapshots). */
+/** A running `!` command's output tail kept for the page (UTF-16 units), and how often its last lines go out (createBashOutputSnapshots). */
 const BASH_OUTPUT_TAIL_CHARS = 16 * 1024;
 const BASH_OUTPUT_INTERVAL_MS = 150;
 
@@ -616,9 +617,9 @@ export class AgentSessionWrapper {
 
   /**
    * A running `!` command's output for the page, as pi's TUI draws it while it runs:
-   * the tail (`BASH_OUTPUT_TAIL_CHARS`) at most every `BASH_OUTPUT_INTERVAL_MS`, as
-   * `bash_output` snapshots a later one replaces, never pi's per-chunk deltas, which a
-   * command printing megabytes would pile up in a slow stream.
+   * the lines the page shows (`liveOutputPreview()` of the last `BASH_OUTPUT_TAIL_CHARS`) at
+   * most every `BASH_OUTPUT_INTERVAL_MS`, as `bash_output` snapshots a later one replaces,
+   * never pi's per-chunk deltas, which a command printing megabytes would pile up in a slow stream.
    */
   private createBashOutputSnapshots(command: string): { onChunk: (chunk: string) => void; stop: () => void } {
     let tail = "";
@@ -631,7 +632,7 @@ export class AgentSessionWrapper {
         if (timer) return;
         timer = setTimeout(() => {
           timer = null;
-          this.emitPiWeb({ type: "bash_output", command, output: tail });
+          this.emitPiWeb({ type: "bash_output", command, output: liveOutputPreview(tail) });
         }, BASH_OUTPUT_INTERVAL_MS);
       },
       stop: () => {
