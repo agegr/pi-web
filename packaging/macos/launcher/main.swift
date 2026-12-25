@@ -47,24 +47,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var quitting = false
     private var port = defaultPort
     private var logURL: URL!
+    /// A piweb://open event that arrived during launch, before didFinishLaunching.
+    private var launchOpenURL = false
+    private var didFinishLaunching = false
+    /// A piweb://open event that arrived while the server was still starting.
+    private var openWhenReady = false
 
     private var serverURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
 
+    override init() {
+        super.init()
+        // Registered before app.run() so a cold launch from a bookmark is caught
+        // before applicationDidFinishLaunching would start the normal flow.
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURL(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    /// Only `piweb://open`: opens the page, starts nothing from URL text, takes no parameters.
+    static func isOpenURL(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return parts.scheme?.lowercased() == "piweb"
+            && parts.host?.lowercased() == "open"
+            && (parts.path.isEmpty || parts.path == "/")
+            && parts.query == nil
+            && parts.fragment == nil
+            && parts.user == nil
+            && parts.password == nil
+            && parts.port == nil
+    }
+
+    @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text), Self.isOpenURL(url)
+        else { return }
+        if !didFinishLaunching {
+            launchOpenURL = true
+            return
+        }
+        if server?.isRunning == true || Port.isInUse(port) {
+            NSWorkspace.shared.open(serverURL)
+        } else {
+            // Still starting (the runtime copy can take a while): open the page
+            // once the server is up, as a cold launch from the bookmark does.
+            openWhenReady = true
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        didFinishLaunching = true
         openedAtLogin = LoginItem.openedApp
         LoginItem.restoreAfterUpdate()
         port = Port.initial
+        if launchOpenURL {
+            // Opened from a bookmark (piweb://open). Something already answers on
+            // the port (e.g. `pi-web` from npm): just open it and step back, with
+            // no port-in-use alert and no server of our own left in the menu bar.
+            if Port.isInUse(port) {
+                NSWorkspace.shared.open(serverURL)
+                quitting = true
+                NSApp.terminate(nil)
+                return
+            }
+            startApp(opensPage: true)
+            return
+        }
         while Port.isInUse(port) {
             guard let other = portInUse() else { return }
             Port.stored = other
             port = other
         }
+        startApp(opensPage: false)
+    }
+
+    private func startApp(opensPage: Bool) {
         buildStatusItem()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let runtime = try self.prepareRuntime()
                 DispatchQueue.main.async {
-                    do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
+                    do { try self.startServer(runtime: runtime, opensPage: opensPage) } catch { self.fail(error.localizedDescription) }
                 }
             } catch {
                 DispatchQueue.main.async { self.fail(error.localizedDescription) }
@@ -217,8 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
-        if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
-        if runtimeURL == nil && openedAtLogin { serverEnv["PI_WEB_NO_OPEN"] = "1" }
+        let openPage = opensPage || openWhenReady
+        openWhenReady = false
+        if openPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
+        if runtimeURL == nil && openedAtLogin && !openPage { serverEnv["PI_WEB_NO_OPEN"] = "1" }
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log

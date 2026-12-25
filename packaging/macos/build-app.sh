@@ -143,6 +143,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>io.github.agegr.pi-web</string>
+      <key>CFBundleURLSchemes</key><array><string>piweb</string></array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>$min_macos</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>

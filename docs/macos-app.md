@@ -33,6 +33,7 @@ If macOS says Pi Web **is damaged**, the download is incomplete. Download it aga
 - Pi Web opens in your default browser. The first start takes up to half a minute, the next ones about a second.
 - The app has no window and no Dock icon. It lives in the menu bar as **π**: Open Pi Web, Show Server Log, Port, Start at Login, the version, Check for Updates, Quit Pi Web. If you installed Pi Web as an app from the browser (PWA), that is the one Pi Web icon in the Dock.
 - Open Pi Web.app again while it runs and it opens the page. This also works when the menu bar hides the π.
+- A browser bookmark to `piweb://open` opens Pi Web: if neither the app nor a `pi-web` server is running, the app starts and opens the page; if Pi Web already answers on the port, it just opens the page. The browser asks once whether to open Pi Web. Only `piweb://open` is accepted.
 - Quit from the π menu stops the server.
 - If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
 - **Port: 30141…** in the π menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
