@@ -117,16 +117,16 @@ export function ToolDefinitionsPanel({ loading, tools, translate }: Props) {
   const fields = selectedTool ? getToolParameterFields(selectedTool.parameters) : [];
 
   return (
-    <div className="tool-definitions-panel">
-      <nav className="tool-definitions-sidebar" aria-label={translate("tools.title")}>
-        <div className="tool-definitions-list">
+    <div className="system-info-panel">
+      <nav className="system-info-nav" aria-label={translate("tools.title")}>
+        <div className="system-info-list">
           {declaredTools && declaredTools.length > 0 ? declaredTools.map((tool) => {
             const selected = tool.name === selectedTool?.name;
             return (
               <button
                 key={tool.name}
                 type="button"
-                className={`tool-definitions-item${selected ? " selected" : ""}`}
+                className={`system-info-item${selected ? " selected" : ""}`}
                 aria-pressed={selected}
                 onClick={() => setSelectedToolName(tool.name)}
               >
@@ -141,7 +141,7 @@ export function ToolDefinitionsPanel({ loading, tools, translate }: Props) {
         </div>
       </nav>
 
-      <section className="tool-definition-detail" aria-label={translate("tools.details")}>
+      <section className="system-info-detail" aria-label={translate("tools.details")}>
         {selectedTool ? (
           <div className="tool-definition-scroll">
             {selectedTool.description && (
