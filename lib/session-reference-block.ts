@@ -104,7 +104,8 @@ export function sessionReferencesAsMentions(text: string): string {
 export function splitSessionReferences(text: string): MessageSegment[] {
   const segments: MessageSegment[] = [];
   const pushText = (value: string) => {
-    const trimmed = value.replace(/^\n+/, "").replace(/\s+$/, "");
+    // Not `/\s+$/`: it is tried from every space of every run inside the text (quadratic).
+    const trimmed = value.replace(/^\n+/, "").trimEnd();
     if (trimmed) segments.push({ kind: "text", text: trimmed });
   };
   const openTags = OPEN_TAG_RE();
