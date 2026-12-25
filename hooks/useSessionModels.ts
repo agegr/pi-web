@@ -32,15 +32,19 @@ function asConcreteThinkingLevel(value?: string | null): ConcreteThinkingLevel |
 }
 
 export type SelectedModel = { provider: string; modelId: string };
-export type ModelEntry = { id: string; name: string; provider: string; providerName: string };
+export type ModelEntry = {
+  id: string;
+  name: string;
+  provider: string;
+  providerName: string;
+  thinkingLevels?: string[];
+  thinkingLevelMap?: Record<string, string | null>;
+};
 export type ModelsResponse = {
-  models: Record<string, string>;
   modelList?: ModelEntry[];
   defaultModel?: SelectedModel | null;
   defaultThinkingLevel?: string | null;
   savedDefaultThinkingLevel?: string | null;
-  thinkingLevels?: Record<string, string[]>;
-  thinkingLevelMaps?: Record<string, Record<string, string | null>>;
   thinkingLevelPins?: Record<string, string>;
   modelError?: string;
   modelScopeWarnings?: string[];
@@ -51,6 +55,20 @@ export type ModelsResponse = {
 
 // Retry temporary model-list failures without requiring a page refresh.
 const MODELS_RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
+
+/** The list's names, reasoning levels and level maps by `provider:modelId`, as the chat looks them up. */
+function modelListLookups(list: readonly ModelEntry[]) {
+  const names: Record<string, string> = {};
+  const levels: Record<string, string[]> = {};
+  const levelMaps: Record<string, Record<string, string | null>> = {};
+  for (const model of list) {
+    const key = `${model.provider}:${model.id}`;
+    names[key] = model.name;
+    if (model.thinkingLevels) levels[key] = model.thinkingLevels;
+    if (model.thinkingLevelMap) levelMaps[key] = model.thinkingLevelMap;
+  }
+  return { names, levels, levelMaps };
+}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -320,16 +338,17 @@ export function useSessionModels(options: SessionModelsOptions) {
       throw e;
     }
     setModelsMissingCwd(typeof d.missingCwd === "string" && d.missingCwd ? d.missingCwd : null);
-    setModelNames(d.models);
+    const nextModelList = d.modelList ?? [];
+    const lookups = modelListLookups(nextModelList);
+    setModelNames(lookups.names);
     setModelError(d.modelError ?? null);
     setModelScopeWarnings(d.modelScopeWarnings ?? []);
     setIsModelScopeActive(Boolean(d.isScoped));
     // The maps below replace the ones loadAllModels merged into: load that list again.
     setAllModelList(null);
     allModelsLoadRef.current = null;
-    setModelThinkingLevels(d.thinkingLevels ?? {});
-    setModelThinkingLevelMaps(d.thinkingLevelMaps ?? {});
-    const nextModelList = d.modelList ?? [];
+    setModelThinkingLevels(lookups.levels);
+    setModelThinkingLevelMaps(lookups.levelMaps);
     setModelList(nextModelList);
     setModelsListed(true);
     const displayDefaultModel = d.defaultModel
@@ -380,10 +399,12 @@ export function useSessionModels(options: SessionModelsOptions) {
         if (!res.ok) throw new Error(`Failed to load models (HTTP ${res.status})`);
         const d = await res.json() as ModelsResponse;
         if (allModelsLoadRef.current !== load) return;
-        setModelNames((prev) => ({ ...d.models, ...prev }));
-        setModelThinkingLevels((prev) => ({ ...d.thinkingLevels, ...prev }));
-        setModelThinkingLevelMaps((prev) => ({ ...d.thinkingLevelMaps, ...prev }));
-        setAllModelList(d.modelList ?? []);
+        const list = d.modelList ?? [];
+        const lookups = modelListLookups(list);
+        setModelNames((prev) => ({ ...lookups.names, ...prev }));
+        setModelThinkingLevels((prev) => ({ ...lookups.levels, ...prev }));
+        setModelThinkingLevelMaps((prev) => ({ ...lookups.levelMaps, ...prev }));
+        setAllModelList(list);
       })
       .catch((e) => {
         if (allModelsLoadRef.current !== load) return;

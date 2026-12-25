@@ -129,6 +129,33 @@ test("a missing folder that is not a removed worktree of a repo is refused as be
   assert.equal(orphan.body.error, `Directory does not exist: ${join(`${root}-worktrees`, "orphan")}`);
 });
 
+test("each model's name and reasoning levels are in its list entry, and nowhere else", async (t) => {
+  await writeFile(join(agentDir, "models.json"), JSON.stringify({
+    providers: {
+      acme: {
+        baseUrl: "https://example.invalid/v1",
+        apiKey: "sk-test",
+        api: "openai-completions",
+        models: [
+          { id: "plain", name: "Acme Plain" },
+          { id: "thinker", name: "Acme Thinker", reasoning: true, thinkingLevelMap: { minimal: null, xhigh: "max" } },
+        ],
+      },
+    },
+  }));
+  invalidateModelsCache();
+  t.after(() => invalidateModelsCache());
+
+  const { body } = await models(repo);
+  const [plain, thinker] = body.modelList;
+  assert.equal(plain.name, "Acme Plain");
+  assert.deepEqual(plain.thinkingLevels, ["off"]);
+  assert.equal("thinkingLevelMap" in plain, false);
+  assert.deepEqual(thinker.thinkingLevels, ["off", "low", "medium", "high", "xhigh"]);
+  assert.deepEqual(thinker.thinkingLevelMap, { minimal: null, xhigh: "max" });
+  assert.equal(JSON.stringify(body).split("Acme Thinker").length - 1, 1, "sent once");
+});
+
 test("honors ?scope=all on demand and reports isScoped accurately", async () => {
   await writeFile(join(agentDir, "models.json"), JSON.stringify({
     providers: {

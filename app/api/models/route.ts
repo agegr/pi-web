@@ -19,11 +19,7 @@ import { cwdMissingBody } from "@/lib/missing-cwd";
 export const dynamic = "force-dynamic";
 
 async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
-  const nameMap = new Map<string, string>();
-  let modelList: { id: string; name: string; provider: string; providerName: string }[] = [];
   let defaultModel: { provider: string; modelId: string } | null = null;
-  const thinkingLevels: Record<string, string[]> = {};
-  const thinkingLevelMaps: Record<string, Record<string, string | null>> = {};
 
   const agentDir = getAgentDir();
   // Gate untrusted project extensions and settings before picking or building
@@ -38,8 +34,8 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     withDeferredProviderModels(modelRuntime),
     scopeAll ? undefined : settings.getEnabledModels(),
   );
-  const { visible, thinkingLevelPins, warnings } = scope;
-  modelList = orderSelectorModels(scope).map((m) => ({
+  const { thinkingLevelPins, warnings } = scope;
+  const modelList = orderSelectorModels(scope).map((m) => ({
     id: m.id,
     name: m.name,
     provider: m.provider,
@@ -47,13 +43,9 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     // name; models.json providers get theirs from `name` too.
     providerName: providerNames.get(m.provider) ?? m.provider,
     input: m.input,
+    thinkingLevels: getSupportedThinkingLevels(m),
+    ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
   }));
-  for (const m of visible) {
-    const key = `${m.provider}:${m.id}`;
-    nameMap.set(key, m.name);
-    thinkingLevels[key] = getSupportedThinkingLevels(m);
-    if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
-  }
 
   const defaultProvider = settings.getDefaultProvider();
   const defaultModelId = settings.getDefaultModel();
@@ -74,13 +66,10 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
 
   return withModelRuntimeError(
     {
-      models: Object.fromEntries(nameMap),
       modelList,
       defaultModel,
       defaultThinkingLevel,
       savedDefaultThinkingLevel: settings.getDefaultThinkingLevel() ?? null,
-      thinkingLevels,
-      thinkingLevelMaps,
       thinkingLevelPins,
       ...(warnings.length > 0 ? { modelScopeWarnings: warnings } : {}),
       isScoped: scopeAll ? false : scope.scopedModels.length > 0,
@@ -90,13 +79,10 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
 }
 
 const EMPTY_MODELS: ModelsData = {
-  models: {},
   modelList: [],
   defaultModel: null,
   defaultThinkingLevel: null,
   savedDefaultThinkingLevel: null,
-  thinkingLevels: {},
-  thinkingLevelMaps: {},
   thinkingLevelPins: {},
   isScoped: false,
 };

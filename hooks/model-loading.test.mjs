@@ -238,15 +238,15 @@ test("a picked model the folder offers keeps its pinned reasoning level; one it 
 test("a fresh composer shows the reasoning level a model will start on, not one it does not offer (#1986)", async (t) => {
   // models.json maps medium (and minimal) to null: pi starts the model on the next level up.
   const state = await setup(t, async () => Response.json({
-    models: { "local:plain": "Plain", "local:qwen": "Qwen" },
-    modelList: [{ provider: "local", id: "plain", name: "Plain" }, { provider: "local", id: "qwen", name: "Qwen" }],
+    modelList: [
+      { provider: "local", id: "plain", name: "Plain", thinkingLevels: ["off", "minimal", "low", "medium", "high"] },
+      { provider: "local", id: "qwen", name: "Qwen", thinkingLevels: ["off", "low", "high", "xhigh"], thinkingLevelMap: { medium: null } },
+    ],
     defaultModel: { provider: "local", modelId: "qwen" },
     defaultThinkingLevel: "medium",
-    thinkingLevels: {
-      "local:plain": ["off", "minimal", "low", "medium", "high"],
-      "local:qwen": ["off", "low", "high", "xhigh"],
-    },
   }));
+  assert.deepEqual(state.result().modelNames, { "local:plain": "Plain", "local:qwen": "Qwen" });
+  assert.deepEqual(state.result().modelThinkingLevelMaps, { "local:qwen": { medium: null } });
   assert.equal(state.result().displayThinkingLevel, "high", "the default model");
 
   await state.result().handleModelChange("local", "plain");
@@ -287,11 +287,9 @@ test("a session started behind a fresh composer keeps the picked level across a 
   const state = await setup(t, async (url, init) => {
     if (url.startsWith("/api/models")) {
       return Response.json({
-        models: { "local:plain": "Plain", "local:qwen": "Qwen", "local:other": "Other" },
-        modelList: ["plain", "qwen", "other"].map((id) => ({ provider: "local", id, name: id })),
+        modelList: ["plain", "qwen", "other"].map((id) => ({ provider: "local", id, name: id, thinkingLevels: levels[`local:${id}`] })),
         defaultModel: { provider: "local", modelId: "plain" },
         defaultThinkingLevel: "medium",
-        thinkingLevels: levels,
         thinkingLevelPins: { "local/qwen": "xhigh" },
       });
     }
@@ -345,11 +343,9 @@ test("a level picked while a started session's model switch is in flight, or bac
   const state = await setup(t, async (url, init) => {
     if (url.startsWith("/api/models")) {
       return Response.json({
-        models: { "local:plain": "Plain", "local:other": "Other" },
-        modelList: ["plain", "other"].map((id) => ({ provider: "local", id, name: id })),
+        modelList: ["plain", "other"].map((id) => ({ provider: "local", id, name: id, thinkingLevels: levels[`local:${id}`] })),
         defaultModel: { provider: "local", modelId: "plain" },
         defaultThinkingLevel: "medium",
-        thinkingLevels: levels,
       });
     }
     if (url === "/api/agent/sid?systemPrompt=0") {
