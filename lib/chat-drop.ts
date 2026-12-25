@@ -63,14 +63,14 @@ export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDro
     if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
     const uploaded = data.uploaded ?? [];
     const skipped = data.skipped ?? [];
-    const mentions = dropMentionText(items, [...uploaded, ...skipped]);
+    const mentions = dropMentionText(items, [...uploaded, ...skipped], cwd);
     if (mentions) composerRef?.current?.insertText(mentions);
     if (uploaded.length > 0) {
-      addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
+      addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length, directory: cwd }) });
       onFilesUploaded?.();
     }
     if (skipped.length > 0) {
-      addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: names(skipped) }) });
+      addNotice({ type: "warning", message: t("chat.dropAlreadyExists", { names: names(skipped), directory: cwd }) });
     }
     const errors = data.errors ?? [];
     if (errors.length > 0) {

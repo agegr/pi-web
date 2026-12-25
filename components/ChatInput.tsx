@@ -30,6 +30,7 @@ import {
   AT_RESULT_LIMIT,
   buildEntriesFromFiles,
   buildAtInsertText,
+  absoluteMentionPath,
   nextAtQuery,
   filterFileEntries,
   narrowPathListing,
@@ -1310,7 +1311,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     // Completing inside a quoted token ("my dir/… with the caret before the
     // closing quote): replace that old quote too, since the insertion has one.
     const replaceEnd = cursor + (atQuery.quoted && ta.value[cursor] === '"' ? 1 : 0);
-    const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted);
+    const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted, cwd);
     const newPos = atQuery.start + insert.cursorOffset;
     replaceTextareaRange(ta, atQuery.start, replaceEnd, insert.text, insert.cursorOffset);
     // The native input event updates the controlled value. Re-derive using the
@@ -1319,7 +1320,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     pickedFileRef.current = entry.isDir ? undefined : { before, inserted: insert.text.trimEnd() };
     const folder = entry.isDir ? { before, inserted: insert.text.slice(0, insert.cursorOffset) } : undefined;
     setAtQuery(nextAtQuery(folder ? { ...atQuery, folder } : null, ta.value, newPos));
-  }, [atQuery]);
+  }, [atQuery, cwd]);
 
   useEffect(() => {
     atItemRefs.current.length = atMatches.length;
@@ -1702,13 +1703,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => pasteIntoComposer(e, {
     compact,
     processImageFiles,
+    onAttachFiles,
     pendingPasteRef,
     valueRef,
     setValue,
     setHistoryMenuOpen,
     updateAtQuery,
     updateHashQuery,
-  }), [compact, processImageFiles, updateAtQuery, updateHashQuery]);
+  }), [compact, processImageFiles, onAttachFiles, updateAtQuery, updateHashQuery]);
 
   useEffect(() => {
     if (slashQuery === null) {
@@ -2365,12 +2367,25 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     flexShrink: 0,
                   }}
                 >
-                  <span>
-                    {indexLoading
-                       ? t("chat.loadingFiles")
-                       : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
-                  </span>
-                   <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
+                  <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span>
+                      {indexLoading
+                         ? t("chat.loadingFiles")
+                         : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
+                    </span>
+                    {cwd && (
+                      <span
+                        title={cwd}
+                        style={{
+                          fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-dim)",
+                          maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}
+                      >
+                        {cwd}
+                      </span>
+                    )}
+                  </div>
+                   <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
                 </div>
                 <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
                   {!indexLoading && atMatches.length === 0 ? (
@@ -2382,6 +2397,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       const active = index === atActiveIndex;
                       const name = entry.path.slice(lastPathSeparator(entry.path) + 1) || entry.path;
                       const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
+                      const fullPath = absoluteMentionPath(cwd, entry.path);
                       return (
                         <button
                           key={`${entry.isDir ? "d" : "f"}:${entry.path}`}
@@ -2389,6 +2405,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             atItemRefs.current[index] = node;
                           }}
                           type="button"
+                          title={fullPath}
                           onMouseDown={(e) => {
                             e.preventDefault();
                             applyAtCompletion(entry);
@@ -2414,7 +2431,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             {entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14)}
                           </span>
                           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
+                            <span style={{ color: "var(--text-dim)" }}>{dirPrefix || "./"}</span>
                             {name}
                             {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
                           </span>
@@ -2796,10 +2813,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 e.currentTarget.style.color = attachedImages.length ? "var(--accent)" : "var(--text-muted)";
               }}
             >
-              <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
+              <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
               </svg>
             </button>
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}

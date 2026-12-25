@@ -241,6 +241,30 @@ export interface AtInsertion {
   cursorOffset: number;
 }
 
+/** Resolve a cwd-relative mention path to an absolute forward-slash path for the model. */
+export function absoluteMentionPath(cwd: string | null | undefined, entryPath: string): string {
+  const normalized = entryPath.replace(/\\/g, "/");
+  if (!cwd) return entryPath;
+  if (normalized.startsWith("~/")) return normalized;
+  if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith("/")) return normalized;
+  const base = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  const joined = base ? `${base}/${normalized}` : normalized;
+  const drive = /^[A-Za-z]:/.test(joined);
+  const unc = !drive && joined.startsWith("//");
+  const prefix = drive ? `${joined.slice(0, 2)}/` : unc ? "//" : "/";
+  const rest = drive ? joined.slice(2) : unc || joined.startsWith("/") ? joined.replace(/^\/+/, "") : joined;
+  const segments: string[] = [];
+  for (const segment of rest.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length > 0) segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return prefix + segments.join("/");
+}
+
 /**
  * A path as the prompt text holds it, as the TUI writes it: quoted when it has
  * spaces. A path that starts the prompt must not read as a command, so `!date`
@@ -261,9 +285,12 @@ function pathText(path: string, forceQuotes = false): string {
  *   with no trailing space. Quoted directories are inserted CLOSED ("my dir/")
  *   with the caret placed before the closing quote, so both further typing and
  *   manual completion keep the token well-formed.
+ * - With `cwd`, the completed path is absolute with forward slashes (the web
+ *   composer names the full location in the prompt, not just a basename).
  */
-export function buildAtInsertText(entryPath: string, isDir: boolean, forceQuotes = false): AtInsertion {
-  const text = pathText(isDir ? `${entryPath}/` : entryPath, forceQuotes);
+export function buildAtInsertText(entryPath: string, isDir: boolean, forceQuotes = false, cwd?: string | null): AtInsertion {
+  const path = absoluteMentionPath(cwd, entryPath);
+  const text = pathText(isDir ? `${path}/` : path, forceQuotes);
   if (isDir) return { text, cursorOffset: text.endsWith('"') ? text.length - 1 : text.length };
   return { text: `${text} `, cursorOffset: text.length + 1 };
 }
@@ -273,19 +300,20 @@ export function buildAtInsertText(entryPath: string, isDir: boolean, forceQuotes
  * button). Unlike buildAtInsertText there is no drill-down: directories are
  * closed too, with a trailing "/" and a trailing space.
  */
-export function buildAtMentionText(entryPath: string, isDir: boolean): string {
-  return `${pathText(isDir ? `${entryPath}/` : entryPath)} `;
+export function buildAtMentionText(entryPath: string, isDir: boolean, cwd?: string | null): string {
+  const path = absoluteMentionPath(cwd, entryPath);
+  return `${pathText(isDir ? `${path}/` : path)} `;
 }
 
 /** Closed file mention scoped to one logical line or an inclusive line range. */
-export function buildFileLineMentionText(entryPath: string, startLine: number, endLine: number): string {
+export function buildFileLineMentionText(entryPath: string, startLine: number, endLine: number, cwd?: string | null): string {
   const firstLine = Math.max(1, Math.min(startLine, endLine));
   const lastLine = Math.max(1, Math.max(startLine, endLine));
   const lineSuffix = firstLine === lastLine ? `:${firstLine}` : `:${firstLine}-${lastLine}`;
-  return `${pathText(entryPath)}${lineSuffix} `;
+  return `${pathText(absoluteMentionPath(cwd, entryPath))}${lineSuffix} `;
 }
 
 /** Mentions for several entries; a folder's ends in `/`. */
-export function buildAtMentionsText(entries: ReadonlyArray<{ path: string; isDir: boolean }>): string {
-  return entries.map((entry) => buildAtMentionText(entry.path, entry.isDir)).join("");
+export function buildAtMentionsText(entries: ReadonlyArray<{ path: string; isDir: boolean }>, cwd?: string | null): string {
+  return entries.map((entry) => buildAtMentionText(entry.path, entry.isDir, cwd)).join("");
 }

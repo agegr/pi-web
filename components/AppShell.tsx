@@ -844,11 +844,12 @@ export function AppShell() {
     }
   }, [activeFileTabId, fileTabs, rememberSideTabs, rightPanelOpen]);
 
-  // Same path format as the chat input's @ autocomplete.
+  // Same absolute path format as the chat input's @ autocomplete.
+  const mentionCwd = selectedSession?.cwd ?? newSessionCwd ?? activeCwd;
   const handleAtMention = useCallback((relativePath: string, isDir: boolean) => {
-    chatInputRef.current?.insertText(buildAtMentionText(relativePath, isDir));
+    chatInputRef.current?.insertText(buildAtMentionText(relativePath, isDir, mentionCwd));
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionCwd]);
 
   // The row menu's "Insert into chat": the session becomes a chip in the open
   // composer and its token is written when that message is sent (#1716).
@@ -870,15 +871,15 @@ export function AppShell() {
   );
 
   const handleAtMentions = useCallback((entries: Array<{ path: string; isDir: boolean }>) => {
-    const mentions = buildAtMentionsText(entries);
+    const mentions = buildAtMentionsText(entries, mentionCwd);
     if (mentions) chatInputRef.current?.insertText(mentions);
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionCwd]);
 
   const handleFileLineMention = useCallback((relativePath: string, startLine: number, endLine: number) => {
-    chatInputRef.current?.insertText(buildFileLineMentionText(relativePath, startLine, endLine));
+    chatInputRef.current?.insertText(buildFileLineMentionText(relativePath, startLine, endLine, mentionCwd));
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
-  }, [isMobile]);
+  }, [isMobile, mentionCwd]);
 
   const initialSessionId = initialNavigation.sessionId;
   const initialLinkedSessionId = linkedSessionId(initialNavigation);
