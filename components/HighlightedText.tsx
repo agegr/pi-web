@@ -2,7 +2,8 @@
 
 import { memo } from "react";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
-import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
+import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
 import { useHighlightTurn } from "@/hooks/usePrismLanguages";
 import { useTheme } from "@/hooks/useTheme";
 import { languageOfFile } from "@/lib/file-languages";

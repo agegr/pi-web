@@ -369,6 +369,29 @@ test("context route pages down through a search hit on the branch, and answers n
   assert.equal(await read("before=e1150&through=elsewhere"), null);
 });
 
+test("session detail sends the first prompt as the title the list has, not whole", async (t) => {
+  const paste = `Summarize this log:\n${"2026-12-24 12:00:00 GET /api/sessions 200\n".repeat(2_000)}`;
+  const dir = await mkdtemp(join(tmpdir(), "pi-web-first-prompt-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const manager = SessionManager.create(dir, dir);
+  manager.appendMessage({ role: "user", content: [{ type: "text", text: paste }], timestamp: 1 });
+  manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 2 });
+  for (let turn = 0; turn < 3; turn += 1) {
+    manager.appendMessage({ role: "user", content: `question ${turn}`, timestamp: 3 + turn });
+  }
+  const id = manager.getSessionId();
+  cacheSessionPath(id, manager.getSessionFile());
+  t.after(() => invalidateSessionPathCache(id));
+
+  const response = await getSessionDetail(
+    new Request(`http://localhost/api/sessions/${id}?tail=2&tree=summary`),
+    { params: Promise.resolve({ id }) },
+  );
+  const text = await response.text();
+  assert.equal(JSON.parse(text).info.firstMessage, paste.slice(0, 500));
+  assert.ok(text.length < 5_000, `a page without the prompt took ${text.length} characters`);
+});
+
 test("session detail leaves compression to Next when the client accepts gzip", async (t) => {
   const previousRegistry = globalThis.__piSessions;
   const id = "live-route-encoding-test";
@@ -411,5 +434,5 @@ test("session detail leaves compression to Next when the client accepts gzip", a
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Encoding"), null);
   const payload = await response.json();
-  assert.equal(payload.info.firstMessage, firstMessage);
+  assert.equal(payload.context.messages[0].content, firstMessage);
 });
