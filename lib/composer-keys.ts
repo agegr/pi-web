@@ -16,6 +16,8 @@ export interface ComposerKeyEvent {
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
+  /** The key that stops the run: Esc, or what pi's `app.interrupt` names (`isInterruptKey()`). */
+  isInterrupt: boolean;
   /** An IME composition is under way (the event's own flag, its keyCode 229, or the composer's). */
   isComposing: boolean;
 }
@@ -176,7 +178,7 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
 
   // Esc stops the agent when no menu or IME composition is active and no
   // extension UI waits on the person.
-  if (key === "Escape" && !isComposing && state.isStreaming && state.canAbort && !state.extensionUiWaiting) {
+  if (event.isInterrupt && !isComposing && state.isStreaming && state.canAbort && !state.extensionUiWaiting) {
     return { type: "abort" };
   }
 

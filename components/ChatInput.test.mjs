@@ -395,6 +395,7 @@ test("an empty menu can be dismissed but leaves the caret keys alone; IME owns i
   }
   assert.equal(composerKeyAction({ key: "Escape" }, slash).type, "closeSlash");
   assert.equal(composerKeyAction({ key: "Escape" }, hash).type, "closeHash");
+  assert.equal(composerKeyAction({ key: "Escape", isInterrupt: true }, { ...hash, isStreaming: true, canAbort: true }).type, "closeHash");
 });
 
 test("file mention arrows wrap around the match list", () => {
