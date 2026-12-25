@@ -93,7 +93,7 @@ test("New restores the draft after session navigation and workspace auto-restore
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const hookSource = await readFile(new URL("../hooks/useAgentSession.ts", import.meta.url), "utf8");
   const cleanupStart = hookSource.indexOf("    return () => {", hookSource.indexOf("  // Load session on mount"));
@@ -211,7 +211,7 @@ test("New in another project adopts it up front and parks the composer's draft",
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const fileTab = { id: "file:/p1/notes.md", filePath: "/p1/notes.md" };
   const context = vm.createContext({
@@ -296,7 +296,7 @@ test("the composer's bar moves the fresh composer's draft and model picks instea
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const fileTab = { id: "file:/p1/notes.md", filePath: "/p1/notes.md" };
   const choices = { model: { provider: "custom", modelId: "fast" }, thinkingLevel: "high" };
@@ -469,7 +469,7 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const frames = [];
   const focused = [];
@@ -542,35 +542,35 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
   assert.equal(frames.length, 0);
 });
 
-test("a new session's row is completed from its own read, not from the whole session list", async () => {
-  const { sessionViewReadUrl } = await jiti.import("@/lib/session-view-prefetch");
-  const typed = { id: "new", cwd: "/p", path: "", created: "", modified: "", messageCount: 1, firstMessage: "/skill:review now", transient: true };
-  const run = async (info, prev = typed) => {
-    const urls = [];
-    let selected = prev;
-    const context = vm.createContext({
-      sessionViewReadUrl,
-      useCallback: (callback) => callback,
-      fetch: async (url) => { urls.push(url); return { ok: info !== undefined, json: async () => ({ info }) }; },
-      setSelectedSession: (update) => { selected = update(selected); },
-    });
-    vm.runInContext(stripTypeScriptTypes(`${callbackBody("hydrateSelectedSession", "handleSessionCreated")}
-      globalThis.hydrate = hydrateSelectedSession;`), context);
-    context.hydrate("new");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(urls, [sessionViewReadUrl("new", false, 1)]);
-    return selected;
-  };
-  const read = { id: "new", cwd: "/p", path: "/new.jsonl", projectKey: "/p-key", messageCount: 1, firstMessage: "<skill name=\"review\">...", transient: false };
+test("a new session or a fork reads no session list of its own: the sidebar's reload completes its row", async () => {
+  const { mergeCatalogRow } = await jiti.import("./session-catalog-helpers.ts");
+  const requests = [];
+  let selected = null;
+  let refreshes = 0;
+  const context = vm.createContext({
+    useCallback: (callback) => callback,
+    fetch: (url) => { requests.push(url); return new Promise(() => {}); },
+    setRefreshKey: () => { refreshes++; },
+    setSessionKey() {},
+    setNewSessionCwd() {},
+    setSelectedSession: (update) => { selected = typeof update === "function" ? update(selected) : update; },
+    invalidateWorkspaceRestore() {},
+    handleSelectSession() {},
+    activeNewSessionDraftKeyRef: { current: "draft" },
+    router: { replace() {} },
+  });
+  vm.runInContext(stripTypeScriptTypes(`${callbackBody("handleSessionCreated", "deliverSessionNotification")}
+    ${callbackBody("handleSessionForked", "handleInitialRestoreDone")}
+    globalThis.created = handleSessionCreated;
+    globalThis.forked = handleSessionForked;`), context);
 
-  const completed = await run(read);
-  assert.equal(completed.projectKey, "/p-key");
-  assert.equal(completed.path, "/new.jsonl");
-  assert.equal(completed.transient, false);
-  assert.equal(completed.firstMessage, "/skill:review now", "the title, not the expanded prompt");
-  // A fork from before the first message holds none of its source's.
-  assert.equal((await run({ ...read, messageCount: 0, firstMessage: "(no messages)" })).firstMessage, "(no messages)");
-  assert.equal(await run(undefined), typed, "a failed read changes nothing");
-  const other = { ...typed, id: "other" };
-  assert.equal(await run(read, other), other, "another session was opened meanwhile");
+  context.created({ id: "new", cwd: "/p", path: "", created: "", modified: "", messageCount: 1, firstMessage: "hi", transient: true }, "draft");
+  context.forked("fork");
+  assert.deepEqual(requests, []);
+  assert.equal(refreshes, 2);
+  // What handleSessionsChange does with the sidebar's reloaded row.
+  const row = { id: "fork", cwd: "/p", path: "/fork.jsonl", projectKey: "/p-key", created: "", modified: "", messageCount: 3, firstMessage: "hi", transient: false };
+  const merged = mergeCatalogRow(selected, row);
+  assert.equal(merged.projectKey, "/p-key");
+  assert.equal(merged.transient, false);
 });

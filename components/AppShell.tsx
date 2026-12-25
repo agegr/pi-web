@@ -39,7 +39,7 @@ import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
-import { noteSessionNavigation, sessionViewReadUrl } from "@/lib/session-view-prefetch";
+import { noteSessionNavigation } from "@/lib/session-view-prefetch";
 import { copyText } from "@/lib/clipboard";
 import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
@@ -1233,33 +1233,10 @@ export function AppShell() {
     activeCwd,
   });
 
-  // Client-built transient SessionInfo (new session / fork) lacks the
-  // server-computed projectKey, which the same-project check in
-  // handleCwdChange relies on. Hydrate it from the session's own read so switching
-  // worktrees right after creating a session doesn't close the chat. Not from the
-  // session list, which the sidebar already reloads: it grows with every session.
-  const hydrateSelectedSession = useCallback((sessionId: string) => {
-    void fetch(sessionViewReadUrl(sessionId, false, 1), { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ info: SessionInfo | null }>) : null))
-      .then((d) => {
-        const full = d?.info;
-        if (!full) return;
-        setSelectedSession((prev) => (
-          prev?.id === sessionId
-            ? {
-              ...prev,
-              ...full,
-              // The read's first message is the prompt as sent (a skill expanded); the row keeps its title.
-              firstMessage: (full.messageCount > 0 && prev.firstMessage) || full.firstMessage,
-              transient: full.transient ?? false,
-            }
-            : prev
-        ));
-      })
-      .catch(() => {});
-  }, []);
-
-  // Called by ChatWindow when a new session gets its real id from pi
+  // Called by ChatWindow when a new session gets its real id from pi. The
+  // client-built row lacks the server's projectKey, which handleCwdChange's
+  // same-project check reads: the sidebar's reload brings it in
+  // (handleSessionsChange), as it does after a fork and at a run's end.
   const handleSessionCreated = useCallback((session: SessionInfo, sourceDraftKey: string) => {
     setRefreshKey((k) => k + 1);
     if (activeNewSessionDraftKeyRef.current !== sourceDraftKey) return;
@@ -1267,9 +1244,8 @@ export function AppShell() {
     activeNewSessionDraftKeyRef.current = null;
     setNewSessionCwd(null);
     setSelectedSession(session);
-    hydrateSelectedSession(session.id);
     router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
-  }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [invalidateWorkspaceRestore, router]);
 
   const deliverSessionNotification = useCallback(({
     kind,
@@ -1445,9 +1421,8 @@ export function AppShell() {
       id: newSessionId,
       transient: false,
     }));
-    hydrateSelectedSession(newSessionId);
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
-  }, [handleSelectSession, invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [handleSelectSession, invalidateWorkspaceRestore, router]);
 
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
