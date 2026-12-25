@@ -1689,6 +1689,7 @@ export const arLocale: LocalePlugin = {
     "models.optionalApiKey": "API Key (اختياري)",
     "models.llamaEmptyCatalog": "حمّل نموذج محادثة في موجّه llama.cpp، ثم حدّث الفهرس.",
     "models.replaceApiKey": "أدخل مفتاحًا جديدًا للاستبدال…",
+    "models.keyFromEnvironment": "متغيّر البيئة {name}",
     "models.storedKeyUnresolved": "تعذّر حل المفتاح المخزَّن",
     "models.connectionLost": "انقطع الاتصال",
     "models.verifying": "جارٍ التحقق…",
