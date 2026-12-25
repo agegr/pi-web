@@ -251,14 +251,28 @@ interface Props {
   compactError?: string | null;
 }
 
+// Every reply looks its model up in the whole list, hundreds of models with a gateway, and a
+// transcript names only a few: each list keeps the names already found in it.
+const displayNamesByList = new WeakMap<Record<string, string>, Map<string, string>>();
+
 export function getModelDisplayName(
   provider: string,
   responseModel: string,
   modelNames?: Record<string, string>,
 ): string {
+  if (!modelNames) return `${provider}/${responseModel}`;
+  let found = displayNamesByList.get(modelNames);
+  if (!found) displayNamesByList.set(modelNames, found = new Map());
+  const key = JSON.stringify([provider, responseModel]);
+  let name = found.get(key);
+  if (name === undefined) found.set(key, name = findModelDisplayName(provider, responseModel, modelNames));
+  return name;
+}
+
+function findModelDisplayName(provider: string, responseModel: string, modelNames: Record<string, string>): string {
   const normalizedProvider = provider.toLowerCase();
   const normalizedResponse = responseModel.toLowerCase();
-  const configured = Object.entries(modelNames ?? {}).flatMap(([key, name]) => {
+  const configured = Object.entries(modelNames).flatMap(([key, name]) => {
     const separator = key.indexOf(":");
     return separator > 0 && key.slice(0, separator).toLowerCase() === normalizedProvider
       ? [{ id: key.slice(separator + 1).toLowerCase(), name }]
@@ -266,7 +280,7 @@ export function getModelDisplayName(
   });
   return configured.find((model) => model.id === normalizedResponse)?.name
     ?? configured.find((model) => normalizedResponse.endsWith(`/${model.id}`))?.name
-    ?? Object.entries(modelNames ?? {}).find(([key]) => key.toLowerCase() === normalizedResponse)?.[1]
+    ?? Object.entries(modelNames).find(([key]) => key.toLowerCase() === normalizedResponse)?.[1]
     ?? `${provider}/${responseModel}`;
 }
 

@@ -103,6 +103,20 @@ test("matches response model aliases and otherwise includes the provider", () =>
   assert.equal(getModelDisplayName("gateway", "anthropic/claude-sonnet-5", names), "Sonnet 5");
   assert.equal(getModelDisplayName("CUSTOM-API", "glm-5.3", names), "GLM 5.3");
   assert.equal(getModelDisplayName("gateway", "unknown-model", names), "gateway/unknown-model");
+  assert.equal(getModelDisplayName("gateway", "unknown-model"), "gateway/unknown-model");
+});
+
+test("a transcript's replies read the model list once per model, and a new list again", () => {
+  let reads = 0;
+  const counted = (names) => new Proxy(names, { ownKeys: (target) => { reads++; return Reflect.ownKeys(target); } });
+  const names = counted(Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`gateway:model-${index}`, `Model ${index}`])));
+  const show = (list) => Array.from({ length: 50 }, (_, index) => getModelDisplayName("gateway", `vendor/model-${490 + (index % 2)}`, list));
+
+  assert.deepEqual([...new Set(show(names))], ["Model 490", "Model 491"]);
+  assert.equal(reads, 2, "50 replies of two models");
+  const renamed = counted({ "gateway:model-490": "Renamed" });
+  assert.deepEqual([...new Set(show(renamed))], ["Renamed", "gateway/vendor/model-491"]);
+  assert.deepEqual([...new Set(show(names))], ["Model 490", "Model 491"]);
 });
 
 test("previews the first thinking line and reveals the full text with the saved default", () => {
