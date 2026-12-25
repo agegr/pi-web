@@ -278,6 +278,11 @@ export function splitFinalAssistantBlocks(
   };
 }
 
+/** A turn that drew a web card keeps that card inside its process details; open them so it stays visible. */
+export function hasWebCardToolCall(blocks: AssistantContentBlock[], webCardTools: ReadonlySet<string>): boolean {
+  return blocks.some((block) => block.type === "toolCall" && webCardTools.has(block.toolName));
+}
+
 export function countToolCallBlocks(blocks: AssistantContentBlock[]): number {
   return blocks.filter((block): block is ToolCallContent => block.type === "toolCall").length;
 }

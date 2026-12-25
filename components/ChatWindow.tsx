@@ -27,6 +27,7 @@ import {
   getDisplayableAssistantBlocks,
   getTurnAnchors,
   hasAssistantAnswer,
+  hasWebCardToolCall,
   hasTurnRef,
   isHiddenCustomMessage,
   isHiddenMessage,
@@ -1466,6 +1467,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   processRefIdx ??= visibleRefIndexByMessage.get(processIdx);
                   processToolCount += countToolCallBlocks(blocks);
                   processMessageCount += 1;
+                  revealProcess ||= hasWebCardToolCall(blocks, webCards);
                   revealProcess ||= Boolean(pendingSearchScroll && entryIds[processIdx] === pendingSearchScroll.entryId && (!searchBlock || blocks.includes(searchBlock)));
                   processViews.push(renderMessage(processIdx, {
                     attachRef: false,
