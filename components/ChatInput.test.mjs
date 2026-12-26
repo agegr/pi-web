@@ -129,6 +129,7 @@ function keyState(overrides) {
     now: 1000, lastCompositionEndAtRef: { current: 0 },
     isMobile: false, isStreaming: true, enterSendMode: "unset", extensionUiOpen: false, extensionUiWaiting: false,
     onSteer() {}, onFollowUp() {}, onAbort: undefined,
+    onScrollTranscript() {}, draftScrolls: false,
     historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
     slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
     argumentCompletions: [], argumentCompletionIndex: 0,
@@ -143,6 +144,7 @@ function keyState(overrides) {
     isMobile: old.isMobile, enterSendMode: effectiveEnterSendMode(old.enterSendMode, old.isMobile), isStreaming: old.isStreaming,
     extensionUiOpen: old.extensionUiOpen, extensionUiWaiting: old.extensionUiWaiting,
     canSteer: Boolean(old.onSteer), canFollowUp: Boolean(old.onFollowUp), canAbort: Boolean(old.onAbort),
+    canScrollTranscript: Boolean(old.onScrollTranscript), draftScrolls: () => old.draftScrolls,
     argumentCompletionOwnsEscape: () => false,
     argumentCompletions: { open: true, index: old.argumentCompletionIndex, items: old.argumentCompletions },
     history: { open: old.historyMenuOpen, index: old.historyActiveIndex, items: old.inputHistory },
@@ -227,6 +229,33 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
       isComposing: Boolean(state.isComposingRef?.current || nativeEvent?.isComposing || nativeEvent?.keyCode === 229),
     }, keyState(state));
     assert.equal(keyActionLabel(action), expected, name);
+  }
+});
+
+test("PageUp and PageDown scroll the transcript from the composer, as pi's fullscreen TUI does (#2351)", () => {
+  const cases = [
+    ["while a reply streams", {}, {}, "scrollTranscript"],
+    ["with a draft", {}, { isStreaming: false, value: "draft" }, "scrollTranscript"],
+    ["on a phone's hardware keyboard", {}, { isMobile: true }, "scrollTranscript"],
+    ["beside an extension's dialog, which hides the menus", {}, { extensionUiOpen: true, atMenuOpen: true, atQuery: {} }, "scrollTranscript"],
+    ["no transcript yet", {}, { onScrollTranscript: undefined }, "native"],
+    ["a draft that scrolls itself", {}, { draftScrolls: true, value: "long" }, "native"],
+    ["Shift selects by page", { shiftKey: true }, {}, "native"],
+    ["Ctrl switches browser tabs", { ctrlKey: true }, {}, "native"],
+    ["an IME composition keeps its candidate pages", { isComposing: true }, {}, "native"],
+    ["the slash menu", {}, { slashMenuOpen: true, slashQuery: "c" }, "native"],
+    ["the file menu", {}, { atMenuOpen: true, atQuery: {} }, "native"],
+    ["the session menu", {}, { hashMenuOpen: true, hashQuery: {} }, "native"],
+    ["the history menu", {}, { historyMenuOpen: true }, "native"],
+    ["argument completions", {}, { argumentCompletions: [{}] }, "native"],
+  ];
+  for (const [name, keys, state, expected] of cases) {
+    for (const [key, direction] of [["PageUp", "up"], ["PageDown", "down"]]) {
+      const action = composerKeyAction({
+        key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: false, isComposing: false, ...keys,
+      }, keyState(state));
+      assert.deepEqual(action, expected === "native" ? { type: "native" } : { type: "scrollTranscript", direction }, `${key}: ${name}`);
+    }
   }
 });
 

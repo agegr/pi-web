@@ -91,3 +91,37 @@ export async function checkComposerFastTyping(page, { base, sessionId }) {
     page.off("console", onConsole);
   }
 }
+
+// PageUp and PageDown scroll the transcript while the composer has focus, as
+// pi's fullscreen TUI does (#2351). A draft taller than its box keeps them.
+export async function checkComposerPageKeys(page, { base, sessionId }) {
+  await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+  const input = page.locator(".chat-input-textarea");
+  await input.waitFor();
+  const scroll = () => page.evaluate(() => {
+    const el = document.querySelector(".chat-transcript").parentElement.parentElement;
+    return { top: el.scrollTop, height: el.clientHeight, tail: el.scrollHeight - el.clientHeight - el.scrollTop };
+  });
+  await page.waitForFunction(() => {
+    const el = document.querySelector(".chat-transcript")?.parentElement.parentElement;
+    return el && el.scrollHeight > el.clientHeight * 3 && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
+  });
+  await input.fill("a draft");
+  const before = await scroll();
+  await page.keyboard.press("PageUp");
+  const up = await scroll();
+  assert.ok(before.top - up.top > before.height / 2 && before.top - up.top < before.height,
+    `PageUp moved ${before.top - up.top}px in a ${before.height}px transcript`);
+  await page.keyboard.press("PageDown");
+  assert.ok((await scroll()).tail < 2, "PageDown goes back to the end");
+  assert.equal(await input.evaluate(el => document.activeElement === el), true);
+  await page.keyboard.type("!");
+  assert.equal(await input.inputValue(), "a draft!", "the caret stays where it was");
+
+  await input.fill(Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n"));
+  const longDraft = await scroll();
+  await page.keyboard.press("PageUp");
+  assert.equal((await scroll()).top, longDraft.top, "a draft that scrolls keeps the key");
+  await input.fill("");
+  console.log("PASS: PageUp and PageDown in the composer scroll the transcript");
+}
