@@ -39,7 +39,9 @@ export async function checkProviderKey(page) {
     await settings.getByRole("button", { name: "Add provider", exact: true }).click();
     await page.getByText("Acme", { exact: true }).click();
     const [ownSave, footerSave] = [settings.getByRole("button", { name: "Save", exact: true }).first(), settings.getByRole("button", { name: "Save", exact: true }).last()];
-    await settings.locator("input[type=password]").fill("a-key");
+    // Not a password box: a password manager would take the pane for a login form.
+    assert.equal(await settings.locator("input[type=password]").count(), 0);
+    await settings.getByPlaceholder("sk-…", { exact: true }).fill("a-key");
     assert.equal(await ownSave.isEnabled(), true);
     assert.equal(await footerSave.isDisabled(), true, "The footer's Save has no part in a typed key, so it must not answer it with Saved");
     const before = reads;
