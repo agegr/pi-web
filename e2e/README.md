@@ -43,8 +43,8 @@ Coverage:
 - The Files height and both panel widths survive a reload independently in
   each browser tab. A fresh tab starts with the last sizes the user chose.
 - Tab and Shift+Tab go through the buttons a sidebar row shows on hover or
-  keyboard focus (a project header's, a session's, a file's); a mouse click
-  leaves them hidden.
+  keyboard focus (a project header's, a session's) and skip the file rows'; a
+  mouse click leaves them hidden.
 - The saved layout is in the first frame that shows the sidebar: the list's
   mode, the folded files, the sidebar's width, the panel with its terminal
   (`sidebar.mjs`, 1400px).

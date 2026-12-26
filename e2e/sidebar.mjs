@@ -80,7 +80,8 @@ export async function checkPanelSizes({ browser, base, project }) {
 /**
  * Tab and Shift+Tab go through a row's buttons, which show only on hover or
  * keyboard focus: a project header's "+" and ⋯, a session row's archive and
- * ⋯, a file's Mention and ⋯. A mouse click leaves none of them showing.
+ * ⋯. A file's are no Tab stops (an open folder has hundreds), though its menu
+ * gives focus back to ⋯. A mouse click leaves none of them showing.
  */
 export async function checkRowButtonFocus({ browser, base, session }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
@@ -119,7 +120,17 @@ export async function checkRowButtonFocus({ browser, base, session }) {
     };
     // A header (its toggle, "+", ⋯) and the session row under it (its link, archive, ⋯).
     await walk(".session-tree-group, .session-tree-group ~ .session-tree-session", [3, 3]);
-    await walk(".file-tree-row", [2, 2]);
+
+    const file = page.locator(".file-tree-row").first();
+    const more = file.locator(".file-tree-more-action");
+    assert.equal(await page.locator(".file-tree-row button").evaluateAll((list) => list.filter((button) => button.tabIndex >= 0).length), 0, "file rows add no Tab stops");
+    await file.hover();
+    await more.click();
+    await page.getByRole("menu", { name: "File actions", exact: true }).waitFor();
+    await page.mouse.move(900, 300);
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu", { name: "File actions", exact: true }).waitFor({ state: "detached" });
+    assert.equal(await more.evaluate((element) => element === document.activeElement), true, "a file's menu gives focus back to its ⋯");
 
     // Focus from a click is not keyboard focus: with the pointer gone, so are the buttons.
     const header = page.locator(".session-tree-group").first();
@@ -130,7 +141,7 @@ export async function checkRowButtonFocus({ browser, base, session }) {
     await page.mouse.move(900, 300);
     assert.equal(await toggle.evaluate((element) => element === document.activeElement), true);
     assert.equal(await shown(), false, "a click leaves the header's buttons hidden");
-    console.log("PASS: Tab and Shift+Tab reach a row's buttons, a click leaves them hidden");
+    console.log("PASS: Tab and Shift+Tab reach a row's buttons but not a file's, a click leaves them hidden");
   } finally {
     await context.close();
   }
