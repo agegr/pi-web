@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { networkInterfaces } from "node:os";
 
 import { COMPUTER_ADDRESS, coreArguments } from "./network.mjs";
 
@@ -34,6 +35,19 @@ function freePort() {
   });
 }
 
+/**
+ * This computer's own network address, for the node: easytier-core connects
+ * from a network interface, and Windows lets nothing on one reach 127.0.0.1.
+ */
+function ownAddress() {
+  const found = Object.entries(networkInterfaces())
+    .filter(([name]) => !/^(utun|tun)/.test(name))
+    .flatMap(([, addresses]) => addresses)
+    .find(({ family, internal, address }) => family === "IPv4" && !internal && !address.startsWith("169.254."));
+  if (!found) throw new Error("no network connection");
+  return found.address;
+}
+
 const children = [];
 async function easytier(name, config) {
   const child = spawn(core, await coreArguments(), { stdio: ["pipe", "pipe", "pipe"] });
@@ -49,16 +63,16 @@ try {
   const { origin, port: setupPort } = new URL(setup);
   const state = async () => (await fetch(`${setup}status`)).json();
 
-  const nodePort = await freePort();
+  const node = `tcp://${ownAddress()}:${await freePort()}`;
   await easytier("node", `instance_name = "node"
-listeners = ["tcp://127.0.0.1:${nodePort}"]
+listeners = ["${node}"]
 [network_identity]
 network_name = "e2e-node"
 network_secret = "e2e-node"
 [flags]
 no_tun = true
 `);
-  const changed = await fetch(`${setup}nodes`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ nodes: `tcp://127.0.0.1:${nodePort}` }) });
+  const changed = await fetch(`${setup}nodes`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ nodes: node }) });
   assert.equal(changed.status, 200);
   await until("the computer at the node", async () => (await state()).state === "waiting");
   console.log("computer: at the node, no phone yet");
