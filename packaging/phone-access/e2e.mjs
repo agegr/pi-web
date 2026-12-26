@@ -9,9 +9,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
+import { request } from "node:https";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
+import { connect } from "node:tls";
 
+import { WEB_PROTOCOL, gatePin } from "./gate.mjs";
 import { COMPUTER_ADDRESS, coreArguments } from "./network.mjs";
 
 const [core, logFile, port, password] = process.argv.slice(2);
@@ -81,8 +84,8 @@ no_tun = true
 
   // Pi Web has the phone's port on this computer. The second forward tries
   // for a port of this computer that is not Pi Web's.
-  const [phonePort, otherPort, loginPort] = [await freePort(), await freePort(), await freePort()];
-  const signIn = JSON.parse(JSON.parse(/^const code = (".*");$/m.exec(await (await fetch(setup)).text())[1])).login;
+  const [phonePort, otherPort, gatePort] = [await freePort(), await freePort(), await freePort()];
+  const code = JSON.parse(JSON.parse(/^const code = (".*");$/m.exec(await (await fetch(setup)).text())[1]));
   const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
   assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
   await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
@@ -92,8 +95,8 @@ dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
 
 [[port_forward]]
 proto = "tcp"
-bind_addr = "127.0.0.1:${loginPort}"
-dst_addr = "${COMPUTER_ADDRESS}:${signIn.port}"
+bind_addr = "127.0.0.1:${gatePort}"
+dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
 
 [[port_forward]]`));
 
@@ -109,13 +112,30 @@ dst_addr = "${COMPUTER_ADDRESS}:${signIn.port}"
   assert.ok(answers.page >= 300 && answers.page < 400, "the page asks to sign in");
   assert.deepEqual([answers.right, answers.none, answers.wrong], [200, 401, 401]);
 
-  const redeem = () => fetch(`http://127.0.0.1:${loginPort}/`, { method: "POST", body: JSON.stringify({ code: signIn.code }), signal: AbortSignal.timeout(8_000) });
+  // The Pi Web app's way: the gate, once it has shown the key the code names.
+  const gate = { host: "127.0.0.1", port: gatePort, rejectUnauthorized: false };
+  const check = (socket) => assert.equal(gatePin(socket.getPeerX509Certificate().publicKey.export({ type: "spki", format: "pem" })), code.pin);
+  const redeem = () => new Promise((resolve, reject) => {
+    const sent = request({ ...gate, method: "POST", agent: false, timeout: 8_000 }, async (response) => {
+      check(response.socket);
+      let text = "";
+      for await (const chunk of response) text += chunk;
+      resolve({ status: response.statusCode, body: JSON.parse(text) });
+    });
+    sent.once("error", reject).once("timeout", () => sent.destroy(new Error("no answer")));
+    sent.end(JSON.stringify({ code: code.login }));
+  });
   const redeemed = await redeem();
   assert.equal(redeemed.status, 200);
-  const cookie = (await redeemed.json()).cookies[0].split(";")[0];
-  assert.equal((await fetch(`${phone}/api/sessions`, { headers: { Cookie: cookie } })).status, 200);
+  const cookie = redeemed.body.cookies[0].split(";")[0];
+  const web = connect({ ...gate, ALPNProtocols: [WEB_PROTOCOL], timeout: 8_000 });
+  web.once("timeout", () => web.destroy(new Error("no answer")));
+  web.once("secureConnect", () => web.write(`GET /api/sessions HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${cookie}\r\nConnection: close\r\n\r\n`));
+  let answer = "";
+  for await (const chunk of web) answer += chunk;
+  assert.match(answer, /^HTTP\/1\.1 200 /);
   assert.equal((await redeem()).status, 401);
-  console.log("phone: the code signs in, once");
+  console.log("phone: the computer proves itself; the code signs in, once");
 
   await assert.rejects(fetch(`http://127.0.0.1:${otherPort}/`, { signal: AbortSignal.timeout(8_000) }));
   console.log("phone: another port of the computer does not answer");

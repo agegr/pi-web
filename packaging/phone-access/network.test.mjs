@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
+import { gatePin, newGateKey } from "./gate.mjs";
 import { Connections, DEFAULT_NODES, computerConfig, loadNetwork, newKey, parseNode, parseNodes, phoneCode, phoneConfig } from "./network.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-network-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null };
+const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null, gatePort: 20123, gateKey: newGateKey() };
 
 test("a node is a scheme, a host and a port, and nothing that could add to the configuration", () => {
   assert.equal(parseNode(" TCP://Node.example.com:11010/ "), "tcp://node.example.com:11010");
@@ -33,16 +34,29 @@ test("the key is made once, kept, and readable by its owner only", () => {
   if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
-test("a key file that cannot be used is an error, not a reason to lock every phone out", () => {
-  const file = join(dir, "broken.json");
-  writeFileSync(file, "{}");
-  assert.throws(() => loadNetwork(file));
-  assert.equal(readFileSync(file, "utf8"), "{}");
+test("an earlier version's file keeps its key and gets what it lacks", () => {
+  const file = join(dir, "earlier.json");
+  const { networkName, networkSecret } = newKey();
+  writeFileSync(file, JSON.stringify({ networkName, networkSecret, nodes: ["tcp://node.example.com:11010"] }));
+  const network = loadNetwork(file);
+  assert.deepEqual([network.networkName, network.networkSecret, network.nodes], [networkName, networkSecret, ["tcp://node.example.com:11010"]]);
+  assert.match(network.id, /^[0-9a-f]{12}$/);
+  assert.match(network.gateKey, /PRIVATE KEY/);
+  assert.deepEqual(loadNetwork(file), network);
 });
 
-test("the computer lets through Pi Web's port alone and makes no network interface", () => {
+test("a damaged key file starts over; one that cannot be read is an error, not a reason to lock every phone out", () => {
+  const file = join(dir, "broken.json");
+  for (const text of ["", "\0\0\0", "{}", "null", '{"networkName":"pi-web-1"']) {
+    writeFileSync(file, text);
+    assert.ok(loadNetwork(file).networkSecret.length >= 32);
+  }
+  assert.throws(() => loadNetwork(dir));
+});
+
+test("the computer lets through Pi Web's port and the gate's alone and makes no network interface", () => {
   const config = computerConfig(network, "30141");
-  assert.match(config, /^tcp_whitelist = \["30141"\]$/m);
+  assert.match(config, /^tcp_whitelist = \["30141", "20123"\]$/m);
   assert.match(config, /^udp_whitelist = \["0"\]$/m);
   assert.match(config, /^no_tun = true$/m);
   assert.match(config, /^private_mode = true$/m);
@@ -88,10 +102,10 @@ test("easytier-core's lines tell the node from phones", () => {
 });
 
 test("the Pi Web app's code names the computer and stays short enough to scan", () => {
-  const login = { port: 50123, code: "a".repeat(22) };
-  const code = phoneCode({ ...newKey(), id: network.id, nodes: null }, { port: "30141", computer: "张三的 MacBook Pro\n", login });
-  const { name, id, port, nodes, login: given } = JSON.parse(code);
-  assert.deepEqual({ name, id, port, nodes, given }, { name: "张三的 MacBook Pro", id: network.id, port: 30141, nodes: DEFAULT_NODES, given: login });
+  const login = "a".repeat(22);
+  const code = phoneCode({ ...network, ...newKey() }, { port: "30141", computer: "张三的 MacBook Pro\n", login });
+  const { piweb, name, id, port, gate, pin, nodes, login: given } = JSON.parse(code);
+  assert.deepEqual({ piweb, name, id, port, gate, pin, nodes, given }, { piweb: 2, name: "张三的 MacBook Pro", id: network.id, port: 30141, gate: 20123, pin: gatePin(network.gateKey), nodes: DEFAULT_NODES, given: login });
   assert.ok(Buffer.byteLength(code) <= 321, `${Buffer.byteLength(code)} bytes`);
   assert.equal([...JSON.parse(phoneCode(network, { port: "1", computer: "🥧".repeat(99) })).name].length, 40);
 

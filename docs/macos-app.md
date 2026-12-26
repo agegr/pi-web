@@ -56,7 +56,7 @@ To use Pi Web from an Android phone away from home, choose **Phone Access from A
 The EasyTier app works too:
 
 1. Install [EasyTier](https://easytier.cn/en/guide/download.html) on the phone.
-2. On the page, open **Option 2: EasyTier app on Android**, scan the code there with the camera, and copy the text. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
+2. On the page, open **Option 2: EasyTier app on Android**, scan the code there with the camera and copy the text, or choose **Copy Configuration** and send the text to the phone. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
 3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
 
 On an iPhone, use [EasyTier](https://apps.apple.com/app/easytier/id6788989728) from the App Store (paid, iOS 16 or later, not sold in mainland China). Download the configuration on the page and send the file to the iPhone, with AirDrop for example; in EasyTier, choose **Import Config** under **Management**. Or copy the configuration over, create a network there, choose **Edit in Text**, replace everything and save. Connect, then open the same address in Safari and sign in. Do not scan the code with the iPhone's camera: it offers to search the web for the text, which holds the network's key. This way has not been tried on a real iPhone.

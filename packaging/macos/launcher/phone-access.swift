@@ -23,9 +23,13 @@ final class PhoneAccess {
     /// The page was asked for before it had an address.
     private var opensWhenReady = false
 
+    /// Why it ended, for a user who waits for the page.
+    var onFailure: (String) -> Void = { _ in }
+
     var isRunning: Bool { process != nil }
 
-    func start(runtime: URL, port: String, logs: URL) {
+    /// `asked`: the user waits for the page.
+    func start(runtime: URL, port: String, logs: URL, asked: Bool = false) {
         stop()
         guard let strings = Bundle.main.path(forResource: "Localizable", ofType: "strings") else { return }
         let started = Process()
@@ -45,13 +49,18 @@ final class PhoneAccess {
         let out = Pipe()
         started.standardInput = FileHandle.nullDevice
         started.standardOutput = out
-        started.standardError = FileHandle.nullDevice
+        let errors = Pipe()
+        started.standardError = errors
         started.terminationHandler = { [weak self] ended in
+            let reason = String(decoding: errors.fileHandleForReading.readDataToEndOfFile().suffix(1_000), as: UTF8.self)
             DispatchQueue.main.async {
                 guard let self, self.process === ended else { return }
+                let awaited = self.opensWhenReady
                 self.process = nil
                 self.setupURL = nil
+                self.opensWhenReady = false
                 self.sweep()  // It did not end easytier-core if it was killed.
+                if awaited { self.onFailure(reason.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
         }
         // Its one line: "setup <url>".
@@ -74,6 +83,7 @@ final class PhoneAccess {
             process = started
         } catch {
             out.fileHandleForReading.readabilityHandler = nil
+            if asked { onFailure(error.localizedDescription) }
         }
     }
 

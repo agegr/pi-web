@@ -56,6 +56,7 @@
 "remote.unavailableDetail" = "Pi Web cannot write to its own files, which access from other devices needs to stay secure, so for now it serves only this computer. Make sure Pi Web's folder can be written to (on Windows, keep it out of Program Files), then turn it on again.";
 "phone.menu" = "Phone Access from Anywhere";
 "phone.setup" = "Connect a Phone…";
+"phone.failed" = "Phone access could not start";
 "phone.title" = "Allow access from your phone?";
 "phone.detail" = "Your phone can open Pi Web from any network and run commands on this computer. The connection is encrypted, and only a phone you set up gets in.\n\nPi Web restarts and running sessions stop.";
 "phone.status.starting" = "Connecting…";
@@ -74,7 +75,7 @@
 "phone.page.copy" = "Copy Configuration";
 "phone.page.file" = "Download Configuration";
 "phone.page.copied" = "Copied";
-"phone.page.paste" = "Scan the code below with the camera, replace everything there with the text, save and run.";
+"phone.page.paste" = "Scan the code below with the camera, or choose Copy Configuration and send the text to the phone. Replace everything there with it, save and run.";
 "phone.page.secret" = "The codes and the configuration hold your key: do not share them.";
 "phone.page.open" = "Open %@ in the phone's browser and sign in with the password.";
 "phone.page.iphone" = "Option 3: EasyTier app on iPhone (experimental)";

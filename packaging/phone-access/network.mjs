@@ -6,6 +6,8 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { createServer, isIPv4, isIPv6 } from "node:net";
 import { dirname } from "node:path";
 
+import { gatePin, newGateKey } from "./gate.mjs";
+
 /**
  * Where the computer and the phone find each other. Both connect to every
  * node, so one is enough and another may be down. They introduce the two and
@@ -57,24 +59,30 @@ export function newKey() {
 
 /**
  * The stored network, or a new one. The id tells a phone with several computers
- * which one this is, and stays when the key changes. `nodes` is null
- * while they are the default.
+ * which one this is, and stays when the key changes. The gate is the Pi Web
+ * app's way in (gate.mjs): its port, null before the first start, and its key.
+ * `nodes` is null while they are the default.
  */
 export function loadNetwork(file) {
-  let text;
+  let kept = {};
   try {
-    text = readFileSync(file, "utf8");
+    kept = JSON.parse(readFileSync(file, "utf8")) ?? {};
   } catch (error) {
-    // Only a missing file means a first start: a new key locks out every
-    // phone, so one that cannot be read is an error to see, not to replace.
-    if (error.code !== "ENOENT") throw error;
-    const network = { id: randomBytes(6).toString("hex"), ...newKey(), nodes: null };
-    saveNetwork(file, network);
-    return network;
+    // A file that is missing or damaged has no key to keep. One that cannot
+    // be read has: a new key would lock out every phone, so that is an error.
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
-  const { id, networkName, networkSecret, nodes } = JSON.parse(text);
-  if (!id || !networkName || !networkSecret) throw new Error(`${file} holds no network key`);
-  return { id, networkName, networkSecret, nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null };
+  // An earlier version's file has less in it: what it has stays.
+  const { id, networkName, networkSecret, nodes, gatePort, gateKey } = kept;
+  const network = {
+    id: id ?? randomBytes(6).toString("hex"),
+    ...(networkName && networkSecret ? { networkName, networkSecret } : newKey()),
+    nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null,
+    gatePort: gatePort ?? null,
+    gateKey: gateKey ?? newGateKey(),
+  };
+  if (JSON.stringify(network) !== JSON.stringify(kept)) saveNetwork(file, network);
+  return network;
 }
 
 export function saveNetwork(file, network) {
@@ -82,7 +90,7 @@ export function saveNetwork(file, network) {
   const temp = `${file}.tmp`;
   writeFileSync(temp, "", { mode: 0o600 });
   chmodSync(temp, 0o600);
-  writeFileSync(temp, `${JSON.stringify(network, null, 2)}\n`);
+  writeFileSync(temp, `${JSON.stringify(network, null, 2)}\n`, { flush: true });
   renameSync(temp, file);
 }
 
@@ -100,16 +108,17 @@ uri = ${quote(node)}
 /**
  * No network interface (no_tun), so no administrator rights: EasyTier hands
  * connections to COMPUTER_ADDRESS to this computer's 127.0.0.1. Of those,
- * only Pi Web's port passes, and the one that signs a new phone in (login.mjs). The listeners take any free port, and strangers
- * who find them get neither in (private_mode) nor through (the relay list).
+ * only Pi Web's port and the gate's pass. The listeners take any free port, and
+ * strangers who find them get neither in (private_mode) nor through (the relay
+ * list).
  */
-export function computerConfig(network, port, loginPort) {
+export function computerConfig(network, port) {
   return `instance_name = "pi-web"
 hostname = "pi-web"
 ipv4 = "${COMPUTER_ADDRESS}/24"
 dhcp = false
 listeners = ["tcp://0.0.0.0:0", "udp://0.0.0.0:0"]
-tcp_whitelist = [${[port, loginPort].filter(Boolean).map((p) => `"${p}"`).join(", ")}]
+tcp_whitelist = [${[port, network.gatePort].map((p) => `"${p}"`).join(", ")}]
 udp_whitelist = ["0"]
 
 ${common(network)}
@@ -123,11 +132,12 @@ relay_network_whitelist = ""
 /**
  * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
  * since a dense code is hard to scan: how to connect is the app's to know.
- * `login` signs the phone in (login.mjs).
+ * `pin` is how it knows this computer from another device with the network's
+ * key, and `login` signs the phone in (login.mjs).
  */
 export function phoneCode(network, { port, computer, login }) {
   const name = [...computer.trim()].slice(0, 40).join("");
-  return JSON.stringify({ piweb: 1, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), nodes: nodesOf(network), login });
+  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network), login });
 }
 
 /**

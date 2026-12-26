@@ -56,6 +56,7 @@
 "remote.unavailableDetail" = "Pi Web 无法写入自己的文件，而从其他设备访问需要写入这些文件才能保证安全，所以暂时只对这台电脑提供服务。请确保 Pi Web 所在的文件夹可以写入（Windows 上不要放在 Program Files 下），然后重新开启。";
 "phone.menu" = "手机远程访问";
 "phone.setup" = "连接手机…";
+"phone.failed" = "手机远程访问无法启动";
 "phone.title" = "允许手机远程访问？";
 "phone.detail" = "手机在任何网络下都能打开 Pi Web，并在这台电脑上执行命令。连接经过加密，只有你设置过的手机能连上。\n\nPi Web 会重启，正在运行的会话会停止。";
 "phone.status.starting" = "正在连接…";
@@ -74,7 +75,7 @@
 "phone.page.copy" = "复制配置";
 "phone.page.file" = "下载配置";
 "phone.page.copied" = "已复制";
-"phone.page.paste" = "用相机扫描下方二维码，把得到的文字粘贴进去替换全部内容，保存并运行。";
+"phone.page.paste" = "用相机扫描下方二维码得到文字，或者点“复制配置”并发到手机。把文字粘贴进去替换全部内容，保存并运行。";
 "phone.page.secret" = "二维码和配置里有密钥，请不要分享给别人。";
 "phone.page.open" = "在手机浏览器中打开 %@，用密码登录。";
 "phone.page.iphone" = "方法三：iPhone 上的 EasyTier 应用（实验性）";

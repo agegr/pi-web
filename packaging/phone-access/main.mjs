@@ -11,11 +11,12 @@
 //   PI_WEB_PHONE_STRINGS  the Localizable.strings of the app's language
 //
 // The one line on stdout, `setup <url>`, names the page: the launcher's menu
-// opens it. Its path carries a token, new at each start.
+// opens it. Its path carries a token, new at each start. What ends this
+// process on its own is a line on stderr, which the launcher shows.
 
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
 import { hostname } from "node:os";
 import { createInterface } from "node:readline";
@@ -23,7 +24,8 @@ import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseStrings } from "../locales/strings.mjs";
-import { LoginCode, startLogin } from "./login.mjs";
+import { startGate } from "./gate.mjs";
+import { LoginCode, loginServer } from "./login.mjs";
 import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneCode, phoneConfig, saveNetwork } from "./network.mjs";
 import { contentSecurityPolicy, renderPage } from "./page.mjs";
 
@@ -37,8 +39,10 @@ const RETRY_MS = [1_000, 5_000, 30_000];
 const NODE_GRACE_MS = 15_000;
 
 // Its owner's alone: the setup page's address in it opens the key.
-rmSync(logFile, { force: true });
-writeFileSync(logFile, "", { mode: 0o600 });
+try {
+  rmSync(logFile, { force: true });
+  writeFileSync(logFile, "", { mode: 0o600 });
+} catch {}
 function log(line) {
   // A full disk or a deleted folder costs the log, not the connection.
   try {
@@ -48,13 +52,24 @@ function log(line) {
   } catch {}
 }
 
+process.on("uncaughtException", (error) => {
+  log(error?.stack ?? String(error));
+  try { writeSync(2, `${error?.message ?? error}\n`); } catch {}
+  process.exit(1);
+});
+
 const strings = parseStrings(readFileSync(stringsFile, "utf8"));
 const lang = basename(dirname(stringsFile), ".lproj");
 const network = loadNetwork(networkFile);
 const computer = computerName();
 const { PI_WEB_PHONE_PASSWORD: password } = process.env;
 const loginCode = new LoginCode();
-const loginPort = password ? await startLogin({ code: loginCode, webPort: port, password, log }) : null;
+const gatePort = await startGate({ key: network.gateKey, port: network.gatePort, webPort: port, login: loginServer({ code: loginCode, webPort: port, password, log }) });
+if (gatePort !== network.gatePort) {
+  if (network.gatePort) log(`port ${network.gatePort} is taken: phones have to scan the code again`);
+  network.gatePort = gatePort;
+  saveNetwork(networkFile, network);
+}
 
 /** As the user knows it: a Mac's host name can be one the router gave it. */
 function computerName() {
@@ -118,7 +133,7 @@ async function startCore() {
   started.on("error", (error) => end(error.message));
   started.on("exit", (code, signal) => end(signal ?? `exit code ${code}`));
   started.stdin.on("error", () => {});
-  started.stdin.end(computerConfig(network, port, loginPort));
+  started.stdin.end(computerConfig(network, port));
 }
 
 /** With a new key or node: a new process, once the old one is gone. */
@@ -180,11 +195,11 @@ async function answer(request, response) {
   if (request.method === "GET") {
     if (action === "") {
       const nonce = randomBytes(16).toString("base64");
-      const code = phoneCode(network, { port, computer, login: loginPort ? { port: loginPort, code: loginCode.current } : undefined });
+      const code = phoneCode(network, { port, computer, login: loginCode.current });
       const page = renderPage({ strings, lang, nonce, port, code, config: phoneConfig(network, port), nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
-    if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginPort ? loginCode.current : null }));
+    if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginCode.current }));
     if (action === "pi-web-phone.toml") {
       return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-web-phone.toml"' });
     }

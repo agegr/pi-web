@@ -77,7 +77,7 @@ namespace PiWeb
 
         public TrayApp()
         {
-            phone = new PhoneAccess(ui, Open, WriteLog);
+            phone = new PhoneAccess(ui, Open, WriteLog, PhoneFailed);
         }
 
         string Url { get { return "http://127.0.0.1:" + port; } }
@@ -215,13 +215,20 @@ namespace PiWeb
                     L.T("remote.unavailableDetail"), L.T("button.ok"))));
         }
 
-        /// The server runs without it: a failure here is a line in the log.
-        void StartPhone()
+        void PhoneFailed(string reason)
+        {
+            Dialog.Show(L.T("phone.failed"), reason, L.T("button.ok"));
+        }
+
+        /// The server runs without it: a failure here is a line in the log,
+        /// and a dialog when the user `asked` for the page.
+        void StartPhone(bool asked = false)
         {
             try { phone.Start(Path.Combine(appDir, "payload"), port, Path.GetDirectoryName(logPath)); }
             catch (Exception error) when (error is IOException || error is Win32Exception || error is InvalidOperationException)
             {
                 WriteLog("[Pi Web] phone access did not start: " + error.Message);
+                if (asked) PhoneFailed(error.Message);
             }
         }
 
@@ -431,14 +438,14 @@ namespace PiWeb
             if (!ConfirmAccess(L.T("phone.title"), L.T("phone.detail"))) return;
             PhoneAccess.Enabled = true;
             RestartServer();
-            if (PhoneOn) phone.OpenSetup();
+            if (PhoneOn) OpenPhoneSetup();
         }
 
         /// Starts it again first, should it have ended on its own.
         void OpenPhoneSetup()
         {
-            if (!phone.IsRunning) StartPhone();
-            phone.OpenSetup();
+            if (!phone.IsRunning) StartPhone(true);
+            if (phone.IsRunning) phone.OpenSetup();
         }
 
         void ChangePassword()

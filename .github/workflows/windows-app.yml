@@ -184,6 +184,8 @@ jobs:
           $remote = [System.Reflection.Assembly]::LoadFile($exe).GetType("PiWeb.RemoteAccess")
           $null = $remote.GetMethod("SetFirstPassword").Invoke($null, @($password))
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
+          # An earlier build's key file, with less in it: phone access starts with it.
+          Set-Content (Join-Path $env:LOCALAPPDATA "Pi Web\phone-access.json") '{"networkName":"pi-web-0123456789abcdef","networkSecret":"made-up-for-this-runner-0123456789","nodes":null}'
           $app = Start-Process -FilePath $exe -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })

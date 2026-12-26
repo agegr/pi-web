@@ -28,17 +28,20 @@ namespace PiWeb
         readonly Control ui;
         readonly Action<string> open;
         readonly Action<string> log;
+        /// Why it ended, for a user who waits for the page.
+        readonly Action<string> failed;
         Process process;
         IntPtr job = IntPtr.Zero;
         string setupUrl;
         /// The page was asked for before it had an address.
         bool opensWhenReady;
 
-        public PhoneAccess(Control ui, Action<string> open, Action<string> log)
+        public PhoneAccess(Control ui, Action<string> open, Action<string> log, Action<string> failed)
         {
             this.ui = ui;
             this.open = open;
             this.log = log;
+            this.failed = failed;
         }
 
         public bool IsRunning { get { return process != null && !process.HasExited; } }
@@ -53,6 +56,8 @@ namespace PiWeb
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 StandardOutputEncoding = Encoding.UTF8,
+                RedirectStandardError = true,
+                StandardErrorEncoding = Encoding.UTF8,
                 WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             };
             var env = info.EnvironmentVariables;
@@ -76,10 +81,29 @@ namespace PiWeb
                     if (opensWhenReady) OpenSetup();
                 }));
             };
+            // It writes here only why it ends, which closes the stream.
+            var errors = new StringBuilder();
+            started.ErrorDataReceived += (sender, e) =>
+            {
+                if (e.Data != null)
+                {
+                    log("[phone access] " + e.Data);
+                    if (errors.Length < 1000) errors.AppendLine(e.Data);
+                    return;
+                }
+                if (process != started) return;  // Stopped by this app, which may be ending.
+                ui.BeginInvoke(new Action(() =>
+                {
+                    if (process != started || !opensWhenReady) return;
+                    Stop();
+                    failed(errors.ToString().Trim());
+                }));
+            };
             started.Start();
             process = started;
             job = KillOnCloseJob.Create(started, log);
             started.BeginOutputReadLine();
+            started.BeginErrorReadLine();
         }
 
         /// Ends node.exe, and with it easytier-core.exe (node's job).

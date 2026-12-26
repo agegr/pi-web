@@ -56,6 +56,7 @@
 "remote.unavailableDetail" = "Pi Web 無法寫入自己的檔案，而從其他裝置存取需要寫入這些檔案才能確保安全，所以暫時只為這台電腦提供服務。請確保 Pi Web 所在的檔案夾可以寫入（Windows 上不要放在 Program Files 下），然後重新開啟。";
 "phone.menu" = "手機遠端存取";
 "phone.setup" = "連接手機…";
+"phone.failed" = "手機遠端存取無法啟動";
 "phone.title" = "允許手機遠端存取？";
 "phone.detail" = "手機在任何網路下都能開啟 Pi Web，並在這台電腦上執行指令。連線經過加密，只有你設定過的手機能連上。\n\nPi Web 會重新啟動，執行中的工作階段會停止。";
 "phone.status.starting" = "正在連線…";
@@ -74,7 +75,7 @@
 "phone.page.copy" = "複製設定";
 "phone.page.file" = "下載設定";
 "phone.page.copied" = "已複製";
-"phone.page.paste" = "用相機掃描下方 QR Code，把得到的文字貼上取代全部內容，儲存並執行。";
+"phone.page.paste" = "用相機掃描下方 QR Code 取得文字，或者點「複製設定」並傳到手機。把文字貼上取代全部內容，儲存並執行。";
 "phone.page.secret" = "QR Code 和設定裡有密鑰，請不要分享給別人。";
 "phone.page.open" = "在手機瀏覽器中開啟 %@，用密碼登入。";
 "phone.page.iphone" = "方法三：iPhone 上的 EasyTier 應用程式（實驗性）";

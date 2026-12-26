@@ -1,53 +1,66 @@
 // Signs in a phone that has just scanned the setup page's code, so that nobody
-// types the password on it. The code carries a login code besides the network's
-// configuration; the Pi Web app hands it in through the tunnel and gets a
-// session, which this process obtains with the password as a browser would.
+// types the password on it. The code carries a login code; the Pi Web app hands
+// it in through the gate (gate.mjs) and gets a session, which this process
+// obtains with the password as a browser would.
 //
-// A login code is good once, and for minutes: a photo of the page is worth
-// nothing later. The EasyTier app takes the line for a comment, and its users
-// type the password.
+// A login code is good once, and for minutes: a photo of the page is worth no
+// session later.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 
-const LIFETIME_MS = 10 * 60_000;
+const SHOWN_MS = 10 * 60_000;
+/** For a phone that scanned a code just before it went, and has yet to connect. */
+const GRACE_MS = 2 * 60_000;
 /** Nobody mistypes it, so a few wrong ones are someone guessing. */
 const ATTEMPTS = 5;
 
 export class LoginCode {
   #now;
-  #code = null;
-  #expires = 0;
+  /** The one shown is the last; before it, one that went a moment ago. */
+  #codes = [];
   #attempts = 0;
 
   constructor(now = Date.now) {
     this.#now = now;
   }
 
-  /** The code to show: a new one when the last was used or has expired. */
-  get current() {
-    if (!this.#code || this.#now() >= this.#expires) {
-      this.#code = randomBytes(16).toString("base64url");
-      this.#expires = this.#now() + LIFETIME_MS;
-      this.#attempts = ATTEMPTS;
-    }
-    return this.#code;
+  #valid() {
+    return (this.#codes = this.#codes.filter(({ until }) => this.#now() < until));
   }
 
-  /** Whether this is the code shown; it is then used up. */
+  /** The code to show: a new one when the last was used or has been there long enough. */
+  get current() {
+    const last = this.#valid().at(-1);
+    if (last && last.until - this.#now() > GRACE_MS) return last.code;
+    const code = randomBytes(16).toString("base64url");
+    this.#codes.push({ code, until: this.#now() + SHOWN_MS + GRACE_MS });
+    this.#attempts = ATTEMPTS;
+    return code;
+  }
+
+  /** The code, now used up, if this is a good one; or null. */
   redeem(given) {
-    if (!this.#code || this.#now() >= this.#expires) return false;
-    const [a, b] = [Buffer.from(String(given)), Buffer.from(this.#code)];
-    const right = a.length === b.length && timingSafeEqual(a, b);
-    if (right || --this.#attempts <= 0) this.#code = null;
-    return right;
+    const right = this.#valid().find(({ code }) => {
+      const [a, b] = [Buffer.from(String(given)), Buffer.from(code)];
+      return a.length === b.length && timingSafeEqual(a, b);
+    });
+    if (right) this.#codes = this.#codes.filter((code) => code !== right);
+    else if (--this.#attempts <= 0) this.#codes = [];
+    return right ?? null;
+  }
+
+  /** It got nobody in after all: good again, for as long as it was. */
+  restore(code) {
+    this.#codes.unshift(code);
   }
 }
 
-/** Listens on 127.0.0.1, where the tunnel's connections arrive; resolves to its port. */
-export async function startLogin({ code, webPort, password, log }) {
-  const server = createServer(async (request, response) => {
+/** Answers the connections the gate hands it. */
+export function loginServer({ code, webPort, password, log }) {
+  return createServer(async (request, response) => {
     const answer = (status, body) => response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+    let used = null;
     try {
       if (request.method !== "POST" || request.url !== "/") return answer(404, {});
       let text = "";
@@ -55,7 +68,8 @@ export async function startLogin({ code, webPort, password, log }) {
         text += chunk;
         if (text.length > 256) return answer(413, {});
       }
-      if (!code.redeem(JSON.parse(text).code)) {
+      used = code.redeem(JSON.parse(text).code);
+      if (!used) {
         log("phone sign-in: wrong or expired code");
         return answer(401, {});
       }
@@ -76,11 +90,9 @@ export async function startLogin({ code, webPort, password, log }) {
       log("phone signed in");
       return answer(200, { cookies });
     } catch (error) {
+      if (used) code.restore(used);
       log(`phone sign-in: ${error.message}`);
       if (!response.headersSent) answer(502, {});
     }
   });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-  server.unref();  // The setup page's server is what keeps the process.
-  return server.address().port;
 }

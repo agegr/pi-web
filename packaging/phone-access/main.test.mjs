@@ -114,6 +114,21 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   await until(() => child.exitCode === 0 && !isAlive(last.pid));
 });
 
+test("what ends the helper at its start is told on stderr and in the log", { skip: process.platform === "win32" }, async () => {
+  mkdirSync(file("logs"), { recursive: true });
+  mkdirSync(file("a-folder"), { recursive: true });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./main.mjs", import.meta.url))], {
+    env: { ...process.env, PI_WEB_PHONE_PORT: "30141", PI_WEB_PHONE_NETWORK: file("a-folder"), PI_WEB_PHONE_LOG: file("logs/log"),
+      PI_WEB_PHONE_STRINGS: fileURLToPath(new URL("../locales/en.lproj/Localizable.strings", import.meta.url)), PI_WEB_PHONE_CORE: file("core") },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  running.push(child);
+  let told = "";
+  for await (const chunk of child.stderr) told += chunk;
+  assert.match(told, /^EISDIR.*\n$/);
+  assert.match(readFileSync(file("logs/log"), "utf8"), /EISDIR/);
+});
+
 test("an error in the helper does not leave easytier-core running", { skip: process.platform === "win32" }, async () => {
   const before = starts().length;
   mkdirSync(file("logs"), { recursive: true });

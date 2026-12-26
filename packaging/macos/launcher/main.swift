@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             Port.stored = other
             port = other
         }
+        phone.onFailure = { [weak self] in self?.notice(L("phone.failed"), $0) }
         buildStatusItem()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -666,15 +667,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         guard confirmAccess(L("phone.title"), L("phone.detail")) else { return }
         PhoneAccess.enabled = true
-        restartServer { if self.phoneOn { self.phone.openSetup() } }
+        restartServer { if self.phoneOn { self.openPhoneSetup() } }
     }
 
     /// Starts it again first, should it have ended on its own.
     @objc private func openPhoneSetup() {
         if !phone.isRunning, let runtime = runtimeURL {
-            phone.start(runtime: runtime, port: port, logs: logURL.deletingLastPathComponent())
+            phone.start(runtime: runtime, port: port, logs: logURL.deletingLastPathComponent(), asked: true)
         }
-        phone.openSetup()
+        if phone.isRunning { phone.openSetup() }
     }
 
     @objc private func changePassword() {

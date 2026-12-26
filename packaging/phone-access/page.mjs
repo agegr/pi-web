@@ -143,7 +143,7 @@ async function poll() {
   try {
     const { state, phones, login: current } = await (await fetch("status")).json();
     // Used or expired: show the next one.
-    if (current && !code.includes(current)) location.reload();
+    if (!code.includes(current)) location.reload();
     $("status").textContent = texts[state].replace("%@", phones);
     $("status").dataset.state = state;
   } catch {
