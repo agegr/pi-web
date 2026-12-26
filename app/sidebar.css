@@ -561,8 +561,17 @@ a.session-tree-main {
   display: none;
 }
 
+/* As the row's buttons above, a :has() rule each. */
+.file-tree-row:has(:focus-visible) .file-tree-meta {
+  display: none;
+}
+
 .file-tree.is-mobile .file-tree-row:hover .file-tree-meta,
 .file-tree.is-mobile .file-tree-row.is-menu-open .file-tree-meta {
+  display: flex;
+}
+
+.file-tree.is-mobile .file-tree-row:has(:focus-visible) .file-tree-meta {
   display: flex;
 }
 
@@ -855,7 +864,8 @@ a.session-tree-main {
 
 @supports not selector(:has(*)) {
   .session-tree-session:focus-within .session-tree-meta,
-  .session-tree-group:focus-within .session-tree-summary {
+  .session-tree-group:focus-within .session-tree-summary,
+  .file-tree:not(.is-mobile) .file-tree-row:focus-within .file-tree-meta {
     display: none;
   }
 
