@@ -29,3 +29,41 @@ test("download ranges require at least one bound and preserve valid suffix/open 
     assert.equal(await response.text(), content);
   }
 });
+
+test("a file's bytes are sent again only once the file changed", async (t) => {
+  const file = path.join(root, "chart.png");
+  fs.writeFileSync(file, "first!");
+  const request = (headers = {}, type = "read") => GET(new NextRequest(`http://localhost/api/files/x?type=${type}`, { headers }), {
+    params: Promise.resolve({ path: file.replace(/\\/g, "/").split("/").filter(Boolean) }),
+  });
+  // Written a moment ago, it could change again within one tick of the file system's clock.
+  assert.equal((await request()).headers.get("etag"), null);
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 60_000);
+
+  const first = await request();
+  const etag = first.headers.get("etag");
+  assert.match(etag, /^"[^"]+"$/);
+  assert.equal(first.headers.get("cache-control"), "no-cache, no-transform");
+  assert.equal(await first.text(), "first!");
+  for (const value of [etag, `W/${etag}`, `"other", ${etag}`]) {
+    const unchanged = await request({ "if-none-match": value });
+    assert.equal(unchanged.status, 304, value);
+    assert.equal(unchanged.headers.get("etag"), etag);
+    assert.equal(await unchanged.text(), "");
+  }
+  assert.equal((await request({ "if-none-match": etag }, "download")).status, 304);
+
+  // Playback goes on from a copy of the same bytes; after a change it starts over.
+  const resumed = await request({ range: "bytes=2-", "if-range": etag });
+  assert.equal(resumed.status, 206);
+  assert.equal(await resumed.text(), "rst!");
+  fs.writeFileSync(file, "second");
+  const changed = await request({ "if-none-match": etag });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.get("etag"), etag);
+  assert.equal(await changed.text(), "second");
+  const restarted = await request({ range: "bytes=2-", "if-range": etag });
+  assert.equal(restarted.status, 200);
+  assert.equal(await restarted.text(), "second");
+});

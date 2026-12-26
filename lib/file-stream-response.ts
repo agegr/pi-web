@@ -49,15 +49,30 @@ function createFileBodyStream(filePath: string, range?: { start: number; end: nu
   });
 }
 
+/** A file changed this recently may change again within the file system's clock tick, unseen by its times. */
+const ETAG_MIN_AGE_MS = 2_000;
+
+/** A strong validator of a file's bytes, or null while they may still be changing. */
+function fileETag(stat: fs.Stats): string | null {
+  if (Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) < ETAG_MIN_AGE_MS) return null;
+  return `"${[stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join("-")}"`;
+}
+
+/** Whether an `If-None-Match` list names `etag`, by the weak comparison the header asks for. */
+function namesETag(ifNoneMatch: string | null, etag: string): boolean {
+  return ifNoneMatch?.split(",").some((item) => item.trim().replace(/^W\//, "") === etag) ?? false;
+}
+
 /**
- * A file's bytes as a response, honoring one `Range`. `extraHeaders` are set
- * last, so a caller can replace the defaults (the HTML preview's own policy).
+ * A file's bytes as a response, honoring one `Range`, or a 304 for a copy the
+ * browser holds and the file still matches. `extraHeaders` are set last, so a
+ * caller can replace the defaults (the HTML preview's own policy).
  */
 export function streamFile(
   filePath: string,
   stat: fs.Stats,
   contentType: string,
-  rangeHeader: string | null,
+  requestHeaders: Headers,
   asDownload = false,
   extraHeaders: Record<string, string> = {},
 ): Response {
@@ -82,6 +97,15 @@ export function streamFile(
   }
   Object.assign(headers, extraHeaders);
 
+  const etag = headers["Cache-Control"].includes("no-store") ? null : fileETag(stat);
+  if (etag) {
+    headers.ETag = etag;
+    if (namesETag(requestHeaders.get("if-none-match"), etag)) return new Response(null, { status: 304, headers });
+  }
+
+  // A range that continues a copy of other bytes (`If-Range`) gets the whole file.
+  const ifRange = requestHeaders.get("if-range");
+  const rangeHeader = ifRange === null || ifRange === etag ? requestHeaders.get("range") : null;
   if (!rangeHeader) {
     return new Response(createFileBodyStream(filePath), {
       headers: {
