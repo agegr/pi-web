@@ -150,11 +150,17 @@ function isProxyRewrittenSameOrigin(request: Request, origin: string): boolean {
   return originAuthority !== null && originAuthority === normalizeAuthority(host);
 }
 
-/** Reject browser cross-site API requests while preserving non-browser clients. */
+/**
+ * Reject cross-origin browser API requests while preserving non-browser clients.
+ * Fetch Metadata reports sibling ports (e.g. another local server on localhost)
+ * and sibling subdomains as `same-site`, and browsers omit `Origin` on `GET`,
+ * so only `same-origin` and direct-navigation `none` are accepted when
+ * `Sec-Fetch-Site` is present.
+ */
 export function isApiRequestOriginAllowed(request: Request): boolean {
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite === "cross-site") return false;
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
   if (!origin) return true;
 
   const requestOrigin = getRequestOrigin(request);
