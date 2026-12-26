@@ -40,11 +40,19 @@ export async function checkQuoteSelection({ browser, base, session }) {
       await composer.fill("");
     }
 
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(start.x + 60, start.y, { steps: 6 });
-    await page.mouse.up();
-    await popover.waitFor();
+    const select = async () => {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 60, start.y, { steps: 6 });
+      await page.mouse.up();
+      await popover.waitFor();
+    };
+    await select();
+    await page.mouse.click(start.x + 30, start.y);
+    await page.waitForFunction(() => getSelection().isCollapsed);
+    assert.equal(await popover.count(), 0, "A click on the selected text clears it and closes the popover");
+
+    await select();
     await page.keyboard.press("Escape");
     await popover.waitFor({ state: "detached" });
     assert.ok(await page.evaluate(() => !getSelection().isCollapsed), "Escape leaves the text selected");

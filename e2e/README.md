@@ -99,8 +99,8 @@ Coverage:
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 - The selected-text popover (`quote-selection.mjs`, 1280px): it opens for a drag
   from the transcript released in the margin, over the composer or outside the
-  window, quotes only the transcript's text, and stays closed after Escape on a
-  click elsewhere.
+  window, quotes only the transcript's text, closes on a click on the selected
+  text, and stays closed after Escape on a click elsewhere.
 - Android's Back in a browser that never passes it to a `CloseWatcher`
   (`back-button.mjs`, 390px with Opera's user agent): one Back each closes the
   file panel, a menu sheet, the drawer, Settings' levels and the diagram

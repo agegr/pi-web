@@ -64,9 +64,10 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
   useEffect(() => {
     if (quoteInputOpen) return;
     // A drag may end anywhere: the margin, the composer, outside the window
-    // (#2334). Released outside the transcript, a press counts only when it
-    // changed the selection: a selection left from before must not bring the
-    // popover back on a click elsewhere.
+    // (#2334). A press that left the selection as it was is no drag: outside
+    // the transcript a click with an old selection still on the page, inside it
+    // a click on the selected text, which clears it only after this event. A
+    // right click keeps the selection, and a tap may be what ends a touch one.
     let before: Range | null = null;
     const rememberSelection = () => {
       before = selectedRange()?.cloneRange() ?? null;
@@ -75,7 +76,8 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
       const root = rootRef.current;
       if (!root) return;
       const releasedInside = event.target instanceof Node && root.contains(event.target);
-      if (!releasedInside && sameRange(before, selectedRange())) return;
+      const click = event.pointerType === "mouse" && event.button === 0;
+      if ((!releasedInside || click) && sameRange(before, selectedRange())) return;
       const selection = window.getSelection();
       if (selection) keepSelectionInside(selection, root);
       const range = selectedRange();
