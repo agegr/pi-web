@@ -57,13 +57,14 @@ To use Pi Web from an Android phone away from home, choose **Phone Access from A
 2. Scan the code on the page with the camera and copy the text. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
 3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
 
+On an iPhone, use [EasyTier](https://apps.apple.com/app/easytier/id6788989728) from the App Store (paid, iOS 16 or later, not sold in mainland China). Download the configuration on the page and send the file to the iPhone, with AirDrop for example; in EasyTier, choose **Import Config** under **Management**, connect, then open the same address in Safari and sign in. Do not scan the code with the iPhone's camera: it offers to search the web for the text, which holds the network's key. This way has not been tried on a real iPhone.
+
 **Connect a Phone…** in the π menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the nodes.
 
 - **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. Servers, the nodes, only introduce them; the default ones relay no traffic, and one of them is enough. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
-- **What it opens**: only Pi Web's port, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP).
-- EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. A phone runs one VPN at a time, but this setup uses none: leave **No TUN Mode** on.
+- **What it opens**: only Pi Web's port and the one that signs in a phone that scanned the code, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP).
+- EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. On Android this leaves the phone's one VPN slot free: keep **No TUN Mode** on. On an iPhone, EasyTier is a VPN itself, and another one disconnects.
 - After you change Pi Web's port, set the phone up again. A sleeping Mac does not answer.
-- iPhone: untested.
 
 The network's key is kept in `~/Library/Application Support/Pi Web/phone-access.json`, readable by your user only.
 

@@ -65,7 +65,7 @@
 "phone.status.failed" = "EasyTier could not start. Pi Web keeps trying; phone-access.log, next to the server log, says why.";
 "phone.status.stopped" = "Phone access is off, or Pi Web has restarted. Open this page again from Pi Web's menu.";
 "phone.page.title" = "Connect a Phone";
-"phone.page.easytier" = "No Pi Web app? Use EasyTier";
+"phone.page.easytier" = "Android: use EasyTier";
 "phone.page.install" = "Install %@ on your Android phone, add a new network and choose Edit as File.";
 "phone.page.scan" = "Scan with the Pi Web app for Android";
 "phone.page.copy" = "Copy Configuration";
@@ -74,6 +74,10 @@
 "phone.page.paste" = "Scan the code above with the camera, replace everything there with the text, save and run.";
 "phone.page.secret" = "Do not share this code.";
 "phone.page.open" = "Open %@ in the phone's browser and sign in with the password.";
+"phone.page.iphone" = "iPhone (experimental): use EasyTier";
+"phone.page.iphoneInstall" = "Install %@ from the App Store. It is a paid app and not sold in mainland China.";
+"phone.page.iphoneImport" = "Download the configuration, send the file to the iPhone, with AirDrop for example, choose Import Config under Management in EasyTier, then connect.";
+"phone.page.iphoneVpn" = "EasyTier takes the iPhone's VPN slot: another VPN disconnects.";
 "phone.page.network" = "Network settings";
 "phone.page.node" = "Nodes, separated by commas";
 "phone.page.saveNode" = "Change Nodes";

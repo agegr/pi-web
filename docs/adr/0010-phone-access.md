@@ -60,3 +60,6 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
 - The npm package and the Docker image do not have it: there, a VPN or a
   reverse proxy stays the answer.
 - The phone's part (EasyTier's screens, the paste) is EasyTier's and can change.
+- On an iPhone EasyTier runs as the system's VPN, so it takes the VPN slot, and
+  the configuration goes over as a file: the camera would offer to search the
+  web for the code's text.

@@ -1,6 +1,8 @@
 // The page that sets a phone up: a code for the Pi Web app to scan. The
 // EasyTier app does too, by hand: it has no scanner, so any camera app reads
-// the code and the user pastes what it says.
+// the code and the user pastes what it says. Not on an iPhone, whose camera
+// offers to search the web for such a text, the key in it included: there the
+// configuration goes over as a file.
 
 import qrcode from "qrcode-generator";
 
@@ -73,6 +75,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 details > div { padding-bottom: 20px; }
 ol { margin: 0 0 12px; padding-left: 20px; }
 li { padding: 0 0 6px 4px; }
+.note { margin-bottom: 12px; }
 #problem:not(:empty) { margin-top: 8px; }
 </style>
 </head>
@@ -94,6 +97,18 @@ ${qrSvg(login + config)}
 <li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
 <button id="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+</div>
+</details>
+<details>
+<summary>${T("phone.page.iphone")}</summary>
+<div>
+<ol>
+<li>${T("phone.page.iphoneInstall", "%@").replace("%@", `<a href="https://apps.apple.com/app/easytier/id6788989728" target="_blank" rel="noreferrer">EasyTier</a>`)}</li>
+<li>${T("phone.page.iphoneImport")}</li>
+<li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
+</ol>
+<p class="soft note">${T("phone.page.iphoneVpn")}</p>
+<a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
 </div>
 </details>
 <details>

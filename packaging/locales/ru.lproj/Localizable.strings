@@ -65,7 +65,7 @@
 "phone.status.failed" = "Не удалось запустить EasyTier. Pi Web продолжает попытки; причина указана в phone-access.log рядом с журналом сервера.";
 "phone.status.stopped" = "Доступ с телефона выключен, или Pi Web перезапущен. Откройте эту страницу снова из меню Pi Web.";
 "phone.page.title" = "Подключение телефона";
-"phone.page.easytier" = "Нет приложения Pi Web? Используйте EasyTier";
+"phone.page.easytier" = "Android: через EasyTier";
 "phone.page.install" = "Установите %@ на телефон с Android, добавьте новую сеть и выберите Edit as File.";
 "phone.page.scan" = "Отсканируйте приложением Pi Web для Android";
 "phone.page.copy" = "Скопировать конфигурацию";
@@ -74,6 +74,10 @@
 "phone.page.paste" = "Отсканируйте код выше камерой, замените всё содержимое полученным текстом, сохраните и запустите.";
 "phone.page.secret" = "Не делитесь этим кодом.";
 "phone.page.open" = "Откройте %@ в браузере телефона и войдите с паролем.";
+"phone.page.iphone" = "iPhone (экспериментально): через EasyTier";
+"phone.page.iphoneInstall" = "Установите %@ из App Store. Приложение платное и недоступно в материковом Китае.";
+"phone.page.iphoneImport" = "Скачайте конфигурацию, передайте файл на iPhone, например через AirDrop, выберите в EasyTier «Управление» → «Импорт конфигурации» и подключитесь.";
+"phone.page.iphoneVpn" = "EasyTier занимает VPN на iPhone: другой VPN отключится.";
 "phone.page.network" = "Настройки сети";
 "phone.page.node" = "Узлы через запятую";
 "phone.page.saveNode" = "Сменить узлы";
