@@ -51,9 +51,11 @@ test("no store is involved: the decision is the address alone", () => {
 });
 
 test("a reload reads the address on the first render, so nothing flashes", () => {
-  // The state is seeded from the URL, which the server render has too — no effect
-  // has to move it afterwards.
-  assert.match(source, /const \[sidebarOpen, setSidebarOpen\] = useState\(\(\) => !initialNavigation\.sidebarCollapsed\);/);
+  // The state is seeded from the URL and the width — no effect has to move it
+  // afterwards. On a phone that matters most: what a mount effect sets has
+  // React's idle priority, so a drawer closed by one stayed open, behind the
+  // chat, for as long as the page was busy loading.
+  assert.match(source, /const \[sidebarOpen, setSidebarOpen\] = useState\(\(\) => sidebarOpenAtBreakpoint\(isMobile, !initialNavigation\.sidebarCollapsed\)\);/);
   // Writer and reader name the same parameter the same way.
   assert.match(navigation, /sidebarCollapsed: searchParams\.get\("sidebar"\) === "collapsed",/);
 });

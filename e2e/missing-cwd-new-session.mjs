@@ -79,6 +79,20 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     for (const event of ["requestfinished", "requestfailed"]) {
       page.on(event, (request) => { if (isBrowse(request)) browsing -= 1; });
     }
+    // A phone's drawer is closed from the page's first render: one closed only
+    // after it could still be open, unseen, when the chat shows.
+    if (mobile) {
+      await page.addInitScript(() => {
+        window.__sidebarFirstOpen = null;
+        const observer = new MutationObserver(() => {
+          const sidebar = document.getElementById("session-sidebar");
+          if (!sidebar) return;
+          window.__sidebarFirstOpen = sidebar.classList.contains("sidebar-open");
+          observer.disconnect();
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      });
+    }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const newButton = page.locator(".sidebar-new-button");
     const picker = page.getByRole("dialog", { name: "Select directory" });
@@ -100,6 +114,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
         page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" })
           .then(() => page.getByText(session.answer, { exact: true }).waitFor()),
       ]);
+      if (mobile) assert.equal(await page.evaluate(() => window.__sidebarFirstOpen), false, "a phone's drawer starts closed");
       await showSessions();
     };
     const group = (root) => page.locator(`[data-row-key=${JSON.stringify(`group:${root}`)}]`);
