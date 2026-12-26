@@ -36,6 +36,7 @@ import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions, Too
 import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
+import type { SubagentActiveToolExecution } from "./subagent-progress";
 import { hasSideMetadata } from "./side-session";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
 import { getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
@@ -760,6 +761,20 @@ export class AgentSessionWrapper {
         ? { type: this.lastCommandType, at: this.lastCommandAt }
         : null,
     };
+  }
+
+  /**
+   * Top-level tool calls still executing, read-only for subagent progress (#2359): names, the
+   * arguments their start carried, and elapsed time on the monotonic clock. A call the model
+   * requested but pi has not started yet is not here, nor a nested call (`parentToolCallId`).
+   */
+  getActiveToolExecutions(): SubagentActiveToolExecution[] {
+    const now = performance.now();
+    return [...this.activeToolEvents.values()].map(({ start, startedAt }) => ({
+      toolName: start.toolName,
+      args: start.args,
+      elapsedMs: Math.max(0, Math.round(now - startedAt)),
+    }));
   }
 
   /** The MCP host's state for the debug panel; null without a host (Chat only, MCP unavailable). */
