@@ -89,6 +89,7 @@ test("the gate proves which computer it is, and carries Pi Web as it comes", asy
   });
   const parsed = new X509Certificate(gateCertificate(key));
   assert.ok(parsed.verify(parsed.publicKey));
+  assert.match(parsed.raw.toString("hex"), /^3082....3081..a003020102/, "lengths in their shortest form, or Android refuses it");
   assert.equal(gatePin(parsed.publicKey.export({ type: "spki", format: "pem" })), gatePin(key));
   assert.notEqual(gatePin(newGateKey()), gatePin(key));
 

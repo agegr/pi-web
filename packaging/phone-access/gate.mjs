@@ -22,7 +22,9 @@ export const gatePin = (key) => createHash("sha256").update(publicKey(key)).dige
 
 function der(tag, ...parts) {
   const body = Buffer.concat(parts);
-  const size = body.length < 128 ? [body.length] : [0x82, body.length >> 8, body.length & 0xff];
+  const { length } = body;
+  // The shortest form: Android's TLS refuses any other.
+  const size = length < 0x80 ? [length] : length < 0x100 ? [0x81, length] : [0x82, length >> 8, length & 0xff];
   return Buffer.concat([Buffer.from([tag, ...size]), body]);
 }
 
@@ -31,7 +33,8 @@ export function gateCertificate(key) {
   const algorithm = der(0x30, der(0x06, Buffer.from("2a8648ce3d040302", "hex")));  // ecdsa-with-SHA256
   const name = der(0x30, der(0x31, der(0x30, der(0x06, Buffer.from("550403", "hex")), der(0x0c, Buffer.from("pi-web")))));
   const validity = der(0x30, der(0x17, Buffer.from("260101000000Z")), der(0x18, Buffer.from("99991231235959Z")));
-  const content = der(0x30, der(0x02, Buffer.from([1])), algorithm, name, validity, name, publicKey(key));
+  const version = der(0xa0, der(0x02, Buffer.from([2])));  // v3
+  const content = der(0x30, version, der(0x02, Buffer.from([1])), algorithm, name, validity, name, publicKey(key));
   const signature = sign("sha256", content, createPrivateKey(key));
   const certificate = der(0x30, content, algorithm, der(0x03, Buffer.from([0]), signature));
   return `-----BEGIN CERTIFICATE-----\n${certificate.toString("base64").replace(/.{64}/g, "$&\n")}\n-----END CERTIFICATE-----\n`;
