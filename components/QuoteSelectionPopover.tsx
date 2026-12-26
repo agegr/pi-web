@@ -15,6 +15,29 @@ interface Props {
   startSideChat?: (prompt: string, quote: string) => Promise<string | null | undefined>;
 }
 
+function selectedRange(): Range | null {
+  const selection = window.getSelection();
+  return selection?.rangeCount ? selection.getRangeAt(0) : null;
+}
+
+function sameRange(a: Range | null, b: Range | null): boolean {
+  if (!a || !b) return a === b;
+  return a.startContainer === b.startContainer && a.startOffset === b.startOffset
+    && a.endContainer === b.endContainer && a.endOffset === b.endOffset;
+}
+
+/**
+ * A drag that starts in the transcript and leaves it selects on into the
+ * composer or the sidebar. Ends that selection at the transcript's edge, so
+ * what is highlighted is what gets quoted.
+ */
+function keepSelectionInside(selection: Selection, root: HTMLElement): void {
+  const { anchorNode, focusNode } = selection;
+  if (!anchorNode || !focusNode || !root.contains(anchorNode) || root.contains(focusNode)) return;
+  const before = root.compareDocumentPosition(focusNode) & Node.DOCUMENT_POSITION_PRECEDING;
+  selection.extend(root, before ? 0 : root.childNodes.length);
+}
+
 /**
  * The selected-text popover (Settings › General). Its state lives here, not in
  * ChatWindow: a selection made or cleared re-renders this popover alone, never
@@ -40,11 +63,22 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   useEffect(() => {
     if (quoteInputOpen) return;
+    // A drag may end anywhere: the margin, the composer, outside the window
+    // (#2334). Released outside the transcript, a press counts only when it
+    // changed the selection: a selection left from before must not bring the
+    // popover back on a click elsewhere.
+    let before: Range | null = null;
+    const rememberSelection = () => {
+      before = selectedRange()?.cloneRange() ?? null;
+    };
     const captureQuotedSelection = (event: PointerEvent) => {
       const root = rootRef.current;
-      if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
+      if (!root) return;
+      const releasedInside = event.target instanceof Node && root.contains(event.target);
+      if (!releasedInside && sameRange(before, selectedRange())) return;
       const selection = window.getSelection();
-      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (selection) keepSelectionInside(selection, root);
+      const range = selectedRange();
       if (!selection || selection.isCollapsed || !range || !root.contains(range.commonAncestorContainer)) {
         setQuotedSelection(null);
         return;
@@ -61,8 +95,12 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
       });
     };
+    document.addEventListener("pointerdown", rememberSelection, true);
     document.addEventListener("pointerup", captureQuotedSelection);
-    return () => document.removeEventListener("pointerup", captureQuotedSelection);
+    return () => {
+      document.removeEventListener("pointerdown", rememberSelection, true);
+      document.removeEventListener("pointerup", captureQuotedSelection);
+    };
   }, [rootRef, quoteInputOpen]);
 
   useEffect(() => {
