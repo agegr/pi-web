@@ -338,8 +338,8 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
-  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
+  | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
   /** The files' Upload key: files, or a folder with its subfolders. */
   | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
@@ -2066,6 +2066,22 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     setMenu({ kind: "row", row, anchor, opener });
   }, []);
 
+  // Where a right-click's menu opens, and its opener.
+  const contextMenuPlace = useCallback((event: ReactMouseEvent): { anchor: SidebarMenuAnchor; opener: HTMLElement | null } => {
+    const rowElement = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    // The keyboard's context-menu key reports no pointer position.
+    const anchor: SidebarMenuAnchor = event.clientX === 0 && event.clientY === 0 && rowElement
+      ? buttonAnchor(rowElement, "start")
+      : { kind: "point", x: event.clientX, y: event.clientY };
+    // Focus goes back into the row it came from (the keyboard case). An
+    // element elsewhere (the composer) is not made the menu's opener, whose
+    // next click the menu would take as "close"; it gets focus back after.
+    const active = document.activeElement;
+    const inRow = active instanceof HTMLElement && rowElement !== null && rowElement.contains(active);
+    contextMenuFocusRef.current = !inRow && active instanceof HTMLElement && active !== document.body ? active : null;
+    return { anchor, opener: inRow ? active : null };
+  }, []);
+
   // Right-click: an extension listening for the downstream event (a pi-web
   // integration) claims the row first; only an unclaimed event opens the
   // built-in menu. A transient row has nothing to offer, so the browser's own
@@ -2088,19 +2104,9 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     }
     if (session.transient) return;
     event.preventDefault();
-    const rowElement = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    // The keyboard's context-menu key reports no pointer position.
-    const anchor: SidebarMenuAnchor = event.clientX === 0 && event.clientY === 0 && rowElement
-      ? buttonAnchor(rowElement, "start")
-      : { kind: "point", x: event.clientX, y: event.clientY };
-    // Focus goes back into the row it came from (the keyboard case). An
-    // element elsewhere (the composer) is not made the menu's opener, whose
-    // next click the menu would take as "close"; it gets focus back after.
-    const active = document.activeElement;
-    const inRow = active instanceof HTMLElement && rowElement !== null && rowElement.contains(active);
-    contextMenuFocusRef.current = !inRow && active instanceof HTMLElement && active !== document.body ? active : null;
-    openRowMenu(row, anchor, inRow ? active : null);
-  }, [confirmDeleteRootId, loadSessions, openRowMenu, renamingRootId]);
+    const { anchor, opener } = contextMenuPlace(event);
+    openRowMenu(row, anchor, opener);
+  }, [confirmDeleteRootId, contextMenuPlace, loadSessions, openRowMenu, renamingRootId]);
 
   const treeSelectionInput = useMemo(() => ({
     sessions: allSessions,
@@ -2111,12 +2117,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     selectedSessionId,
   }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId]);
 
-  const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
+  const openGroupMenu = useCallback((project: SidebarProject, anchor: SidebarMenuAnchor, opener: HTMLElement | null) => {
     const now = Date.now();
     const olderCount = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, now).length;
     const allCount = familiesToArchive(treeSelectionInput, project.key, "all", now).length;
-    setMenu({ kind: "group", project, olderCount, allCount, anchor: buttonAnchor(opener, "end"), opener });
+    setMenu({ kind: "group", project, olderCount, allCount, anchor, opener });
   }, [treeSelectionInput]);
+  const handleGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
+    openGroupMenu(project, buttonAnchor(opener, "end"), opener);
+  }, [openGroupMenu]);
+  const handleGroupContextMenu = useCallback((project: SidebarProject, event: ReactMouseEvent) => {
+    event.preventDefault();
+    const { anchor, opener } = contextMenuPlace(event);
+    openGroupMenu(project, anchor, opener);
+  }, [contextMenuPlace, openGroupMenu]);
 
   // A group menu's two archive items: the same families, by age or all of them.
   const archiveProjectSessions = useCallback((project: SidebarProject, olderThanMs: number | "all") => {
@@ -2199,6 +2213,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const handleArchiveGroupMenu = useCallback((project: SidebarProject, opener: HTMLElement) => {
     setMenu({ kind: "archive-group", project, anchor: buttonAnchor(opener, "end"), opener });
   }, []);
+  const handleArchiveGroupContextMenu = useCallback((project: SidebarProject, event: ReactMouseEvent) => {
+    event.preventDefault();
+    setMenu({ kind: "archive-group", project, ...contextMenuPlace(event) });
+  }, [contextMenuPlace]);
 
   const openArchiveMenu = useCallback((opener: HTMLElement) => {
     setMenu((current) => (current?.kind === "archive" ? null : { kind: "archive", anchor: buttonAnchor(opener, "end"), opener }));
@@ -2467,7 +2485,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     }, t);
     if (menu.askDelete) {
       menuBody = deleteQuestionBody(
-        projectDeleteQuestion(project, deletable, t),
+        projectDeleteQuestion(project, deletable, menu.allCount, t),
         () => deleteAllProjectSessions(project),
         () => askProjectDelete(project.key, false),
       );
@@ -2571,6 +2589,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     },
     onGroupNew: handleGroupNew,
     onGroupMenu: handleGroupMenu,
+    onGroupContextMenu: handleGroupContextMenu,
     onPinEmptyGroup: (project: SidebarProject) => {
       void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: true });
       // The button goes with the pin: its group's header takes the focus.
@@ -2578,6 +2597,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     },
     onToggleArchiveGroup: handleToggleArchiveGroup,
     onArchiveGroupMenu: handleArchiveGroupMenu,
+    onArchiveGroupContextMenu: handleArchiveGroupContextMenu,
     onOpenOtherProject: handleOpenOtherProject,
     onOpenArchive: () => openArchiveView(),
     // The archive view has no group rows: only the main tree's can be dragged.

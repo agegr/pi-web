@@ -150,12 +150,15 @@ export interface SessionTreeProps {
   /** A group's "+": a new session in that project at once, or the folder picker when its folder is gone (focus back to `opener` on Cancel). */
   onGroupNew(project: SidebarProject, opener: HTMLElement): void;
   onGroupMenu(project: SidebarProject, opener: HTMLElement): void;
+  /** A right-click (or the context-menu key) on a group's header. */
+  onGroupContextMenu(project: SidebarProject, event: ReactMouseEvent): void;
   /** An unpinned empty group's "Pin to keep": without sessions, only a pin keeps it listed. */
   onPinEmptyGroup(project: SidebarProject): void;
   /** An archive header's toggle; `all` (Alt+click): every archive group follows this one. */
   onToggleArchiveGroup?(projectKey: string, all: boolean): void;
   /** An archive header's ⋯: Restore all, Delete…. */
   onArchiveGroupMenu?(project: SidebarProject, opener: HTMLElement): void;
+  onArchiveGroupContextMenu?(project: SidebarProject, event: ReactMouseEvent): void;
   onOpenOtherProject(opener: HTMLElement): void;
   onOpenArchive(): void;
   /** Scroll a row into view (and maybe focus it); see SessionTreeReveal. */
@@ -1000,6 +1003,12 @@ const GroupRowView = memo(function GroupRowView({
       style={rowStyle(top, height)}
       data-row-key={row.key}
       onPointerDown={canDrag ? (event) => drag.onPointerDown(event, project.key) : undefined}
+      onContextMenu={(event) => {
+        // A finger's long press picks the group up. Windows sends its menu event
+        // on the release, when the drag no longer holds it back.
+        if (canDrag && (event.nativeEvent as PointerEvent).pointerType === "touch") event.preventDefault();
+        else handlers.current.onGroupContextMenu(project, event);
+      }}
     >
       <button
         type="button"
@@ -1214,7 +1223,12 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
     menuOpen ? "is-active" : "",
   ].filter(Boolean).join(" ");
   return (
-    <div className={className} style={rowStyle(top, height)} data-row-key={row.key}>
+    <div
+      className={className}
+      style={rowStyle(top, height)}
+      data-row-key={row.key}
+      onContextMenu={(event) => handlers.current.onArchiveGroupContextMenu?.(project, event)}
+    >
       <button
         type="button"
         className="session-tree-group-toggle"

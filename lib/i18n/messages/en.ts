@@ -692,6 +692,7 @@ export const enMessages = {
   "sidebar.deleteProjectSessionsHeading": "Delete all sessions in {name}",
   "sidebar.deleteProjectSessionsMessage": "Pinned and archived sessions go too. This can’t be undone.",
   "sidebar.deleteProjectSessionsRunning": "Sessions running now are kept ({count}).",
+  "sidebar.deleteProjectSessionsArchiveHint": "To only take the project off the list, archive its sessions instead.",
   "sidebar.deleteArchivedInProjectHeading": "Delete archived sessions in {name}",
   "sidebar.deleteAllArchivedHeading": "Delete all archived sessions",
   "sidebar.deleteOldArchivedHeading": "Delete sessions archived over 30 days ago",
