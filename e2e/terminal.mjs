@@ -116,7 +116,7 @@ try {
       // A font change refits an existing xterm without restarting its shell or SSE.
       const fontConnections = [];
       const trackFontConnections = (request) => {
-        if (/\/api\/terminal(?:$|\/[^/]+\/events)/.test(new URL(request.url()).pathname)) fontConnections.push(request.url());
+        if (/\/api\/terminal(?:$|\/events)/.test(new URL(request.url()).pathname)) fontConnections.push(request.url());
       };
       page.on("request", trackFontConnections);
       await hidePanel();

@@ -10,7 +10,7 @@ import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { shortenPath } from "@/lib/display-path";
 import { readFontWeight } from "@/lib/font-preferences";
 import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
-import { terminalStreamClient } from "@/lib/terminal-stream-client";
+import { terminalStream } from "@/lib/terminal-stream";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
 import { attachTouchPaste, canReadClipboard, keepPasteOutOfTextarea } from "@/lib/terminal-touch-paste";
@@ -39,9 +39,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
   const terminalRef = useRef<Terminal | null>(null);
   const startRef = useRef<Promise<void>>(Promise.resolve());
   const writerRef = useRef<ReturnType<typeof createTerminalWriter> | null>(null);
-  const detachRef = useRef<(() => void) | null>(null);
-  const closingRef = useRef(Boolean(tab.closing));
-  closingRef.current = Boolean(tab.closing);
+  const detachRef = useRef(() => {});
   const callbacksRef = useRef({ onClosed, onCloseError });
   callbacksRef.current = { onClosed, onCloseError };
   const [status, setStatus] = useState<"connecting" | "ready" | "exited" | "error">("connecting");
@@ -76,17 +74,11 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const container = containerRef.current;
     if (!container) return;
     let disposed = false;
-    let detachStream: (() => void) | null = null;
+    let detach = () => {};
     let offset: number | undefined;
     let connected = false;
     let exited = false;
     let inputFailed = false;
-    const detach = () => {
-      const release = detachStream;
-      detachStream = null;
-      if (detachRef.current === detach) detachRef.current = null;
-      release?.();
-    };
     // Each connection's first output is history: what the shell printed before this page
     // connected. xterm answers the questions in it again (cursor position, colours, device
     // attributes) and the programs that asked have gone, so the shell would take the answers
@@ -141,9 +133,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const writer = createTerminalWriter(id, (reason) => {
       if (disposed) return;
       inputFailed = true;
-      connected = false;
       terminal.options.disableStdin = true;
-      detach();
       setError(reason.message);
       setStatus("error");
     });
@@ -172,25 +162,11 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const unsubscribeFonts = subscribeFontPreferences(updateFont);
 
     const connect = () => {
-      if (disposed || exited || closingRef.current) return;
+      if (disposed || exited) return;
       detach();
-      detachRef.current = detach;
-      detachStream = terminalStreamClient.subscribe(id, {
-        getAfter: () => offset,
-        onAttached: () => {
-          if (disposed || exited) return;
-          // Also runs when the shared stream reconnects by itself.
-          awaitingHistory = restored || reconnectKey > 0 || offset !== undefined;
-          connected = true;
-          if (inputFailed) return;
-          terminal.options.disableStdin = false;
-          setStatus("ready");
-          fitAndResize();
-          writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-          if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
-        },
-        onEvent: (event) => {
-          if (disposed) return;
+      detach = terminalStream.subscribe(id, {
+        offset: () => offset,
+        event: (event) => {
           if (event.type === "output") {
             const history = awaitingHistory;
             awaitingHistory = false;
@@ -204,28 +180,37 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
             }
             offset = event.offset;
           } else {
-            exited = true;
             connected = false;
             terminal.options.disableStdin = true;
             detach();
+            if (event.type === "missing") {
+              setStatus("error");
+              return;
+            }
+            exited = true;
             setExitCode(event.type === "exit" ? event.exitCode : null);
             setStatus("exited");
           }
         },
-        onError: (closed, message) => {
-          if (disposed || exited) return;
-          connected = false;
-          terminal.options.disableStdin = true;
-          if (message) setError(message);
-          setStatus(closed ? "error" : "connecting");
+        open: () => {
+          // Also runs when the stream comes back after it dropped.
+          awaitingHistory = restored || reconnectKey > 0 || offset !== undefined;
+          connected = true;
+          if (inputFailed) return;
+          terminal.options.disableStdin = false;
+          setStatus("ready");
+          fitAndResize();
+          writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
+          if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
         },
-        onDisconnect: () => {
+        down: () => {
           if (disposed || exited) return;
           connected = false;
           terminal.options.disableStdin = true;
           if (!inputFailed) setStatus("connecting");
         },
       });
+      detachRef.current = () => detach();
     };
 
     startRef.current = (async () => {
@@ -283,10 +268,10 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     if (!tab.closing) return;
     let cancelled = false;
     if (terminalRef.current) terminalRef.current.options.disableStdin = true;
-    detachRef.current?.();
     void (async () => {
       await startRef.current;
-      detachRef.current?.();
+      // Off the page's stream first, so the shell's end is not shown as an exit.
+      detachRef.current();
       await writerRef.current?.stop();
       await terminalRequest(`/api/terminal/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true });
       if (!cancelled) callbacksRef.current.onClosed();
