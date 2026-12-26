@@ -22,8 +22,9 @@ export async function moveFileEntry(source: string, destination: string, name: s
   return (await post(source, "move", { destination, name })).path ?? "";
 }
 
-export async function deleteFileEntry(source: string): Promise<void> {
-  await post(source, "delete", {});
+/** `isDir`: what the user was asked about; a folder is not deleted as a file. */
+export async function deleteFileEntry(source: string, isDir: boolean): Promise<void> {
+  await post(source, "delete", { isDir });
 }
 
 /**
