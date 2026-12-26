@@ -653,6 +653,13 @@ test("headers lead with their chevron, and every row's text starts in one column
   }
 });
 
+test("a project header's buttons take clicks over the spacer above it", () => {
+  assert.match(cssRule(".session-tree-scroll"), new RegExp(`--session-tree-spacer: ${SIDEBAR_ROW_HEIGHTS.desktop.spacer}px;`));
+  assert.equal(SIDEBAR_ROW_HEIGHTS.mobile.spacer, SIDEBAR_ROW_HEIGHTS.desktop.spacer);
+  // Over the toggle, "+" and ⋯, never in the archive view, whose headers follow a row directly.
+  assert.match(css, /\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-toggle::before,\s*\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-action::before \{[^}]*inset: calc\(var\(--hit-inset\) - var\(--session-tree-spacer\)\) 0 var\(--hit-inset\);/);
+});
+
 test("group headers draw nothing for a drag while idle", () => {
   // Three groups (the spacers between them render nothing), then the footer.
   const rows = [

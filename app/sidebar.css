@@ -41,6 +41,8 @@
      that is further in. */
   --session-tree-inset-left: 6px;
   --session-tree-inset-right: max(0px, calc(6px - var(--session-tree-scrollbar, 0px)));
+  /* The spacer row above every project header (SIDEBAR_ROW_HEIGHTS.spacer). */
+  --session-tree-spacer: 8px;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -865,6 +867,28 @@ a.session-tree-main {
 .session-tree .session-tree-group-action.is-active {
   background-color: var(--bg-selected);
   color: var(--text);
+}
+
+/* A project header answers over the empty spacer above it too: each of its
+   buttons takes clicks (and the row's hover) from the spacer's top to the
+   row's bottom, while what is drawn, the hover's fill and the focus ring
+   keep the row's height. The archive view has no spacers. */
+.session-tree-group-toggle,
+.session-tree .session-tree-group-action {
+  position: relative;
+}
+
+.session-tree-group:not(.session-tree-archive-group) .session-tree-group-toggle::before,
+.session-tree-group:not(.session-tree-archive-group) .session-tree-group-action::before {
+  --hit-inset: 0px;
+  content: "";
+  position: absolute;
+  inset: calc(var(--hit-inset) - var(--session-tree-spacer)) 0 var(--hit-inset);
+}
+
+/* A button's box is lower than its row on touch: up to the row's edges. */
+.session-tree-group:not(.session-tree-archive-group) .session-tree-group-action::before {
+  --hit-inset: calc((var(--row-action-size) + 4px - var(--row-height)) / 2);
 }
 
 /* In the text column, with the session titles. */
