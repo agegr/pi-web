@@ -57,6 +57,7 @@ const defaults = {
   onDeleteCancel: noop,
   onGroupNew: noop,
   onGroupMenu: noop,
+  onGroupContextMenu: noop,
   onPinEmptyGroup: noop,
   onOpenOtherProject: noop,
   onOpenArchive: noop,

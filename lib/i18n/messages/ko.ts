@@ -692,6 +692,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.deleteProjectSessionsHeading": "{name}의 모든 세션 삭제",
     "sidebar.deleteProjectSessionsMessage": "고정된 세션과 보관된 세션도 모두 삭제되며 되돌릴 수 없습니다.",
     "sidebar.deleteProjectSessionsRunning": "현재 실행 중인 세션({count}개)은 삭제되지 않고 유지됩니다.",
+    "sidebar.deleteProjectSessionsArchiveHint": "프로젝트를 목록에서만 빼려면 삭제하지 말고 세션을 보관하세요.",
     "sidebar.deleteArchivedInProjectHeading": "{name}의 보관된 세션 삭제",
     "sidebar.deleteAllArchivedHeading": "보관된 세션 모두 삭제",
     "sidebar.deleteOldArchivedHeading": "보관한 지 30일 지난 세션 삭제",

@@ -692,6 +692,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.deleteProjectSessionsHeading": "刪除 {name} 的全部工作階段",
     "sidebar.deleteProjectSessionsMessage": "釘選和已封存的工作階段也會刪除，且無法復原。",
     "sidebar.deleteProjectSessionsRunning": "執行中的工作階段會保留（{count} 個）。",
+    "sidebar.deleteProjectSessionsArchiveHint": "如果只想把專案移出清單，封存它的工作階段就可以了。",
     "sidebar.deleteArchivedInProjectHeading": "刪除 {name} 的已封存工作階段",
     "sidebar.deleteAllArchivedHeading": "刪除全部已封存工作階段",
     "sidebar.deleteOldArchivedHeading": "刪除 30 天前封存的工作階段",

@@ -692,6 +692,7 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.deleteProjectSessionsHeading": "删除 {name} 的全部会话",
     "sidebar.deleteProjectSessionsMessage": "置顶和已归档的会话也会删除，且无法撤销。",
     "sidebar.deleteProjectSessionsRunning": "正在运行的会话会保留（{count} 个）。",
+    "sidebar.deleteProjectSessionsArchiveHint": "如果只想把项目移出列表，归档它的会话就可以了。",
     "sidebar.deleteArchivedInProjectHeading": "删除 {name} 的已归档会话",
     "sidebar.deleteAllArchivedHeading": "删除全部已归档会话",
     "sidebar.deleteOldArchivedHeading": "删除 30 天前归档的会话",

@@ -692,6 +692,7 @@ export const arLocale: LocalePlugin = {
     "sidebar.deleteProjectSessionsHeading": "حذف كل الجلسات في {name}",
     "sidebar.deleteProjectSessionsMessage": "ستُحذف الجلسات المثبّتة والمؤرشفة أيضًا. لا يمكن التراجع عن هذا الإجراء.",
     "sidebar.deleteProjectSessionsRunning": "يتم الاحتفاظ بالجلسات قيد التشغيل حاليًا (العدد: {count}).",
+    "sidebar.deleteProjectSessionsArchiveHint": "لإزالة المشروع من القائمة فقط، أرشِف جلساته بدلًا من حذفها.",
     "sidebar.deleteArchivedInProjectHeading": "حذف الجلسات المؤرشفة في {name}",
     "sidebar.deleteAllArchivedHeading": "حذف كل الجلسات المؤرشفة",
     "sidebar.deleteOldArchivedHeading": "حذف الجلسات المؤرشفة منذ أكثر من 30 يومًا",

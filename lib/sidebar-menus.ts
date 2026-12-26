@@ -397,10 +397,14 @@ export interface DeleteQuestion {
 /**
  * A project's "Delete all sessions…": what goes, and how many families are
  * kept because they run or wait for input (`deletable`, familiesToDelete()).
+ * Someone who only wants the project off the list is sent to Archive all
+ * sessions, where that does it: a pinned project stays listed, and
+ * `archivable` is 0 when that item has nothing to archive.
  */
 export function projectDeleteQuestion(
-  project: Pick<SidebarProject, "name" | "root">,
+  project: Pick<SidebarProject, "name" | "root" | "pinned">,
   deletable: { ids: readonly string[]; running: number },
+  archivable: number,
   t: Translate,
 ): DeleteQuestion {
   return {
@@ -409,6 +413,7 @@ export function projectDeleteQuestion(
     notes: [
       t("sidebar.deleteProjectSessionsMessage"),
       ...(deletable.running > 0 ? [t("sidebar.deleteProjectSessionsRunning", { count: deletable.running })] : []),
+      ...(!project.pinned && archivable > 0 ? [t("sidebar.deleteProjectSessionsArchiveHint")] : []),
     ],
     count: deletable.ids.length,
   };

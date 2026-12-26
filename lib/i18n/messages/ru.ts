@@ -692,6 +692,7 @@ export const ruLocale: LocalePlugin = {
     "sidebar.deleteProjectSessionsHeading": "Удалить все сеансы в {name}",
     "sidebar.deleteProjectSessionsMessage": "Закреплённые и архивированные сеансы тоже будут удалены. Это нельзя отменить.",
     "sidebar.deleteProjectSessionsRunning": "Выполняющиеся сеансы сохранены ({count}).",
+    "sidebar.deleteProjectSessionsArchiveHint": "Чтобы только убрать проект из списка, архивируйте его сеансы.",
     "sidebar.deleteArchivedInProjectHeading": "Удалить архивированные сеансы в {name}",
     "sidebar.deleteAllArchivedHeading": "Удалить все архивированные сеансы",
     "sidebar.deleteOldArchivedHeading": "Удалить сеансы, архивированные более 30 дней назад",
