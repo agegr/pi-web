@@ -1859,7 +1859,6 @@ export const arLocale: LocalePlugin = {
     "i18n.submit": "إرسال",
     "i18n.login": "تسجيل الدخول",
     "i18n.relogin": "إعادة تسجيل الدخول",
-    "i18n.disconnect": "قطع الاتصال",
     "i18n.networkError": "خطأ في الشبكة",
     "i18n.continuing": "جارٍ المتابعة…",
     "i18n.skills": "المهارات",

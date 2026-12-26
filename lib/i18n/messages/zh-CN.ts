@@ -1859,7 +1859,6 @@ export const zhCNLocale: LocalePlugin = {
     "i18n.submit": "提交",
     "i18n.login": "登录",
     "i18n.relogin": "重新登录",
-    "i18n.disconnect": "断开连接",
     "i18n.networkError": "网络错误",
     "i18n.continuing": "继续中…",
     "i18n.skills": "技能",
