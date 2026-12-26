@@ -152,8 +152,6 @@ const FILTER_SELECTOR = "[data-sidebar-menu-filter]";
 /** The control that takes focus when the menu or its body shows (the filter, a confirmation's Cancel, the sheet's for `focusCancel`). */
 const AUTOFOCUS_SELECTOR = "[data-sidebar-menu-autofocus]";
 const FOCUSABLE_SELECTOR = "button, input, textarea, select, a[href], [tabindex]";
-/** A row of the session tree (components/SessionTree.tsx), where most openers sit. */
-const ROW_SELECTOR = "[data-row-key]";
 
 export interface SidebarMenuViewport {
   left: number;
@@ -263,21 +261,12 @@ function isFocusable(element: HTMLElement): boolean {
 
 /**
  * Where focus goes back to when a menu closes: its opener, while it is on the
- * page and rendered. A tree row's ⋯ (a group's + and ⋯ too) shows only while
- * the row is hovered, selected, holds keyboard focus or has its menu open, so
- * once the menu has closed it can be display: none, and focus() on it would
- * do nothing: focus would fall to `<body>`. The first control of the opener's
- * row that can take focus (its main button, a group's toggle) does instead.
+ * page and rendered (not in a tab or view gone since). A tree row's ⋯ (a
+ * group's + and ⋯ too) stays laid out while the row does not show it, so it
+ * takes focus as any other, and keyboard focus shows it (app/sidebar.css).
  */
 export function menuFocusReturnTarget(opener: HTMLElement | null): HTMLElement | null {
-  if (!opener || !opener.isConnected) return null;
-  if (isRendered(opener)) return opener;
-  const row = opener.closest(ROW_SELECTOR);
-  if (!row) return null;
-  for (const control of Array.from(row.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
-    if (control.tabIndex >= 0 && isFocusable(control)) return control;
-  }
-  return null;
+  return opener && opener.isConnected && isRendered(opener) ? opener : null;
 }
 
 function enabledItems(surface: HTMLElement): HTMLElement[] {
@@ -689,13 +678,7 @@ export function SidebarMenu({
     return () => {
       const active = document.activeElement;
       if (active && active !== document.body && !surface.contains(active)) return;
-      const target = menuFocusReturnTarget(opener);
-      if (!target) return;
-      target.focus({ preventScroll: true });
-      // Keyboard focus on the row's main button shows its actions again
-      // (:has(:focus-visible) in app/sidebar.css): the opener is back, so it
-      // takes focus, as if it had never been hidden.
-      if (opener && target !== opener && isRendered(opener)) opener.focus({ preventScroll: true });
+      menuFocusReturnTarget(opener)?.focus({ preventScroll: true });
     };
   }, [visible, sheet]);
 

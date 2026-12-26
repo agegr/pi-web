@@ -399,7 +399,7 @@ a.session-tree-main {
 .file-tree-action,
 .file-tree-view-toggle {
   --row-action-size: var(--row-button);
-  display: none;
+  display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -433,6 +433,73 @@ a.session-tree-main {
 .file-tree-action:last-child,
 .file-tree-view-toggle {
   margin-right: -2px;
+}
+
+/*
+ * Which of them show: on the row's hover, on keyboard focus in it, and ⋯
+ * while its menu is open, on the selected session's row, on a phone and
+ * without hover. The rest stay laid out over the row's end, clipped away
+ * (nothing drawn, nothing to click), never display: none or visibility:
+ * hidden: the browser takes focus off one control before it gives it to the
+ * next, and in between no row has :focus-visible, so Tab would find the
+ * button it was going to hidden again and focus would fall to <body>. Not
+ * opacity: the hover fade (app/globals.css) would leave the buttons fading
+ * out over the time.
+ */
+.session-tree-action,
+.session-tree-group-actions,
+.file-tree-action {
+  position: absolute;
+  right: 2px;
+  clip-path: inset(50%);
+}
+
+.session-tree-session:hover .session-tree-action,
+.session-tree-session.is-selected .session-tree-more-action,
+.session-tree-session.is-menu-open .session-tree-more-action,
+.session-tree.is-mobile .session-tree-more-action,
+.session-tree-group:hover .session-tree-group-actions,
+.session-tree-group.is-active .session-tree-group-actions,
+.session-tree.is-mobile .session-tree-group-actions,
+.file-tree-row:hover .file-tree-action,
+.file-tree-row.is-menu-open .file-tree-more-action,
+.file-tree.is-mobile .file-tree-more-action,
+.file-tree.is-mobile .file-tree-change-mention {
+  position: static;
+  clip-path: none;
+}
+
+/* Touch screens wider than a phone have no hover: keep ⋯ reachable. */
+@media (hover: none) {
+  .session-tree-more-action,
+  .file-tree-more-action,
+  .file-tree-change-mention {
+    position: static;
+    clip-path: none;
+  }
+}
+
+/*
+ * Keyboard focus: only :focus-visible. Chrome focuses a clicked button, and
+ * :focus-within would keep a clicked row's actions up (and its time hidden)
+ * after the pointer leaves. A :has() rule stands apart from the others, so a
+ * browser without :has() drops only that rule; it gets the :focus-within
+ * fallback here and in the @supports block after the group rules.
+ */
+.session-tree-session:has(:focus-visible) .session-tree-action,
+.session-tree-group:has(:focus-visible) .session-tree-group-actions,
+.file-tree-row:has(:focus-visible) .file-tree-action {
+  position: static;
+  clip-path: none;
+}
+
+@supports not selector(:has(*)) {
+  .session-tree-session:focus-within .session-tree-action,
+  .session-tree-group:focus-within .session-tree-group-actions,
+  .file-tree-row:focus-within .file-tree-action {
+    position: static;
+    clip-path: none;
+  }
 }
 
 .session-tree .session-tree-action:hover,
@@ -471,25 +538,14 @@ a.session-tree-main {
   cursor: pointer;
 }
 
-/* The changes list's tree/list switch, in its summary row: always shown. */
-.file-tree-view-toggle {
-  display: flex;
-}
-
-.file-tree-row:hover .file-tree-action,
-.file-tree-row.is-menu-open .file-tree-more-action,
-.file-tree-row:has(:focus-visible) .file-tree-action {
-  display: flex;
-}
-
 .file-tree-row:hover .file-tree-meta,
 .file-tree-row.is-menu-open .file-tree-meta {
   display: none;
 }
 
-.file-tree.is-mobile .file-tree-more-action,
-.file-tree.is-mobile .file-tree-change-mention {
-  display: flex;
+/* As the row's buttons above, a :has() rule each. */
+.file-tree-row:has(:focus-visible) .file-tree-meta {
+  display: none;
 }
 
 .file-tree.is-mobile .file-tree-row:hover .file-tree-meta,
@@ -497,11 +553,8 @@ a.session-tree-main {
   display: flex;
 }
 
-@media (hover: none) {
-  .file-tree-more-action,
-  .file-tree-change-mention {
-    display: flex;
-  }
+.file-tree.is-mobile .file-tree-row:has(:focus-visible) .file-tree-meta {
+  display: flex;
 }
 
 .file-tree-action:focus-visible,
@@ -513,13 +566,6 @@ a.session-tree-main {
 .session-tree .session-tree-session.is-selected .session-tree-action:hover,
 .session-tree .session-tree-session.is-selected .session-tree-action.is-active {
   background-color: var(--bg-hover);
-}
-
-/* Desktop: ⋯ (and archive) on hover; ⋯ alone on the selected row or while its menu is open. */
-.session-tree-session:hover .session-tree-action,
-.session-tree-session.is-selected .session-tree-more-action,
-.session-tree-session.is-menu-open .session-tree-more-action {
-  display: flex;
 }
 
 .session-tree-meta.is-running {
@@ -535,17 +581,7 @@ a.session-tree-main {
   display: flex;
 }
 
-/*
- * Keyboard focus shows them too. Only :focus-visible: Chrome focuses a
- * clicked button, and :focus-within would keep a clicked row's actions up
- * (and its time hidden) after the pointer leaves. Each :has() rule stands
- * alone so a browser without :has() drops only that rule; it gets the
- * :focus-within fallback in the @supports block after the group rules.
- */
-.session-tree-session:has(:focus-visible) .session-tree-action {
-  display: flex;
-}
-
+/* As the row's buttons above, a :has() rule each. */
 .session-tree-session:has(:focus-visible) .session-tree-meta {
   display: none;
 }
@@ -791,16 +827,12 @@ a.session-tree-main {
   background: #d97706;
 }
 
-/* No gap: each button's hit box brings its 2px (as a session row's do). */
+/* No gap: each button's hit box brings its 2px (as a session row's do).
+   Shown or hidden as one box, by the row buttons' rule above. */
 .session-tree-group-actions {
-  display: none;
+  display: flex;
   flex: none;
   align-items: center;
-}
-
-.session-tree-group:hover .session-tree-group-actions,
-.session-tree-group.is-active .session-tree-group-actions {
-  display: flex;
 }
 
 .session-tree-group:hover .session-tree-summary,
@@ -808,22 +840,14 @@ a.session-tree-main {
   display: none;
 }
 
-.session-tree-group:has(:focus-visible) .session-tree-group-actions {
-  display: flex;
-}
-
 .session-tree-group:has(:focus-visible) .session-tree-summary {
   display: none;
 }
 
 @supports not selector(:has(*)) {
-  .session-tree-session:focus-within .session-tree-action,
-  .session-tree-group:focus-within .session-tree-group-actions {
-    display: flex;
-  }
-
   .session-tree-session:focus-within .session-tree-meta,
-  .session-tree-group:focus-within .session-tree-summary {
+  .session-tree-group:focus-within .session-tree-summary,
+  .file-tree:not(.is-mobile) .file-tree-row:focus-within .file-tree-meta {
     display: none;
   }
 
@@ -835,12 +859,6 @@ a.session-tree-main {
   .session-tree.is-mobile .session-tree-group:focus-within .session-tree-summary {
     display: flex;
   }
-}
-
-/* Sized as a session row's buttons (above); always laid out, the group's
-   actions box shows or hides them. */
-.session-tree .session-tree-group-action {
-  display: flex;
 }
 
 .session-tree .session-tree-group-action:hover,
@@ -985,10 +1003,6 @@ a.session-tree-main {
   font-size: 13px;
 }
 
-.session-tree.is-mobile .session-tree-more-action {
-  display: flex;
-}
-
 .session-tree.is-mobile .session-tree-session:hover .session-tree-meta {
   display: flex;
 }
@@ -997,19 +1011,8 @@ a.session-tree-main {
   display: flex;
 }
 
-.session-tree.is-mobile .session-tree-group-actions {
-  display: flex;
-}
-
 .session-tree.is-mobile .session-tree-group .session-tree-summary {
   display: flex;
-}
-
-/* Touch screens wider than a phone have no hover: keep ⋯ reachable. */
-@media (hover: none) {
-  .session-tree-more-action {
-    display: flex;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

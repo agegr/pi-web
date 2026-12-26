@@ -771,13 +771,16 @@ export function TreeNode({
           </svg>
         )}
         {/* As a session row's: hidden until hovered (CSS); on a phone or a
-            screen without hover ⋯ stays, and Mention is in the menu. */}
+            screen without hover ⋯ stays, and Mention is in the menu. No Tab
+            stop where they hide: the rows are not in the Tab order, and an
+            open folder's buttons would put hundreds of stops before the chat. */}
         {!renaming && (onAtMention || manage) && (
           <span className="file-tree-actions">
             {onAtMention && !manage?.mobile && (
               <button
                 type="button"
                 className="file-tree-action file-tree-wide-action file-tree-quick-action"
+                tabIndex={-1}
                 onClick={(e) => {
                   e.stopPropagation();
                   onAtMention(getRelativeFilePath(node.fullPath, cwd), node.isDir);
@@ -792,6 +795,7 @@ export function TreeNode({
               <button
                 type="button"
                 className={`file-tree-action file-tree-more-action${manage.menuPath === node.fullPath ? " is-active" : ""}`}
+                tabIndex={manage.mobile ? undefined : -1}
                 aria-haspopup="menu"
                 aria-expanded={manage.menuPath === node.fullPath}
                 onClick={(e) => {
@@ -1001,6 +1005,7 @@ function ChangeRow({
           type="button"
           // Its only action: shown without hover too, where there is none.
           className="file-tree-action file-tree-wide-action file-tree-change-mention"
+          tabIndex={manage?.mobile ? undefined : -1}
           onClick={(e) => {
             e.stopPropagation();
             onAtMention(rel, false);

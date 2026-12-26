@@ -709,8 +709,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     focusAfterCommitRef.current = null;
     if (target) focusIfLost(document, target());
   }, [focusRequest]);
-  // The picker gives focus back to its opener; a group's "+", hidden once the
-  // pointer has left its row, gives it to the row's toggle, as the group's menu does.
+  // The picker gives focus back to its opener, as a menu does.
   const focusOpenerAfterCommit = useCallback((target: () => HTMLElement | null) => {
     focusAfterCommit(() => menuFocusReturnTarget(target()));
   }, [focusAfterCommit]);
