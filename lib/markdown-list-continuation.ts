@@ -313,8 +313,9 @@ export function getMarkdownListIndentEdit(
       continue;
     }
     if (direction === "indent") {
-      // Renumber the run from 1 while preserving the gaps between its numbers.
-      if (counter === 0) {
+      // Renumber the run from 1 while preserving the gaps between its numbers. A
+      // number below the one before it starts another list.
+      if (counter === 0 || Number(item.number) < previousNumber) {
         counter = 1;
       } else {
         counter += Number(item.number) - previousNumber;
