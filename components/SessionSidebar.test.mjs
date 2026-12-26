@@ -408,34 +408,34 @@ test("below the sessions the picker is one row under the header row, lined up wi
   }
 });
 
-test("the layout, the tab and the fold chosen last never change the first render, which matches the server's", () => {
-  const serverHtml = render();
-  const saved = {
-    "pi-web:sidebar-files-placement": "tab",
-    "pi-web:sidebar-tab": "files",
+test("the tab, the folds and the list's mode chosen last are there from the first render", () => {
+  // The server sends the page empty, so no HTML has to match. A mount effect
+  // that put them back came late on a busy load: the list showed in its default
+  // mode first, the files section open.
+  const withStorage = (saved) => {
+    const previous = globalThis.window;
+    const storage = { getItem: (key) => saved[key] ?? null, setItem() {}, removeItem() {} };
+    globalThis.window = { innerHeight: 900, localStorage: storage, sessionStorage: storage };
+    try {
+      return render();
+    } finally {
+      if (previous === undefined) delete globalThis.window;
+      else globalThis.window = previous;
+    }
+  };
+  const fresh = withStorage({});
+  assert.match(fresh, /class="sidebar-files-section-toggle"[^>]*aria-expanded="true"/);
+  const saved = withStorage({
     "pi-web:sidebar-files-collapsed": "true",
-    "pi-web:sidebar-groups-v2": JSON.stringify({ "/work/alpha": false }),
-    "pi-web:sidebar-pins-collapsed": "true",
-    "pi-web:sidebar-files-show-ignored": "true",
-  };
-  const previous = globalThis.window;
-  globalThis.window = {
-    localStorage: { getItem: (key) => saved[key] ?? null, setItem() {}, removeItem() {} },
-  };
-  let clientHtml;
-  try {
-    clientHtml = render();
-  } finally {
-    if (previous === undefined) delete globalThis.window;
-    else globalThis.window = previous;
-  }
-  // The hydrating render must match the server's HTML: the files open below
-  // the sessions, whatever the browser saved.
-  assert.equal(clientHtml, serverHtml);
-  assert.match(clientHtml, /^<div class="session-sidebar is-files-below" style="--sidebar-files-height:320px">/);
-  assert.doesNotMatch(openingTag(clientHtml, "session-sidebar-panel-files"), /hidden/);
-  assert.equal(openingTag(clientHtml, "session-sidebar-files-body"), '<div id="session-sidebar-files-body" class="sidebar-files-body">');
-  assert.doesNotMatch(clientHtml, /role="tablist"/);
+    "pi-web:sidebar-list-mode": "recent",
+    "pi-web:sidebar-files-height": "260",
+  });
+  assert.match(saved, /class="sidebar-files-section-toggle"[^>]*aria-expanded="false"/);
+  assert.match(saved, /--sidebar-files-height:260px/);
+  // No effect puts any of them back later.
+  assert.match(source, /useState<SidebarTab>\(\(\) => loadSidebarTab\(\)\)/);
+  assert.match(source, /useState<Readonly<Record<string, boolean>>>\(\(\) => loadGroupExpansion\(\)\)/);
+  assert.match(source, /useState<SidebarListMode>\(\(\) => loadListMode\(\)\)/);
 });
 
 test("the files show the composer bar's picker in one row below the sessions, asking for a project until it has one", () => {
@@ -508,10 +508,8 @@ test("every way of opening a session reveals its row through one effect keyed on
   assert.match(effect, /\(stacked \|\| sidebarTab === "sessions"\)\s+&& !archiveView\s+&& !\(sessionSearchOpen && sessionSearchQuery\.trim\(\) !== ""\)/);
   // A new selection is noted once, and revealed once when the tree can show it.
   assert.match(effect, /if \(selectedSessionId !== openRevealSessionIdRef\.current\) \{/);
-  assert.match(effect, /if \(!sessionId \|\| loading \|\| !uiStateLoaded \|\| !sidebarPrefsRestored \|\| !mainTreeShown\) return;\n    openRevealRef\.current = null;/);
+  assert.match(effect, /if \(!sessionId \|\| loading \|\| !uiStateLoaded \|\| !mainTreeShown\) return;\n    openRevealRef\.current = null;/);
   assert.match(effect, /locateSessionRow\(\{/);
-  // The folds are back first: the restore sets this flag in the same batch.
-  assert.match(source, /if \(loadShowIgnoredFiles\(\)\) setShowIgnoredFiles\(true\);\n    setSidebarPrefsRestored\(true\);/);
   // It scrolls only as far as needed and moves focus only where a fork allows it.
   assert.match(effect, /block: "nearest",/);
   assert.match(effect, /focus\?\.sessionId === sessionId \? \{ takeFocusFrom: focus\.takeFocusFrom \} : \{\}/);
