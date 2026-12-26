@@ -202,6 +202,8 @@ const SHELL_STYLE = `
 html, body { margin: 0; padding: 0; background: transparent; }
 body { color: var(--text); font-family: var(--font-ui, system-ui, sans-serif); font-size: 13px; line-height: 1.5; }
 #card { padding: 8px 10px; }
+/* Behind a fullscreen element the browser paints black, where a light theme's text is lost. */
+:fullscreen { background: var(--bg); }
 html.fill, html.fill body { height: 100%; }
 html.fill #card { box-sizing: border-box; min-height: 100%; }
 `;

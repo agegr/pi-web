@@ -113,7 +113,8 @@ export default function askUserCard(card) {
   imports are not resolved, so bundle anything bigger first.
 - **Sandbox.** The card runs in a `sandbox="allow-scripts"` frame without
   `allow-same-origin` and with `connect-src 'none'`: no cookies, no Pi Web API,
-  no network. Inline styles, `data:` and `blob:` images work.
+  no network. Inline styles, `data:` and `blob:` images work. A click in the
+  card may call `requestFullscreen()`.
 - **Fallback.** A card that fails to load, throws, or does not start within 5
   seconds falls back to the default tool card, and a request it was to answer
   shows the extension's own panel, where the TUI component answers it.
