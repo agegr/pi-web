@@ -51,7 +51,9 @@ Agent 和终端运行的命令使用与“终端”App 里的 shell 相同的环
 
 ## 手机远程访问
 
-想在外面用安卓手机访问家里的 Pi Web，就在 π 菜单中选择**手机远程访问**并设置密码（如果已经为其他设备设置过，就用同一个）。Pi Web 会重启，并打开一个设置手机的页面：
+想在外面用安卓手机访问家里的 Pi Web，就在 π 菜单中选择**手机远程访问**并设置密码（如果已经为其他设备设置过，就用同一个）。Pi Web 会重启，并打开一个设置手机的页面。在手机上安装 [Pi Web 安卓应用](https://github.com/agegr/pi-web-android/releases/latest)（安卓 10 或以上），用它扫描页面上的二维码，就会自动连接并登录。它可以保存多台电脑并随时切换。
+
+也可以改用 EasyTier 应用：
 
 1. 在手机上安装 [EasyTier](https://easytier.cn/guide/download.html)。
 2. 在页面上展开**方法二：安卓手机上的 EasyTier 应用**，用相机扫描里面的二维码，复制得到的文字。在 EasyTier 中添加新网络，选择**编辑为文件**，用复制的文字替换全部内容，保存后运行网络。
@@ -63,7 +65,7 @@ iPhone 用的是 App Store 里的 [EasyTier](https://apps.apple.com/app/easytier
 
 - **怎么连接**：应用自带 [EasyTier](https://github.com/EasyTier/EasyTier)，由它让电脑和手机直接连接并加密。节点是帮两边找到对方的服务器，默认节点不中转流量，有一台能用就行。多数家庭宽带和手机网络可以直接连接，也有一些不行，这时手机会连不上，可以换成自己的、支持中转的节点，或者改用 [Tailscale](https://tailscale.com/) 等其他 VPN。
 - **开放了什么**：只开放 Pi Web 的端口和扫码登录用的端口，只有持有密钥的手机能连，而且仍然需要密码。Pi Web 本身只监听 `127.0.0.1`。EasyTier 会监听自己的端口，并可能请路由器开放这个端口（UPnP）。
-- 手机上的 EasyTier 需要保持运行；如果安卓会在后台停掉它，请为它关闭电池优化。在安卓上，这种方式不占用手机唯一的 VPN 位置：请保持**无 TUN 模式**开启。iPhone 上的 EasyTier 本身就是 VPN，连接时其他 VPN 会断开。
+- 使用 EasyTier 应用时，它需要在手机上保持运行；如果安卓会在后台停掉它，请为它关闭电池优化。在安卓上，这种方式不占用手机唯一的 VPN 位置：请保持**无 TUN 模式**开启。iPhone 上的 EasyTier 本身就是 VPN，连接时其他 VPN 会断开。
 - 更改 Pi Web 的端口后，需要重新设置手机。Mac 睡眠时无法访问。
 
 网络的密钥保存在 `~/Library/Application Support/Pi Web/phone-access.json`，只有你的用户可以读取。

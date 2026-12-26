@@ -69,6 +69,7 @@
 "phone.page.app" = "방법 1: Pi Web Android 앱(권장)";
 "phone.page.easytier" = "방법 2: Android의 EasyTier 앱";
 "phone.page.install" = "Android 휴대폰에 %@을(를) 설치하고 새 네트워크를 추가한 다음 Edit as File을 선택하세요.";
+"phone.page.appInstall" = "Android 휴대폰에 %@을(를) 설치하세요.";
 "phone.page.scan" = "앱으로 코드를 스캔하면 자동으로 로그인됩니다.";
 "phone.page.copy" = "구성 복사";
 "phone.page.file" = "구성 다운로드";

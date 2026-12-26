@@ -69,7 +69,8 @@
 "phone.page.app" = "Option 1: Pi Web app for Android (recommended)";
 "phone.page.easytier" = "Option 2: EasyTier app on Android";
 "phone.page.install" = "Install %@ on your Android phone, add a new network and choose Edit as File.";
-"phone.page.scan" = "Scan the code with the app. It signs in by itself.";
+"phone.page.appInstall" = "Install %@ on your Android phone.";
+"phone.page.scan" = "Scan the code with it. It signs in by itself.";
 "phone.page.copy" = "Copy Configuration";
 "phone.page.file" = "Download Configuration";
 "phone.page.copied" = "Copied";

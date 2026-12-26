@@ -92,7 +92,10 @@ li { padding: 0 0 6px 4px; }
 <details class="way" name="way" open>
 <summary>${T("phone.page.app")}</summary>
 <div>
-<p>${T("phone.page.scan")}</p>
+<ol>
+<li>${T("phone.page.appInstall", "%@").replace("%@", `<a href="https://github.com/agegr/pi-web-android/releases/latest" target="_blank" rel="noreferrer">Pi Web</a>`)}</li>
+<li>${T("phone.page.scan")}</li>
+</ol>
 ${qrSvg(code)}
 </div>
 </details>

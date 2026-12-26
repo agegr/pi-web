@@ -69,7 +69,8 @@
 "phone.page.app" = "Способ 1: приложение Pi Web для Android (рекомендуется)";
 "phone.page.easytier" = "Способ 2: приложение EasyTier на Android";
 "phone.page.install" = "Установите %@ на телефон с Android, добавьте новую сеть и выберите Edit as File.";
-"phone.page.scan" = "Отсканируйте код приложением: вход выполнится сам.";
+"phone.page.appInstall" = "Установите %@ на телефон с Android.";
+"phone.page.scan" = "Отсканируйте код этим приложением: вход выполнится сам.";
 "phone.page.copy" = "Скопировать конфигурацию";
 "phone.page.file" = "Скачать конфигурацию";
 "phone.page.copied" = "Скопировано";

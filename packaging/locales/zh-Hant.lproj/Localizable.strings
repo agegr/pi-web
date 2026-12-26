@@ -69,7 +69,8 @@
 "phone.page.app" = "方法一：Pi Web Android 應用程式（推薦）";
 "phone.page.easytier" = "方法二：Android 手機上的 EasyTier 應用程式";
 "phone.page.install" = "在 Android 手機上安裝 %@，新增網路並選擇「编辑为文件」（Edit as File）。";
-"phone.page.scan" = "用應用程式掃描 QR Code，會自動登入。";
+"phone.page.appInstall" = "在 Android 手機上下載並安裝 %@。";
+"phone.page.scan" = "用它掃描 QR Code，會自動登入。";
 "phone.page.copy" = "複製設定";
 "phone.page.file" = "下載設定";
 "phone.page.copied" = "已複製";

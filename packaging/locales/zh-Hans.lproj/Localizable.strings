@@ -69,7 +69,8 @@
 "phone.page.app" = "方法一：Pi Web 安卓应用（推荐）";
 "phone.page.easytier" = "方法二：安卓手机上的 EasyTier 应用";
 "phone.page.install" = "在安卓手机上安装 %@，添加新网络并选择“编辑为文件”。";
-"phone.page.scan" = "用应用扫描二维码，会自动登录。";
+"phone.page.appInstall" = "在安卓手机上下载并安装 %@。";
+"phone.page.scan" = "用它扫描二维码，会自动登录。";
 "phone.page.copy" = "复制配置";
 "phone.page.file" = "下载配置";
 "phone.page.copied" = "已复制";
