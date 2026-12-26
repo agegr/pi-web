@@ -331,6 +331,21 @@ test("filter markup: a field above the list, the empty label, focus only on a de
   assert.match(form, /data-sidebar-menu-filter="" data-sidebar-menu-autofocus=""[\s\S]*sidebar-worktree-input" data-sidebar-menu-autofocus=""/);
 });
 
+test("a right-click in the menu shows the browser's menu on a field only", () => {
+  const rightClick = (sheet, target) => {
+    const calls = [];
+    const layer = SidebarMenuSurface({ sheet, ariaLabel: "Session actions", items, cancelLabel: "Cancel", onActivate: noop, onClose: noop });
+    layer.props.onContextMenu({ target, preventDefault: () => calls.push("prevent"), stopPropagation: () => calls.push("stop") });
+    return calls;
+  };
+  for (const sheet of [false, true]) {
+    // The row under the menu never sees it: it would open its own menu.
+    assert.deepEqual(rightClick(sheet, { tagName: "INPUT", type: "text" }), ["stop"]);
+    assert.deepEqual(rightClick(sheet, { tagName: "BUTTON" }), ["prevent", "stop"]);
+    assert.deepEqual(rightClick(sheet, { tagName: "INPUT", type: "checkbox" }), ["prevent", "stop"]);
+  }
+});
+
 test("an item's secondary action is its own menu item at the row's end; a badge sits before the note", () => {
   const removeItems = [
     {

@@ -359,8 +359,9 @@ function stopReactPropagation(event: SyntheticEvent) {
   event.stopPropagation();
 }
 
+/** The browser's own menu shows on a field only (Paste, spelling). */
 function stopContextMenu(event: SyntheticEvent) {
-  event.preventDefault();
+  if (!isTextEntry(event.target as Element)) event.preventDefault();
   event.stopPropagation();
 }
 

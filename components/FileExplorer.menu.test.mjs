@@ -59,3 +59,13 @@ test("folder menu also includes Copy absolute path and works without onAtMention
   copyItem.onSelect({ shiftKey: false, keepOpen() {} });
   assert.deepEqual(copied, ["/repo/src"]);
 });
+
+test("a changed file's menu leaves out what its row cannot do", () => {
+  const node = { name: "index.ts", fullPath: "/repo/src/index.ts", isDir: false };
+  const ids = (overrides) => buildFileMenuItems(makeOptions(node, overrides)).map((item) => item.id);
+  const fileManager = { label: "Show in Finder", reveal: async () => null };
+  const change = { onDownload: undefined, onRename: undefined };
+  assert.deepEqual(ids({ ...change, fileManager }), ["mention", "copy-path", "reveal", "separator-delete", "delete"]);
+  // Deleted on disk: only its path is left.
+  assert.deepEqual(ids({ ...change, onDelete: undefined }), ["mention", "copy-path"]);
+});

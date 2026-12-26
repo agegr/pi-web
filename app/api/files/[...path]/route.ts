@@ -103,12 +103,13 @@ const MANAGE_TYPES = new Set(["mkdir", "move", "delete"]);
 
 // mkdir: the path is the parent folder, body { name }. move: the path is the
 // entry, body { destination, name } (a rename keeps its folder). delete: the
-// path is the entry. The explorer refreshes itself afterwards.
+// path is the entry, body { isDir } what the user was asked about. The explorer
+// refreshes itself afterwards.
 async function manageEntry(request: NextRequest, segments: string[], type: string): Promise<NextResponse> {
   if (!hasJsonContentType(request)) {
     return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   }
-  const body = await request.json().catch(() => null) as { name?: unknown; destination?: unknown } | null;
+  const body = await request.json().catch(() => null) as { name?: unknown; destination?: unknown; isDir?: unknown } | null;
   const target = filePathFromApiSegments(segments);
   const roots = await getAllowedFileRoots();
   try {
@@ -121,7 +122,7 @@ async function manageEntry(request: NextRequest, segments: string[], type: strin
       }
       return NextResponse.json({ path: await moveEntry(target, body.destination, body.name, roots) });
     }
-    await deleteEntry(target, roots);
+    await deleteEntry(target, roots, body?.isDir === false);
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof FileManageError) {

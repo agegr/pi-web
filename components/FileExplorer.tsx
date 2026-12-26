@@ -121,8 +121,11 @@ export interface FileExplorerHandle {
 interface FileManageApi {
   /** The row whose menu is open. */
   menuPath: string | null;
-  /** A row's ⋯ (beside the button) or right-click (at the pointer); the shared sidebar menu. */
-  openMenu: (node: FileNode, anchor: SidebarMenuAnchor, opener: HTMLElement | null) => void;
+  /**
+   * A row's ⋯ (beside the button) or right-click (at the pointer); the shared
+   * sidebar menu. `change`: the row is a changed file's.
+   */
+  openMenu: (node: FileNode, anchor: SidebarMenuAnchor, opener: HTMLElement | null, change?: GitFileStatus) => void;
   /** Phone layout: ⋯ always shown and bigger, the menu a bottom sheet, no quick Mention. */
   mobile: boolean;
   renamingPath: string | null;
@@ -148,12 +151,13 @@ export interface BuildFileMenuItemsOptions {
   t: Translate;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   onCopyPath: (fullPath: string) => void;
-  onDownload: (node: Pick<FileNode, "name" | "fullPath">) => void;
+  /** This and the ones below: left out, the item is too. */
+  onDownload?: (node: Pick<FileNode, "name" | "fullPath">) => void;
   fileManager?: { label: string; reveal: (path: string) => Promise<string | null> } | null;
   onRevealFailure: (failure: string) => void;
-  onRename: (fullPath: string) => void;
-  onNewFolder: (fullPath: string) => void;
-  onDelete: (event: SidebarMenuSelectEvent) => void;
+  onRename?: (fullPath: string) => void;
+  onNewFolder?: (fullPath: string) => void;
+  onDelete?: (event: SidebarMenuSelectEvent) => void;
 }
 
 // The session rows' menu, with a file's actions: what is done to the entry
@@ -189,7 +193,7 @@ export function buildFileMenuItems({
     shortcut: "C",
     onSelect: () => onCopyPath(node.fullPath),
   });
-  if (!node.isDir) {
+  if (!node.isDir && onDownload) {
     items.push({
       type: "item",
       id: "download",
@@ -211,35 +215,40 @@ export function buildFileMenuItems({
       },
     });
   }
-  if (items.length > 0) items.push({ type: "separator", id: "separator-edit" });
-  items.push({
-    type: "item",
-    id: "rename",
-    label: t("files.rename"),
-    icon: <PencilIcon />,
-    shortcut: "R",
-    onSelect: () => onRename(node.fullPath),
-  });
-  if (node.isDir) {
+  const onNewFolderHere = node.isDir ? onNewFolder : undefined;
+  if (onRename || onNewFolderHere) items.push({ type: "separator", id: "separator-edit" });
+  if (onRename) {
+    items.push({
+      type: "item",
+      id: "rename",
+      label: t("files.rename"),
+      icon: <PencilIcon />,
+      shortcut: "R",
+      onSelect: () => onRename(node.fullPath),
+    });
+  }
+  if (onNewFolderHere) {
     items.push({
       type: "item",
       id: "new-folder",
       label: t("files.newFolder"),
       icon: <FolderPlusIcon />,
       shortcut: "N",
-      onSelect: () => onNewFolder(node.fullPath),
+      onSelect: () => onNewFolderHere(node.fullPath),
     });
   }
-  items.push({ type: "separator", id: "separator-delete" });
-  items.push({
-    type: "item",
-    id: "delete",
-    label: `${t("files.delete")}…`,
-    icon: <TrashIcon />,
-    shortcut: "D",
-    danger: true,
-    onSelect: onDelete,
-  });
+  if (onDelete) {
+    items.push({ type: "separator", id: "separator-delete" });
+    items.push({
+      type: "item",
+      id: "delete",
+      label: `${t("files.delete")}…`,
+      icon: <TrashIcon />,
+      shortcut: "D",
+      danger: true,
+      onSelect: onDelete,
+    });
+  }
   return items;
 }
 
@@ -249,6 +258,14 @@ const DRAG_EXPAND_DELAY_MS = 600;
 function elementAnchor(element: HTMLElement): SidebarMenuAnchor {
   const rect = element.getBoundingClientRect();
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align: "end" };
+}
+
+/** Where a right-click on a row opens its menu. */
+function contextMenuAnchor(event: React.MouseEvent<HTMLElement>): SidebarMenuAnchor {
+  // The keyboard's context-menu key reports no pointer position.
+  return event.clientX === 0 && event.clientY === 0
+    ? elementAnchor(event.currentTarget)
+    : { kind: "point", x: event.clientX, y: event.clientY };
 }
 
 function isSameOrInside(target: string, ancestor: string): boolean {
@@ -608,12 +625,7 @@ export function TreeNode({
         onContextMenu={manage && !renaming ? (event) => {
           event.preventDefault();
           event.stopPropagation();
-          const row = event.currentTarget;
-          // The keyboard's context-menu key reports no pointer position.
-          const anchor: SidebarMenuAnchor = event.clientX === 0 && event.clientY === 0
-            ? elementAnchor(row)
-            : { kind: "point", x: event.clientX, y: event.clientY };
-          manage.openMenu(node, anchor, null);
+          manage.openMenu(node, contextMenuAnchor(event), null);
         } : undefined}
         draggable={Boolean(manage) && !renaming}
         onDragStart={manage ? (event) => {
@@ -902,6 +914,7 @@ function ChangeRow({
   depth?: number;
   treeMode?: boolean;
 }) {
+  const manage = useContext(FileManageContext);
   const name = getFileName(status.filePath);
   const rel = getRelativeFilePath(status.filePath, cwd);
   // Split the path so the directory part ellipsizes while the file name stays fully visible
@@ -910,8 +923,13 @@ function ChangeRow({
   const baseName = treeMode ? name : (lastSlash >= 0 ? rel.slice(lastSlash + 1) : rel);
   return (
     <div
-      className="file-tree-row"
+      className={`file-tree-row${manage?.menuPath === status.filePath ? " is-menu-open" : ""}`}
       onClick={() => onOpenFile(status.filePath, name, { modeHint: "diff" })}
+      onContextMenu={manage ? (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        manage.openMenu({ name, fullPath: status.filePath, isDir: false, size: 0 }, contextMenuAnchor(event), null, status);
+      } : undefined}
       title={status.filePath}
       style={{
         display: "flex",
@@ -1177,7 +1195,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const fileDragDepthRef = useRef(0);
   // The row whose menu is open; `askDelete` swaps its items for the question.
-  const [menu, setMenu] = useState<{ node: FileNode; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ node: FileNode; anchor: SidebarMenuAnchor; opener: HTMLElement | null; change?: GitFileStatus; askDelete?: boolean } | null>(null);
   const menuPath = menu?.node.fullPath ?? null;
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
@@ -1515,7 +1533,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
   const manageApi = useMemo<FileManageApi>(() => ({
     menuPath,
-    openMenu: (node, anchor, opener) => setMenu({ node, anchor, opener }),
+    openMenu: (node, anchor, opener, change) => setMenu({ node, anchor, opener, change }),
     mobile,
     renamingPath,
     creatingIn,
@@ -1557,7 +1575,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   }), [creatingIn, cwd, draggingPath, handleToggleExpanded, menuPath, mobile, notify, performMove, renamingPath]);
 
   const deleteNode = useCallback((node: FileNode) => {
-    deleteFileEntry(node.fullPath)
+    deleteFileEntry(node.fullPath, node.isDir)
       .then(() => {
         onEntryDeleted?.(node.fullPath);
         setTreeRefreshKey((key) => key + 1);
@@ -1568,7 +1586,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
   const menuItems = useMemo<SidebarMenuItem[] | undefined>(() => {
     if (!menu) return undefined;
-    const { node } = menu;
+    const { node, change } = menu;
+    // A changed file's row has no name field to rename in, and once deleted
+    // there is only its path to give.
+    const gone = change?.status === "deleted";
     return buildFileMenuItems({
       node,
       cwd,
@@ -1580,15 +1601,15 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
           (failure) => notify({ message: errorMessage(failure) }),
         );
       },
-      onDownload: (target) => {
+      onDownload: change ? undefined : (target) => {
         const link = document.createElement("a");
         link.href = `/api/files/${encodeFilePathForApi(target.fullPath)}?type=download`;
         link.download = target.name;
         link.click();
       },
-      fileManager,
+      fileManager: gone ? null : fileManager,
       onRevealFailure: (failure) => notify({ message: failure }),
-      onRename: (fullPath) => {
+      onRename: change ? undefined : (fullPath) => {
         setCreatingIn(null);
         setRenamingPath(fullPath);
       },
@@ -1598,7 +1619,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         setCreatingIn(fullPath);
       },
       // As a session's Delete: Shift skips the question.
-      onDelete: ({ shiftKey, keepOpen }) => {
+      onDelete: gone ? undefined : ({ shiftKey, keepOpen }) => {
         if (shiftKey) {
           deleteNode(node);
           return;
