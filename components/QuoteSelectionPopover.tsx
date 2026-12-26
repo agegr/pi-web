@@ -7,10 +7,14 @@ import { useI18n } from "@/hooks/useI18n";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
 
-interface Props {
-  /** The transcript a selection must sit in for the popover to offer it. */
+export interface QuoteSelectionPopoverProps {
+  /** The transcript or file preview a selection must sit in for the popover to offer it. */
   rootRef: RefObject<HTMLElement | null>;
   chatInputRef?: RefObject<ChatInputHandle | null>;
+  /** The file the text is from, named above the quote. */
+  filePath?: string;
+  /** Called before the composer takes the quote: a panel over the composer leaves. */
+  revealComposer?: () => void;
   /** Ask in side chat; absent where a side chat cannot start (a side chat itself). */
   startSideChat?: (prompt: string, quote: string) => Promise<string | null | undefined>;
 }
@@ -43,7 +47,7 @@ function keepSelectionInside(selection: Selection, root: HTMLElement): void {
  * ChatWindow: a selection made or cleared re-renders this popover alone, never
  * the transcript, whose render grows with every loaded turn.
  */
-export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: Props) {
+export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealComposer, startSideChat }: QuoteSelectionPopoverProps) {
   const { t } = useI18n();
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
@@ -107,8 +111,8 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   useEffect(() => {
     if (!quoteInputOpen || !quotedSelection) return;
-    quoteChatInputRef.current?.insertIfEmpty(buildQuotedSelection(quotedSelection.text));
-  }, [quoteInputOpen, quotedSelection]);
+    quoteChatInputRef.current?.insertIfEmpty(buildQuotedSelection(quotedSelection.text, filePath));
+  }, [quoteInputOpen, quotedSelection, filePath]);
 
   useLayoutEffect(() => {
     const popover = quotePopoverRef.current;
@@ -137,13 +141,14 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   const quoteSelectionHere = useCallback(() => {
     if (!quotedSelection) return;
-    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text));
+    revealComposer?.();
+    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text, filePath));
     // No `removeAllRanges()` here: inserting focuses the composer, and that
     // focus already collapses the page's selection. Calling it afterwards also
     // clears the composer's own selection and drops its caret to offset 0
     // (#1319), so the quote would be typed in front of instead of after.
     closeQuotedSelection();
-  }, [chatInputRef, quotedSelection, closeQuotedSelection]);
+  }, [chatInputRef, quotedSelection, filePath, revealComposer, closeQuotedSelection]);
 
   useEffect(() => {
     if (!quotedSelection) return;

@@ -107,7 +107,9 @@ Coverage:
 - The selected-text popover (`quote-selection.mjs`, 1280px): it opens for a drag
   from the transcript released in the margin, over the composer or outside the
   window, quotes only the transcript's text, closes on a click on the selected
-  text, and stays closed after Escape on a click elsewhere.
+  text, and stays closed after Escape on a click elsewhere. In a file's
+  Markdown preview (beside the chat, expanded and at 390px) the quote names the
+  file and the caret lands after it in the composer.
 - Android's Back in a browser that never passes it to a `CloseWatcher`
   (`back-button.mjs`, 390px with Opera's user agent): one Back each closes the
   file panel, a menu sheet, the drawer, Settings' levels and the diagram
