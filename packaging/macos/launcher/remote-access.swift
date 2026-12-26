@@ -20,10 +20,11 @@ enum RemoteAccess {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    private static var passwordURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(appName).appendingPathComponent("remote-access-password")
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(appName)
     }
+
+    private static var passwordURL: URL { folder.appendingPathComponent("remote-access-password") }
 
     static var password: String? {
         guard let text = try? String(contentsOf: passwordURL, encoding: .utf8), !text.isEmpty else { return nil }

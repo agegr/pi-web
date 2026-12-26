@@ -41,7 +41,25 @@ Pi Web for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `p
 
 To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the tray icon's menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the menu then copies its address (`http://<this PC's address>:<port>`) and changes the password. Every browser signs in once with it, this PC's included. Choose the item again to turn it off. The first time, Windows Defender Firewall asks whether node.exe may accept connections: allow it on private networks.
 
-Anyone on that network who has the password can run commands on this PC, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping PC does not answer. The password is kept encrypted for your Windows account in `%LOCALAPPDATA%\Pi Web\remote-access-password`.
+Anyone on that network who has the password can run commands on this PC, and the connection is not encrypted: turn it on only on a network you trust, and use [phone access](#phone-access-from-anywhere) or a trusted VPN to reach Pi Web from elsewhere. A sleeping PC does not answer. The password is kept encrypted for your Windows account in `%LOCALAPPDATA%\Pi Web\remote-access-password`.
+
+## Phone Access from Anywhere
+
+To use Pi Web from an Android phone away from home, choose **Phone Access from Anywhere** in the tray icon's menu and set a password (the one for other devices, if you have set it). Pi Web restarts, and a page opens that sets the phone up:
+
+1. Install [EasyTier](https://easytier.cn/en/guide/download.html) on the phone.
+2. Scan the code on the page with the camera and copy the text. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
+3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
+
+**Connect a Phone…** in the tray icon's menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the node.
+
+- **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. A server, the node, only introduces them; the default one relays no traffic. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
+- **What it opens**: only Pi Web's port, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP). Windows Defender Firewall may ask about easytier-core.exe: allowing it makes a direct connection more likely.
+- EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. A phone runs one VPN at a time, but this setup uses none: leave **No TUN Mode** on.
+- After you change Pi Web's port, set the phone up again. A sleeping PC does not answer.
+- iPhone: untested.
+
+The network's key is kept in `%LOCALAPPDATA%\Pi Web\phone-access.json`, in your own profile folder.
 
 ## Updates
 
@@ -55,12 +73,14 @@ Pi Web looks for a new version when it starts and once a day; **Check for Update
 | --- | --- |
 | The `Pi Web` folder you extracted | The app, with its Node.js and Pi Web |
 | `%LOCALAPPDATA%\Pi Web\remote-access-password` | The password for other devices, encrypted, when you set one |
+| `%LOCALAPPDATA%\Pi Web\phone-access.json` | The key of the phone access network, once you turn it on |
 | `HKEY_CURRENT_USER\Software\Pi Web` | The app's switches |
 | `%LOCALAPPDATA%\Pi Web\Logs\server.log` | The last run's server log (tray icon → Show Server Log) |
+| `%LOCALAPPDATA%\Pi Web\Logs\phone-access.log` | The last run's phone access log |
 | `%USERPROFILE%\.pi\agent\` | pi's data, shared with the CLI |
 
 To uninstall, turn off **Start at Login** if you use it, then quit Pi Web and delete the `Pi Web` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\Pi Web` and the registry key `HKEY_CURRENT_USER\Software\Pi Web`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
 
 ## Building It
 
-`packaging/windows/build-app.sh` builds the zip (the launcher needs the .NET SDK); `.github/workflows/windows-app.yml` runs it for each release and starts the result once. See the script's header for its options.
+`packaging/windows/build-app.sh` builds the zip (the launcher needs the .NET SDK and the Visual Studio C++ tools); `.github/workflows/windows-app.yml` runs it for each release and starts the result. See the script's header for its options.

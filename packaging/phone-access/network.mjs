@@ -1,0 +1,170 @@
+// The private EasyTier network that phone access runs on: its key, the
+// configuration of each side, and what easytier-core says about connections.
+
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { dirname } from "node:path";
+
+/**
+ * Where the computer and the phone find each other. It introduces them and
+ * relays no traffic. Every phone keeps the address it was set up with, so a
+ * change here reaches only phones set up afterwards.
+ */
+export const DEFAULT_NODE = "tcp://103.184.47.32:11010";
+
+/** The computer's address inside the network; no interface on either side carries it. */
+export const COMPUTER_ADDRESS = "10.177.170.1";
+
+const NODE_SCHEMES = ["tcp:", "udp:", "ws:", "wss:", "quic:"];
+
+/** A node address as EasyTier takes it, or null: scheme, host and port, nothing else. */
+export function parseNode(text) {
+  const trimmed = String(text).trim();
+  const match = /^([a-z]+:)\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\]):(\d{1,5})\/?$/i.exec(trimmed);
+  if (!match) return null;
+  const [, scheme, host, port] = match;
+  if (!NODE_SCHEMES.includes(scheme.toLowerCase()) || Number(port) < 1 || Number(port) > 65535) return null;
+  return `${scheme.toLowerCase()}//${host.toLowerCase()}:${Number(port)}`;
+}
+
+/** One spelling for a URL: ws and wss drop their default port. */
+const comparable = (url) => (URL.canParse(url) ? new URL(url).href.replace(/\/$/, "") : null);
+
+/** The name is what tells one network from another at the node; the secret is what lets a device in. */
+export function newKey() {
+  return { networkName: `pi-web-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
+}
+
+/** The stored network, or a new one. `node` is null while it is the default. */
+export function loadNetwork(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    // Only a missing file means a first start: a new key locks out every
+    // phone, so one that cannot be read is an error to see, not to replace.
+    if (error.code !== "ENOENT") throw error;
+    const network = { ...newKey(), node: null };
+    saveNetwork(file, network);
+    return network;
+  }
+  const { networkName, networkSecret, node } = JSON.parse(text);
+  if (!networkName || !networkSecret) throw new Error(`${file} holds no network key`);
+  return { networkName, networkSecret, node: node ? parseNode(node) : null };
+}
+
+export function saveNetwork(file, network) {
+  mkdirSync(dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  writeFileSync(temp, "", { mode: 0o600 });
+  chmodSync(temp, 0o600);
+  writeFileSync(temp, `${JSON.stringify(network, null, 2)}\n`);
+  renameSync(temp, file);
+}
+
+// A JSON string is a TOML basic string.
+const quote = JSON.stringify;
+
+const common = (network) => `[network_identity]
+network_name = ${quote(network.networkName)}
+network_secret = ${quote(network.networkSecret)}
+
+[[peer]]
+uri = ${quote(network.node ?? DEFAULT_NODE)}
+`;
+
+/**
+ * No network interface (no_tun), so no administrator rights: EasyTier hands
+ * connections to COMPUTER_ADDRESS to this computer's 127.0.0.1. Of those,
+ * only Pi Web's port passes. The listeners take any free port, and strangers
+ * who find them get neither in (private_mode) nor through (the relay list).
+ */
+export function computerConfig(network, port) {
+  return `instance_name = "pi-web"
+hostname = "pi-web"
+ipv4 = "${COMPUTER_ADDRESS}/24"
+dhcp = false
+listeners = ["tcp://0.0.0.0:0", "udp://0.0.0.0:0"]
+tcp_whitelist = ["${port}"]
+udp_whitelist = ["0"]
+
+${common(network)}
+[flags]
+no_tun = true
+private_mode = true
+relay_network_whitelist = ""
+`;
+}
+
+/**
+ * The phone opens Pi Web at its own 127.0.0.1, which browsers treat as secure
+ * without a certificate: that is what lets it install Pi Web as an app. The
+ * port is the same on both sides, as Pi Web's Host check and the page expect.
+ */
+export function phoneConfig(network, port) {
+  return `instance_name = "pi-web"
+hostname = "phone"
+dhcp = true
+listeners = []
+
+${common(network)}
+[[port_forward]]
+proto = "tcp"
+bind_addr = "127.0.0.1:${port}"
+dst_addr = "${COMPUTER_ADDRESS}:${port}"
+
+[flags]
+no_tun = true
+`;
+}
+
+/**
+ * How to start easytier-core: its configuration, key included, comes through
+ * stdin, not a second file or the process list. Its management port stays on
+ * 127.0.0.1 (the default is every interface), at a port picked here: left to
+ * pick one, easytier-core takes 15888 and gives up when another EasyTier on
+ * this computer has it there.
+ */
+export async function coreArguments() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => probe.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return ["-c", "-", "--rpc-portal", `127.0.0.1:${port}`];
+}
+
+/**
+ * Follows easytier-core's event lines. A connection the computer has is a
+ * direct one: to the node, or to a phone. (A phone that only the node can
+ * reach makes no line, so it does not count.)
+ */
+export class Connections {
+  #node;
+  #peers = new Map();
+
+  constructor(node) {
+    this.#node = comparable(node);
+  }
+
+  /** Whether the line changed anything. */
+  read(line) {
+    const added = /new peer connection added .*?\bdst_peer_id: (\d+)\b.*?\bremote_addr: Some\(Url \{ url: "([^"]*)"/.exec(line);
+    if (added) {
+      const [, id, remote] = added;
+      const isNode = this.#peers.get(id) === "node" || comparable(remote) === this.#node;
+      this.#peers.set(id, isNode ? "node" : "phone");
+      return true;
+    }
+    const removed = /\bpeer removed peer_id=(\d+)/.exec(line);
+    return removed ? this.#peers.delete(removed[1]) : false;
+  }
+
+  get node() {
+    return [...this.#peers.values()].includes("node");
+  }
+
+  get phones() {
+    return [...this.#peers.values()].filter((kind) => kind === "phone").length;
+  }
+}

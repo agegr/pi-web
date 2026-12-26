@@ -12,8 +12,9 @@
 # NODE_VERSION    Node.js to download from nodejs.org (default: packaging/node-version,
 #                 shared by both apps: bump it for each Node.js security release)
 #
-# Needs node, npm and curl. The launcher needs the .NET SDK (`dotnet`); without
-# it (a Mac, say) the payload is built and checked but no zip is made, unless
+# Needs node, npm, curl and this checkout's node_modules (npm ci). The launcher
+# needs the .NET SDK (`dotnet`), and phone access the Visual Studio C++ tools
+# (../easytier/packet-stub); without `dotnet` (a Mac, say) the payload is built and checked but no zip is made, unless
 # REQUIRE_LAUNCHER=1 turns that into an error.
 set -euo pipefail
 
@@ -92,6 +93,8 @@ rm -rf "$payload/node/node_modules/npm/docs" "$payload/node/node_modules/npm/man
 after="$(du -sk "$payload" | cut -f1)"
 echo "    $((before / 1024)) MB -> $((after / 1024)) MB"
 
+"$here/../phone-access/bundle.sh" windows "$arch" "$work" "$payload"
+
 # Explorer's own unzip gives up on paths over 260 characters. Leave room for
 # C:\Users\<name>\Downloads\Pi-Web-windows-x64\ in front of "Pi Web\...".
 longest="$(cd "$stage" && find . -type f | awk '{ if (length($0) > max) { max = length($0); path = $0 } } END { print max " " path }')"
@@ -110,6 +113,10 @@ cp -R "$here"/../locales/*.lproj "$payload/locales/"
 
 echo "==> Launcher"
 if command -v dotnet >/dev/null; then
+  # easytier-core.exe does not start without a packet.dll next to it.
+  mkdir -p "$work/packet"
+  cmd.exe //c "$(cygpath -w "$here/../easytier/packet-stub/build.cmd")" "$arch" "$(cygpath -w "$work/packet")"
+  cp "$work/packet/packet.dll" "$payload/easytier/"
   dotnet build "$here/launcher/PiWeb.csproj" -c Release --nologo -v quiet \
     -p:Version="$version" -o "$work/launcher"
   cp "$work/launcher/Pi Web.exe" "$root/"

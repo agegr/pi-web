@@ -1,0 +1,99 @@
+// Opens a running desktop app's Pi Web as a phone does, over EasyTier: a node
+// and a "phone", both easytier-core on this computer, and the configuration
+// from the app's setup page. Needs phone access on in the app, and replaces its
+// network's node: run it against a scratch copy, as the Windows workflow does.
+//
+//   node packaging/phone-access/e2e.mjs <easytier-core> <phone-access.log> <Pi Web port> <password>
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
+
+import { COMPUTER_ADDRESS, coreArguments } from "./network.mjs";
+
+const [core, logFile, port, password] = process.argv.slice(2);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(what, check, seconds = 25) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(300)) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch {}
+  }
+  throw new Error(`not within ${seconds} s: ${what}`);
+}
+
+function freePort() {
+  return new Promise((resolve) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port: free } = server.address();
+      server.close(() => resolve(free));
+    });
+  });
+}
+
+const children = [];
+async function easytier(name, config) {
+  const child = spawn(core, await coreArguments(), { stdio: ["pipe", "pipe", "pipe"] });
+  child.output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { child.output += data; });
+  child.on("exit", (code) => { child.output += `\n${name} exited: ${code}`; });
+  child.stdin.end(config);
+  children.push([name, child]);
+}
+
+try {
+  const setup = await until("a setup page in the log", () => /setup page: (http:\S+)/.exec(readFileSync(logFile, "utf8"))?.[1]);
+  const { origin, port: setupPort } = new URL(setup);
+  const state = async () => (await fetch(`${setup}status`)).json();
+
+  const nodePort = await freePort();
+  await easytier("node", `instance_name = "node"
+listeners = ["tcp://127.0.0.1:${nodePort}"]
+[network_identity]
+network_name = "e2e-node"
+network_secret = "e2e-node"
+[flags]
+no_tun = true
+`);
+  const changed = await fetch(`${setup}node`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ node: `tcp://127.0.0.1:${nodePort}` }) });
+  assert.equal(changed.status, 200);
+  await until("the computer at the node", async () => (await state()).state === "waiting");
+  console.log("computer: at the node, no phone yet");
+
+  // Pi Web has the phone's port on this computer. The second forward tries
+  // for a port of this computer that is not Pi Web's.
+  const [phonePort, otherPort] = [await freePort(), await freePort()];
+  const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
+  assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
+  await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
+proto = "tcp"
+bind_addr = "127.0.0.1:${otherPort}"
+dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
+
+[[port_forward]]`));
+
+  const phone = `http://127.0.0.1:${phonePort}`;
+  await until("Pi Web on the phone", async () => (await fetch(`${phone}/login`, { signal: AbortSignal.timeout(5_000) })).ok);
+  assert.deepEqual(await until("the phone in the status", async () => { const s = await state(); return s.state === "connected" && s; }), { state: "connected", phones: 1 });
+  console.log("phone: Pi Web answers, connected directly");
+
+  const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}` } : {} })).status;
+  // The right one first: a wrong one makes the next attempt wait.
+  const answers = { page: await get("/"), right: await get("/api/sessions", password), none: await get("/api/sessions"), wrong: await get("/api/sessions", `${password}-wrong`) };
+  console.log("phone:", answers);
+  assert.ok(answers.page >= 300 && answers.page < 400, "the page asks to sign in");
+  assert.deepEqual([answers.right, answers.none, answers.wrong], [200, 401, 401]);
+
+  await assert.rejects(fetch(`http://127.0.0.1:${otherPort}/`, { signal: AbortSignal.timeout(8_000) }));
+  console.log("phone: another port of the computer does not answer");
+} catch (error) {
+  for (const [name, child] of children) console.error(`--- ${name}\n${child.output.slice(-3_000)}`);
+  console.error(`--- app\n${readFileSync(logFile, "utf8").slice(-3_000)}`);
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  for (const [, child] of children) child.kill();
+}

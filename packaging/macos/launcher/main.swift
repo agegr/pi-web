@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Whether the running server listens on the network: the π menu shows
     /// this, not the stored switch, so the user can always turn off what runs.
     private var serverRemote = false
+    /// Whether the running server asks for the password: phone access needs it.
+    private var serverProtected = false
+    private let phone = PhoneAccess()
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     /// Check for Updates, or once one is found, Update to <version>.
@@ -38,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// server restart from the π menu in between.
     private var updating = false
     private var remoteItem: NSMenuItem?
+    private var phoneItem: NSMenuItem?
     private var portItem: NSMenuItem?
     private var loginItem: NSMenuItem?
     /// Opened by macOS at login: the first server start opens no page.
@@ -155,7 +159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // A cleaner may have emptied the cache in part: the copy is whole only
         // with its marker and what the server starts from.
         let needed = ["exit-with-app.cjs", "app/node_modules/@agegr/pi-web/bin/pi-web.js",
-                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID"]
+                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID",
+                      "phone-access/main.mjs", "easytier/easytier-core"]
         if fm.fileExists(atPath: marker.path),
            fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
            needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
@@ -229,7 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         try process.run()
         server = process
         serverRemote = env["PI_WEB_HOSTNAME"] == "0.0.0.0"
-        if RemoteAccess.enabled && !serverRemote {
+        serverProtected = env["PI_WEB_PASSWORD"] != nil
+        if PhoneAccess.enabled && serverProtected { phone.start(runtime: runtime, port: port, logs: logs) }
+        if (RemoteAccess.enabled || PhoneAccess.enabled) && !serverProtected {
             DispatchQueue.main.async { self.notice(L("remote.unavailableTitle"), L("remote.unavailableDetail")) }
         }
         if runtimeURL == nil {
@@ -255,15 +262,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + node.deletingLastPathComponent().path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
-        // The π menu's switch alone decides where the server listens: a
+        // The π menu's switches alone decide where the server listens and
+        // whether it asks for the password: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
-        // Nor does it listen on the network when pi-web cannot replace the
+        // Phone access comes in through 127.0.0.1 and needs no more than that.
+        // Nor does either work when pi-web cannot replace the
         // preview secret its npm package ships with (bin/rotate-preview-secrets.js):
         // anyone who knows that one gets past the password.
         let next = runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/.next")
-        if RemoteAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
-            env["PI_WEB_HOSTNAME"] = "0.0.0.0"
+        if RemoteAccess.enabled || PhoneAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
+            env["PI_WEB_HOSTNAME"] = RemoteAccess.enabled ? "0.0.0.0" : "127.0.0.1"
             env["PI_WEB_PASSWORD"] = password
         } else {
             env["PI_WEB_HOSTNAME"] = "127.0.0.1"
@@ -356,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     /// Stops the server, then continues: with a quit, or an update's swap.
     private func stopServer(then next: @escaping () -> Void) {
+        phone.stop()
         guard let server, server.isRunning else { return next() }
         afterStop = next
         // pi-web.js forwards SIGTERM to Next.js and force-kills it after 5 s.
@@ -424,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         switch item.action {
         case #selector(updateClicked):
             return !updating && !checking
-        case #selector(toggleRemoteAccess), #selector(changePassword), #selector(changePort):
+        case #selector(toggleRemoteAccess), #selector(togglePhoneAccess), #selector(changePassword), #selector(changePort):
             return !updating
         default:
             return true
@@ -543,6 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.addItem(withTitle: L("menu.showLog"), action: #selector(showLog), keyEquivalent: "")
         menu.addItem(.separator())
         remoteItem = menu.addItem(withTitle: L("remote.menu"), action: #selector(toggleRemoteAccess), keyEquivalent: "")
+        phoneItem = menu.addItem(withTitle: L("phone.menu"), action: #selector(togglePhoneAccess), keyEquivalent: "")
         portItem = menu.addItem(withTitle: "", action: #selector(changePort), keyEquivalent: "")
         loginItem = menu.addItem(withTitle: L("login.menu"), action: #selector(toggleLoginItem), keyEquivalent: "")
         menu.addItem(.separator())
@@ -556,28 +567,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         statusItem = item
     }
 
-    /// The remote access lines follow the switch and the current network:
+    /// The remote access lines follow the switches and the current network:
     /// rebuilt each time the menu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         portItem?.title = L("port.menu", port)
         loginItem?.state = LoginItem.enabled ? .on : .off
-        guard let remoteItem else { return }
+        guard let remoteItem, let phoneItem else { return }
         for item in menu.items where item.tag == Self.remoteDetailTag { menu.removeItem(item) }
         remoteItem.state = serverRemote ? .on : .off
-        guard serverRemote else { return }
-        var index = menu.index(of: remoteItem)
-        for address in RemoteAccess.addresses() {
-            let url = "http://\(address):\(port)"
-            let item = NSMenuItem(title: L("remote.copy", url), action: #selector(copyAddress(_:)), keyEquivalent: "")
-            item.representedObject = url
-            index += 1
-            menu.insertItem(item, at: index)
+        phoneItem.state = phoneOn ? .on : .off
+        func insert(_ title: String, _ action: Selector, below item: NSMenuItem, _ value: String? = nil) -> NSMenuItem {
+            let detail = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            detail.representedObject = value
+            detail.tag = Self.remoteDetailTag
+            detail.target = self
+            menu.insertItem(detail, at: menu.index(of: item) + 1)
+            return detail
         }
-        index += 1
-        menu.insertItem(NSMenuItem(title: L("remote.changeMenu"), action: #selector(changePassword), keyEquivalent: ""), at: index)
-        for item in menu.items[(menu.index(of: remoteItem) + 1)...index] {
-            item.tag = Self.remoteDetailTag
-            item.target = self
+        var last = remoteItem
+        if serverRemote {
+            for address in RemoteAccess.addresses() {
+                let url = "http://\(address):\(port)"
+                last = insert(L("remote.copy", url), #selector(copyAddress(_:)), below: last, url)
+            }
+            last = insert(L("remote.changeMenu"), #selector(changePassword), below: last)
+        }
+        if phoneOn {
+            last = insert(L("phone.setup"), #selector(openPhoneSetup), below: phoneItem)
+            // One password for both: its item is there once.
+            if !serverRemote { _ = insert(L("remote.changeMenu"), #selector(changePassword), below: last) }
         }
     }
 
@@ -607,20 +625,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             RemoteAccess.enabled = false
             return restartServer()
         }
-        if RemoteAccess.password == nil {
-            guard let password = askPassword(L("remote.title"), L("remote.detail"), L("remote.turnOn")) else { return }
-            do { try RemoteAccess.setPassword(password) } catch { return notice(L("error.title"), error.localizedDescription) }
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = L("remote.title")
-            alert.informativeText = L("remote.detail")
-            alert.addButton(withTitle: L("remote.turnOn"))
-            alert.addButton(withTitle: L("button.cancel"))
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
+        guard confirmAccess(L("remote.title"), L("remote.detail")) else { return }
         RemoteAccess.enabled = true
         restartServer()
+    }
+
+    /// Asks before turning access on, for a password too when there is none.
+    private func confirmAccess(_ title: String, _ detail: String) -> Bool {
+        if RemoteAccess.password == nil {
+            guard let password = askPassword(title, detail, L("remote.turnOn")) else { return false }
+            do { try RemoteAccess.setPassword(password) } catch {
+                notice(L("error.title"), error.localizedDescription)
+                return false
+            }
+            return true
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: L("remote.turnOn"))
+        alert.addButton(withTitle: L("button.cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// On in the running server: the switch as it took effect.
+    private var phoneOn: Bool { PhoneAccess.enabled && serverProtected }
+
+    @objc private func togglePhoneAccess() {
+        if phoneOn {
+            PhoneAccess.enabled = false
+            return restartServer()
+        }
+        guard confirmAccess(L("phone.title"), L("phone.detail")) else { return }
+        PhoneAccess.enabled = true
+        restartServer { if self.phoneOn { self.phone.openSetup() } }
+    }
+
+    /// Starts it again first, should it have ended on its own.
+    @objc private func openPhoneSetup() {
+        if !phone.isRunning, let runtime = runtimeURL {
+            phone.start(runtime: runtime, port: port, logs: logURL.deletingLastPathComponent())
+        }
+        phone.openSetup()
     }
 
     @objc private func changePassword() {
@@ -662,10 +709,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// The new address and password take effect only in a new server.
-    private func restartServer(opensPage: Bool = false) {
+    private func restartServer(opensPage: Bool = false, then next: @escaping () -> Void = {}) {
         guard let runtime = runtimeURL else { return }
         stopServer {
-            do { try self.startServer(runtime: runtime, opensPage: opensPage) } catch { self.fail(error.localizedDescription) }
+            do { try self.startServer(runtime: runtime, opensPage: opensPage) } catch { return self.fail(error.localizedDescription) }
+            next()
         }
     }
 

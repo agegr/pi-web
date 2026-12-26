@@ -14,6 +14,8 @@ on:
     paths:
       - "packaging/windows/**"
       - "packaging/locales/**"
+      - "packaging/easytier/**"
+      - "packaging/phone-access/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
       - "packaging/slim-next.mjs"
@@ -70,7 +72,11 @@ jobs:
       #    it listens on every interface and asks the LAN address for the
       #    password. The port chosen in the menu (stored too) wins over PORT.
       #    It is started as at login, and its Start at Login entry, left with
-      #    another folder's path, follows it to this one.
+      #    another folder's path, follows it to this one;
+      # 3. with phone access on instead, it listens on 127.0.0.1 alone, and a
+      #    "phone" on this runner opens Pi Web over EasyTier with the setup
+      #    page's configuration (phone-access/e2e.mjs). easytier-core.exe ends
+      #    with the app too.
       - name: Start the x64 app
         shell: powershell
         run: |
@@ -171,6 +177,21 @@ jobs:
           "wrong password -> $wrong, right password -> $right"
           if ($wrong -ne "401" -or $right -ne "200") { throw "the password check did not hold" }
           Stop-App $app
+
+          # 3. Phone access.
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 0 -Type DWord
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
+          $app = Start-Process -FilePath $exe -PassThru
+          $null = Wait-Page "http://127.0.0.1:$port/login"
+          $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
+          "listening on: $($listen -join ', ')"
+          if (($listen -join ",") -ne "127.0.0.1") { throw "phone access opened Pi Web's port to the network" }
+          $core = Join-Path $dir "Pi Web\payload\easytier\easytier-core.exe"
+          & node packaging/phone-access/e2e.mjs $core (Join-Path $env:LOCALAPPDATA "Pi Web\Logs\phone-access.log") $port $password
+          if ($LASTEXITCODE) { throw "the phone did not reach Pi Web" }
+          Stop-App $app
+          $left = @(Get-Process easytier-core -ErrorAction SilentlyContinue)
+          if ($left.Count) { throw "easytier-core.exe outlived the app" }
 
       # One artifact per architecture, so a tester downloads only the one
       # they need (an artifact downloads as a zip of everything in it).
