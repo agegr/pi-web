@@ -6,9 +6,10 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { buildFileMenuItems } = await jiti.import("./FileExplorer.tsx");
+const { buildFileMenuItems, changedFileNode } = await jiti.import("./FileExplorer.tsx");
 const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
 const { translateMessage } = await jiti.import("@/lib/i18n/format.ts");
+const { dropDeletedFileTabs } = await jiti.import("./file-tab-state.ts");
 
 const t = (key, params) => translateMessage("en", key, { en: enLocale.messages }, params);
 
@@ -68,4 +69,12 @@ test("a changed file's menu leaves out what its row cannot do", () => {
   assert.deepEqual(ids({ ...change, fileManager }), ["mention", "copy-path", "reveal", "separator-delete", "delete"]);
   // Deleted on disk: only its path is left.
   assert.deepEqual(ids({ ...change, onDelete: undefined }), ["mention", "copy-path"]);
+});
+
+test("a changed file on Windows is named as its open tab is, so a delete closes it", () => {
+  const node = changedFileNode({ filePath: "C:\\repo\\src\\a.ts" });
+  assert.deepEqual([node.name, node.fullPath, node.isDir], ["a.ts", "C:/repo/src/a.ts", false]);
+  const tab = { id: "file:C:/repo/src/a.ts", filePath: "C:/repo/src/a.ts", label: "a.ts" };
+  assert.deepEqual(dropDeletedFileTabs([tab], node.fullPath), []);
+  assert.equal(changedFileNode({ filePath: "/repo/src/a.ts" }).fullPath, "/repo/src/a.ts");
 });

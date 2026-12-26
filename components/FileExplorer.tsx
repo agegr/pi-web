@@ -897,6 +897,15 @@ type OpenFileOptions = { sourceSessionId?: string | null; modeHint?: "diff" };
 
 type OpenFileHandler = (filePath: string, fileName: string, options?: OpenFileOptions) => void;
 
+/**
+ * A changed file as its row's menu acts on it, named as the tree names it: Git's
+ * answer has a Windows path's backslashes, and a delete finds the file's open
+ * tab and draft by this path.
+ */
+export function changedFileNode(status: Pick<GitFileStatus, "filePath">): FileNode {
+  return { name: getFileName(status.filePath), fullPath: normalizeFilePathSlashes(status.filePath), isDir: false, size: 0 };
+}
+
 function ChangeRow({
   status,
   cwd,
@@ -915,7 +924,8 @@ function ChangeRow({
   treeMode?: boolean;
 }) {
   const manage = useContext(FileManageContext);
-  const name = getFileName(status.filePath);
+  const node = changedFileNode(status);
+  const name = node.name;
   const rel = getRelativeFilePath(status.filePath, cwd);
   // Split the path so the directory part ellipsizes while the file name stays fully visible
   const lastSlash = rel.lastIndexOf("/");
@@ -923,12 +933,12 @@ function ChangeRow({
   const baseName = treeMode ? name : (lastSlash >= 0 ? rel.slice(lastSlash + 1) : rel);
   return (
     <div
-      className={`file-tree-row${manage?.menuPath === status.filePath ? " is-menu-open" : ""}`}
+      className={`file-tree-row${manage?.menuPath === node.fullPath ? " is-menu-open" : ""}`}
       onClick={() => onOpenFile(status.filePath, name, { modeHint: "diff" })}
       onContextMenu={manage ? (event) => {
         event.preventDefault();
         event.stopPropagation();
-        manage.openMenu({ name, fullPath: status.filePath, isDir: false, size: 0 }, contextMenuAnchor(event), null, status);
+        manage.openMenu(node, contextMenuAnchor(event), null, status);
       } : undefined}
       title={status.filePath}
       style={{
