@@ -55,6 +55,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeUnflushedSession } from "./session-file-write";
 import { isThinkingLevel } from "./thinking-levels";
+import {
+  buildSubagentProgress,
+  type SubagentActiveToolExecution,
+  type SubagentProgress,
+} from "./subagent-progress";
 import { refusal } from "./errors";
 
 interface HostSession {
@@ -63,6 +68,8 @@ interface HostSession {
   readonly cwd: string;
   isAlive(): boolean;
   isRunning(): boolean;
+  /** Top-level tool calls still executing, read-only for progress (`AgentSessionWrapper`). */
+  getActiveToolExecutions?(): readonly SubagentActiveToolExecution[];
   waitUntilReady(): Promise<void>;
   waitForCompactionContinuation?(): Promise<void> | undefined;
   /**
@@ -113,6 +120,12 @@ type StoredSubagentExecution = {
    * first run's `createdAt`. Absent on a run stored before a hot reload.
    */
   dispatchedAt?: number;
+  /** This run's own SessionManager and entry boundary for progress snapshots. */
+  manager?: SessionManager;
+  /** Entry count at dispatch: progress never mixes a previous run's messages or tools. */
+  runStart?: number;
+  /** When this run actually became `running` (time spent queued does not count). */
+  runStartedAt?: number;
 };
 
 /** A run's completion `notifyParent()` is delivering; `since` is absent on one added before a hot reload. */
@@ -651,7 +664,14 @@ export function createSubagentController(
     const sessionId = initialRun.sessionId;
     let resolveCompletion!: (run: SubagentRunInfo) => void;
     const completion = new Promise<SubagentRunInfo>((resolve) => { resolveCompletion = resolve; });
-    const stored: StoredSubagentExecution = { run: initialRun, completion, abortRequested: false, dispatchedAt: Date.now() };
+    const stored: StoredSubagentExecution = {
+      run: initialRun,
+      completion,
+      abortRequested: false,
+      dispatchedAt: Date.now(),
+      manager,
+      runStart: manager.getEntries().length,
+    };
     getSubagentRuns().set(sessionId, stored);
     onUpdate?.(initialRun);
     dependencies.invalidateSessionList();
@@ -685,13 +705,14 @@ export function createSubagentController(
         return settle({ ...initialRun, status: "aborted", completedAt: new Date().toISOString() });
       }
       stored.run = { ...stored.run, status: "running" };
+      stored.runStartedAt = Date.now();
       manager.appendCustomEntry(SUBAGENT_STATUS_TYPE, { version: 1, status: "running" });
       onUpdate?.(stored.run);
       dependencies.invalidateSessionList();
       const limiter = installTurnLimiter(inner, stored, turnLimit);
       let result: SubagentRunInfo;
       // A resumed child's earlier runs are on the same branch; only this run's answers are its result.
-      const runStart = manager.getEntries().length;
+      const runStart = stored.runStart ?? manager.getEntries().length;
       try {
         if (session && !session.isAlive()) throw new Error(CLOSED_BEFORE_RUN);
         await prepareChildMcp(session, stored);
@@ -1112,6 +1133,26 @@ export function createSubagentController(
     return run && settleOrphanedRun(run);
   }
 
+  /**
+   * A running run's progress, read-only: it reads the stored run and the child's session
+   * entries, never marks a result consumed, settles or notifies. Only the session that
+   * started the run may read it, and its caller id must be present.
+   */
+  function getProgress(sessionId: string, parentSessionId: string): SubagentProgress | null {
+    const stored = getSubagentRuns().get(sessionId);
+    if (!stored || !parentSessionId || stored.run.parentSessionId !== parentSessionId) return null;
+    if (stored.run.status !== "queued" && stored.run.status !== "starting" && stored.run.status !== "running") return null;
+    if (!stored.manager || stored.runStart === undefined) return null;
+    const wrapper = dependencies.getSession(sessionId);
+    return buildSubagentProgress({
+      status: stored.run.status,
+      entries: stored.manager.getEntries(),
+      from: stored.runStart,
+      activeTools: wrapper?.getActiveToolExecutions?.() ?? [],
+      elapsedMs: stored.runStartedAt === undefined ? 0 : Math.max(0, Date.now() - stored.runStartedAt),
+    });
+  }
+
   async function steer(sessionId: string, message: string): Promise<void> {
     const wrapper = dependencies.getSession(sessionId);
     if (!wrapper?.isAlive() || !wrapper.isRunning()) throw refusal("Subagent is not running", 409);
@@ -1236,7 +1277,7 @@ export function createSubagentController(
   }
 
   return {
-    extensionRuntime: { start, resume, get, steer, abort, notifyParent, markResultConsumed },
+    extensionRuntime: { start, resume, get, steer, abort, notifyParent, markResultConsumed, getProgress },
     get,
     steer,
     abort,

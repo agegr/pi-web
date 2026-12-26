@@ -12,6 +12,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import { MAX_SUBAGENT_INPUT_BYTES, MAX_SUBAGENT_INPUT_FILES } from "./subagent-input";
+import { subagentProgressText, type SubagentProgress } from "./subagent-progress";
 import { worktreeHasUncommittedFiles } from "./worktree";
 import { errorMessage } from "./errors";
 
@@ -174,6 +175,8 @@ export interface SubagentExtensionRuntime {
   abort(sessionId: string): Promise<void>;
   notifyParent(run: SubagentRunInfo): Promise<void>;
   markResultConsumed(run: Pick<SubagentRunInfo, "sessionId" | "completedAt">): void;
+  /** Read-only snapshot of a live run, only when `parentSessionId` is the session that started it. */
+  getProgress(sessionId: string, parentSessionId: string): SubagentProgress | null;
 }
 
 export type SubagentProfileProvider = () => readonly SubagentProfile[];
@@ -438,7 +441,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "get_subagent_result",
         label: "Get agent result",
-        description: "Retrieve a subagent session's latest result, such as a report no longer in the conversation. A background run's report arrives on its own when it completes.",
+        description: "Retrieve a subagent session's latest result, such as a report no longer in the conversation. While a subagent started by this session is still running and wait is not true, returns a length-capped, read-only progress snapshot instead: recent assistant text without thinking, completed and failed tool counts, active tools with clipped arguments and elapsed time, and total elapsed time. To make progress followable, ask for it in the task itself: tell the subagent you will check its progress while it runs, and instruct it to report in its regular message text, whenever there is something to report, what it has completed, problems or blockers it has hit, any deviation from the task and any assumption it has made, what it will do next, and anything it needs you to decide; require that reporting to be objective and accurate — concrete facts and current states, never vague reassurance such as \"all on track\" or \"making steady progress\"; say that a progress report is not the final result — the subagent keeps working after reporting and finishes only when the task is done. A running subagent can be asked to start reporting this way with steer_subagent. A background run's report arrives on its own when it completes. Do not call repeatedly to poll for completion; call again only when you need to check progress, decide whether to steer the subagent, or collect a finished result.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
@@ -467,6 +470,23 @@ export function createSubagentExtension(
             run = await runtime.get(params.agent_id);
           }
           if (!run) return { content: [{ type: "text", text: withSubagentCandidates(`Subagent not found: ${params.agent_id}`, ctx?.sessionManager) }], details: undefined, isError: true };
+          if (!TERMINAL_SUBAGENT_STATUSES.has(run.status) && !params.wait) {
+            // Progress is read-only and only for the session that started this subagent. The
+            // runtime checks again; a missing caller id never reads progress, and the old
+            // running status text stays as the fallback.
+            const callerId = ctx?.sessionManager?.getSessionId?.();
+            if (callerId && run.parentSessionId === callerId) {
+              const progress = typeof runtime.getProgress === "function"
+                ? runtime.getProgress(params.agent_id, callerId)
+                : null;
+              if (progress) {
+                return {
+                  content: [{ type: "text", text: subagentProgressText(run, progress) }],
+                  details: subagentToolDetails(run),
+                };
+              }
+            }
+          }
           // A foreground call that hit its wait limit also owes a completion notification.
           // Mark every collected terminal run so either notification path can suppress duplicates.
           if (TERMINAL_SUBAGENT_STATUSES.has(run.status)) runtime.markResultConsumed(run);
