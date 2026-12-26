@@ -113,8 +113,12 @@ export function jumpToMarkdownFragment(event: MarkdownFragmentClick): void {
     // A malformed escape is matched as written.
   }
   const name = CSS.escape(id);
+  // File-preview headings carry the slug as data-heading-anchor, never an id;
+  // its fragment link still passed through rehypeMatchClobberedIds.
+  const heading = id.startsWith(markdownClobberPrefix) ? id.slice(markdownClobberPrefix.length) : "";
+  const headingSelector = heading ? `, [data-heading-anchor="${CSS.escape(heading)}"]` : "";
   event.currentTarget.closest(".markdown-body")
-    ?.querySelector(`[id="${name}"], a[name="${name}"]`)
+    ?.querySelector(`[id="${name}"], a[name="${name}"]${headingSelector}`)
     ?.scrollIntoView({ block: "start" });
 }
 
@@ -1093,5 +1097,6 @@ export const markdownPreviewRehypePlugins: ReactMarkdownOptions["rehypePlugins"]
   rehypeRawHtml,
   ...markdownSanitizePlugins,
   rehypeMatchClobberedIds,
+  markdownHeadingAnchors,
   rehypeMath,
 ];
