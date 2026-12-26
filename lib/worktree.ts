@@ -425,9 +425,13 @@ export async function isWorktreeRoot(cwd: string): Promise<boolean | null> {
   }
 }
 
-/** The base folder for a repository's linked checkouts. */
+/**
+ * The base folder for a repository's linked checkouts. Joined with `concat()`: `next build`
+ * traces the files a path may name, and reads `resolve()` of an all-variable template string
+ * as every file of the project, agent worktrees included (`lib/file-tracing.test.mjs`).
+ */
 export function resolveWorktreeBaseDir(repoRoot: string): string {
-  return resolve(`${resolve(repoRoot)}${worktreeBaseSuffix()}`);
+  return resolve(resolve(repoRoot).concat(worktreeBaseSuffix()));
 }
 
 function sanitizeBranchForDir(branch: string): string {
