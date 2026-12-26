@@ -249,9 +249,8 @@ function TextInput({ value, onChange, placeholder, mono, inputMode }: { value: s
 }
 
 /**
- * An API key. Never a password box: password managers take one in Settings for a login form, keep
- * the key it holds and offer to save it at the page's next request. A key already there is dots that
- * are no field at all until the eye is pressed; one being typed is plain text.
+ * An API key, dots until the eye is pressed. The dots are CSS on a text box, never a password box:
+ * password managers take one in Settings for a login form and offer to save the key it holds.
  */
 function SecretTextInput({
   value,
@@ -274,37 +273,32 @@ function SecretTextInput({
   enterKeyHint?: React.HTMLAttributes<HTMLInputElement>["enterKeyHint"];
   style?: React.CSSProperties;
 }) {
-  const [revealed, setRevealed] = useState(false);
+  const [visible, setVisible] = useState(false);
   const { t } = useI18n();
-  const visible = revealed || !value;
-  const boxStyle = { ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" };
+
+  useEffect(() => {
+    if (!value) setVisible(false);
+  }, [value]);
 
   return (
     <div style={{ position: "relative", width: "100%", ...style }}>
-      {visible ? (
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => {
-            setRevealed(true);
-            onChange(e.target.value);
-          }}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          style={boxStyle}
-          autoComplete={autoComplete}
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={spellCheck}
-          enterKeyHint={enterKeyHint}
-        />
-      ) : (
-        // A fixed count, so the dots do not tell the key's length.
-        <div aria-hidden="true" style={{ ...boxStyle, userSelect: "none" }}>{"•".repeat(12)}</div>
-      )}
+      <input
+        type="text"
+        className={visible ? undefined : "config-secret-input"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        style={{ ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" }}
+        autoComplete={autoComplete}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={spellCheck}
+        enterKeyHint={enterKeyHint}
+      />
       {value && <button
         type="button"
-        onClick={() => setRevealed(!visible)}
+        onClick={() => setVisible((v) => !v)}
          aria-label={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
          title={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
         style={{
