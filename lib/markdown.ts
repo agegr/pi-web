@@ -1013,11 +1013,32 @@ function someRawHtml(parent: HastRoot | HastElement, visit: (node: RawNode, sibl
   });
 }
 
+/**
+ * hast-util-raw 9.1.1+ drops the blank line a fence starts with: parse5 skips a newline right after
+ * `<pre>`, and there `<code>` does not end that (syntax-tree/hast-util-raw#34). A comment does, and
+ * the sanitizer that follows removes it.
+ */
+function keepLeadingBlankLines(parent: HastRoot | HastElement): void {
+  for (const child of parent.children) {
+    if (child.type !== "element") continue;
+    const code = child.tagName === "pre" ? child.children[0] : undefined;
+    if (code?.type !== "element") {
+      keepLeadingBlankLines(child);
+      continue;
+    }
+    const text = code.children[0];
+    if (text?.type === "text" && text.value.startsWith("\n")) code.children.unshift({ type: "comment", value: "" });
+  }
+}
+
 /** rehype-raw, once it is loaded; until then the HTML shows as written. */
 export function rehypeRawHtml({ onLoaded }: { onLoaded?: () => void } = {}) {
   return (tree: HastRoot, file: Parameters<ParseHtml>[1]): HastRoot | undefined => {
     if (!someRawHtml(tree, () => true)) return undefined;
-    if (parseHtml) return parseHtml(tree, file) as HastRoot;
+    if (parseHtml) {
+      keepLeadingBlankLines(tree);
+      return parseHtml(tree, file) as HastRoot;
+    }
     someRawHtml(tree, ({ value }, siblings, index) => {
       siblings[index] = { type: "text", value };
       return false;
