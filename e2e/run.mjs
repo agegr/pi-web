@@ -33,7 +33,7 @@ import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkProviderKey } from "./provider-key.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
-import { checkFilesPlacement, checkPanelSizes, showSidebarSessions } from "./sidebar.mjs";
+import { checkFilesPlacement, checkPanelSizes, checkRowButtonFocus, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
@@ -903,6 +903,7 @@ try {
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });
+  await checkRowButtonFocus({ browser, base, session: BRANCH });
   await checkThemes({ browser, base, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkBackButton({

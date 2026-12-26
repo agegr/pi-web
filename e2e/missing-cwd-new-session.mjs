@@ -171,12 +171,11 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });
       await cancelKeeps(fixture.plain, newButton);
 
-      // The project's "+" in its group header does the same. Once the
-      // pointer has left the group its "+" is hidden, so a click's Cancel
-      // gives focus to the group's toggle, as the group's menu does.
+      // The project's "+" in its group header does the same, and gets focus
+      // back though it no longer shows once the pointer has left the group.
       await showSessions();
       await groupNew(fixture.plain.cwd);
-      await cancelKeeps(fixture.plain, mobile ? null : group(fixture.plain.cwd).locator("button.session-tree-group-toggle"));
+      await cancelKeeps(fixture.plain, mobile ? null : group(fixture.plain.cwd).locator("button.session-tree-group-action").first());
 
       if (!mobile) {
         // Ctrl+Alt+N from the composer: focus comes back to it.

@@ -42,6 +42,9 @@ Coverage:
   without remounting the file tree (its file search keeps its query).
 - The Files height and both panel widths survive a reload independently in
   each browser tab. A fresh tab starts with the last sizes the user chose.
+- Tab and Shift+Tab go through the buttons a sidebar row shows on hover or
+  keyboard focus (a project header's, a session's, a file's); a mouse click
+  leaves them hidden.
 - Unknown sessions and paths outside the fixture project are rejected.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and

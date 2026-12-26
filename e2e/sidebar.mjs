@@ -78,6 +78,65 @@ export async function checkPanelSizes({ browser, base, project }) {
 }
 
 /**
+ * Tab and Shift+Tab go through a row's buttons, which show only on hover or
+ * keyboard focus: a project header's "+" and ⋯, a session row's archive and
+ * ⋯, a file's Mention and ⋯. A mouse click leaves none of them showing.
+ */
+export async function checkRowButtonFocus({ browser, base, session }) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${base}/?session=${session}`, { waitUntil: "domcontentloaded" });
+    await page.locator(".session-tree-session.is-selected").waitFor();
+    await showSidebarFiles(page);
+    await page.locator(".file-tree-row .file-tree-more-action").nth(1).waitFor({ state: "attached" });
+    await page.mouse.move(900, 300);
+
+    const walk = async (rowSelector, buttonsPerRow) => {
+      // The first two rows' controls, in page order.
+      const controls = await page.evaluateHandle((selector) =>
+        [...document.querySelectorAll(selector)].slice(0, 2).flatMap((row) => [...row.querySelectorAll("a, button")]), rowSelector);
+      const count = await controls.evaluate((list) => list.length);
+      assert.equal(count, buttonsPerRow.reduce((sum, n) => sum + n, 0), rowSelector);
+      // The control with focus, by its place in the list, and whether it shows.
+      const focused = () => controls.evaluate((list) => {
+        const active = document.activeElement;
+        let shown = true;
+        for (let element = active; element; element = element.parentElement) shown &&= getComputedStyle(element).clipPath === "none";
+        return { index: list.indexOf(active), shown };
+      });
+      const steps = async (key, expected) => {
+        for (const index of expected) {
+          await page.keyboard.press(key);
+          assert.deepEqual(await focused(), { index, shown: true }, `${key} to control ${index} of ${rowSelector}`);
+        }
+      };
+      await controls.evaluate((list) => list[0].focus());
+      const order = Array.from({ length: count }, (_, i) => i);
+      await steps("Tab", order.slice(1));
+      await steps("Shift+Tab", order.slice(0, -1).reverse());
+      await controls.dispose();
+    };
+    // A header (its toggle, "+", ⋯) and the session row under it (its link, archive, ⋯).
+    await walk(".session-tree-group, .session-tree-group ~ .session-tree-session", [3, 3]);
+    await walk(".file-tree-row", [2, 2]);
+
+    // Focus from a click is not keyboard focus: with the pointer gone, so are the buttons.
+    const header = page.locator(".session-tree-group").first();
+    const toggle = header.locator(".session-tree-group-toggle");
+    const shown = () => header.locator(".session-tree-group-actions").evaluate((element) => getComputedStyle(element).clipPath === "none");
+    await toggle.click();
+    assert.equal(await shown(), true, "hover shows the header's buttons");
+    await page.mouse.move(900, 300);
+    assert.equal(await toggle.evaluate((element) => element === document.activeElement), true);
+    assert.equal(await shown(), false, "a click leaves the header's buttons hidden");
+    console.log("PASS: Tab and Shift+Tab reach a row's buttons, a click leaves them hidden");
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * On a desktop both regions show by default; "Separate tab" brings the tabs
  * back and "Below sessions" returns, the file tree mounted throughout: its
  * own root stays on the page and its file search keeps its query, which a
