@@ -37,6 +37,7 @@ export function renderPage({ strings, lang, nonce, port, config, nodes, defaultN
     failed: L("phone.status.failed"),
     copied: L("phone.page.copied"),
     badNode: L("phone.page.badNode"),
+    saveFailed: L("phone.page.saveFailed"),
     confirmKey: L("phone.page.newKeyConfirm"),
     confirmNode: L("phone.page.nodeConfirm"),
     stopped: L("phone.status.stopped"),
@@ -116,7 +117,7 @@ $("copy").onclick = async (event) => {
 async function change(action, body) {
   const response = await fetch(action, { method: "POST", body: JSON.stringify(body) });
   if (response.ok) location.reload();
-  else $("problem").textContent = texts.badNode;
+  else $("problem").textContent = response.status === 400 ? texts.badNode : texts.saveFailed;
 }
 $("save").onclick = () => { if (confirm(texts.confirmNode)) change("nodes", { nodes: $("nodes").value.trim() || $("nodes").placeholder }); };
 $("key").onclick = () => { if (confirm(texts.confirmKey)) change("key", {}); };

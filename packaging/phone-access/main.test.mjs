@@ -1,12 +1,15 @@
 // The setup page and the life of easytier-core, with a stand-in for it.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { newKey, parseNodes, phoneConfig } from "./network.mjs";
+import { qrSvg } from "./page.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-access-"));
 const running = [];
@@ -34,9 +37,17 @@ async function until(check) {
   assert.fail(`not within 5 s: ${check}`);
 }
 
+test("the longest nodes the page takes still fit in its code", () => {
+  const node = `tcp://${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example:11010`;
+  const nodes = parseNodes([1, 2, 3, 4, 5].map((n) => node.replace("a", n)).join());
+  assert.equal(nodes.length, 5);
+  assert.match(qrSvg(phoneConfig({ ...newKey(), nodes }, "30141")), /^<svg /);
+});
+
 test("the page sets a phone up, its token guards it, and easytier-core ends with it", { skip: process.platform === "win32" }, async () => {
+  mkdirSync(file("logs"));
   const child = spawn(process.execPath, [fileURLToPath(new URL("./main.mjs", import.meta.url))], {
-    env: { ...process.env, ET_NO_TUN: "false", PI_WEB_PHONE_PORT: "30141", PI_WEB_PHONE_NETWORK: file("network.json"), PI_WEB_PHONE_LOG: file("log"),
+    env: { ...process.env, ET_NO_TUN: "false", PI_WEB_PHONE_PORT: "30141", PI_WEB_PHONE_NETWORK: file("kept/network.json"), PI_WEB_PHONE_LOG: file("logs/log"),
       PI_WEB_PHONE_STRINGS: fileURLToPath(new URL("../locales/en.lproj/Localizable.strings", import.meta.url)), PI_WEB_PHONE_CORE: file("core") },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -54,9 +65,9 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   await until(async () => (await (await fetch(`${url}status`)).json()).state === "waiting");
   const [first] = starts();
   assert.match(first.args.join(" "), /^-c - --rpc-portal 127\.0\.0\.1:[1-9]\d+$/);
-  assert.equal(statSync(file("log")).mode & 0o777, 0o600);
+  assert.equal(statSync(file("logs/log")).mode & 0o777, 0o600);
   assert.equal(first.et, null, "no ET_* variable overrides the configuration");
-  const secret = JSON.parse(readFileSync(file("network.json"), "utf8")).networkSecret;
+  const secret = JSON.parse(readFileSync(file("kept/network.json"), "utf8")).networkSecret;
   assert.ok(first.config.includes(secret));
   const phone = await (await fetch(`${url}pi-web-phone.toml`)).text();
   assert.ok(phone.includes(secret));
@@ -71,6 +82,13 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   assert.equal((await post("nodes", { nodes: 'tcp://a:1"' })).status, 400);
   assert.equal(starts().length, 1);
 
+  // A change that cannot be saved changes nothing, on the page or below it.
+  chmodSync(file("kept"), 0o500);
+  assert.equal((await post("key", {})).status, 500);
+  chmodSync(file("kept"), 0o700);
+  assert.equal(await (await fetch(`${url}pi-web-phone.toml`)).text(), phone);
+  assert.equal(starts().length, 1);
+
   // Two changes at once: one new process, with the last network.
   assert.equal((await post("key", {})).status, 200);
   assert.equal((await post("nodes", { nodes: "tcp://node.example.com:11010" })).status, 200);
@@ -81,10 +99,28 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   assert.match(alive[0].config, /uri = "tcp:\/\/node\.example\.com:11010"/);
   assert.ok(!alive[0].config.includes(secret));
 
+  // A log that cannot be written stops nothing.
+  rmSync(file("logs"), { recursive: true });
+
   // It comes back after a crash, and ends with this process.
   process.kill(alive[0].pid, "SIGKILL");
   await until(() => starts().at(-1).pid !== alive[0].pid);
   const last = starts().at(-1);
   child.kill("SIGTERM");
   await until(() => child.exitCode === 0 && !isAlive(last.pid));
+});
+
+test("an error in the helper does not leave easytier-core running", { skip: process.platform === "win32" }, async () => {
+  const before = starts().length;
+  mkdirSync(file("logs"), { recursive: true });
+  writeFileSync(file("fail.cjs"), 'process.on("SIGUSR2", () => { throw new Error("a bug"); });');
+  const child = spawn(process.execPath, ["-r", file("fail.cjs"), fileURLToPath(new URL("./main.mjs", import.meta.url))], {
+    env: { ...process.env, PI_WEB_PHONE_PORT: "30141", PI_WEB_PHONE_NETWORK: file("kept/network.json"), PI_WEB_PHONE_LOG: file("logs/log"),
+      PI_WEB_PHONE_STRINGS: fileURLToPath(new URL("../locales/en.lproj/Localizable.strings", import.meta.url)), PI_WEB_PHONE_CORE: file("core") },
+    stdio: "ignore",
+  });
+  running.push(child);
+  await until(() => starts().length > before);
+  child.kill("SIGUSR2");
+  await until(() => child.exitCode === 1 && !isAlive(starts().at(-1).pid));
 });

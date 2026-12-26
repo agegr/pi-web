@@ -3,7 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, isIPv4, isIPv6 } from "node:net";
 import { dirname } from "node:path";
 
 /**
@@ -19,12 +19,20 @@ export const COMPUTER_ADDRESS = "10.177.170.1";
 
 const NODE_SCHEMES = ["tcp:", "udp:", "ws:", "wss:", "quic:"];
 
+/** An IP address, or a name DNS could hold: easytier-core refuses to start with a malformed one. */
+function isHost(host) {
+  if (host.startsWith("[")) return isIPv6(host.slice(1, -1));
+  if (/^[\d.]+$/.test(host)) return isIPv4(host);
+  return host.length <= 253 && host.split(".").every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
 /** A node address as EasyTier takes it, or null: scheme, host and port, nothing else. */
 export function parseNode(text) {
   const trimmed = String(text).trim();
   const match = /^([a-z]+:)\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\]):(\d{1,5})\/?$/i.exec(trimmed);
   if (!match) return null;
   const [, scheme, host, port] = match;
+  if (!isHost(host)) return null;
   if (!NODE_SCHEMES.includes(scheme.toLowerCase()) || Number(port) < 1 || Number(port) > 65535) return null;
   return `${scheme.toLowerCase()}//${host.toLowerCase()}:${Number(port)}`;
 }
@@ -111,12 +119,16 @@ relay_network_whitelist = ""
  * The phone opens Pi Web at its own 127.0.0.1, which browsers treat as secure
  * without a certificate: that is what lets it install Pi Web as an app. The
  * port is the same on both sides, as Pi Web's Host check and the page expect.
+ * Nothing comes in the other way: the whitelists keep other devices of the
+ * network from what listens on the phone.
  */
 export function phoneConfig(network, port) {
   return `instance_name = "pi-web"
 hostname = "phone"
 dhcp = true
 listeners = []
+tcp_whitelist = ["0"]
+udp_whitelist = ["0"]
 
 ${common(network)}
 [[port_forward]]

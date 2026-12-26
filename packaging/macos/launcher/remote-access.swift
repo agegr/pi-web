@@ -31,6 +31,15 @@ enum RemoteAccess {
         return text
     }
 
+    /// The password that turns access on when there is none. It starts with
+    /// both switches off: one stored next to a password that is gone since
+    /// (deleted with its folder, say) must not come back on with this one.
+    static func setFirstPassword(_ password: String) throws {
+        enabled = false
+        PhoneAccess.enabled = false
+        try setPassword(password)
+    }
+
     static func setPassword(_ password: String) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: passwordURL.deletingLastPathComponent(), withIntermediateDirectories: true)

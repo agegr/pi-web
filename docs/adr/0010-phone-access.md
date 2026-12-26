@@ -26,6 +26,12 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
 - **Only Pi Web's port** passes (`tcp_whitelist`); strangers get neither in nor
   through (`private_mode`, an empty relay list); the management port stays on
   `127.0.0.1`, where EasyTier's default is every interface.
+- **Nothing on the phone is open** to other devices of the network: its
+  whitelists allow no port.
+- **No tunnel outlives its server.** The helper ends `easytier-core` however it
+  ends; on macOS, where a killed helper cannot, the launcher finds it by path
+  before it starts a server, which may ask for no password, and on Windows the
+  job object ends it.
 - **The full `easytier-core`, not `easytier-mini`** (about 7 MB smaller): mini
   lacks UPnP and TCP hole punching.
 - **One implementation for both apps**: Node scripts that keep the key, run

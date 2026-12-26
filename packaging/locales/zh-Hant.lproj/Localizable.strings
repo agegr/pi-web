@@ -82,3 +82,4 @@
 "phone.page.badNode" = "請輸入類似 tcp://example.com:11010 的位址。";
 "phone.page.newKeyConfirm" = "產生新金鑰？所有手機都需要重新設定才能連線。";
 "phone.page.nodeConfirm" = "更換節點？所有手機都需要重新設定才能連線。";
+"phone.page.saveFailed" = "變更未能儲存，原因請見伺服器記錄旁的 phone-access.log。";

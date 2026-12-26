@@ -412,7 +412,7 @@ namespace PiWeb
                 return Dialog.Show(title, detail, L.T("remote.turnOn"), L.T("button.cancel")) == 0;
             var password = PasswordDialog.Ask(title, detail, L.T("remote.turnOn"));
             if (password == null) return false;
-            RemoteAccess.Password = password;
+            RemoteAccess.SetFirstPassword(password);
             return true;
         }
 
@@ -573,6 +573,7 @@ namespace PiWeb
 
         void Fail(string message, bool withLog)
         {
+            phone.Stop();  // Now, not once the user has answered.
             var detail = message;
             if (withLog)
             {

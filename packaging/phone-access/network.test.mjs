@@ -15,7 +15,8 @@ test("a node is a scheme, a host and a port, and nothing that could add to the c
   assert.equal(parseNode(" TCP://Node.example.com:11010/ "), "tcp://node.example.com:11010");
   assert.equal(parseNode("udp://[2001:db8::1]:11010"), "udp://[2001:db8::1]:11010");
   for (const bad of ["", "node.example.com:11010", "tcp://node", "tcp://node:0", "tcp://node:70000", "ftp://node:21",
-    'tcp://a:1"\n[[port_forward]]', "tcp://user@node:1", "tcp://node:1/path"]) assert.equal(parseNode(bad), null, bad);
+    'tcp://a:1"\n[[port_forward]]', "tcp://user@node:1", "tcp://node:1/path", "tcp://[:::::1]:1", "tcp://[1.2.3.4]:1", "tcp://999.1.1.1:1", "tcp://1.2.3:1", "tcp://a..b:1", "tcp://-a.example:1",
+    `tcp://${"a".repeat(64)}.example:1`, `tcp://${"a.".repeat(130)}example:1`]) assert.equal(parseNode(bad), null, bad);
   assert.deepEqual(parseNodes(DEFAULT_NODES.join(", ")), DEFAULT_NODES);
   assert.deepEqual(parseNodes("tcp://a:1 tcp://A:1/,udp://b:2"), ["tcp://a:1", "udp://b:2"]);
   assert.equal(parseNodes("tcp://a:1, nonsense"), null);
@@ -53,6 +54,8 @@ test("the phone serves Pi Web at its own 127.0.0.1, on the same port", () => {
   assert.match(config, /^bind_addr = "127\.0\.0\.1:30200"$/m);
   assert.match(config, /^dst_addr = "10\.177\.170\.1:30200"$/m);
   assert.match(config, /^uri = "tcp:\/\/node\.example\.com:11010"$/m);
+  assert.match(config, /^tcp_whitelist = \["0"\]$/m, "nothing on the phone is open to the network");
+  assert.match(config, /^udp_whitelist = \["0"\]$/m);
   assert.match(config, /^no_tun = true$/m);
 });
 

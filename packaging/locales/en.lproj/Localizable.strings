@@ -82,3 +82,4 @@
 "phone.page.badNode" = "Enter addresses such as tcp://example.com:11010.";
 "phone.page.newKeyConfirm" = "Create a new key? Every phone loses access until you set it up again.";
 "phone.page.nodeConfirm" = "Change the nodes? Every phone loses access until you set it up again.";
+"phone.page.saveFailed" = "The change could not be saved. phone-access.log, next to the server log, says why.";

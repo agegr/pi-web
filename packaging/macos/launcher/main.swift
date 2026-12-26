@@ -202,6 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// one even in an app that an update started with PI_WEB_NO_OPEN (relaunch).
     private func startServer(runtime: URL, opensPage: Bool = false) throws {
         let env = serverEnvironment(runtime: runtime)
+        // This server may ask for no password: no tunnel from before leads to it.
+        phone.sweep()
 
         let logs = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs").appendingPathComponent(appName)
@@ -366,8 +368,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// Stops the server, then continues: with a quit, or an update's swap.
     private func stopServer(then next: @escaping () -> Void) {
         phone.stop()
-        guard let server, server.isRunning else { return next() }
-        afterStop = next
+        let done = {
+            self.phone.sweep()
+            next()
+        }
+        guard let server, server.isRunning else { return done() }
+        afterStop = done
         // pi-web.js forwards SIGTERM to Next.js and force-kills it after 5 s.
         server.terminate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
@@ -634,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func confirmAccess(_ title: String, _ detail: String) -> Bool {
         if RemoteAccess.password == nil {
             guard let password = askPassword(title, detail, L("remote.turnOn")) else { return false }
-            do { try RemoteAccess.setPassword(password) } catch {
+            do { try RemoteAccess.setFirstPassword(password) } catch {
                 notice(L("error.title"), error.localizedDescription)
                 return false
             }
@@ -761,6 +767,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func fail(_ message: String, showLog: Bool = false) {
+        // Now, not once the user has answered.
+        phone.stop()
+        phone.sweep()
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = L("error.title")

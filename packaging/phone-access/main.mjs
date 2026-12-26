@@ -37,9 +37,12 @@ const NODE_GRACE_MS = 15_000;
 rmSync(logFile, { force: true });
 writeFileSync(logFile, "", { mode: 0o600 });
 function log(line) {
-  // Weeks of a phone coming and going: start over rather than grow for ever.
-  if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > LOG_LIMIT) writeFileSync(logFile, "");
-  appendFileSync(logFile, `${line}\n`);
+  // A full disk or a deleted folder costs the log, not the connection.
+  try {
+    // Weeks of a phone coming and going: start over rather than grow for ever.
+    if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > LOG_LIMIT) writeFileSync(logFile, "");
+    appendFileSync(logFile, `${line}\n`, { mode: 0o600 });
+  } catch {}
 }
 
 const strings = parseStrings(readFileSync(stringsFile, "utf8"));
@@ -120,6 +123,10 @@ function kill(running) {
   setTimeout(() => running.kill("SIGKILL"), 3_000).unref();
 }
 
+// Whatever ends this process, an error included, ends easytier-core. Only
+// SIGKILL does not come by here: the launchers see to that.
+process.on("exit", () => child?.kill("SIGKILL"));
+
 // exit-with-app.cjs sends SIGTERM too, once the app is gone. On Windows no
 // signal arrives: easytier-core ends with this process there (libuv's job).
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
@@ -165,14 +172,17 @@ async function answer(request, response) {
     }
   }
   if (request.method === "POST" && request.headers.origin === origin) {
-    if (action === "key") Object.assign(network, newKey());
+    const change = {};
+    if (action === "key") Object.assign(change, newKey());
     else if (action === "nodes") {
       const nodes = parseNodes((await readJson(request)).nodes);
       if (!nodes) return send(400, "application/json", "{}");
       // Kept only when the user's own, so a later default reaches everyone else.
-      network.nodes = nodes.join() === DEFAULT_NODES.join() ? null : nodes;
+      change.nodes = nodes.join() === DEFAULT_NODES.join() ? null : nodes;
     } else return send(404, "text/plain", "Not found");
-    saveNetwork(networkFile, network);
+    // Saved first: a change that cannot be kept must not reach the page's code.
+    saveNetwork(networkFile, { ...network, ...change });
+    Object.assign(network, change);
     restartCore();
     return send(200, "application/json", "{}");
   }

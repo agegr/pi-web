@@ -82,3 +82,4 @@
 "phone.page.badNode" = "请输入类似 tcp://example.com:11010 的地址。";
 "phone.page.newKeyConfirm" = "生成新密钥？所有手机都需要重新设置才能连接。";
 "phone.page.nodeConfirm" = "更换节点？所有手机都需要重新设置才能连接。";
+"phone.page.saveFailed" = "更改未能保存，原因见服务器日志旁边的 phone-access.log。";

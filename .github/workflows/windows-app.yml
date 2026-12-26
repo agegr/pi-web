@@ -178,8 +178,11 @@ jobs:
           if ($wrong -ne "401" -or $right -ne "200") { throw "the password check did not hold" }
           Stop-App $app
 
-          # 3. Phone access.
-          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 0 -Type DWord
+          # 3. Phone access. The switch of 2. is still on, but its password goes:
+          # with a new first one, it must stay off.
+          Remove-Item (Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password")
+          $remote = [System.Reflection.Assembly]::LoadFile($exe).GetType("PiWeb.RemoteAccess")
+          $null = $remote.GetMethod("SetFirstPassword").Invoke($null, @($password))
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
           $app = Start-Process -FilePath $exe -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
@@ -189,9 +192,26 @@ jobs:
           $core = Join-Path $dir "Pi Web\payload\easytier\easytier-core.exe"
           & node packaging/phone-access/e2e.mjs $core (Join-Path $env:LOCALAPPDATA "Pi Web\Logs\phone-access.log") $port $password
           if ($LASTEXITCODE) { throw "the phone did not reach Pi Web" }
+          function Assert-NoTunnel($when) {
+            for ($i = 0; $i -lt 20; $i++) {
+              if (-not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { return "no tunnel $when" }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "easytier-core.exe still runs $when"
+          }
           Stop-App $app
-          $left = @(Get-Process easytier-core -ErrorAction SilentlyContinue)
-          if ($left.Count) { throw "easytier-core.exe outlived the app" }
+          Assert-NoTunnel "after the app ended"
+
+          # The server ends on its own: the app says so in a dialog, which nobody
+          # answers here, and the tunnel is gone already.
+          $app = Start-Process -FilePath $exe -PassThru
+          $null = Wait-Page "http://127.0.0.1:$port/login"
+          for ($i = 0; $i -lt 40 -and -not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count; $i++) { Start-Sleep -Milliseconds 500 }
+          if (-not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { throw "no tunnel to begin with" }
+          & $ours | Where-Object { $_.CommandLine -like "*pi-web.js*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Assert-NoTunnel "while the app shows the error"
+          if ($app.HasExited) { throw "the app showed no error" }
+          Stop-Process -Id $app.Id -Force
 
       # One artifact per architecture, so a tester downloads only the one
       # they need (an artifact downloads as a zip of everything in it).

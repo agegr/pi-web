@@ -17,6 +17,8 @@ final class PhoneAccess {
     }
 
     private var process: Process?
+    /// Told to stop, and not seen to end yet.
+    private var ending: Process?
     private var setupURL: URL?
     /// The page was asked for before it had an address.
     private var opensWhenReady = false
@@ -48,6 +50,7 @@ final class PhoneAccess {
                 guard let self, self.process === ended else { return }
                 self.process = nil
                 self.setupURL = nil
+                self.sweep()  // It did not end easytier-core if it was killed.
             }
         }
         // Its one line: "setup <url>".
@@ -73,12 +76,47 @@ final class PhoneAccess {
         }
     }
 
-    /// It ends easytier-core before itself, within seconds.
+    /// It ends easytier-core before itself, most often at once; sweep() makes
+    /// sure.
     func stop() {
         process?.terminate()
+        if process != nil { ending = process }
         process = nil
         setupURL = nil
         opensWhenReady = false
+    }
+
+    /// Leaves no easytier-core of this app running, whatever became of the
+    /// process that started it: found by its path, so one that an earlier run
+    /// of the app left behind goes too.
+    func sweep() {
+        if let ending, ending.isRunning { kill(ending.processIdentifier, SIGKILL) }
+        ending = nil
+        for _ in 0..<100 {
+            let left = Self.cores()
+            if left.isEmpty { return }
+            left.forEach { kill($0, SIGKILL) }
+            usleep(20_000)
+        }
+    }
+
+    /// Each version's runtime folder has its own (AppDelegate.prepareRuntime).
+    static func cores() -> [pid_t] {
+        let runtimes = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(appName).appendingPathComponent("runtime").path
+        // The kernel names files by their real path.
+        let root = (realpath(runtimes, nil).map { pointer -> String in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        } ?? runtimes) + "/"
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        return pids.prefix(Int(max(count, 0))).filter { pid in
+            var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            guard pid > 0, proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return false }
+            let name = String(cString: path)
+            return name.hasPrefix(root) && name.hasSuffix("/easytier/easytier-core")
+        }
     }
 
     func openSetup() {

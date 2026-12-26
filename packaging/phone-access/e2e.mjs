@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 
@@ -56,6 +57,7 @@ async function easytier(name, config) {
   child.on("exit", (code) => { child.output += `\n${name} exited: ${code}`; });
   child.stdin.end(config);
   children.push([name, child]);
+  return child;
 }
 
 try {
@@ -103,6 +105,29 @@ dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
 
   await assert.rejects(fetch(`http://127.0.0.1:${otherPort}/`, { signal: AbortSignal.timeout(8_000) }));
   console.log("phone: another port of the computer does not answer");
+
+  // Nor is a phone open to the network's other devices. "open" is a phone
+  // without that limit: that it can be reached shows that the check can fail.
+  const service = createHttpServer((_, response) => response.end("private")).listen(0, "127.0.0.1");
+  await new Promise((resolve) => service.once("listening", resolve));
+  const member = async (name, change) => {
+    const child = await easytier(name, change(config.replace(`127.0.0.1:${phonePort}`, `127.0.0.1:${await freePort()}`)));
+    return until(`an address for ${name}`, () => [...child.output.matchAll(/new=Some\(([\d.]+)/g)].at(-1)?.[1]);
+  };
+  const targets = [await member("closed", (text) => text), await member("open", (text) => text.replace(/^(tcp|udp)_whitelist.*\n/gm, ""))];
+  const ports = [await freePort(), await freePort()];
+  await member("other device", (text) => text + targets.map((address, index) => `
+[[port_forward]]
+proto = "tcp"
+bind_addr = "127.0.0.1:${ports[index]}"
+dst_addr = "${address}:${service.address().port}"
+`).join(""));
+  const reach = async (index) => (await fetch(`http://127.0.0.1:${ports[index]}/`, { signal: AbortSignal.timeout(5_000) })).text();
+  assert.equal(await until("the open phone from another device", () => reach(1)), "private");
+  await assert.rejects(reach(0));
+  service.close();
+  service.closeAllConnections();
+  console.log("other device: the phone's own ports do not answer");
 } catch (error) {
   for (const [name, child] of children) console.error(`--- ${name}\n${child.output.slice(-3_000)}`);
   console.error(`--- app\n${readFileSync(logFile, "utf8").slice(-3_000)}`);
