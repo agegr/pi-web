@@ -51,9 +51,9 @@ To use Pi Web from an Android phone away from home, choose **Phone Access from A
 2. Scan the code on the page with the camera and copy the text. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
 3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
 
-**Connect a Phone…** in the tray icon's menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the node.
+**Connect a Phone…** in the tray icon's menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the nodes.
 
-- **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. A server, the node, only introduces them; the default one relays no traffic. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
+- **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. Servers, the nodes, only introduce them; the default ones relay no traffic, and one of them is enough. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
 - **What it opens**: only Pi Web's port, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP). Windows Defender Firewall may ask about easytier-core.exe: allowing it makes a direct connection more likely.
 - EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. A phone runs one VPN at a time, but this setup uses none: leave **No TUN Mode** on.
 - After you change Pi Web's port, set the phone up again. A sleeping PC does not answer.

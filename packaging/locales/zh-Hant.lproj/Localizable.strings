@@ -76,7 +76,7 @@
 "phone.page.open" = "在手機上開啟 Pi Web";
 "phone.page.signIn" = "用 Pi Web 的密碼登入。想把 Pi Web 安裝為應用程式，請在瀏覽器選單中選擇「安裝應用程式」或「加到主畫面」。使用時 EasyTier 需要保持執行。";
 "phone.page.network" = "網路設定";
-"phone.page.node" = "節點：電腦和手機透過這台伺服器找到對方";
+"phone.page.node" = "節點：電腦和手機透過這些伺服器找到對方，多個位址用逗號隔開";
 "phone.page.saveNode" = "更換節點";
 "phone.page.newKey" = "產生新金鑰";
 "phone.page.badNode" = "請輸入類似 tcp://example.com:11010 的位址。";

@@ -1,7 +1,7 @@
 // Opens a running desktop app's Pi Web as a phone does, over EasyTier: a node
 // and a "phone", both easytier-core on this computer, and the configuration
 // from the app's setup page. Needs phone access on in the app, and replaces its
-// network's node: run it against a scratch copy, as the Windows workflow does.
+// network's nodes: run it against a scratch copy, as the Windows workflow does.
 //
 //   node packaging/phone-access/e2e.mjs <easytier-core> <phone-access.log> <Pi Web port> <password>
 
@@ -58,7 +58,7 @@ network_secret = "e2e-node"
 [flags]
 no_tun = true
 `);
-  const changed = await fetch(`${setup}node`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ node: `tcp://127.0.0.1:${nodePort}` }) });
+  const changed = await fetch(`${setup}nodes`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ nodes: `tcp://127.0.0.1:${nodePort}` }) });
   assert.equal(changed.status, 200);
   await until("the computer at the node", async () => (await state()).state === "waiting");
   console.log("computer: at the node, no phone yet");

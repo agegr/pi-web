@@ -59,7 +59,7 @@
 "phone.title" = "Allow access from your phone?";
 "phone.detail" = "Your phone can then open Pi Web from any network and run commands on this computer. EasyTier connects the two directly and encrypts the connection. Only a phone you set up gets in, and Pi Web asks it for the password.\n\nPi Web restarts and running sessions stop. Every browser, this computer's too, signs in once with the password.";
 "phone.status.starting" = "Connecting…";
-"phone.status.offline" = "Cannot reach the node. Check this computer's network, or change the node below.";
+"phone.status.offline" = "Cannot reach a node. Check this computer's network, or change the nodes below.";
 "phone.status.waiting" = "Ready. No phone is connected directly.";
 "phone.status.connected" = "Directly connected phones: %@";
 "phone.status.failed" = "EasyTier could not start. Pi Web keeps trying; phone-access.log, next to the server log, says why.";
@@ -76,9 +76,9 @@
 "phone.page.open" = "Open Pi Web on the phone";
 "phone.page.signIn" = "Sign in with Pi Web's password. To install Pi Web as an app, choose Install App or Add to Home Screen in the browser's menu. EasyTier must be running.";
 "phone.page.network" = "Network settings";
-"phone.page.node" = "Node: the server where the computer and the phone find each other";
-"phone.page.saveNode" = "Change Node";
+"phone.page.node" = "Nodes: the servers where the computer and the phone find each other, separated by commas";
+"phone.page.saveNode" = "Change Nodes";
 "phone.page.newKey" = "Create a New Key";
-"phone.page.badNode" = "Enter an address such as tcp://example.com:11010.";
+"phone.page.badNode" = "Enter addresses such as tcp://example.com:11010.";
 "phone.page.newKeyConfirm" = "Create a new key? Every phone loses access until you set it up again.";
-"phone.page.nodeConfirm" = "Change the node? Every phone loses access until you set it up again.";
+"phone.page.nodeConfirm" = "Change the nodes? Every phone loses access until you set it up again.";

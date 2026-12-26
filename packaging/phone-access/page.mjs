@@ -22,7 +22,7 @@ export function contentSecurityPolicy(nonce) {
   return `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
 
-export function renderPage({ strings, lang, nonce, port, config, node, defaultNode }) {
+export function renderPage({ strings, lang, nonce, port, config, nodes, defaultNodes }) {
   const L = (key, ...args) => {
     let next = 0;
     return (strings[key] ?? key).replace(/%@/g, () => args[next++] ?? "");
@@ -87,8 +87,8 @@ ${qrSvg(config)}
 </ol>
 <details>
 <summary>${T("phone.page.network")}</summary>
-<label for="node">${T("phone.page.node")}</label>
-<input id="node" value="${escape(node)}" placeholder="${escape(defaultNode)}" spellcheck="false" autocomplete="off">
+<label for="nodes">${T("phone.page.node")}</label>
+<input id="nodes" value="${escape(nodes.join(", "))}" placeholder="${escape(defaultNodes.join(", "))}" spellcheck="false" autocomplete="off">
 <p id="problem" class="soft" role="alert"></p>
 <p><button id="save">${T("phone.page.saveNode")}</button><button id="key">${T("phone.page.newKey")}</button></p>
 </details>
@@ -118,7 +118,7 @@ async function change(action, body) {
   if (response.ok) location.reload();
   else $("problem").textContent = texts.badNode;
 }
-$("save").onclick = () => { if (confirm(texts.confirmNode)) change("node", { node: $("node").value.trim() || $("node").placeholder }); };
+$("save").onclick = () => { if (confirm(texts.confirmNode)) change("nodes", { nodes: $("nodes").value.trim() || $("nodes").placeholder }); };
 $("key").onclick = () => { if (confirm(texts.confirmKey)) change("key", {}); };
 </script>
 </body>

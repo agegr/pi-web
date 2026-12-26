@@ -21,7 +21,7 @@ import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseStrings } from "../locales/strings.mjs";
-import { Connections, DEFAULT_NODE, computerConfig, coreArguments, loadNetwork, newKey, parseNode, phoneConfig, saveNetwork } from "./network.mjs";
+import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneConfig, saveNetwork } from "./network.mjs";
 import { contentSecurityPolicy, renderPage } from "./page.mjs";
 
 const { PI_WEB_PHONE_PORT: port, PI_WEB_PHONE_NETWORK: networkFile, PI_WEB_PHONE_LOG: logFile, PI_WEB_PHONE_STRINGS: stringsFile } = process.env;
@@ -30,7 +30,7 @@ const core = process.env.PI_WEB_PHONE_CORE
 
 const LOG_LIMIT = 1024 * 1024;
 const RETRY_MS = [1_000, 5_000, 30_000];
-/** How long the first connection to the node may take before the page says it fails. */
+/** How long the first connection to a node may take before the page says it fails. */
 const NODE_GRACE_MS = 15_000;
 
 // Its owner's alone: the setup page's address in it opens the key.
@@ -49,7 +49,7 @@ const network = loadNetwork(networkFile);
 // MARK: easytier-core
 
 let child = null;
-let connections = new Connections(network.node ?? DEFAULT_NODE);
+let connections = new Connections(nodesOf(network));
 let since = Date.now();
 let failures = 0;
 let retry;
@@ -72,7 +72,7 @@ async function startCore() {
   if (stopping) process.exit(0);
   starting = false;
   since = Date.now();
-  connections = new Connections(network.node ?? DEFAULT_NODE);
+  connections = new Connections(nodesOf(network));
   // easytier-core reads ET_* variables over its configuration.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ET_|PI_WEB_)/i.test(name)));
   const started = spawn(core, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -91,7 +91,7 @@ async function startCore() {
     log(`easytier-core ended: ${why}`);
     if (child !== started) return;
     child = null;
-    connections = new Connections(network.node ?? DEFAULT_NODE);
+    connections = new Connections(nodesOf(network));
     if (stopping) process.exit(0);
     retry = setTimeout(startCore, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
   };
@@ -109,7 +109,7 @@ function restartCore() {
   const old = child;
   if (!old) return startCore();
   child = null;
-  connections = new Connections(network.node ?? DEFAULT_NODE);
+  connections = new Connections(nodesOf(network));
   starting = true;
   old.once("exit", startCore);
   kill(old);
@@ -156,7 +156,7 @@ async function answer(request, response) {
   if (request.method === "GET") {
     if (action === "") {
       const nonce = randomBytes(16).toString("base64");
-      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), node: network.node ?? DEFAULT_NODE, defaultNode: DEFAULT_NODE });
+      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
     if (action === "status") return send(200, "application/json", JSON.stringify(status()));
@@ -166,10 +166,11 @@ async function answer(request, response) {
   }
   if (request.method === "POST" && request.headers.origin === origin) {
     if (action === "key") Object.assign(network, newKey());
-    else if (action === "node") {
-      const node = parseNode((await readJson(request)).node);
-      if (!node) return send(400, "application/json", "{}");
-      network.node = node === DEFAULT_NODE ? null : node;
+    else if (action === "nodes") {
+      const nodes = parseNodes((await readJson(request)).nodes);
+      if (!nodes) return send(400, "application/json", "{}");
+      // Kept only when the user's own, so a later default reaches everyone else.
+      network.nodes = nodes.join() === DEFAULT_NODES.join() ? null : nodes;
     } else return send(404, "text/plain", "Not found");
     saveNetwork(networkFile, network);
     restartCore();

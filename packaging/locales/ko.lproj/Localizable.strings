@@ -76,7 +76,7 @@
 "phone.page.open" = "휴대폰에서 Pi Web 열기";
 "phone.page.signIn" = "Pi Web 비밀번호로 로그인하세요. Pi Web을 앱으로 설치하려면 브라우저 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요. EasyTier가 실행 중이어야 합니다.";
 "phone.page.network" = "네트워크 설정";
-"phone.page.node" = "노드: 컴퓨터와 휴대폰이 서로를 찾는 서버";
+"phone.page.node" = "노드: 컴퓨터와 휴대폰이 서로를 찾는 서버, 여러 개는 쉼표로 구분";
 "phone.page.saveNode" = "노드 변경";
 "phone.page.newKey" = "새 키 만들기";
 "phone.page.badNode" = "tcp://example.com:11010과 같은 주소를 입력하세요.";

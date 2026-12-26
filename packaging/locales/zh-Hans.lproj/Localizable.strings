@@ -76,7 +76,7 @@
 "phone.page.open" = "在手机上打开 Pi Web";
 "phone.page.signIn" = "用 Pi Web 的密码登录。想把 Pi Web 安装为应用，请在浏览器菜单中选择“安装应用”或“添加到主屏幕”。使用时 EasyTier 需要保持运行。";
 "phone.page.network" = "网络设置";
-"phone.page.node" = "节点：电脑和手机通过这台服务器找到对方";
+"phone.page.node" = "节点：电脑和手机通过这些服务器找到对方，多个地址用逗号隔开";
 "phone.page.saveNode" = "更换节点";
 "phone.page.newKey" = "生成新密钥";
 "phone.page.badNode" = "请输入类似 tcp://example.com:11010 的地址。";

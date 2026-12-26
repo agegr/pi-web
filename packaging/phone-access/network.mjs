@@ -7,11 +7,12 @@ import { createServer } from "node:net";
 import { dirname } from "node:path";
 
 /**
- * Where the computer and the phone find each other. It introduces them and
- * relays no traffic. Every phone keeps the address it was set up with, so a
+ * Where the computer and the phone find each other. Both connect to every
+ * node, so one is enough and another may be down. They introduce the two and
+ * relay no traffic. Every phone keeps the addresses it was set up with, so a
  * change here reaches only phones set up afterwards.
  */
-export const DEFAULT_NODE = "tcp://103.184.47.32:11010";
+export const DEFAULT_NODES = ["tcp://103.184.47.32:11010", "tcp://45.39.198.33:11010"];
 
 /** The computer's address inside the network; no interface on either side carries it. */
 export const COMPUTER_ADDRESS = "10.177.170.1";
@@ -28,6 +29,15 @@ export function parseNode(text) {
   return `${scheme.toLowerCase()}//${host.toLowerCase()}:${Number(port)}`;
 }
 
+/** The nodes in a text, separated by spaces or commas, or null when one is not a node. */
+export function parseNodes(text) {
+  const nodes = String(text).split(/[\s,]+/).filter(Boolean).map(parseNode);
+  return nodes.length && nodes.length <= 5 && !nodes.includes(null) ? [...new Set(nodes)] : null;
+}
+
+/** The nodes in use: the user's, or the default ones. */
+export const nodesOf = (network) => network.nodes ?? DEFAULT_NODES;
+
 /** One spelling for a URL: ws and wss drop their default port. */
 const comparable = (url) => (URL.canParse(url) ? new URL(url).href.replace(/\/$/, "") : null);
 
@@ -36,7 +46,7 @@ export function newKey() {
   return { networkName: `pi-web-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
 }
 
-/** The stored network, or a new one. `node` is null while it is the default. */
+/** The stored network, or a new one. `nodes` is null while they are the default. */
 export function loadNetwork(file) {
   let text;
   try {
@@ -45,13 +55,13 @@ export function loadNetwork(file) {
     // Only a missing file means a first start: a new key locks out every
     // phone, so one that cannot be read is an error to see, not to replace.
     if (error.code !== "ENOENT") throw error;
-    const network = { ...newKey(), node: null };
+    const network = { ...newKey(), nodes: null };
     saveNetwork(file, network);
     return network;
   }
-  const { networkName, networkSecret, node } = JSON.parse(text);
+  const { networkName, networkSecret, nodes } = JSON.parse(text);
   if (!networkName || !networkSecret) throw new Error(`${file} holds no network key`);
-  return { networkName, networkSecret, node: node ? parseNode(node) : null };
+  return { networkName, networkSecret, nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null };
 }
 
 export function saveNetwork(file, network) {
@@ -69,10 +79,10 @@ const quote = JSON.stringify;
 const common = (network) => `[network_identity]
 network_name = ${quote(network.networkName)}
 network_secret = ${quote(network.networkSecret)}
-
+${nodesOf(network).map((node) => `
 [[peer]]
-uri = ${quote(network.node ?? DEFAULT_NODE)}
-`;
+uri = ${quote(node)}
+`).join("")}`;
 
 /**
  * No network interface (no_tun), so no administrator rights: EasyTier hands
@@ -136,15 +146,15 @@ export async function coreArguments() {
 
 /**
  * Follows easytier-core's event lines. A connection the computer has is a
- * direct one: to the node, or to a phone. (A phone that only the node can
+ * direct one: to a node, or to a phone. (A phone that only a node can
  * reach makes no line, so it does not count.)
  */
 export class Connections {
-  #node;
+  #nodes;
   #peers = new Map();
 
-  constructor(node) {
-    this.#node = comparable(node);
+  constructor(nodes) {
+    this.#nodes = nodes.map(comparable);
   }
 
   /** Whether the line changed anything. */
@@ -152,7 +162,7 @@ export class Connections {
     const added = /new peer connection added .*?\bdst_peer_id: (\d+)\b.*?\bremote_addr: Some\(Url \{ url: "([^"]*)"/.exec(line);
     if (added) {
       const [, id, remote] = added;
-      const isNode = this.#peers.get(id) === "node" || comparable(remote) === this.#node;
+      const isNode = this.#peers.get(id) === "node" || this.#nodes.includes(comparable(remote));
       this.#peers.set(id, isNode ? "node" : "phone");
       return true;
     }
@@ -160,6 +170,7 @@ export class Connections {
     return removed ? this.#peers.delete(removed[1]) : false;
   }
 
+  /** Whether any node is connected. */
   get node() {
     return [...this.#peers.values()].includes("node");
   }

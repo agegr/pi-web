@@ -68,12 +68,12 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   assert.equal(rebound, 404);
   const post = (action, body, from = origin) => fetch(url + action, { method: "POST", headers: { Origin: from }, body: JSON.stringify(body) });
   assert.equal((await post("key", {}, "http://evil.example")).status, 404);
-  assert.equal((await post("node", { node: 'tcp://a:1"' })).status, 400);
+  assert.equal((await post("nodes", { nodes: 'tcp://a:1"' })).status, 400);
   assert.equal(starts().length, 1);
 
   // Two changes at once: one new process, with the last network.
   assert.equal((await post("key", {})).status, 200);
-  assert.equal((await post("node", { node: "tcp://node.example.com:11010" })).status, 200);
+  assert.equal((await post("nodes", { nodes: "tcp://node.example.com:11010" })).status, 200);
   await until(() => starts().length >= 2 && !isAlive(first.pid));
   await sleep(300);
   const alive = starts().filter(({ pid }) => isAlive(pid));
