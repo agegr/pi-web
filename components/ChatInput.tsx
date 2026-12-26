@@ -99,6 +99,8 @@ export { filterModelOptions } from "./ModelSelector";
 interface Props {
   onSend: (message: string, images?: AttachedImage[]) => void;
   onAbort: () => void;
+  /** PageUp and PageDown scroll the transcript above; absent where none shows. */
+  onScrollTranscript?: (direction: "up" | "down") => void;
   onSteer?: (message: string, images?: AttachedImage[]) => void;
   /** Sends the draft to a new side chat instead of the running agent. */
   onSideChat?: (message: string) => void;
@@ -460,7 +462,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1572,6 +1574,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         canSteer: Boolean(onSteer),
         canFollowUp: Boolean(onFollowUp),
         canAbort: Boolean(onAbort),
+        canScrollTranscript: Boolean(onScrollTranscript),
+        draftScrolls: () => Boolean(textarea?.value && textarea.scrollHeight > textarea.clientHeight),
         argumentCompletionOwnsEscape: () => {
           const target = textarea && getArgumentCompletionTarget(textarea.value, textarea.selectionStart);
           const commandHasCompleter = target && onGetArgumentCompletions
@@ -1678,6 +1682,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         case "applyHash":
           void applyHashCompletion(hashMatches[action.index]);
           return;
+        case "scrollTranscript":
+          onScrollTranscript?.(action.direction);
+          return;
         case "abort":
           onAbort?.();
           return;
@@ -1689,7 +1696,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {

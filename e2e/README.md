@@ -85,6 +85,8 @@ Coverage:
   no model is called (`composer-focus.mjs`).
 - Text typed at full speed reaches the composer with no character lost
   (`composer-focus.mjs`).
+- PageUp and PageDown in the composer scroll the transcript, keep the caret, and
+  stay with a draft taller than its box (`composer-focus.mjs`).
 - A local extension checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
