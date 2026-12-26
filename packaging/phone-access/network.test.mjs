@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { Connections, DEFAULT_NODES, computerConfig, loadNetwork, newKey, parseNode, parseNodes, phoneConfig } from "./network.mjs";
+import { Connections, DEFAULT_NODES, computerConfig, loadNetwork, newKey, parseNode, parseNodes, phoneCode, phoneConfig } from "./network.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-network-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const network = { networkName: "pi-web-test", networkSecret: "secret", nodes: null };
+const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null };
 
 test("a node is a scheme, a host and a port, and nothing that could add to the configuration", () => {
   assert.equal(parseNode(" TCP://Node.example.com:11010/ "), "tcp://node.example.com:11010");
@@ -85,4 +85,16 @@ test("easytier-core's lines tell the node from phones", () => {
   assert.deepEqual([connections.node, connections.phones], [true, 0], "the other node is enough");
   connections.read(removed(9));
   assert.deepEqual([connections.node, connections.phones], [false, 0]);
+});
+
+test("the Pi Web app's code names the computer and stays short enough to scan", () => {
+  const login = { port: 50123, code: "a".repeat(22) };
+  const code = phoneCode({ ...newKey(), id: network.id, nodes: null }, { port: "30141", computer: "张三的 MacBook Pro\n", login });
+  const { name, id, port, nodes, login: given } = JSON.parse(code);
+  assert.deepEqual({ name, id, port, nodes, given }, { name: "张三的 MacBook Pro", id: network.id, port: 30141, nodes: DEFAULT_NODES, given: login });
+  assert.ok(Buffer.byteLength(code) <= 321, `${Buffer.byteLength(code)} bytes`);
+  assert.equal([...JSON.parse(phoneCode(network, { port: "1", computer: "🥧".repeat(99) })).name].length, 40);
+
+  assert.match(loadNetwork(join(dir, "b", "network.json")).id, /^[0-9a-f]{12}$/);
+  assert.equal(newKey().id, undefined, "the id outlives the key");
 });

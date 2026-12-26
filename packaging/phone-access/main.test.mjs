@@ -44,6 +44,10 @@ test("the longest nodes the page takes still fit in its code", () => {
   assert.match(qrSvg(phoneConfig({ ...newKey(), nodes }, "30141")), /^<svg /);
 });
 
+test("a computer's name in any script survives the code", () => {
+  assert.notEqual(qrSvg("张"), qrSvg(String.fromCharCode("张".charCodeAt(0) & 0xff)));
+});
+
 test("the page sets a phone up, its token guards it, and easytier-core ends with it", { skip: process.platform === "win32" }, async () => {
   mkdirSync(file("logs"));
   const child = spawn(process.execPath, [fileURLToPath(new URL("./main.mjs", import.meta.url))], {

@@ -1,10 +1,13 @@
 // The page that sets a phone up: a code for the Pi Web app to scan. The
-// EasyTier app does too, by hand: it has no scanner, so any camera app reads
-// the code and the user pastes what it says. Not on an iPhone, whose camera
+// EasyTier app works too, by hand: it has no scanner, so any camera app reads
+// a code of its configuration and the user pastes it. Not on an iPhone, whose camera
 // offers to search the web for such a text, the key in it included: there the
 // configuration goes over as a file.
 
 import qrcode from "qrcode-generator";
+
+// Its own way keeps one byte of each character.
+qrcode.stringToBytes = (text) => [...new TextEncoder().encode(text)];
 
 const escape = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -24,7 +27,7 @@ export function contentSecurityPolicy(nonce) {
   return `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
 
-export function renderPage({ strings, lang, nonce, port, config, login, nodes, defaultNodes }) {
+export function renderPage({ strings, lang, nonce, port, code, config, nodes, defaultNodes }) {
   const L = (key, ...args) => {
     let next = 0;
     return (strings[key] ?? key).replace(/%@/g, () => args[next++] ?? "");
@@ -60,8 +63,8 @@ p { margin: 0; }
 #status { color: var(--muted); }
 #status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--border); }
 #status[data-state="connected"]::before { background: #2e9d5b; }
-svg { display: block; width: 100%; margin: 24px 0 16px; border: 1px solid var(--border); border-radius: 14px; }
-.scan { font-size: 16px; font-weight: 600; }
+svg { display: block; width: 100%; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; }
+.choose { margin: 24px 0 10px; }
 .soft, label { color: var(--muted); }
 code { font: 13px ui-monospace, Consolas, monospace; }
 a { color: var(--accent); }
@@ -69,10 +72,12 @@ button, .button { display: inline-block; margin: 0 8px 0 0; padding: 6px 14px; b
 button:hover, .button:hover { background: var(--hover); }
 input { width: 100%; margin: 4px 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: none; color: inherit; font: 13px ui-monospace, Consolas, monospace; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-details { border-top: 1px solid var(--border); }
-.scanned { margin-bottom: 28px; }
-summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
-details > div { padding-bottom: 20px; }
+.way { margin-bottom: 10px; padding: 0 16px; border: 1px solid var(--border); border-radius: 12px; }
+summary { padding: 12px 0; cursor: pointer; }
+.way summary { font-weight: 600; }
+.settings { margin-top: 28px; border-top: 1px solid var(--border); }
+.settings summary { color: var(--muted); }
+details > div { padding-bottom: 16px; }
 ol { margin: 0 0 12px; padding-left: 20px; }
 li { padding: 0 0 6px 4px; }
 .note { margin-bottom: 12px; }
@@ -83,12 +88,15 @@ li { padding: 0 0 6px 4px; }
 <main>
 <h1>${T("phone.page.title")}</h1>
 <p id="status" role="status">${T("phone.status.starting")}</p>
-${qrSvg(login + config)}
-<div class="scanned">
-<p class="scan">${T("phone.page.scan")}</p>
-<p class="soft">${T("phone.page.secret")}</p>
+<p class="choose">${T("phone.page.choose")}</p>
+<details class="way" name="way" open>
+<summary>${T("phone.page.app")}</summary>
+<div>
+<p>${T("phone.page.scan")}</p>
+${qrSvg(code)}
 </div>
-<details>
+</details>
+<details class="way" name="way">
 <summary>${T("phone.page.easytier")}</summary>
 <div>
 <ol>
@@ -96,10 +104,11 @@ ${qrSvg(login + config)}
 <li>${T("phone.page.paste")}</li>
 <li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
-<button id="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+${qrSvg(config)}
+<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
 </div>
 </details>
-<details>
+<details class="way" name="way">
 <summary>${T("phone.page.iphone")}</summary>
 <div>
 <ol>
@@ -108,10 +117,11 @@ ${qrSvg(login + config)}
 <li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
 <p class="soft note">${T("phone.page.iphoneVpn")}</p>
-<a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
 </div>
 </details>
-<details>
+<p class="soft">${T("phone.page.secret")}</p>
+<details class="settings">
 <summary>${T("phone.page.network")}</summary>
 <div>
 <label for="nodes">${T("phone.page.node")}</label>
@@ -123,14 +133,14 @@ ${qrSvg(login + config)}
 </main>
 <script nonce="${nonce}">
 const texts = ${JSON.stringify(texts).replace(/</g, "\\u003c")};
-const login = ${JSON.stringify(login).replace(/</g, "\\u003c")};
+const code = ${JSON.stringify(code).replace(/</g, "\\u003c")};
 const config = ${JSON.stringify(config).replace(/</g, "\\u003c")};
 const $ = (id) => document.getElementById(id);
 async function poll() {
   try {
     const { state, phones, login: current } = await (await fetch("status")).json();
     // Used or expired: show the next one.
-    if (current && !login.includes(current)) location.reload();
+    if (current && !code.includes(current)) location.reload();
     $("status").textContent = texts[state].replace("%@", phones);
     $("status").dataset.state = state;
   } catch {
@@ -140,7 +150,12 @@ async function poll() {
   setTimeout(poll, 2000);
 }
 poll();
-$("copy").onclick = async (event) => {
+// A new code reloads the page: the way being followed stays open.
+const ways = [...document.querySelectorAll(".way")];
+const open = ways[sessionStorage.getItem("way")];
+if (open) open.open = true;
+ways.forEach((way, index) => { way.ontoggle = () => { if (way.open) sessionStorage.setItem("way", index); }; });
+for (const copy of document.querySelectorAll(".copy")) copy.onclick = async (event) => {
   const button = event.target, label = button.textContent;
   await navigator.clipboard.writeText(config);
   button.textContent = texts.copied;

@@ -23,8 +23,8 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
 - **Never without the password.** A request over the tunnel arrives from
   `127.0.0.1`, so the server cannot tell it from a local one. The launchers
   start phone access only next to a server that asks for the password.
-- **A scan signs in.** For the Pi Web app the setup page's code also carries a
-  login code, in a line the EasyTier app takes for a comment. The app trades it
+- **A scan signs in.** The Pi Web app has a code of its own on the setup
+  page: how to reach the computer, its name, and a login code. The app trades it
   through the tunnel for a session, which the helper gets with the password. It
   works once and for ten minutes, a few wrong ones void it, and the exported
   file has none: neither the password nor anything lasting is in a photo of the

@@ -44,9 +44,6 @@ export class LoginCode {
   }
 }
 
-/** The line in the page's code that the Pi Web app reads. */
-export const loginLine = (port, code) => `# pi-web-login = ${port} ${code}\n`;
-
 /** Listens on 127.0.0.1, where the tunnel's connections arrive; resolves to its port. */
 export async function startLogin({ code, webPort, password, log }) {
   const server = createServer(async (request, response) => {

@@ -82,7 +82,7 @@ no_tun = true
   // Pi Web has the phone's port on this computer. The second forward tries
   // for a port of this computer that is not Pi Web's.
   const [phonePort, otherPort, loginPort] = [await freePort(), await freePort(), await freePort()];
-  const signIn = /pi-web-login = (\d+) ([\w-]+)/.exec(await (await fetch(setup)).text());
+  const signIn = JSON.parse(JSON.parse(/^const code = (".*");$/m.exec(await (await fetch(setup)).text())[1])).login;
   const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
   assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
   await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
@@ -93,7 +93,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
 [[port_forward]]
 proto = "tcp"
 bind_addr = "127.0.0.1:${loginPort}"
-dst_addr = "${COMPUTER_ADDRESS}:${signIn[1]}"
+dst_addr = "${COMPUTER_ADDRESS}:${signIn.port}"
 
 [[port_forward]]`));
 
@@ -109,7 +109,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${signIn[1]}"
   assert.ok(answers.page >= 300 && answers.page < 400, "the page asks to sign in");
   assert.deepEqual([answers.right, answers.none, answers.wrong], [200, 401, 401]);
 
-  const redeem = () => fetch(`http://127.0.0.1:${loginPort}/`, { method: "POST", body: JSON.stringify({ code: signIn[2] }), signal: AbortSignal.timeout(8_000) });
+  const redeem = () => fetch(`http://127.0.0.1:${loginPort}/`, { method: "POST", body: JSON.stringify({ code: signIn.code }), signal: AbortSignal.timeout(8_000) });
   const redeemed = await redeem();
   assert.equal(redeemed.status, 200);
   const cookie = (await redeemed.json()).cookies[0].split(";")[0];

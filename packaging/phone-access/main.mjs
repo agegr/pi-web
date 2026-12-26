@@ -13,17 +13,18 @@
 // The one line on stdout, `setup <url>`, names the page: the launcher's menu
 // opens it. Its path carries a token, new at each start.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { hostname } from "node:os";
 import { createInterface } from "node:readline";
 import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseStrings } from "../locales/strings.mjs";
-import { LoginCode, loginLine, startLogin } from "./login.mjs";
-import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneConfig, saveNetwork } from "./network.mjs";
+import { LoginCode, startLogin } from "./login.mjs";
+import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneCode, phoneConfig, saveNetwork } from "./network.mjs";
 import { contentSecurityPolicy, renderPage } from "./page.mjs";
 
 const { PI_WEB_PHONE_PORT: port, PI_WEB_PHONE_NETWORK: networkFile, PI_WEB_PHONE_LOG: logFile, PI_WEB_PHONE_STRINGS: stringsFile } = process.env;
@@ -50,9 +51,20 @@ function log(line) {
 const strings = parseStrings(readFileSync(stringsFile, "utf8"));
 const lang = basename(dirname(stringsFile), ".lproj");
 const network = loadNetwork(networkFile);
+const computer = computerName();
 const { PI_WEB_PHONE_PASSWORD: password } = process.env;
 const loginCode = new LoginCode();
 const loginPort = password ? await startLogin({ code: loginCode, webPort: port, password, log }) : null;
+
+/** As the user knows it: a Mac's host name can be one the router gave it. */
+function computerName() {
+  if (process.platform === "darwin") {
+    try {
+      return execFileSync("/usr/sbin/scutil", ["--get", "ComputerName"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
+    } catch {}
+  }
+  return hostname();
+}
 
 // MARK: easytier-core
 
@@ -168,7 +180,8 @@ async function answer(request, response) {
   if (request.method === "GET") {
     if (action === "") {
       const nonce = randomBytes(16).toString("base64");
-      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), login: loginPort ? loginLine(loginPort, loginCode.current) : "", nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
+      const code = phoneCode(network, { port, computer, login: loginPort ? { port: loginPort, code: loginCode.current } : undefined });
+      const page = renderPage({ strings, lang, nonce, port, code, config: phoneConfig(network, port), nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
     if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginPort ? loginCode.current : null }));

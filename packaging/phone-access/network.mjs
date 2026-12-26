@@ -55,7 +55,11 @@ export function newKey() {
   return { networkName: `pi-web-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
 }
 
-/** The stored network, or a new one. `nodes` is null while they are the default. */
+/**
+ * The stored network, or a new one. The id tells a phone with several computers
+ * which one this is, and stays when the key changes. `nodes` is null
+ * while they are the default.
+ */
 export function loadNetwork(file) {
   let text;
   try {
@@ -64,13 +68,13 @@ export function loadNetwork(file) {
     // Only a missing file means a first start: a new key locks out every
     // phone, so one that cannot be read is an error to see, not to replace.
     if (error.code !== "ENOENT") throw error;
-    const network = { ...newKey(), nodes: null };
+    const network = { id: randomBytes(6).toString("hex"), ...newKey(), nodes: null };
     saveNetwork(file, network);
     return network;
   }
-  const { networkName, networkSecret, nodes } = JSON.parse(text);
-  if (!networkName || !networkSecret) throw new Error(`${file} holds no network key`);
-  return { networkName, networkSecret, nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null };
+  const { id, networkName, networkSecret, nodes } = JSON.parse(text);
+  if (!id || !networkName || !networkSecret) throw new Error(`${file} holds no network key`);
+  return { id, networkName, networkSecret, nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null };
 }
 
 export function saveNetwork(file, network) {
@@ -117,11 +121,23 @@ relay_network_whitelist = ""
 }
 
 /**
+ * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
+ * since a dense code is hard to scan: how to connect is the app's to know.
+ * `login` signs the phone in (login.mjs).
+ */
+export function phoneCode(network, { port, computer, login }) {
+  const name = [...computer.trim()].slice(0, 40).join("");
+  return JSON.stringify({ piweb: 1, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), nodes: nodesOf(network), login });
+}
+
+/**
  * The phone opens Pi Web at its own 127.0.0.1, which browsers treat as secure
  * without a certificate: that is what lets it install Pi Web as an app. The
  * port is the same on both sides, as Pi Web's Host check and the page expect.
  * Nothing comes in the other way: the whitelists keep other devices of the
  * network from what listens on the phone.
+ *
+ * This is for the EasyTier app; the Pi Web app makes its own from phoneCode().
  */
 export function phoneConfig(network, port) {
   return `instance_name = "pi-web"
