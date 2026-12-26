@@ -137,6 +137,50 @@ export async function checkRowButtonFocus({ browser, base, session }) {
 }
 
 /**
+ * What the browser saved is in the first frame that shows the sidebar: the
+ * list's mode, the folded files, the width (which slides when it changes) and
+ * the panel with its terminal. Put back by a plain mount effect they came
+ * after it, and the terminal's panel at times not at all.
+ */
+export async function checkSavedLayout({ browser, base, project, session }) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 800 }, locale: "en-US" });
+  try {
+    await context.addInitScript((cwd) => {
+      const id = "1".repeat(32);
+      localStorage.setItem("pi-web:sidebar-list-mode", "recent");
+      localStorage.setItem("pi-web:sidebar-files-collapsed", "true");
+      localStorage.setItem("pi-sidebar-width", "400");
+      sessionStorage.setItem("pi-web:terminal-tabs", JSON.stringify({ tabs: [{ id, cwd, n: 1 }], activeId: id, open: true }));
+      window.__firstFrame = null;
+      window.__projectRows = false;
+      const frame = () => {
+        const sidebar = document.getElementById("session-sidebar");
+        if (sidebar) {
+          window.__firstFrame ??= {
+            width: Math.round(sidebar.getBoundingClientRect().width),
+            files: sidebar.querySelector(".sidebar-files-section-toggle")?.getAttribute("aria-expanded"),
+            panel: Boolean(document.querySelector(".right-panel-open")),
+          };
+          if (sidebar.querySelector("[data-row-key^='group:']")) window.__projectRows = true;
+        }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }, project);
+    const page = await context.newPage();
+    await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" });
+    await page.getByText(session.text, { exact: true }).waitFor();
+    await page.locator("[data-row-key^='recent:']").first().waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__firstFrame), { width: 400, files: "false", panel: true });
+    assert.equal(await page.evaluate(() => window.__projectRows), false, "the list by date never shows as projects first");
+    assert.equal(await page.locator(".right-panel-open").count(), 1, "the terminal's panel stays");
+    console.log("PASS: the saved layout is there from the first frame");
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * On a desktop both regions show by default; "Separate tab" brings the tabs
  * back and "Below sessions" returns, the file tree mounted throughout: its
  * own root stays on the page and its file search keeps its query, which a

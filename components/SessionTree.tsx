@@ -1036,7 +1036,7 @@ const GroupRowView = memo(function GroupRowView({
             handlers.current.onGroupNew(project, event.currentTarget);
           }}
         >
-          <PlusIcon size={13} />
+          <PlusIcon size={16} />
         </button>
         <button
           type="button"

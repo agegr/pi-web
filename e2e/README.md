@@ -45,6 +45,9 @@ Coverage:
 - Tab and Shift+Tab go through the buttons a sidebar row shows on hover or
   keyboard focus (a project header's, a session's, a file's); a mouse click
   leaves them hidden.
+- The saved layout is in the first frame that shows the sidebar: the list's
+  mode, the folded files, the sidebar's width, the panel with its terminal
+  (`sidebar.mjs`, 1400px).
 - Unknown sessions and paths outside the fixture project are rejected.
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
