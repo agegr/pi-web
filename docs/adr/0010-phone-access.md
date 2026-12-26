@@ -14,8 +14,9 @@ one; `http://127.0.0.1` is, without a certificate.
 ## Decision
 
 The desktop apps bundle EasyTier's `easytier-core` and run it, when the user
-turns phone access on, next to the server. The phone runs the official EasyTier
-app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
+turns phone access on, next to the server. The phone runs EasyTier too, inside
+the Pi Web app for Android or as its official app, whose port forward puts Pi
+Web at the phone's own `127.0.0.1`.
 
 - **No network interface on either side** (`no_tun`): no administrator rights
   on the computer, no VPN slot on the phone, and Pi Web keeps listening on
@@ -29,7 +30,13 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
   works once and for ten minutes, a few wrong ones void it, and the exported
   file has none: neither the password nor anything lasting is in a photo of the
   page beyond the network's key.
-- **Only Pi Web's port and the sign-in's** pass (`tcp_whitelist`); strangers
+- **The Pi Web app checks which computer answers.** EasyTier lets any device
+  with the network's key claim the computer's address, and a phone then talks
+  to that device: it would get the session, or show a sign-in page of its own.
+  So the app enters through a TLS port of the helper (`gate.mjs`), whose key its
+  code names, and talks to nobody else. The EasyTier app cannot check this, so
+  there **the network's key is worth as much as the password**.
+- **Only Pi Web's port and the gate's** pass (`tcp_whitelist`); strangers
   get neither in nor through (`private_mode`, an empty relay list); the
   management port stays on `127.0.0.1`, where EasyTier's default is every
   interface.

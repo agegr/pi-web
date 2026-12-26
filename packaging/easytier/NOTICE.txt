@@ -1,5 +1,5 @@
 easytier-core in this folder is the unmodified program from EasyTier's own
-release, licensed under the GNU Lesser General Public License v3 (LICENSE).
+release, licensed under the GNU Lesser General Public License v3 (LICENSE, which adds to GPL-3.0.txt).
 Pi Web runs it as a separate process for phone access; you may replace it with
 another build of EasyTier.
 

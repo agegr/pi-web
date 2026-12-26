@@ -35,4 +35,4 @@ else /c/Windows/System32/tar.exe -xf "$work/$zip" --strip-components 1 -C "$work
 # does not let Pi Web pass it on (packet-stub/).
 cp "$work/easytier/$binary" "$target/"
 chmod +x "$target/$binary"
-cp "$here/LICENSE" "$here/NOTICE.txt" "$target/"
+cp "$here/LICENSE" "$here/GPL-3.0.txt" "$here/NOTICE.txt" "$target/"
