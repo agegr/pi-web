@@ -354,11 +354,19 @@ function unmanagedFrontmatter(stored: Record<string, unknown>): Record<string, u
 
 /**
  * pi-web filters `tools` down to the built-ins it can dispatch, which would drop
- * another runtime's `ext:<name>` selectors on every save — carry them through.
+ * another runtime's `ext:<name>` selectors on every save — carry them through. The
+ * Agents panel edits them now: when it names `extensionTools` (an array, even empty) it
+ * replaces the stored selectors; an older caller that omits the field keeps them.
  */
-function composeToolsField(tools: string[], storedTools: unknown): string {
-  const selectors = stringList(storedTools).filter((tool) => tool.toLowerCase().startsWith("ext:"));
-  const combined = [...tools, ...selectors.filter((selector) => !tools.some((tool) => tool.toLowerCase() === selector.toLowerCase()))];
+function composeToolsField(tools: string[], storedTools: unknown, extensionTools?: readonly string[]): string {
+  const storedSelectors = stringList(storedTools).filter((tool) => tool.toLowerCase().startsWith("ext:"));
+  const selectors = (extensionTools ?? storedSelectors)
+    .map((selector) => selector.trim())
+    .filter((selector) => selector.toLowerCase().startsWith("ext:"));
+  const combined = [
+    ...tools,
+    ...selectors.filter((selector) => !tools.some((tool) => tool.toLowerCase() === selector.toLowerCase())),
+  ];
   return combined.length > 0 ? combined.join(", ") : "none";
 }
 
@@ -532,14 +540,23 @@ function assertWritableProfileDirectory(cwd: string, scope: SubagentWritableScop
   return dir;
 }
 
+/** A save names `null` to clear a named list to "all" (the UI's All choice). */
+export type SubagentProfileSaveInput =
+  Omit<SubagentProfile, "scope" | "filePath" | "skills" | "extensions"> & {
+    skills?: string[] | null;
+    extensions?: string[] | null;
+  };
+
 export function saveSubagentProfile(
   cwd: string,
   scope: SubagentWritableScope,
-  profile: Omit<SubagentProfile, "scope" | "filePath">,
+  profile: SubagentProfileSaveInput,
 ): SubagentProfile {
   const name = assertProfileName(profile.name);
   const tools = [...new Set(profile.tools.filter((tool) => BUILTIN_TOOLS.has(tool)))];
-  const extensionTools = [...new Set(profile.extensionTools ?? [])];
+  const extensionTools = profile.extensionTools === undefined
+    ? []
+    : [...new Set(profile.extensionTools.map((selector) => selector.trim()).filter((selector) => selector.toLowerCase().startsWith("ext:")))];
   if (profile.thinking && !isThinkingLevel(profile.thinking)) {
     throw new Error(`Invalid thinking level: ${profile.thinking}`);
   }
@@ -569,7 +586,7 @@ export function saveSubagentProfile(
   const managed: Record<string, unknown> = {
     description,
     display_name: displayName,
-    tools: composeToolsField([...tools, ...extensionTools], stored.tools),
+    tools: composeToolsField([...tools, ...extensionTools], stored.tools, profile.extensionTools),
     load_skills: loadSkills,
     load_extensions: loadExtensions,
     codemode,
@@ -580,8 +597,15 @@ export function saveSubagentProfile(
     run_in_background: profile.runInBackground,
     prompt_mode: promptMode,
   };
-  const skills = profile.skills === undefined ? profileNameList(stored.skills) : subagentNameList(profile.skills);
-  if (skills !== undefined) {
+  // `null` clears the named list to the switch's "all"; undefined keeps the file's list (older clients).
+  const skills = profile.skills === null
+    ? undefined
+    : profile.skills === undefined
+      ? profileNameList(stored.skills)
+      : subagentNameList(profile.skills);
+  if (profile.skills === null) {
+    managed.skills = loadSkills;
+  } else if (skills !== undefined) {
     const storedSkills = profileNameList(stored.skills);
     managed.skills = storedSkills !== undefined && JSON.stringify(storedSkills) === JSON.stringify(skills)
       ? stored.skills
@@ -589,9 +613,21 @@ export function saveSubagentProfile(
   } else {
     syncFlagAlias(managed, "skills", stored.skills, loadSkills);
   }
-  // The panel has no editor for an `extensions:` list, so the file's own list always stays.
-  syncFlagAlias(managed, "extensions", stored.extensions, loadExtensions);
-  const extensions = profileExtensions(stored.extensions);
+  let extensions: string[] | undefined;
+  if (profile.extensions === null) {
+    managed.extensions = loadExtensions;
+  } else if (profile.extensions !== undefined) {
+    const names = subagentNameList(profile.extensions);
+    if (names.includes("*")) {
+      managed.extensions = loadExtensions;
+    } else {
+      extensions = names;
+      managed.extensions = extensions;
+    }
+  } else {
+    syncFlagAlias(managed, "extensions", stored.extensions, loadExtensions);
+    extensions = profileExtensions(stored.extensions);
+  }
   if (model) managed.model = model;
   if (profile.thinking) managed.thinking = profile.thinking;
   if (maxTurns) managed.max_turns = maxTurns;
@@ -605,6 +641,9 @@ export function saveSubagentProfile(
   }
   const yaml = stringifyYaml(frontmatter, { noRefs: true, lineWidth: 1000 }).trimEnd();
   writePrivateFileAtomicSync(filePath, `---\n${yaml}\n---\n\n${systemPrompt}\n`);
+  const savedExtensionTools = profile.extensionTools === undefined
+    ? stringList(stored.tools).map((tool) => tool.trim()).filter((tool) => tool.toLowerCase().startsWith("ext:"))
+    : extensionTools;
   return {
     ...profile,
     name,
@@ -612,9 +651,9 @@ export function saveSubagentProfile(
     description,
     systemPrompt,
     tools,
-    ...(skills !== undefined ? { skills } : {}),
+    ...(skills !== undefined ? { skills } : { skills: undefined }),
     extensions,
-    ...(extensionTools.length > 0 ? { extensionTools } : {}),
+    ...(savedExtensionTools.length > 0 ? { extensionTools: savedExtensionTools } : { extensionTools: undefined }),
     loadSkills,
     loadExtensions,
     codemode,
@@ -636,7 +675,7 @@ export function deleteSubagentProfile(cwd: string, scope: SubagentWritableScope,
   if (existsSync(filePath)) unlinkSync(filePath);
 }
 
-export function saveProjectSubagentProfile(cwd: string, profile: Omit<SubagentProfile, "scope" | "filePath">): SubagentProfile {
+export function saveProjectSubagentProfile(cwd: string, profile: SubagentProfileSaveInput): SubagentProfile {
   return saveSubagentProfile(cwd, "project", profile);
 }
 

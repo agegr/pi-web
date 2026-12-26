@@ -4,6 +4,7 @@ import {
   SettingsManager,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import type { SubagentToolInfo } from "./api-types";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -25,9 +26,32 @@ import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trus
  * The OAuth login stream and the catalog refresh build their own: `login()`
  * and a network `refresh()` change the runtime they run on, for seconds.
  */
+interface ExtensionRuntime {
+  modelRuntime: ModelRuntime;
+  extensionTools: SubagentToolInfo[];
+}
+
+function extensionToolList(services: Awaited<ReturnType<typeof createAgentSessionServices>>): SubagentToolInfo[] {
+  return services.resourceLoader.getExtensions().extensions.flatMap((extension) =>
+    [...extension.tools.entries()].map(([name, registered]) => ({
+      name,
+      ...(registered.definition.description ? { description: registered.definition.description } : {}),
+      ...(extension.sourceInfo ? { sourceInfo: extension.sourceInfo } : {}),
+    })),
+  );
+}
+
+async function createExtensionRuntime(
+  options: Parameters<typeof createAgentSessionServices>[0],
+): Promise<ExtensionRuntime> {
+  const services = await createAgentSessionServices(options);
+  await rememberProviderModels(services.modelRuntime);
+  return { modelRuntime: services.modelRuntime, extensionTools: extensionToolList(services) };
+}
+
 export async function createModelRuntimeWithExtensions(): Promise<ModelRuntime> {
   const agentDir = getAgentDir();
-  const services = await createAgentSessionServices({
+  return (await createExtensionRuntime({
     cwd: agentDir,
     agentDir,
     resourceLoaderOptions: {
@@ -38,9 +62,7 @@ export async function createModelRuntimeWithExtensions(): Promise<ModelRuntime> 
       noThemes: true,
       noContextFiles: true,
     },
-  });
-  await rememberProviderModels(services.modelRuntime);
-  return services.modelRuntime;
+  })).modelRuntime;
 }
 
 /**
@@ -83,7 +105,7 @@ export async function getModelRuntimeForCwd(
     return getModelRuntimeWithExtensions();
   }
   const trustReloadOptions = projectTrustReloadOptions(cwd, agentDir);
-  const services = await createAgentSessionServices({
+  const runtime = await createExtensionRuntime({
     cwd,
     agentDir,
     settingsManager,
@@ -96,8 +118,38 @@ export async function getModelRuntimeForCwd(
     },
     ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
   });
-  await rememberProviderModels(services.modelRuntime);
-  return services.modelRuntime;
+  return runtime.modelRuntime;
+}
+
+/**
+ * Tools the extensions loaded for `cwd` register, for the Agents panel's tool picker.
+ * Reuses the shared extension build when the folder has no project extensions, so the
+ * panel does not run every extension factory again; a folder with project extensions
+ * builds its own, as `getModelRuntimeForCwd()` does.
+ */
+export async function getExtensionToolsForCwd(
+  cwd: string,
+  settingsManager: SettingsManager,
+  agentDir = getAgentDir(),
+): Promise<SubagentToolInfo[]> {
+  if (!hasProjectExtensionOverrides(cwd, settingsManager)) {
+    const entry = getSharedModelRuntimeEntry(agentDir);
+    return (await entry.services).extensionTools;
+  }
+  const trustReloadOptions = projectTrustReloadOptions(cwd, agentDir);
+  return (await createExtensionRuntime({
+    cwd,
+    agentDir,
+    settingsManager,
+    resourceLoaderOptions: {
+      extensionFactories: [llamaCppExtension],
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    },
+    ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
+  })).extensionTools;
 }
 
 /**
@@ -118,6 +170,7 @@ export function createLoginOptions(agentDir = getAgentDir()) {
 interface SharedModelRuntime {
   agentDir: string;
   runtime: Promise<ModelRuntime>;
+  services: Promise<ExtensionRuntime>;
   /** This entry's refresh queue, so a refresh stuck in an extension holds no later entry. */
   queueKey: string;
   /** Infinity while the runtime is being built, so every caller joins that build. */
@@ -150,13 +203,18 @@ const REFRESH_QUEUE_KEY: symbol = Symbol.for("pi-web:shared-model-runtime-refres
  * Extensions changed outside Pi Web show once the entry expires; Pi Web's own
  * plugin changes and reloads call `invalidateModelRuntimeWithExtensions()`.
  */
-export async function getModelRuntimeWithExtensions(): Promise<ModelRuntime> {
-  const agentDir = getAgentDir();
+function getSharedModelRuntimeEntry(agentDir: string): SharedModelRuntime {
   let entry = globalThis.__piWebSharedModelRuntime;
-  if (!entry || entry.agentDir !== agentDir || entry.expiresAt <= Date.now()) {
+  if (!entry || entry.agentDir !== agentDir || entry.expiresAt <= Date.now() || !entry.services) {
     entry = buildSharedModelRuntime(agentDir);
     globalThis.__piWebSharedModelRuntime = entry;
   }
+  return entry;
+}
+
+export async function getModelRuntimeWithExtensions(): Promise<ModelRuntime> {
+  const agentDir = getAgentDir();
+  const entry = getSharedModelRuntimeEntry(agentDir);
   // Awaited outside the queue: a build stuck in an extension factory (the SDK
   // awaits each one with no timeout) would otherwise hold every later call,
   // even after invalidation.
@@ -173,16 +231,30 @@ export async function getModelRuntimeWithExtensions(): Promise<ModelRuntime> {
 }
 
 function buildSharedModelRuntime(agentDir: string): SharedModelRuntime {
+  const services = createExtensionRuntime({
+    cwd: agentDir,
+    agentDir,
+    resourceLoaderOptions: {
+      extensionFactories: [llamaCppExtension],
+      // Only ModelRuntime is needed here; skip scanning skills/prompts/themes/context files.
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    },
+  });
+  const runtime = services.then((built) => built.modelRuntime);
   const entry: SharedModelRuntime = {
     agentDir,
-    runtime: createModelRuntimeWithExtensions(),
+    services,
+    runtime,
     // A refresh runs extension providers' refreshModels(), which the SDK awaits
     // with no timeout: one stuck there blocks only this entry's queue, and the
     // entry after an invalidation starts its own.
     queueKey: `${agentDir}\0${randomUUID()}`,
     expiresAt: Number.POSITIVE_INFINITY,
   };
-  entry.runtime.then(
+  runtime.then(
     () => {
       entry.expiresAt = Date.now() + SHARED_MODEL_RUNTIME_TTL_MS;
     },

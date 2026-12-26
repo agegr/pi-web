@@ -3,12 +3,26 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import type { ProjectTrustStatus, SubagentProfilesResponse, SubagentSettingsResponse } from "@/lib/api-types";
+import type { PluginsResponse, ProjectTrustStatus, SkillsResponse, SubagentProfilesResponse, SubagentSettingsResponse, SubagentToolsResponse } from "@/lib/api-types";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import type { ModelsData } from "@/lib/models-cache";
 import { THINKING_LEVELS } from "@/lib/thinking-levels";
-import { editableProfile, profileKey, profileModelBase, withSortedTools, type EditableProfile } from "./agents-config-helpers";
+import {
+  editableProfile,
+  extensionToolGranted,
+  extensionToolOptions,
+  pluginExtensionOptions,
+  profileKey,
+  profileModelBase,
+  toggleExtensionTool,
+  unrepresentedExtensionSelectors,
+  withSortedTools,
+  type EditableProfile,
+  type ExtensionOption,
+  type ExtensionToolOption,
+  type SessionToolEntry,
+} from "./agents-config-helpers";
 import { isSubagentProfileOverridden } from "@/lib/subagent-profile-precedence";
 import type { SubagentProfile, SubagentScope, SubagentWritableScope } from "@/lib/subagents";
 import {
@@ -55,6 +69,7 @@ const EMPTY_PROFILE: EditableProfile = {
   description: "",
   systemPrompt: "",
   tools: ["read", "bash", "edit", "write", "grep", "find", "ls"],
+  extensionTools: [],
   loadSkills: false,
   loadExtensions: false,
   codemode: "off",
@@ -113,9 +128,9 @@ function displayProfilePath(profile: SubagentProfile, cwd: string): string | nul
     : shortenPath(profile.filePath);
 }
 
-function Toggle({ checked, disabled, label, onChange }: { checked: boolean; disabled: boolean; label: string; onChange: (checked: boolean) => void }) {
+function Toggle({ checked, disabled, label, title, onChange }: { checked: boolean; disabled: boolean; label: string; title?: string; onChange: (checked: boolean) => void }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 7, color: disabled ? "var(--text-dim)" : "var(--text-muted)", fontSize: 12, cursor: disabled ? "default" : "pointer" }}>
+    <label title={title} style={{ display: "flex", alignItems: "center", gap: 7, color: disabled ? "var(--text-dim)" : "var(--text-muted)", fontSize: 12, cursor: disabled ? "default" : "pointer" }}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
@@ -147,6 +162,12 @@ export function AgentsConfig({
   const [modelOptions, setModelOptions] = useState<ModelsData["modelList"]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
+  const [skillOptions, setSkillOptions] = useState<{ name: string; description?: string }[]>([]);
+  const [extensionOptions, setExtensionOptions] = useState<ExtensionOption[]>([]);
+  const [serverToolOptions, setServerToolOptions] = useState<ExtensionToolOption[]>([]);
+  const [sessionToolOptions, setSessionToolOptions] = useState<ExtensionToolOption[]>([]);
+  const [resourcesLoading, setResourcesLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => getLastSettingsSelection("agents", cwd));
   const [draft, setDraft] = useState<EditableProfile>(EMPTY_PROFILE);
   /** The create form's first draft: an untouched New profile closes without a prompt. */
@@ -278,6 +299,50 @@ export function AgentsConfig({
     return () => controller.abort();
   }, [cwd, trustKey]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setResourcesLoading(true);
+    setOptionsError(null);
+    void (async () => {
+      try {
+        const [skillsResponse, pluginsResponse, toolsResponse] = await Promise.all([
+          fetch(`/api/skills?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store", signal: controller.signal }),
+          fetch(`/api/plugins?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store", signal: controller.signal }),
+          fetch(`/api/subagents/tools?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store", signal: controller.signal }),
+        ]);
+        const skillsData = await readJsonOrThrow<Partial<SkillsResponse>>(skillsResponse);
+        const pluginsData = await readJsonOrThrow<Partial<PluginsResponse>>(pluginsResponse);
+        const toolsData = await readJsonOrThrow<Partial<SubagentToolsResponse>>(toolsResponse);
+        setSkillOptions((skillsData.skills ?? []).map((skill) => ({ name: skill.name, description: skill.description })));
+        setExtensionOptions(pluginExtensionOptions({
+          packages: pluginsData.packages ?? [],
+          standaloneExtensions: pluginsData.standaloneExtensions ?? [],
+        }));
+        setServerToolOptions(extensionToolOptions(toolsData.tools ?? []));
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setOptionsError(errorMessage(cause));
+      } finally {
+        if (!controller.signal.aborted) setResourcesLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [cwd, trustKey]);
+
+  useEffect(() => {
+    setSessionToolOptions([]);
+    if (!sessionId) return;
+    const controller = new AbortController();
+    void sendAgentCommand<SessionToolEntry[]>(sessionId, { type: "get_tools" }, { signal: controller.signal })
+      .then((tools) => {
+        if (!controller.signal.aborted) setSessionToolOptions(extensionToolOptions(tools ?? []));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSessionToolOptions([]);
+      });
+    return () => controller.abort();
+  }, [cwd, sessionId]);
+
   const selectProfile = (profile: SubagentProfile) => {
     if (!confirmDiscardDraft()) return;
     setSelectedKey(profileKey(profile));
@@ -325,7 +390,16 @@ export function AgentsConfig({
       const response = await fetch("/api/subagents/profiles", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd, scope: targetScope, profile: draft }),
+        body: JSON.stringify({
+          cwd,
+          scope: targetScope,
+          // `null` tells the server the named list is cleared to its "all" mode.
+          profile: {
+            ...draft,
+            skills: draft.skills === undefined ? null : draft.skills,
+            extensions: draft.extensions === undefined ? null : draft.extensions,
+          },
+        }),
       });
       const data = await readJsonOrThrow<{ profile?: SubagentProfile }>(response);
       if (!data.profile) throw new Error(`HTTP ${response.status}`);
@@ -390,6 +464,92 @@ export function AgentsConfig({
   };
   // As `buildSubagentPromptPlan()` decides: no tools, skills or extensions.
   const chatOnlyDraft = draft.tools.length === 0 && !draft.loadSkills && !draft.loadExtensions;
+  const skillChoices = (() => {
+    const choices = new Map<string, { name: string; description?: string }>();
+    for (const skill of skillOptions) choices.set(skill.name, skill);
+    for (const name of draft.skills ?? []) {
+      if (!choices.has(name)) choices.set(name, { name });
+    }
+    return [...choices.values()];
+  })();
+  const extensionChoices = (() => {
+    const choices = new Map<string, ExtensionOption>();
+    for (const option of extensionOptions) choices.set(option.name.toLowerCase(), option);
+    for (const name of draft.extensions ?? []) {
+      if (!choices.has(name.toLowerCase())) choices.set(name.toLowerCase(), { name, label: name });
+    }
+    return [...choices.values()];
+  })();
+  const availableToolOptions = (() => {
+    const options = new Map<string, ExtensionToolOption>();
+    for (const option of [...serverToolOptions, ...sessionToolOptions]) {
+      options.set(option.selector.toLowerCase(), option);
+    }
+    return [...options.values()].sort((left, right) =>
+      left.tool.localeCompare(right.tool) || left.extension.localeCompare(right.extension));
+  })();
+  const rawExtensionSelectors = unrepresentedExtensionSelectors(draft.extensionTools, availableToolOptions, []);
+  const toolsEnabled = draft.tools.length > 0 || draft.extensionTools.length > 0;
+  const toggleToolsEnabled = (checked: boolean) => {
+    if (checked) {
+      if (!toolsEnabled) setDraft((current) => ({ ...current, tools: [...TOOL_OPTIONS] }));
+    } else {
+      setDraft((current) => ({ ...current, tools: [], extensionTools: [] }));
+    }
+  };
+  const selectAllTools = () => {
+    setDraft((current) => ({
+      ...current,
+      tools: [...TOOL_OPTIONS, ...current.tools.filter((tool) => tool === "powershell")],
+      extensionTools: [...new Set([...current.extensionTools, ...availableToolOptions.map((option) => option.selector)])],
+    }));
+  };
+  const deselectAllTools = () => {
+    setDraft((current) => ({ ...current, tools: [], extensionTools: [] }));
+  };
+  const toggleSkill = (name: string, checked: boolean) => {
+    const current = draft.skills === undefined ? skillChoices.map((skill) => skill.name) : draft.skills;
+    const exists = current.includes(name);
+    if (checked === exists) return;
+    update("skills", checked ? [...current, name] : current.filter((item) => item !== name));
+  };
+  const selectAllSkills = () => update("skills", undefined);
+  const deselectAllSkills = () => update("skills", []);
+  const toggleExtensionName = (name: string, checked: boolean) => {
+    const current = draft.extensions === undefined ? extensionChoices.map((option) => option.name) : draft.extensions;
+    const exists = current.includes(name);
+    if (checked === exists) return;
+    update("extensions", checked ? [...current, name] : current.filter((item) => item !== name));
+  };
+  const selectAllExtensions = () => update("extensions", undefined);
+  const deselectAllExtensions = () => update("extensions", []);
+  const toggleToolOption = (option: ExtensionToolOption, checked: boolean) => {
+    if (checked) {
+      if (!draft.loadExtensions) update("loadExtensions", true);
+      if (draft.extensions !== undefined) {
+        const aliases = new Set(option.aliases);
+        if (!draft.extensions.some((name) => aliases.has(name.toLowerCase()))) {
+          update("extensions", [...draft.extensions, option.extension]);
+        }
+      }
+    }
+    update("extensionTools", toggleExtensionTool(draft.extensionTools, option, checked, availableToolOptions));
+  };
+  const removeSelector = (selector: string) => {
+    update("extensionTools", draft.extensionTools.filter((item) => item !== selector));
+  };
+  const hintStyle: CSSProperties = { color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 };
+  const optionListStyle: CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+    maxHeight: 160,
+    overflow: "auto",
+    padding: "8px 10px",
+    border: "1px solid var(--border)",
+    borderRadius: 5,
+    background: "var(--bg)",
+  };
 
   const toggleEnabled = async (enabled: boolean) => {
     if (creating) {
@@ -602,47 +762,108 @@ export function AgentsConfig({
                     <textarea className="agents-system-prompt" aria-label={t("agents.prompt")} value={draft.systemPrompt} disabled={disabled} onChange={(event) => update("systemPrompt", event.target.value)} style={{ ...controlStyle, height: 195, minHeight: 195, maxHeight: "60vh", padding: 9, overflow: "auto", resize: disabled ? "none" : "vertical", lineHeight: 1.5 }} />
                   </ConfigField>
 
-                  <ConfigField label={t("agents.tools")}>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }}>
-                      {/* `powershell` gets a switch only when the profile names it, so it can be turned off. */}
-                      {[...TOOL_OPTIONS, ...draft.tools.filter((tool) => tool === "powershell")].map((tool) => (
-                        <Toggle key={tool} label={tool} disabled={disabled} checked={draft.tools.includes(tool)} onChange={(checked) => update("tools", checked ? [...draft.tools, tool] : draft.tools.filter((item) => item !== tool))} />
-                      ))}
+                  <div className="config-field">
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <Toggle label={t("agents.tools")} disabled={disabled} checked={toolsEnabled} onChange={toggleToolsEnabled} />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <ConfigButton size="small" onClick={selectAllTools} disabled={disabled || resourcesLoading}>{t("agents.selectAll")}</ConfigButton>
+                          <ConfigButton size="small" onClick={deselectAllTools} disabled={disabled}>{t("agents.deselectAll")}</ConfigButton>
+                        </div>
+                      </div>
+                      <div style={{ ...optionListStyle, maxHeight: 220 }}>
+                        {/* `powershell` gets a switch only when the profile names it, so it can be turned off. */}
+                        {[...TOOL_OPTIONS, ...draft.tools.filter((tool) => tool === "powershell")].map((tool) => (
+                          <Toggle key={tool} label={tool} disabled={disabled} checked={draft.tools.includes(tool)} onChange={(checked) => update("tools", checked ? [...draft.tools, tool] : draft.tools.filter((item) => item !== tool))} />
+                        ))}
+                        {availableToolOptions.map((option) => (
+                          <Toggle
+                            key={option.selector}
+                            label={option.tool}
+                            title={option.description ? `${option.extension}: ${option.description}` : option.extension}
+                            disabled={disabled}
+                            checked={extensionToolGranted(draft.extensionTools, option)}
+                            onChange={(checked) => toggleToolOption(option, checked)}
+                          />
+                        ))}
+                        {rawExtensionSelectors.map((selector) => (
+                          <Toggle
+                            key={selector}
+                            label={selector}
+                            disabled={disabled}
+                            checked
+                            onChange={(checked) => { if (!checked) removeSelector(selector); }}
+                          />
+                        ))}
+                        {resourcesLoading && <span style={hintStyle}>{t("agents.resourcesLoading")}</span>}
+                      </div>
                     </div>
-                  </ConfigField>
+                  </div>
 
-                  <ConfigField label={t("agents.resources")}>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px" }}>
-                      <Toggle label={t("agents.loadSkills")} disabled={disabled} checked={draft.loadSkills} onChange={(checked) => update("loadSkills", checked)} />
-                      <Toggle label={t("agents.loadExtensions")} disabled={disabled} checked={draft.loadExtensions} onChange={(checked) => update("loadExtensions", checked)} />
+                  <div className="config-field">
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <Toggle label={t("agents.loadExtensions")} disabled={disabled} checked={draft.loadExtensions} onChange={(checked) => update("loadExtensions", checked)} />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <ConfigButton size="small" onClick={selectAllExtensions} disabled={disabled || !draft.loadExtensions || resourcesLoading}>{t("agents.selectAll")}</ConfigButton>
+                          <ConfigButton size="small" onClick={deselectAllExtensions} disabled={disabled || !draft.loadExtensions}>{t("agents.deselectAll")}</ConfigButton>
+                        </div>
+                      </div>
+                      <div style={{ ...optionListStyle, opacity: draft.loadExtensions ? 1 : 0.55 }}>
+                        {extensionChoices.length === 0 ? (
+                          <span style={hintStyle}>{t("agents.noExtensionsAvailable")}</span>
+                        ) : extensionChoices.map((option) => (
+                          <Toggle
+                            key={option.name}
+                            label={option.label}
+                            title={option.name}
+                            disabled={disabled || !draft.loadExtensions}
+                            checked={draft.extensions === undefined || draft.extensions.includes(option.name)}
+                            onChange={(checked) => toggleExtensionName(option.name, checked)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="config-field">
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <Toggle label={t("agents.loadSkills")} disabled={disabled} checked={draft.loadSkills} onChange={(checked) => update("loadSkills", checked)} />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <ConfigButton size="small" onClick={selectAllSkills} disabled={disabled || !draft.loadSkills || resourcesLoading}>{t("agents.selectAll")}</ConfigButton>
+                          <ConfigButton size="small" onClick={deselectAllSkills} disabled={disabled || !draft.loadSkills}>{t("agents.deselectAll")}</ConfigButton>
+                        </div>
+                      </div>
+                      <div style={{ ...optionListStyle, opacity: draft.loadSkills ? 1 : 0.55 }}>
+                        {skillChoices.length === 0 ? (
+                          <span style={hintStyle}>{t("agents.noSkillsAvailable")}</span>
+                        ) : skillChoices.map((skill) => (
+                          <Toggle
+                            key={skill.name}
+                            label={skill.name}
+                            title={skill.description}
+                            disabled={disabled || !draft.loadSkills}
+                            checked={draft.skills === undefined || draft.skills.includes(skill.name)}
+                            onChange={(checked) => toggleSkill(skill.name, checked)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="config-field">
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                       {/* A chat-only child cannot start with MCP on; the switch still turns it off. */}
                       <Toggle label={t("agents.mcp")} disabled={disabled || (chatOnlyDraft && draft.mcp !== "on")} checked={draft.mcp === "on"} onChange={(checked) => update("mcp", checked ? "on" : "off")} />
+                      {!disabled && chatOnlyDraft ? (
+                        <span style={hintStyle}>{t("agents.mcpChatOnly")}</span>
+                      ) : draft.mcp === "on" && (
+                        <span style={hintStyle}>{t("agents.mcpHint")}</span>
+                      )}
+                      {optionsError && <span style={{ ...hintStyle, color: "var(--danger)" }}>{optionsError}</span>}
                     </div>
-                    {/* `skills:` and `extensions:` lists are edited in the profile file; show what they load. */}
-                    {draft.loadSkills && draft.skills !== undefined && (
-                      <span style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4, overflowWrap: "anywhere" }}>
-                        {draft.skills.length > 0
-                          ? t("agents.skillsOnly", { skills: draft.skills.join(", ") })
-                          : t("agents.skillsNone")}
-                      </span>
-                    )}
-                    {draft.loadExtensions && draft.extensions !== undefined && (
-                      <span style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4, overflowWrap: "anywhere" }}>
-                        {draft.extensions.length > 0
-                          ? t("agents.extensionsOnly", { extensions: draft.extensions.join(", ") })
-                          : t("agents.extensionsNone")}
-                      </span>
-                    )}
-                    {!disabled && chatOnlyDraft ? (
-                      <span style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
-                        {t("agents.mcpChatOnly")}
-                      </span>
-                    ) : draft.mcp === "on" && (
-                      <span style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.4 }}>
-                        {t("agents.mcpHint")}
-                      </span>
-                    )}
-                  </ConfigField>
+                  </div>
 
                   <ConfigField label={t("agents.codemode")}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -694,8 +915,14 @@ export function AgentsConfig({
                   </div>
 
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 20px" }}>
-                    <Toggle label={t("agents.inheritContext")} disabled={disabled} checked={draft.inheritContext} onChange={(checked) => update("inheritContext", checked)} />
-                    <Toggle label={t("agents.background")} disabled={disabled} checked={draft.runInBackground} onChange={(checked) => update("runInBackground", checked)} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <Toggle label={t("agents.inheritContext")} disabled={disabled} checked={draft.inheritContext} onChange={(checked) => update("inheritContext", checked)} />
+                      <span style={{ ...hintStyle, maxWidth: 360 }}>{t("agents.inheritContextHint")}</span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <Toggle label={t("agents.background")} disabled={disabled} checked={draft.runInBackground} onChange={(checked) => update("runInBackground", checked)} />
+                      <span style={{ ...hintStyle, maxWidth: 360 }}>{t("agents.backgroundHint")}</span>
+                    </div>
                   </div>
                 </ConfigDetailStack>
               )}

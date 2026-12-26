@@ -6,7 +6,18 @@ import { createJiti } from "jiti";
 
 const source = await readFile(new URL("./AgentsConfig.tsx", import.meta.url), "utf8");
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
-const { editableProfile, profileModelBase } = await jiti.import("./agents-config-helpers.ts");
+const {
+  editableProfile,
+  extensionGranted,
+  extensionSelectorName,
+  extensionToolGranted,
+  extensionToolOptions,
+  pluginExtensionOptions,
+  profileModelBase,
+  toggleExtensionGrant,
+  toggleExtensionTool,
+  unrepresentedExtensionSelectors,
+} = await jiti.import("./agents-config-helpers.ts");
 
 test("a dirty draft is confirmed before another profile replaces it", () => {
   // The list's profile is the saved baseline, so every draft discard path asks first.
@@ -61,4 +72,68 @@ test("a profile model's pi :level suffix names its base model; a listed colon id
   assert.equal(base("local/tuned:high", isListed), "local/tuned:high");
   assert.equal(base("openai/gpt-5:turbo", isListed), "openai/gpt-5:turbo");
   assert.equal(base("openai/gpt-5:", isListed), "openai/gpt-5:");
+});
+
+
+test("the panel lists skills, extensions and their tools under the names the profile resolves", () => {
+  assert.equal(extensionSelectorName({ path: "/a/extensions/codegraph/index.ts", source: "auto", origin: "top-level" }), "codegraph");
+  assert.equal(extensionSelectorName({ path: "/a/extensions/web.ts", source: "local", origin: "top-level" }), "web");
+  assert.equal(extensionSelectorName({ path: "/a/pkgs/x/extensions/a.ts", source: "npm:@team/adapter@1.2.3", origin: "package" }), "@team/adapter");
+  assert.equal(extensionSelectorName({ path: "builtin:mcp", source: "builtin", origin: "builtin" }), undefined);
+
+  const extensions = pluginExtensionOptions({
+    packages: [
+      { source: "npm:@team/adapter@1.2.3", packageName: "@team/adapter", disabled: false, resources: [{ kind: "extension" }] },
+      { source: "npm:skills-only", packageName: "skills-only", disabled: false, resources: [{ kind: "skill" }] },
+    ],
+    standaloneExtensions: [{ name: "web", path: "/a/extensions/web.ts", enabled: true }],
+  });
+  assert.deepEqual(Array.from(extensions, (option) => option.name), ["@team/adapter", "web"]);
+
+  const tools = extensionToolOptions([
+    { name: "web_search", sourceInfo: { path: "/a/extensions/web.ts", source: "local", origin: "top-level" } },
+    { name: "codegraph_status", sourceInfo: { path: "/a/extensions/codegraph/index.ts", source: "auto", origin: "top-level" } },
+    { name: "read", sourceInfo: { path: "builtin:read", source: "builtin", origin: "builtin" } },
+    { name: "mcp__docs__search", sourceInfo: { path: "/a/x.ts", source: "auto", origin: "top-level" } },
+  ]);
+  assert.deepEqual(Array.from(tools, (tool) => tool.selector), ["ext:codegraph/codegraph_status", "ext:web/web_search"]);
+});
+
+test("tool checkboxes map whole-extension grants and expand them when one tool is turned off", () => {
+  const tools = extensionToolOptions([
+    { name: "web_search", sourceInfo: { path: "/a/extensions/web.ts", source: "local", origin: "top-level" } },
+    { name: "web_fetch", sourceInfo: { path: "/a/extensions/web.ts", source: "local", origin: "top-level" } },
+    { name: "other_tool", sourceInfo: { path: "/a/extensions/other.ts", source: "local", origin: "top-level" } },
+  ]);
+  const webSearch = tools.find((tool) => tool.tool === "web_search");
+  const webFetch = tools.find((tool) => tool.tool === "web_fetch");
+  assert.equal(extensionToolGranted(["ext:web"], webSearch), true);
+  assert.equal(extensionToolGranted(["ext:web/web_fetch"], webSearch), false);
+  // Unchecking one tool of `ext:web` keeps the extension's other tools.
+  assert.deepEqual(
+    toggleExtensionTool(["ext:web"], webSearch, false, tools).sort(),
+    ["ext:web/web_fetch"],
+  );
+  assert.deepEqual(toggleExtensionTool(["ext:web/web_fetch"], webFetch, false, tools), []);
+  assert.deepEqual(toggleExtensionTool([], webSearch, true, tools), ["ext:web/web_search"]);
+  // Whole-extension checkboxes add and remove their own selector, leaving `ext:*` to its raw row.
+  assert.deepEqual(toggleExtensionGrant([], "web", true), ["ext:web"]);
+  assert.deepEqual(toggleExtensionGrant(["ext:web", "ext:*"], "web", false), ["ext:*"]);
+  assert.equal(extensionGranted(["ext:web"], "web"), true);
+  assert.deepEqual(unrepresentedExtensionSelectors(["ext:web", "ext:*", "ext:gone/tool"], tools, ["web"]), ["ext:*", "ext:gone/tool"]);
+});
+
+test("editor draft keeps ext: tool selectors and named list selections for the panel", () => {
+  const draft = editableProfile({
+    name: "reviewer",
+    tools: ["read"],
+    extensionTools: ["ext:codegraph/query"],
+    loadSkills: true,
+    skills: [],
+    loadExtensions: true,
+    extensions: [],
+  });
+  assert.deepEqual(Array.from(draft.extensionTools), ["ext:codegraph/query"]);
+  assert.deepEqual(Array.from(draft.skills), []);
+  assert.deepEqual(Array.from(draft.extensions), []);
 });

@@ -11,6 +11,17 @@ export interface SubagentSettingsResponse {
   maxConcurrent: number;
 }
 
+/** One tool an extension registered at load, as the Agents tool picker lists it. */
+export interface SubagentToolInfo {
+  name: string;
+  description?: string;
+  sourceInfo?: { path?: string; source?: string; origin?: string };
+}
+
+export interface SubagentToolsResponse {
+  tools: SubagentToolInfo[];
+}
+
 export interface HttpProxySettingsResponse {
   enabled: boolean;
   displayAddress: string | null;
