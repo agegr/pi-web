@@ -1,6 +1,6 @@
-// The page that sets a phone up. The phone gets its configuration as text: the
-// EasyTier app has no scanner, so any camera app reads the code and the user
-// pastes what it says into the EasyTier app.
+// The page that sets a phone up: a code for the Pi Web app to scan. The
+// EasyTier app does too, by hand: it has no scanner, so any camera app reads
+// the code and the user pastes what it says.
 
 import qrcode from "qrcode-generator";
 
@@ -49,49 +49,61 @@ export function renderPage({ strings, lang, nonce, port, config, login, nodes, d
 <meta name="viewport" content="width=device-width">
 <title>${T("phone.page.title")} · Pi Web</title>
 <style nonce="${nonce}">
-:root { color-scheme: light dark; --text: light-dark(#1d1d1f, #ececee); --soft: light-dark(#66666c, #a0a0a8); --line: light-dark(#dcdce0, #3a3a40); --back: light-dark(#fff, #1c1c1f); }
+:root { color-scheme: light dark; --bg: light-dark(#fff, #1a1a1a); --panel: light-dark(#f5f5f5, #242424); --hover: light-dark(#eee, #2e2e2e); --border: light-dark(#e0e0e0, #454545); --text: light-dark(#1a1a1a, #e8e8e8); --muted: light-dark(#515c6b, #b7b7b7); --accent: light-dark(#245bce, #a4c2f4); }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--back); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
-main { max-width: 620px; margin: 0 auto; padding: 48px 24px; }
-h1 { margin: 0 0 4px; font-size: 26px; }
-h2 { margin: 0 0 4px; font-size: 17px; }
-p { margin: 0 0 12px; }
-ol { margin: 32px 0; padding: 0; list-style: none; counter-reset: step; }
-li { position: relative; padding: 0 0 28px 44px; counter-increment: step; }
-li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; text-align: center; line-height: 26px; font-size: 14px; }
-svg { display: block; width: 300px; max-width: 100%; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
-code { font: 14px ui-monospace, Consolas, monospace; }
-button, .button { display: inline-block; margin: 0 8px 8px 0; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
-button:hover, .button:hover { border-color: var(--soft); }
-input { width: 100%; margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: 14px ui-monospace, Consolas, monospace; }
-label, .soft { color: var(--soft); font-size: 14px; }
-details { border-top: 1px solid var(--line); padding-top: 20px; }
-summary { cursor: pointer; margin-bottom: 12px; }
-a { color: inherit; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, sans-serif; }
+main { width: min(100%, 408px); margin: 0 auto; padding: 48px 24px; }
+h1 { margin: 0 0 2px; font-size: 22px; line-height: 1.3; }
+p { margin: 0; }
+#status { color: var(--muted); }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--border); }
+#status[data-state="connected"]::before { background: #2e9d5b; }
+svg { display: block; width: 100%; margin: 24px 0 16px; border: 1px solid var(--border); border-radius: 14px; }
+.scan { font-size: 16px; font-weight: 600; }
+.soft, label { color: var(--muted); }
+code { font: 13px ui-monospace, Consolas, monospace; }
+a { color: var(--accent); }
+button, .button { display: inline-block; margin: 0 8px 0 0; padding: 6px 14px; border: 0; border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+button:hover, .button:hover { background: var(--hover); }
+input { width: 100%; margin: 4px 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: none; color: inherit; font: 13px ui-monospace, Consolas, monospace; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details { border-top: 1px solid var(--border); }
+.scanned { margin-bottom: 28px; }
+summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
+details > div { padding-bottom: 20px; }
+ol { margin: 0 0 12px; padding-left: 20px; }
+li { padding: 0 0 6px 4px; }
+#problem:not(:empty) { margin-top: 8px; }
 </style>
 </head>
 <body>
 <main>
 <h1>${T("phone.page.title")}</h1>
-<p id="status" class="soft" role="status">${T("phone.status.starting")}</p>
-<ol>
-<li><h2>${T("phone.page.install")}</h2>
-<p><a class="button" href="https://easytier.cn/${lang.startsWith("zh") ? "" : "en/"}guide/download.html" target="_blank" rel="noreferrer">${T("phone.page.download")}</a></p></li>
-<li><h2>${T("phone.page.scan")}</h2>
+<p id="status" role="status">${T("phone.status.starting")}</p>
 ${qrSvg(login + config)}
-<p><button id="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a></p>
-<p>${T("phone.page.paste")}</p>
-<p class="soft">${T("phone.page.secret")}</p></li>
-<li><h2>${T("phone.page.open")}</h2>
-<p><code>${escape(address)}</code></p>
-<p>${T("phone.page.signIn")}</p></li>
+<div class="scanned">
+<p class="scan">${T("phone.page.scan")}</p>
+<p class="soft">${T("phone.page.secret")}</p>
+</div>
+<details>
+<summary>${T("phone.page.easytier")}</summary>
+<div>
+<ol>
+<li>${T("phone.page.install", "%@").replace("%@", `<a href="https://easytier.cn/${lang.startsWith("zh") ? "" : "en/"}guide/download.html" target="_blank" rel="noreferrer">EasyTier</a>`)}</li>
+<li>${T("phone.page.paste")}</li>
+<li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
+<button id="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+</div>
+</details>
 <details>
 <summary>${T("phone.page.network")}</summary>
+<div>
 <label for="nodes">${T("phone.page.node")}</label>
 <input id="nodes" value="${escape(nodes.join(", "))}" placeholder="${escape(defaultNodes.join(", "))}" spellcheck="false" autocomplete="off">
+<button id="save">${T("phone.page.saveNode")}</button><button id="key">${T("phone.page.newKey")}</button>
 <p id="problem" class="soft" role="alert"></p>
-<p><button id="save">${T("phone.page.saveNode")}</button><button id="key">${T("phone.page.newKey")}</button></p>
+</div>
 </details>
 </main>
 <script nonce="${nonce}">
@@ -105,8 +117,10 @@ async function poll() {
     // Used or expired: show the next one.
     if (current && !login.includes(current)) location.reload();
     $("status").textContent = texts[state].replace("%@", phones);
+    $("status").dataset.state = state;
   } catch {
     $("status").textContent = texts.stopped;
+    $("status").dataset.state = "stopped";
   }
   setTimeout(poll, 2000);
 }

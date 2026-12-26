@@ -46,8 +46,8 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
   password and the process. A page, not a native window, because the apps have
   none and the page is one to write and test.
 - **The default nodes introduce, and relay nothing.** Both sides connect to
-  each, so one may be down. Their addresses are in every phone's
-  configuration, so they cannot change for phones already set up.
+  each, so one may be down. Every phone's configuration holds them, so they
+  are names, behind which a server can move without a phone being set up again.
 - **Npcap's `Packet.dll` stays out.** `easytier-core.exe` links to it for a
   transport not used here, and its license does not let Pi Web pass it on, so
   `packaging/easytier/packet-stub` stands in.

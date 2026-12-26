@@ -9,10 +9,11 @@ import { dirname } from "node:path";
 /**
  * Where the computer and the phone find each other. Both connect to every
  * node, so one is enough and another may be down. They introduce the two and
- * relay no traffic. Every phone keeps the addresses it was set up with, so a
- * change here reaches only phones set up afterwards.
+ * relay no traffic. Every phone keeps the names it was set up with: a server
+ * may move behind its name, but a name changed here reaches only phones set up
+ * afterwards.
  */
-export const DEFAULT_NODES = ["tcp://103.184.47.32:11010", "tcp://45.39.198.33:11010"];
+export const DEFAULT_NODES = ["tcp://etpub01.665000.xyz:11010", "tcp://etpub02.665000.xyz:11010"];
 
 /** The computer's address inside the network; no interface on either side carries it. */
 export const COMPUTER_ADDRESS = "10.177.170.1";

@@ -198,8 +198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// `opensPage`: at a new address the open pages are gone, so pi-web.js opens
-    /// one even in an app that an update started with PI_WEB_NO_OPEN (relaunch).
+    /// A restart opens no page: the open ones reconnect by themselves. Except
+    /// `opensPage`, at a new address, where they are gone, even in an app that
+    /// an update started with PI_WEB_NO_OPEN (relaunch).
     private func startServer(runtime: URL, opensPage: Bool = false) throws {
         let env = serverEnvironment(runtime: runtime)
         // This server may ask for no password: no tunnel from before leads to it.
@@ -224,8 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
-        if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") }
-        if runtimeURL == nil && openedAtLogin { serverEnv["PI_WEB_NO_OPEN"] = "1" }
+        let restarts = runtimeURL != nil
+        if opensPage { serverEnv.removeValue(forKey: "PI_WEB_NO_OPEN") } else if restarts || openedAtLogin { serverEnv["PI_WEB_NO_OPEN"] = "1" }
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log

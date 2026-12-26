@@ -134,7 +134,7 @@ namespace PiWeb
 
         // MARK: Server
 
-        void StartServer(bool opensPage = true)
+        void StartServer(bool opensPage)
         {
             var payload = Path.Combine(appDir, "payload");
             var nodeDir = Path.Combine(payload, "node");
@@ -274,13 +274,14 @@ namespace PiWeb
             KillOnCloseJob.End(stopping, ref job);
         }
 
-        /// A new address or password takes effect only in a new server.
-        void RestartServer()
+        /// A new address or password takes effect only in a new server. The
+        /// open pages reconnect by themselves, except at a new port.
+        void RestartServer(bool opensPage = false)
         {
             StopServer();
             try
             {
-                StartServer();
+                StartServer(opensPage);
             }
             catch (Exception error)
             {
@@ -454,7 +455,7 @@ namespace PiWeb
             if (chosen == null || chosen == port) return;
             Port.Stored = chosen;
             port = chosen;
-            RestartServer();
+            RestartServer(true);
         }
 
         // MARK: Updates
