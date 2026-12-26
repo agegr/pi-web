@@ -8,6 +8,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { errorMessage } from "@/lib/errors";
 import { isRecord } from "@/lib/is-record";
+import { oneShotCacheRetention } from "@/lib/one-shot-request";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
         maxTokens: 16,
         timeoutMs: TEST_TIMEOUT_MS,
         maxRetries: 0,
-        cacheRetention: "none",
+        cacheRetention: oneShotCacheRetention(model),
         signal: controller.signal,
         onResponse: (response) => { status = response.status; },
       });

@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { isHiddenCustomMessage } from "./message-display";
+import { oneShotCacheRetention } from "./one-shot-request";
 
 const TITLE_TIMEOUT_MS = 90_000;
 // The title's own text. Only a request without thinking is capped: see
@@ -85,8 +86,9 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
 /**
  * One-shot stream options for a title request. Same idea as compact's
  * summarization path: a short system prompt, one user turn, no tools, a fresh
- * session id, and cacheRetention "none". The request is too small and too
- * unique to reuse the live session's prefix or write a cache nobody will read.
+ * session id, and no prompt caching (see oneShotCacheRetention). The request is
+ * too small and too unique to reuse the live session's prefix or write a cache
+ * nobody will read.
  *
  * A request with thinking leaves maxTokens to the model, as pi's summarization
  * does: most providers (OpenAI-compatible, OpenAI Responses, Google) send it as
@@ -108,7 +110,7 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
     },
     options: {
       ...(thinkingLevel === "off" ? { maxTokens: TITLE_MAX_TOKENS } : {}),
-      cacheRetention: "none",
+      cacheRetention: oneShotCacheRetention(model),
       sessionId: randomUUID(),
       transport: source.transport,
       thinkingBudgets: source.thinkingBudgets,
