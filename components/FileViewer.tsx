@@ -61,6 +61,7 @@ import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
 import type { MessageKey } from "@/lib/i18n/types";
 import { editableText } from "@/lib/text-editor";
 import { MentionIcon } from "./SidebarIcons";
+import { QuoteSelectionPopover, type QuoteSelectionPopoverProps } from "./QuoteSelectionPopover";
 import { diffGapLabel, isOneSidedPatch, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
@@ -92,6 +93,8 @@ interface Props {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (a mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
+  /** Quote text selected in the Markdown preview; absent while the setting is off or the tab is not shown. */
+  quoteActions?: Omit<QuoteSelectionPopoverProps, "rootRef" | "filePath">;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
   /** PDF page to open on first render (`#page=N` from a markdown link). */
@@ -1079,6 +1082,7 @@ export function FileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -1112,6 +1116,7 @@ export function FileViewer({
       onOpenFile={onOpenFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
+      quoteActions={quoteActions}
       gitRefreshKey={gitRefreshKey}
       initialDisplayMode={initialDisplayMode}
       initialState={initialState}
@@ -1129,6 +1134,7 @@ function TextFileViewer({
   onOpenFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -1160,6 +1166,7 @@ function TextFileViewer({
   const shownVersionRef = useRef<string | null>(null);
   const gitDiffRequestRef = useRef(0);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const markdownPreviewRef = useRef<HTMLDivElement | null>(null);
   // The content box as state too, so its width can choose the diff's columns.
   const [contentBox, setContentBox] = useState<HTMLDivElement | null>(null);
   const attachContentBox = useCallback((element: HTMLDivElement | null) => {
@@ -2178,7 +2185,9 @@ function TextFileViewer({
              title={t("i18n.htmlPreview")}
           />
         ) : isMarkdown && effectiveDisplayMode === "preview" ? (
+          <>
           <div
+            ref={markdownPreviewRef}
             className="markdown-body markdown-file-preview"
             style={{ padding: "24px 32px" }}
           >
@@ -2192,6 +2201,10 @@ function TextFileViewer({
               {markdownPreview}
             </ReactMarkdown>
           </div>
+          {quoteActions && (
+            <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
+          )}
+          </>
         ) : isDelimitedTable && effectiveDisplayMode === "preview" ? (
           <DelimitedTable
             content={content}

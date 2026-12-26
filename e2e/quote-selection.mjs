@@ -2,6 +2,9 @@
 // transcript wherever the button is released, and a selection left over from
 // before does not reopen it on a click elsewhere.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { showSidebarFiles } from "./sidebar.mjs";
 
 export async function checkQuoteSelection({ browser, base, session }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
@@ -63,4 +66,46 @@ export async function checkQuoteSelection({ browser, base, session }) {
     await context.close();
   }
   console.log("PASS: the quote popover opens wherever a drag from the transcript is released");
+}
+
+export async function openPreview(page, filePath) {
+  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+  await page.locator(".chat-input-textarea").waitFor();
+  if (await showSidebar.isVisible()) await showSidebar.click();
+  await showSidebarFiles(page);
+  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  await page.locator("#file-panel .markdown-file-preview").waitFor();
+}
+
+// Issue #2347: the same popover for text selected in a file's Markdown preview.
+// The quote names the file, and the composer comes into view to take it.
+export async function checkQuoteFilePreview({ browser, base, project, sessionId }) {
+  const file = join(project, "quote-plan.md");
+  writeFileSync(file, "# Plan\n\nRewrite the parser first.\n");
+  for (const [where, width] of [["beside the chat", 1280], ["expanded over the chat", 1280], ["on a phone", 390]]) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US" });
+    await context.addInitScript(() => localStorage.setItem("pi-quote-selection-enabled", "true"));
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    try {
+      await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+      await openPreview(page, file);
+      const panel = page.locator("#file-panel");
+      if (where.startsWith("expanded")) await panel.getByRole("button", { name: "Expand file panel", exact: true }).click();
+      await panel.getByText("Rewrite the parser first.").click({ clickCount: 3 });
+      const popover = page.getByRole("toolbar", { name: "Selected text actions" });
+      await popover.waitFor();
+      assert.equal(await popover.getByRole("button", { name: "Ask in side chat" }).count(), 1);
+      await popover.getByRole("button", { name: "Quote", exact: true }).click();
+      await popover.waitFor({ state: "detached" });
+      await page.keyboard.type("Why?");
+      assert.equal(await page.locator(".chat-input-textarea").inputValue(),
+        "quote-plan.md:\n\n> Rewrite the parser first.\n\nWhy?", `Quote from a preview ${where}`);
+      await page.locator(".chat-input-textarea").click();
+      await page.locator(".chat-input-textarea").fill("");
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("PASS: text selected in a Markdown preview is quoted with its file");
 }

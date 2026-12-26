@@ -2,6 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -1612,14 +1613,32 @@ export function AppShell() {
     setRefreshKey((key) => key + 1);
   }, [openSideChatTab, translate]);
 
-  // The switcher's New side chat, on the main agent's row, whichever family member the main chat shows.
-  const handleNewSideChat = useCallback(async (rootSessionId: string) => {
-    const result = await createSideChat(rootSessionId, translate);
+  // The switcher's New side chat, on the main agent's row, whichever family member the main chat
+  // shows, and with a prompt and a name the file preview's Ask in side chat.
+  const handleNewSideChat = useCallback(async (sourceSessionId: string, prompt: string | null = null, name?: string) => {
+    const result = await createSideChat(sourceSessionId, translate, name);
     if ("error" in result) return result.error;
     if (isMobile) setActiveTopPanel(null);
-    handleSideSession(result.session, null);
+    handleSideSession(result.session, prompt);
     return null;
   }, [handleSideSession, isMobile, translate]);
+
+  // Text selected in a file's Markdown preview goes to the chat on screen, not to the session
+  // whose link opened the file: its composer takes the quote, and a side chat forks from it.
+  const quoteSourceSessionId = isHiddenRelation(selectedSession?.relation) ? undefined : selectedSession?.id;
+  const fileQuoteActions = useMemo(() => quoteSelectionEnabled ? {
+    chatInputRef,
+    revealComposer: () => {
+      // Now, not after this event: the composer takes no focus while the panel covers it.
+      flushSync(() => {
+        setRightPanelExpanded(false);
+        if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
+      });
+    },
+    startSideChat: quoteSourceSessionId
+      ? (prompt: string, quote: string) => handleNewSideChat(quoteSourceSessionId, prompt, quote)
+      : undefined,
+  } : undefined, [handleNewSideChat, isMobile, quoteSelectionEnabled, quoteSourceSessionId]);
 
   // A side chat's first prompt names it: read the name when a run in an open tab starts or ends.
   const runningSideTabs = agentTabs.filter((tab) => tab.side && runningSessionIds.has(tab.sessionId)).map((tab) => tab.sessionId).join();
@@ -3387,6 +3406,7 @@ export function AppShell() {
                   )}
                   onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
                   onAtMention={handleAtMention}
+                  quoteActions={activeAndOpen ? fileQuoteActions : undefined}
                   onOpenFile={(filePath, target) => handleOpenFile(
                     filePath,
                     getFileName(filePath),

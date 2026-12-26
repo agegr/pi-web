@@ -41,7 +41,7 @@ import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
 import { checkBackButton } from "./back-button.mjs";
-import { checkQuoteSelection } from "./quote-selection.mjs";
+import { checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -908,6 +908,7 @@ try {
   await checkSavedLayout({ browser, base, project, session: { id: BRANCH, text: "Active branch answer" } });
   await checkThemes({ browser, base, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
+  await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
   await checkBackButton({
     browser,
     base,
