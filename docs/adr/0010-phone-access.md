@@ -1,0 +1,62 @@
+# 0010 — The desktop apps reach a phone through a bundled EasyTier
+
+## Status
+
+Accepted. Implemented in `packaging/phone-access` and both launchers.
+
+## Context
+
+Reaching Pi Web at home from a phone took two things beginners do not have: a
+private network between the two, and HTTPS, since a browser installs a web app
+and runs its service worker only on a secure origin. `http://<address>` is not
+one; `http://127.0.0.1` is, without a certificate.
+
+## Decision
+
+The desktop apps bundle EasyTier's `easytier-core` and run it, when the user
+turns phone access on, next to the server. The phone runs the official EasyTier
+app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
+
+- **No network interface on either side** (`no_tun`): no administrator rights
+  on the computer, no VPN slot on the phone, and Pi Web keeps listening on
+  `127.0.0.1`.
+- **Never without the password.** A request over the tunnel arrives from
+  `127.0.0.1`, so the server cannot tell it from a local one. The launchers
+  start phone access only next to a server that asks for the password.
+- **A scan signs in.** For the Pi Web app the setup page's code also carries a
+  login code, in a line the EasyTier app takes for a comment. The app trades it
+  through the tunnel for a session, which the helper gets with the password. It
+  works once and for ten minutes, a few wrong ones void it, and the exported
+  file has none: neither the password nor anything lasting is in a photo of the
+  page beyond the network's key.
+- **Only Pi Web's port and the sign-in's** pass (`tcp_whitelist`); strangers
+  get neither in nor through (`private_mode`, an empty relay list); the
+  management port stays on `127.0.0.1`, where EasyTier's default is every
+  interface.
+- **Nothing on the phone is open** to other devices of the network: its
+  whitelists allow no port.
+- **No tunnel outlives its server.** The helper ends `easytier-core` however it
+  ends; on macOS, where a killed helper cannot, the launcher finds it by path
+  before it starts a server, which may ask for no password, and on Windows the
+  job object ends it.
+- **The full `easytier-core`, not `easytier-mini`** (about 7 MB smaller): mini
+  lacks UPnP and TCP hole punching.
+- **One implementation for both apps**: Node scripts that keep the key, run
+  `easytier-core` and serve the setup page. The launchers hold the switch, the
+  password and the process. A page, not a native window, because the apps have
+  none and the page is one to write and test.
+- **The default nodes introduce, and relay nothing.** Both sides connect to
+  each, so one may be down. Every phone's configuration holds them, so they
+  are names, behind which a server can move without a phone being set up again.
+- **Npcap's `Packet.dll` stays out.** `easytier-core.exe` links to it for a
+  transport not used here, and its license does not let Pi Web pass it on, so
+  `packaging/easytier/packet-stub` stands in.
+
+## Consequences
+
+- About 10 MB more per zip.
+- Two devices behind strict NATs may not connect. The page then says that no
+  phone is connected directly; the docs name the alternatives.
+- The npm package and the Docker image do not have it: there, a VPN or a
+  reverse proxy stays the answer.
+- The phone's part (EasyTier's screens, the paste) is EasyTier's and can change.

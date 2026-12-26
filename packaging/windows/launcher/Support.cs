@@ -225,6 +225,17 @@ namespace PiWeb
             }
         }
 
+        /// The password that turns access on when there is none. It starts
+        /// with both switches off: one stored next to a password that is gone
+        /// since (deleted with its folder, say) must not come back on with
+        /// this one.
+        public static void SetFirstPassword(string password)
+        {
+            Enabled = false;
+            PhoneAccess.Enabled = false;
+            Password = password;
+        }
+
         /// The IPv4 addresses other devices can reach, as pi-web prints them
         /// under "Reachable at" (bin/network-addresses.js).
         public static List<string> Addresses()

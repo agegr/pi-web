@@ -1,0 +1,9 @@
+easytier-core in this folder is the unmodified program from EasyTier's own
+release, licensed under the GNU Lesser General Public License v3 (LICENSE).
+Pi Web runs it as a separate process for phone access; you may replace it with
+another build of EasyTier.
+
+Source code: https://github.com/EasyTier/EasyTier (the tag easytier-core --version names)
+
+On Windows, packet.dll is Pi Web's own stand-in for the packet capture library
+easytier-core links to and does not need here. It captures nothing.

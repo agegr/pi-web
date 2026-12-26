@@ -47,7 +47,25 @@ Commands the agent and the terminal run see the same environment as a shell in T
 
 To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
 
-Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use [phone access](#phone-access-from-anywhere) or a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+
+## Phone Access from Anywhere
+
+To use Pi Web from an Android phone away from home, choose **Phone Access from Anywhere** in the π menu and set a password (the one for other devices, if you have set it). Pi Web restarts, and a page opens that sets the phone up:
+
+1. Install [EasyTier](https://easytier.cn/en/guide/download.html) on the phone.
+2. Scan the code on the page with the camera and copy the text. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
+3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
+
+**Connect a Phone…** in the π menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the nodes.
+
+- **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. Servers, the nodes, only introduce them; the default ones relay no traffic, and one of them is enough. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
+- **What it opens**: only Pi Web's port, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP).
+- EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. A phone runs one VPN at a time, but this setup uses none: leave **No TUN Mode** on.
+- After you change Pi Web's port, set the phone up again. A sleeping Mac does not answer.
+- iPhone: untested.
+
+The network's key is kept in `~/Library/Application Support/Pi Web/phone-access.json`, readable by your user only.
 
 ## Updates
 
@@ -61,9 +79,10 @@ Pi Web looks for a new version when it starts and once a day; **Check for Update
 | --- | --- |
 | `/Applications/Pi Web.app` | The app |
 | `~/Library/Caches/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version. A cache: Time Machine skips it, and the app makes it again if it is gone |
-| `~/Library/Application Support/Pi Web/` | The password for other devices, when you set one |
 | `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
+| `~/Library/Application Support/Pi Web/phone-access.json` | The key of the phone access network, once you turn it on |
 | `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
+| `~/Library/Logs/Pi Web/phone-access.log` | The last run's phone access log |
 | `~/.pi/agent/` | pi's data, shared with the CLI |
 
 To uninstall, quit Pi Web and move the app to the Trash. What stays is small, apart from the runtime copy, a cache that cache cleaners remove too; to remove everything, also delete `~/Library/Caches/Pi Web`, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.

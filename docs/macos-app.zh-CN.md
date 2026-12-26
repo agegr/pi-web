@@ -47,7 +47,25 @@ Agent 和终端运行的命令使用与“终端”App 里的 shell 相同的环
 
 想在同一 Wi-Fi 下用手机或平板使用 Pi Web，就在 π 菜单中选择**允许其他设备访问**，并设置一个至少 8 个字符的密码。Pi Web 会重启并开始在网络上监听；之后可以在 π 菜单里复制访问地址（`http://<这台 Mac 的地址>:<端口>`），或者更改密码。所有浏览器（包括这台 Mac 上的）都需要用这个密码登录一次。再次选择该项即可关闭。
 
-同一网络中知道密码的人可以在这台 Mac 上执行命令，而且连接不加密：只在你信任的网络中开启，要从其他地方访问请使用可信的 VPN。Mac 睡眠时无法访问。密码保存在 `~/Library/Application Support/Pi Web/remote-access-password`，只有你的用户可以读取。
+同一网络中知道密码的人可以在这台 Mac 上执行命令，而且连接不加密：只在你信任的网络中开启，要从其他地方访问，请使用[手机远程访问](#手机远程访问)或可信的 VPN。Mac 睡眠时无法访问。密码保存在 `~/Library/Application Support/Pi Web/remote-access-password`，只有你的用户可以读取。
+
+## 手机远程访问
+
+想在外面用安卓手机访问家里的 Pi Web，就在 π 菜单中选择**手机远程访问**并设置密码（如果已经为其他设备设置过，就用同一个）。Pi Web 会重启，并打开一个设置手机的页面：
+
+1. 在手机上安装 [EasyTier](https://easytier.cn/guide/download.html)。
+2. 用相机扫描页面上的二维码，复制得到的文字。在 EasyTier 中添加新网络，选择**编辑为文件**，用复制的文字替换全部内容，保存后运行网络。
+3. 在手机浏览器中打开 `http://127.0.0.1:<端口>` 并登录。浏览器认为这个地址是安全的，所以可以把 Pi Web 安装为应用。
+
+π 菜单中的**连接手机…**可以再次打开这个页面：查看手机是否已连接、更换节点，或者生成新密钥（之前设置过的手机会全部失效）。
+
+- **怎么连接**：应用自带 [EasyTier](https://github.com/EasyTier/EasyTier)，由它让电脑和手机直接连接并加密。节点是帮两边找到对方的服务器，默认节点不中转流量，有一台能用就行。多数家庭宽带和手机网络可以直接连接，也有一些不行，这时手机会连不上，可以换成自己的、支持中转的节点，或者改用 [Tailscale](https://tailscale.com/) 等其他 VPN。
+- **开放了什么**：只开放 Pi Web 的端口，只有持有密钥的手机能连，而且仍然需要密码。Pi Web 本身只监听 `127.0.0.1`。EasyTier 会监听自己的端口，并可能请路由器开放这个端口（UPnP）。
+- 手机上的 EasyTier 需要保持运行；如果安卓会在后台停掉它，请为它关闭电池优化。手机同一时间只能运行一个 VPN，而这种方式不占用 VPN：请保持**无 TUN 模式**开启。
+- 更改 Pi Web 的端口后，需要重新设置手机。Mac 睡眠时无法访问。
+- iPhone 尚未测试。
+
+网络的密钥保存在 `~/Library/Application Support/Pi Web/phone-access.json`，只有你的用户可以读取。
 
 ## 更新
 
@@ -61,9 +79,10 @@ Pi Web 启动时会检查一次新版本，之后每天检查一次；想马上�
 | --- | --- |
 | `/Applications/Pi Web.app` | App 本身 |
 | `~/Library/Caches/Pi Web/runtime/` | 服务使用的 Node.js 和 Pi Web 副本，每个版本第一次启动时生成。它是缓存：Time Machine 不备份它，删掉后 App 会重新生成 |
-| `~/Library/Application Support/Pi Web/` | 其他设备访问用的密码（设置过才有） |
 | `~/Library/Application Support/Pi Web/remote-access-password` | 其他设备访问用的密码（设置过才有） |
+| `~/Library/Application Support/Pi Web/phone-access.json` | 手机远程访问的网络密钥（开启过才有） |
 | `~/Library/Logs/Pi Web/server.log` | 最近一次运行的服务器日志（π → 显示服务器日志） |
+| `~/Library/Logs/Pi Web/phone-access.log` | 最近一次运行的手机远程访问日志 |
 | `~/.pi/agent/` | pi 的数据，与命令行共用 |
 
 卸载：退出 Pi Web，把 App 拖进废纸篓即可。剩下的东西都很小，只有运行时副本较大，它是缓存，清理缓存时会一并清掉；想删干净，再删除 `~/Library/Caches/Pi Web`、`~/Library/Application Support/Pi Web` 和 `~/Library/Logs/Pi Web`。除非也想删除 pi 的数据，否则保留 `~/.pi/agent`。

@@ -1,0 +1,210 @@
+// Phone access of the desktop apps: runs EasyTier's easytier-core, which
+// carries a phone's connection to Pi Web on 127.0.0.1, and serves the page
+// that sets a phone up. Both launchers (macOS, Windows) start it with the
+// bundled Node.js next to the server and end it with it; they turn the
+// server's password on first, which this never does.
+//
+//   PI_WEB_PHONE_PORT     Pi Web's port
+//   PI_WEB_PHONE_PASSWORD Pi Web's password, to sign in a phone that scans the code
+//   PI_WEB_PHONE_NETWORK  the file that keeps the network's key
+//   PI_WEB_PHONE_LOG      the log to write
+//   PI_WEB_PHONE_STRINGS  the Localizable.strings of the app's language
+//
+// The one line on stdout, `setup <url>`, names the page: the launcher's menu
+// opens it. Its path carries a token, new at each start.
+
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createInterface } from "node:readline";
+import { basename, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { parseStrings } from "../locales/strings.mjs";
+import { LoginCode, loginLine, startLogin } from "./login.mjs";
+import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneConfig, saveNetwork } from "./network.mjs";
+import { contentSecurityPolicy, renderPage } from "./page.mjs";
+
+const { PI_WEB_PHONE_PORT: port, PI_WEB_PHONE_NETWORK: networkFile, PI_WEB_PHONE_LOG: logFile, PI_WEB_PHONE_STRINGS: stringsFile } = process.env;
+const core = process.env.PI_WEB_PHONE_CORE
+  ?? fileURLToPath(new URL(`../easytier/easytier-core${process.platform === "win32" ? ".exe" : ""}`, import.meta.url));
+
+const LOG_LIMIT = 1024 * 1024;
+const RETRY_MS = [1_000, 5_000, 30_000];
+/** How long the first connection to a node may take before the page says it fails. */
+const NODE_GRACE_MS = 15_000;
+
+// Its owner's alone: the setup page's address in it opens the key.
+rmSync(logFile, { force: true });
+writeFileSync(logFile, "", { mode: 0o600 });
+function log(line) {
+  // A full disk or a deleted folder costs the log, not the connection.
+  try {
+    // Weeks of a phone coming and going: start over rather than grow for ever.
+    if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > LOG_LIMIT) writeFileSync(logFile, "");
+    appendFileSync(logFile, `${line}\n`, { mode: 0o600 });
+  } catch {}
+}
+
+const strings = parseStrings(readFileSync(stringsFile, "utf8"));
+const lang = basename(dirname(stringsFile), ".lproj");
+const network = loadNetwork(networkFile);
+const { PI_WEB_PHONE_PASSWORD: password } = process.env;
+const loginCode = new LoginCode();
+const loginPort = password ? await startLogin({ code: loginCode, webPort: port, password, log }) : null;
+
+// MARK: easytier-core
+
+let child = null;
+let connections = new Connections(nodesOf(network));
+let since = Date.now();
+let failures = 0;
+let retry;
+let stopping = false;
+/** A process is on its way: for one that ends first, or for its port. */
+let starting = false;
+
+function status() {
+  const phones = connections.phones;
+  if (phones) return { state: "connected", phones };
+  if (starting) return { state: "starting", phones };
+  if (!child) return { state: "failed", phones };
+  if (connections.node) return { state: "waiting", phones };
+  return { state: Date.now() - since > NODE_GRACE_MS ? "offline" : "starting", phones };
+}
+
+async function startCore() {
+  starting = true;
+  const args = await coreArguments();
+  if (stopping) process.exit(0);
+  starting = false;
+  since = Date.now();
+  connections = new Connections(nodesOf(network));
+  // easytier-core reads ET_* variables over its configuration.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ET_|PI_WEB_)/i.test(name)));
+  const started = spawn(core, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const current = connections;
+  child = started;
+  for (const stream of [started.stdout, started.stderr]) {
+    createInterface({ input: stream }).on("line", (line) => {
+      log(line);
+      if (current.read(line)) failures = 0;
+    });
+  }
+  let ended = false;
+  const end = (why) => {
+    if (ended) return;
+    ended = true;
+    log(`easytier-core ended: ${why}`);
+    if (child !== started) return;
+    child = null;
+    connections = new Connections(nodesOf(network));
+    if (stopping) process.exit(0);
+    retry = setTimeout(startCore, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+  };
+  started.on("error", (error) => end(error.message));
+  started.on("exit", (code, signal) => end(signal ?? `exit code ${code}`));
+  started.stdin.on("error", () => {});
+  started.stdin.end(computerConfig(network, port, loginPort));
+}
+
+/** With a new key or node: a new process, once the old one is gone. */
+function restartCore() {
+  failures = 0;
+  if (starting) return;  // The one on its way reads the newest network.
+  clearTimeout(retry);
+  const old = child;
+  if (!old) return startCore();
+  child = null;
+  connections = new Connections(nodesOf(network));
+  starting = true;
+  old.once("exit", startCore);
+  kill(old);
+}
+
+function kill(running) {
+  running.kill();
+  setTimeout(() => running.kill("SIGKILL"), 3_000).unref();
+}
+
+// Whatever ends this process, an error included, ends easytier-core. Only
+// SIGKILL does not come by here: the launchers see to that.
+process.on("exit", () => child?.kill("SIGKILL"));
+
+// exit-with-app.cjs sends SIGTERM too, once the app is gone. On Windows no
+// signal arrives: easytier-core ends with this process there (libuv's job).
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    if (child) kill(child);
+    else process.exit(0);
+  });
+}
+
+// MARK: The setup page
+
+const token = randomBytes(24).toString("base64url");
+let origin;
+
+async function readJson(request) {
+  let text = "";
+  for await (const chunk of request) {
+    text += chunk;
+    if (text.length > 4_096) throw new Error("too long");
+  }
+  return JSON.parse(text);
+}
+
+async function answer(request, response) {
+  const send = (code, type, body, headers = {}) =>
+    response.writeHead(code, { "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", ...headers }).end(body);
+  // The Host check is against DNS rebinding, the token against everything
+  // else on this computer that can reach the port.
+  const [, given, action = "", ...rest] = new URL(request.url, origin).pathname.split("/");
+  if (`http://${request.headers.host}` !== origin || given !== token || rest.length) return send(404, "text/plain", "Not found");
+
+  if (request.method === "GET") {
+    if (action === "") {
+      const nonce = randomBytes(16).toString("base64");
+      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), login: loginPort ? loginLine(loginPort, loginCode.current) : "", nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
+      return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
+    }
+    if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginPort ? loginCode.current : null }));
+    if (action === "pi-web-phone.toml") {
+      return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-web-phone.toml"' });
+    }
+  }
+  if (request.method === "POST" && request.headers.origin === origin) {
+    const change = {};
+    if (action === "key") Object.assign(change, newKey());
+    else if (action === "nodes") {
+      const nodes = parseNodes((await readJson(request)).nodes);
+      if (!nodes) return send(400, "application/json", "{}");
+      // Kept only when the user's own, so a later default reaches everyone else.
+      change.nodes = nodes.join() === DEFAULT_NODES.join() ? null : nodes;
+    } else return send(404, "text/plain", "Not found");
+    // Saved first: a change that cannot be kept must not reach the page's code.
+    saveNetwork(networkFile, { ...network, ...change });
+    Object.assign(network, change);
+    restartCore();
+    return send(200, "application/json", "{}");
+  }
+  return send(404, "text/plain", "Not found");
+}
+
+const server = createServer((request, response) => {
+  answer(request, response).catch((error) => {
+    log(`setup page: ${error.message}`);
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  origin = `http://127.0.0.1:${server.address().port}`;
+  const url = `${origin}/${token}/`;
+  log(`setup page: ${url}`);
+  process.stdout.write(`setup ${url}\n`);
+  startCore();
+});
