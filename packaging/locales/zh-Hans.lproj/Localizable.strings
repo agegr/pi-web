@@ -39,7 +39,7 @@
 "remote.copy" = "复制 %@";
 "remote.changeMenu" = "更改密码…";
 "remote.title" = "允许其他设备访问？";
-"remote.detail" = "开启后，同一网络中的设备可以通过 Pi Web 菜单中复制的地址打开 Pi Web，并在这台电脑上执行命令。连接不加密，只在你信任的网络中开启。\n\nPi Web 会重启，正在运行的会话将停止。所有浏览器（包括这台电脑上的）都需要用密码登录一次。";
+"remote.detail" = "开启后，同一网络中的设备可以通过 Pi Web 菜单中复制的地址打开 Pi Web，并在这台电脑上执行命令。连接不加密，只在你信任的网络中开启。\n\nPi Web 会重启，正在运行的会话会停止。";
 "remote.turnOn" = "开启";
 "button.cancel" = "取消";
 "remote.changeTitle" = "更改密码？";
@@ -57,7 +57,7 @@
 "phone.menu" = "手机远程访问";
 "phone.setup" = "连接手机…";
 "phone.title" = "允许手机远程访问？";
-"phone.detail" = "手机在任何网络下都能打开 Pi Web，并在这台电脑上执行命令。连接经过加密，只有你设置过的手机能连上。\n\nPi Web 会重启：正在运行的会话会停止，所有浏览器都需要用密码登录一次。";
+"phone.detail" = "手机在任何网络下都能打开 Pi Web，并在这台电脑上执行命令。连接经过加密，只有你设置过的手机能连上。\n\nPi Web 会重启，正在运行的会话会停止。";
 "phone.status.starting" = "正在连接…";
 "phone.status.offline" = "连不上节点。请检查这台电脑的网络，或在下方更换节点。";
 "phone.status.waiting" = "已就绪，还没有手机直接连上。";

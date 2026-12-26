@@ -39,7 +39,7 @@
 "remote.copy" = "拷貝 %@";
 "remote.changeMenu" = "更改密碼…";
 "remote.title" = "允許其他裝置存取？";
-"remote.detail" = "開啟後，同一網路中的裝置可以透過 Pi Web 選單中拷貝的位址打開 Pi Web，並在這台電腦上執行指令。連線不加密，只在你信任的網路中開啟。\n\nPi Web 會重新啟動，執行中的工作階段將停止。所有瀏覽器（包括這台電腦上的）都需要用密碼登入一次。";
+"remote.detail" = "開啟後，同一網路中的裝置可以透過 Pi Web 選單中拷貝的位址打開 Pi Web，並在這台電腦上執行指令。連線不加密，只在你信任的網路中開啟。\n\nPi Web 會重新啟動，執行中的工作階段會停止。";
 "remote.turnOn" = "開啟";
 "button.cancel" = "取消";
 "remote.changeTitle" = "更改密碼？";
@@ -57,7 +57,7 @@
 "phone.menu" = "手機遠端存取";
 "phone.setup" = "連接手機…";
 "phone.title" = "允許手機遠端存取？";
-"phone.detail" = "手機在任何網路下都能開啟 Pi Web，並在這台電腦上執行指令。連線經過加密，只有你設定過的手機能連上。\n\nPi Web 會重新啟動：正在執行的工作階段會停止，所有瀏覽器都需要用密碼登入一次。";
+"phone.detail" = "手機在任何網路下都能開啟 Pi Web，並在這台電腦上執行指令。連線經過加密，只有你設定過的手機能連上。\n\nPi Web 會重新啟動，執行中的工作階段會停止。";
 "phone.status.starting" = "正在連線…";
 "phone.status.offline" = "無法連上節點。請檢查這台電腦的網路，或在下方更換節點。";
 "phone.status.waiting" = "已就緒，還沒有手機直接連上。";
