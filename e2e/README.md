@@ -52,7 +52,8 @@ Coverage:
   Chromium, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click, middle-click and the row
   menu's Open in new tab (right-click, ⋯, T; just before Delete) open the clicked row's session in
-  a new tab while the original keeps its own; both tabs keep their session
+  a new tab while the original keeps its own; Copy session ID (right-click)
+  copies the clicked row's id and opens nothing; both tabs keep their session
   through reloads; pinned and archived rows link the same way; nothing
   creates, copies or prompts a session; a missing session's link selects none
   in a fresh profile; a keyboard Fork puts focus on the copy row's link.

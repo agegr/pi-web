@@ -103,6 +103,7 @@ import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
 import { RUNNING_SESSIONS_POLL_MS, sameIdsOr, useSessionCatalog } from "@/hooks/useSessionCatalog";
 import { useWorktreeListing } from "@/hooks/useWorktreeListing";
 import { useCustomProjectPath } from "@/hooks/useCustomProjectPath";
+import { NEW_SESSION_SHORTCUT } from "@/hooks/useKeyboardShortcuts";
 import { useDropReadMarks } from "@/hooks/useDropReadMarks";
 import {
   applyUnreadMarksStorageEvent,
@@ -144,6 +145,7 @@ import {
   FolderPlusIcon,
   FileIcon,
   MessageIcon,
+  CopyIcon,
   MoreIcon,
   ForkIcon,
   OpenInNewTabIcon,
@@ -158,6 +160,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from "./SidebarIcons";
+import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 
 interface FileManagerAvailability {
@@ -370,6 +373,7 @@ const SIDEBAR_HEADER_HEIGHT = 36;
 const MENU_ICONS: Record<SidebarMenuIcon, ReactNode> = {
   "open-new-tab": <OpenInNewTabIcon />,
   message: <MessageIcon />,
+  copy: <CopyIcon />,
   pin: <PinIcon />,
   "pin-off": <PinOffIcon />,
   pencil: <PencilIcon />,
@@ -2049,6 +2053,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     switch (id) {
       case "open-new-tab": openFamilyInNewTab(family); break;
       case "insert-into-chat": onInsertSessionReference?.(family.root); break;
+      case "copy-id":
+        void copyText(family.root.id).then(
+          () => showToast(t("session.copied")),
+          (error) => showToast(errorMessage(error)),
+        );
+        break;
       case "pin": setFamilyPinned(family, true); break;
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
@@ -2804,8 +2814,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onClick={(event) => handleNewSession(event.currentTarget)}
           disabled={!newSessionCwd}
           title={newSessionCwd
-            ? t(newSessionCwdGone ? "sidebar.newSessionFolderGone" : "sidebar.newSessionTitle", { path: newSessionCwd })
+            ? newSessionCwdGone
+              ? t("sidebar.newSessionFolderGone", { path: newSessionCwd })
+              : `${t("sidebar.newSessionTitle", { path: newSessionCwd })} (${NEW_SESSION_SHORTCUT})`
             : t("sidebar.selectProject")}
+          aria-keyshortcuts="Control+Alt+N"
         >
           <PlusIcon size={12} />
           <span className="sidebar-new-label">{t("sidebar.new")}</span>

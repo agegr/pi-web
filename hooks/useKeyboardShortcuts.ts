@@ -39,6 +39,9 @@ export function handleGlobalEscape(event: KeyboardEvent): boolean {
   return true;
 }
 
+/** The shortcut below, as the tooltip of the sidebar's New button names it. */
+export const NEW_SESSION_SHORTCUT = "Ctrl+Alt+N";
+
 /**
  * Whether a keydown is the Ctrl+Alt+N "new session" shortcut.
  *
