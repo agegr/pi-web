@@ -22,7 +22,7 @@ export function contentSecurityPolicy(nonce) {
   return `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 }
 
-export function renderPage({ strings, lang, nonce, port, config, nodes, defaultNodes }) {
+export function renderPage({ strings, lang, nonce, port, config, login, nodes, defaultNodes }) {
   const L = (key, ...args) => {
     let next = 0;
     return (strings[key] ?? key).replace(/%@/g, () => args[next++] ?? "");
@@ -78,7 +78,7 @@ a { color: inherit; }
 <li><h2>${T("phone.page.install")}</h2>
 <p><a class="button" href="https://easytier.cn/${lang.startsWith("zh") ? "" : "en/"}guide/download.html" target="_blank" rel="noreferrer">${T("phone.page.download")}</a></p></li>
 <li><h2>${T("phone.page.scan")}</h2>
-${qrSvg(config)}
+${qrSvg(login + config)}
 <p><button id="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a></p>
 <p>${T("phone.page.paste")}</p>
 <p class="soft">${T("phone.page.secret")}</p></li>
@@ -96,11 +96,14 @@ ${qrSvg(config)}
 </main>
 <script nonce="${nonce}">
 const texts = ${JSON.stringify(texts).replace(/</g, "\\u003c")};
+const login = ${JSON.stringify(login).replace(/</g, "\\u003c")};
 const config = ${JSON.stringify(config).replace(/</g, "\\u003c")};
 const $ = (id) => document.getElementById(id);
 async function poll() {
   try {
-    const { state, phones } = await (await fetch("status")).json();
+    const { state, phones, login: current } = await (await fetch("status")).json();
+    // Used or expired: show the next one.
+    if (current && !login.includes(current)) location.reload();
     $("status").textContent = texts[state].replace("%@", phones);
   } catch {
     $("status").textContent = texts.stopped;

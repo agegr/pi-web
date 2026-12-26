@@ -81,7 +81,8 @@ no_tun = true
 
   // Pi Web has the phone's port on this computer. The second forward tries
   // for a port of this computer that is not Pi Web's.
-  const [phonePort, otherPort] = [await freePort(), await freePort()];
+  const [phonePort, otherPort, loginPort] = [await freePort(), await freePort(), await freePort()];
+  const signIn = /pi-web-login = (\d+) ([\w-]+)/.exec(await (await fetch(setup)).text());
   const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
   assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
   await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
@@ -89,11 +90,16 @@ proto = "tcp"
 bind_addr = "127.0.0.1:${otherPort}"
 dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
 
+[[port_forward]]
+proto = "tcp"
+bind_addr = "127.0.0.1:${loginPort}"
+dst_addr = "${COMPUTER_ADDRESS}:${signIn[1]}"
+
 [[port_forward]]`));
 
   const phone = `http://127.0.0.1:${phonePort}`;
   await until("Pi Web on the phone", async () => (await fetch(`${phone}/login`, { signal: AbortSignal.timeout(5_000) })).ok);
-  assert.deepEqual(await until("the phone in the status", async () => { const s = await state(); return s.state === "connected" && s; }), { state: "connected", phones: 1 });
+  assert.equal((await until("the phone in the status", async () => { const s = await state(); return s.state === "connected" && s; })).phones, 1);
   console.log("phone: Pi Web answers, connected directly");
 
   const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}` } : {} })).status;
@@ -102,6 +108,14 @@ dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
   console.log("phone:", answers);
   assert.ok(answers.page >= 300 && answers.page < 400, "the page asks to sign in");
   assert.deepEqual([answers.right, answers.none, answers.wrong], [200, 401, 401]);
+
+  const redeem = () => fetch(`http://127.0.0.1:${loginPort}/`, { method: "POST", body: JSON.stringify({ code: signIn[2] }), signal: AbortSignal.timeout(8_000) });
+  const redeemed = await redeem();
+  assert.equal(redeemed.status, 200);
+  const cookie = (await redeemed.json()).cookies[0].split(";")[0];
+  assert.equal((await fetch(`${phone}/api/sessions`, { headers: { Cookie: cookie } })).status, 200);
+  assert.equal((await redeem()).status, 401);
+  console.log("phone: the code signs in, once");
 
   await assert.rejects(fetch(`http://127.0.0.1:${otherPort}/`, { signal: AbortSignal.timeout(8_000) }));
   console.log("phone: another port of the computer does not answer");

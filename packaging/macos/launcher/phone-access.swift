@@ -37,6 +37,7 @@ final class PhoneAccess {
         var env = ProcessInfo.processInfo.environment
         env["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
         env["PI_WEB_PHONE_PORT"] = port
+        env["PI_WEB_PHONE_PASSWORD"] = RemoteAccess.password
         env["PI_WEB_PHONE_NETWORK"] = RemoteAccess.folder.appendingPathComponent("phone-access.json").path
         env["PI_WEB_PHONE_LOG"] = logs.appendingPathComponent("phone-access.log").path
         env["PI_WEB_PHONE_STRINGS"] = strings

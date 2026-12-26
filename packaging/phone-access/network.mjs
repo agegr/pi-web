@@ -95,16 +95,16 @@ uri = ${quote(node)}
 /**
  * No network interface (no_tun), so no administrator rights: EasyTier hands
  * connections to COMPUTER_ADDRESS to this computer's 127.0.0.1. Of those,
- * only Pi Web's port passes. The listeners take any free port, and strangers
+ * only Pi Web's port passes, and the one that signs a new phone in (login.mjs). The listeners take any free port, and strangers
  * who find them get neither in (private_mode) nor through (the relay list).
  */
-export function computerConfig(network, port) {
+export function computerConfig(network, port, loginPort) {
   return `instance_name = "pi-web"
 hostname = "pi-web"
 ipv4 = "${COMPUTER_ADDRESS}/24"
 dhcp = false
 listeners = ["tcp://0.0.0.0:0", "udp://0.0.0.0:0"]
-tcp_whitelist = ["${port}"]
+tcp_whitelist = [${[port, loginPort].filter(Boolean).map((p) => `"${p}"`).join(", ")}]
 udp_whitelist = ["0"]
 
 ${common(network)}

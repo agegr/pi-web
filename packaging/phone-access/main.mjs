@@ -5,6 +5,7 @@
 // server's password on first, which this never does.
 //
 //   PI_WEB_PHONE_PORT     Pi Web's port
+//   PI_WEB_PHONE_PASSWORD Pi Web's password, to sign in a phone that scans the code
 //   PI_WEB_PHONE_NETWORK  the file that keeps the network's key
 //   PI_WEB_PHONE_LOG      the log to write
 //   PI_WEB_PHONE_STRINGS  the Localizable.strings of the app's language
@@ -21,6 +22,7 @@ import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { parseStrings } from "../locales/strings.mjs";
+import { LoginCode, loginLine, startLogin } from "./login.mjs";
 import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneConfig, saveNetwork } from "./network.mjs";
 import { contentSecurityPolicy, renderPage } from "./page.mjs";
 
@@ -48,6 +50,9 @@ function log(line) {
 const strings = parseStrings(readFileSync(stringsFile, "utf8"));
 const lang = basename(dirname(stringsFile), ".lproj");
 const network = loadNetwork(networkFile);
+const { PI_WEB_PHONE_PASSWORD: password } = process.env;
+const loginCode = new LoginCode();
+const loginPort = password ? await startLogin({ code: loginCode, webPort: port, password, log }) : null;
 
 // MARK: easytier-core
 
@@ -101,7 +106,7 @@ async function startCore() {
   started.on("error", (error) => end(error.message));
   started.on("exit", (code, signal) => end(signal ?? `exit code ${code}`));
   started.stdin.on("error", () => {});
-  started.stdin.end(computerConfig(network, port));
+  started.stdin.end(computerConfig(network, port, loginPort));
 }
 
 /** With a new key or node: a new process, once the old one is gone. */
@@ -163,10 +168,10 @@ async function answer(request, response) {
   if (request.method === "GET") {
     if (action === "") {
       const nonce = randomBytes(16).toString("base64");
-      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
+      const page = renderPage({ strings, lang, nonce, port, config: phoneConfig(network, port), login: loginPort ? loginLine(loginPort, loginCode.current) : "", nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
-    if (action === "status") return send(200, "application/json", JSON.stringify(status()));
+    if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginPort ? loginCode.current : null }));
     if (action === "pi-web-phone.toml") {
       return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-web-phone.toml"' });
     }

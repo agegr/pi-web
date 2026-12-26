@@ -23,9 +23,16 @@ app, whose port forward puts Pi Web at the phone's own `127.0.0.1`.
 - **Never without the password.** A request over the tunnel arrives from
   `127.0.0.1`, so the server cannot tell it from a local one. The launchers
   start phone access only next to a server that asks for the password.
-- **Only Pi Web's port** passes (`tcp_whitelist`); strangers get neither in nor
-  through (`private_mode`, an empty relay list); the management port stays on
-  `127.0.0.1`, where EasyTier's default is every interface.
+- **A scan signs in.** For the Pi Web app the setup page's code also carries a
+  login code, in a line the EasyTier app takes for a comment. The app trades it
+  through the tunnel for a session, which the helper gets with the password. It
+  works once and for ten minutes, a few wrong ones void it, and the exported
+  file has none: neither the password nor anything lasting is in a photo of the
+  page beyond the network's key.
+- **Only Pi Web's port and the sign-in's** pass (`tcp_whitelist`); strangers
+  get neither in nor through (`private_mode`, an empty relay list); the
+  management port stays on `127.0.0.1`, where EasyTier's default is every
+  interface.
 - **Nothing on the phone is open** to other devices of the network: its
   whitelists allow no port.
 - **No tunnel outlives its server.** The helper ends `easytier-core` however it

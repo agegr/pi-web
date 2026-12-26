@@ -58,6 +58,7 @@ namespace PiWeb
             var env = info.EnvironmentVariables;
             env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
             env["PI_WEB_PHONE_PORT"] = port;
+            env["PI_WEB_PHONE_PASSWORD"] = RemoteAccess.Password;
             env["PI_WEB_PHONE_NETWORK"] = Path.Combine(Settings.DataDir, "phone-access.json");
             env["PI_WEB_PHONE_LOG"] = Path.Combine(logs, "phone-access.log");
             env["PI_WEB_PHONE_STRINGS"] = L.File;
