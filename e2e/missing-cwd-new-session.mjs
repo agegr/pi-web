@@ -140,7 +140,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     try {
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root}`);
+      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root} (Ctrl+Alt+N)`);
       await newButton.click();
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
@@ -191,7 +191,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0);
       // A folder that exists: New starts there at once.
       await showSessions();
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen}`);
+      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen} (Ctrl+Alt+N)`);
       await newButton.click();
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       await nextFrames();

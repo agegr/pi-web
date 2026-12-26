@@ -17,6 +17,7 @@ import { projectNameMenuEntries, sessionMenuEntries, type SessionMenuActionId } 
 export type SidebarMenuIcon =
   | "open-new-tab"
   | "message"
+  | "copy"
   | "pin"
   | "pin-off"
   | "pencil"
@@ -60,6 +61,7 @@ export type ArchiveDeleteScope = "all" | "old";
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   "open-new-tab": "sidebar.openInNewTab",
   "insert-into-chat": "sidebar.insertIntoChat",
+  "copy-id": "session.copyId",
   pin: "sidebar.pin",
   unpin: "sidebar.unpin",
   rename: "sidebar.rename",
@@ -74,6 +76,7 @@ const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
 const SESSION_ACTION_ICONS: Record<SessionMenuActionId, SidebarMenuIcon> = {
   "open-new-tab": "open-new-tab",
   "insert-into-chat": "message",
+  "copy-id": "copy",
   pin: "pin",
   unpin: "pin-off",
   rename: "pencil",
