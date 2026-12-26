@@ -872,7 +872,16 @@ a.session-tree-main {
 /* A project header answers over the empty spacer above it too: each of its
    buttons takes clicks (and the row's hover) from the spacer's top to the
    row's bottom, while what is drawn, the hover's fill and the focus ring
-   keep the row's height. The archive view has no spacers. */
+   keep the row's height. The row covers the spacer beneath them: over the
+   gap between two of them its hover would come and go every frame, since the
+   buttons it shows are what narrows the toggle. The archive view has no
+   spacers. */
+.session-tree-group:not(.session-tree-archive-group)::before {
+  content: "";
+  position: absolute;
+  inset: calc(0px - var(--session-tree-spacer)) 0 100%;
+}
+
 .session-tree-group-toggle,
 .session-tree .session-tree-group-action {
   position: relative;

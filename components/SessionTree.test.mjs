@@ -658,6 +658,8 @@ test("a project header's buttons take clicks over the spacer above it", () => {
   assert.equal(SIDEBAR_ROW_HEIGHTS.mobile.spacer, SIDEBAR_ROW_HEIGHTS.desktop.spacer);
   // Over the toggle, "+" and ⋯, never in the archive view, whose headers follow a row directly.
   assert.match(css, /\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-toggle::before,\s*\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-action::before \{[^}]*inset: calc\(var\(--hit-inset\) - var\(--session-tree-spacer\)\) 0 var\(--hit-inset\);/);
+  // The row itself fills the gaps between them, or its hover flickers there.
+  assert.match(css, /\.session-tree-group:not\(\.session-tree-archive-group\)::before \{[^}]*inset: calc\(0px - var\(--session-tree-spacer\)\) 0 100%;/);
 });
 
 test("group headers draw nothing for a drag while idle", () => {
