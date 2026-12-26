@@ -36,6 +36,7 @@
   --bg-panel: #f5f5f5;
   --bg-hover: #eeeeee;
   --bg-selected: #e8e8e8;
+  --bg-selected-row: #e4e4e4;
   --border: #e0e0e0;
   --text: #1a1a1a;
   --text-muted: #515c6b;
@@ -72,6 +73,13 @@ html.dark {
   --success: #4ade80;
 }
 
+/* The selected session row's fill. A light theme sets its own, a step past
+   --bg-selected, which is faint there and close to the hover's; as deep as the
+   row's --text-dim time still reads on (4.5:1). Dark themes need no step. */
+html.dark {
+  --bg-selected-row: var(--bg-selected);
+}
+
 /* A diff's changed lines (tool cards and the file viewer alike): a tint of the change's
    color under the line, the line's mark and text in --success / --danger. */
 :root {
@@ -105,6 +113,7 @@ html.dark,
   --bg-panel: #e9f0ee;
   --bg-hover: #e0eae7;
   --bg-selected: #d7e4df;
+  --bg-selected-row: #d5e3dd;
   --border: #afc4ba;
   --text: #202e2b;
   --text-muted: #455f56;
@@ -124,6 +133,7 @@ html.dark,
   --bg-panel: #f3edef;
   --bg-hover: #eee3e7;
   --bg-selected: #e8dce1;
+  --bg-selected-row: #e6d9de;
   --border: #cdb5bf;
   --text: #34282e;
   --text-muted: #65505a;
@@ -163,6 +173,7 @@ html[data-theme="pine"],
   --bg-panel: #f1ebdf;
   --bg-hover: #ebe3d4;
   --bg-selected: #e4dac8;
+  --bg-selected-row: #e1d7c3;
   --border: #cdbfa6;
   --text: #2e2a22;
   --text-muted: #5c5243;
@@ -222,6 +233,7 @@ html[data-theme="dusk"],
   --bg-panel: #efebf6;
   --bg-hover: #e8e2f2;
   --bg-selected: #e0d8ed;
+  --bg-selected-row: #ddd4eb;
   --border: #c4b8d8;
   --text: #2b2635;
   --text-muted: #574d68;
@@ -262,6 +274,7 @@ html[data-theme="ember"],
   --bg-panel: #f3f3f3;
   --bg-hover: #e6e6e6;
   --bg-selected: #d9d9d9;
+  --bg-selected-row: var(--bg-selected);
   --border: #5c5c5c;
   --text: #000000;
   --text-muted: #1f1f1f;
