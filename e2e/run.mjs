@@ -40,6 +40,7 @@ import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
+import { checkBackButton } from "./back-button.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -902,6 +903,13 @@ try {
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });
   await checkThemes({ browser, base, artifacts });
+  await checkBackButton({
+    browser,
+    base,
+    artifacts,
+    a: { id: BRANCH, entry: "new" },
+    b: { id: CODE_BACKGROUND, entry: "answer" },
+  });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
