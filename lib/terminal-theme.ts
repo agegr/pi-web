@@ -1,13 +1,22 @@
 import type { ITheme } from "@xterm/xterm";
 
-/** The terminal's own light/dark choice, apart from the app theme. */
+/** The terminal's resolved palette. */
 export type TerminalTheme = "dark" | "light";
 
-export const TERMINAL_THEME_STORAGE_KEY = "pi-web:terminal-theme";
-export const TERMINAL_THEME_DEFAULT: TerminalTheme = "dark";
+/** The terminal's persisted choice: follow the OS, or pin a palette. */
+export type TerminalThemePreference = "auto" | TerminalTheme;
 
-export function parseTerminalTheme(raw: string | null): TerminalTheme {
-  return raw === "light" ? "light" : TERMINAL_THEME_DEFAULT;
+export const TERMINAL_THEME_STORAGE_KEY = "pi-web:terminal-theme";
+export const TERMINAL_THEME_DEFAULT: TerminalThemePreference = "auto";
+
+export function parseTerminalThemePreference(raw: string | null): TerminalThemePreference {
+  return raw === "auto" || raw === "light" || raw === "dark" ? raw : TERMINAL_THEME_DEFAULT;
+}
+
+export function nextTerminalThemePreference(preference: TerminalThemePreference): TerminalThemePreference {
+  if (preference === "auto") return "light";
+  if (preference === "light") return "dark";
+  return "auto";
 }
 
 // Keep the backgrounds in step with --terminal-bg in app/globals.css.
