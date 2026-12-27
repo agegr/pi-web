@@ -54,6 +54,7 @@ const RELATIVE_TIME_UNITS: ReadonlyArray<readonly [Intl.RelativeTimeFormatUnit, 
  */
 export function formatRelativeTime(date: Date | string, locale: Locale, now = new Date()): string {
   const target = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(target.getTime())) return "";
   const diffMs = target.getTime() - now.getTime();
   // The unit follows the rounded value: 59.6 s is "1 minute ago", not "60 seconds ago", and
   // 23.5 h is "1 day ago", not "24 hours ago".
