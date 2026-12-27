@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import {
   nextTerminalThemePreference,
   parseTerminalThemePreference,
@@ -8,8 +7,7 @@ import {
   type TerminalThemePreference,
 } from "@/lib/terminal-theme";
 import { createStoredChoice } from "./useStoredChoice";
-
-const DARK_QUERY = "(prefers-color-scheme: dark)";
+import { useTheme } from "./useTheme";
 
 const storedTheme = createStoredChoice(
   TERMINAL_THEME_STORAGE_KEY,
@@ -21,32 +19,21 @@ export function setTerminalTheme(next: TerminalThemePreference): void {
   storedTheme.set(next);
 }
 
-function readSystemTheme(): TerminalTheme {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "light";
-  return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
-}
-
-function getServerSystemTheme(): TerminalTheme {
-  return "light";
-}
-
-function subscribeSystemTheme(onStoreChange: () => void): () => void {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
-  const media = window.matchMedia(DARK_QUERY);
-  media.addEventListener("change", onStoreChange);
-  return () => media.removeEventListener("change", onStoreChange);
-}
-
+/**
+ * Every open terminal shares one choice, kept per browser. "auto" takes the
+ * light or dark of the app's own theme, which follows the system unless the
+ * user picked one, so a dark app on a light system keeps a dark terminal.
+ */
 export function useTerminalTheme(): {
   preference: TerminalThemePreference;
   theme: TerminalTheme;
   nextPreference: TerminalThemePreference;
 } {
   const preference = storedTheme.use();
-  const systemTheme = useSyncExternalStore(subscribeSystemTheme, readSystemTheme, getServerSystemTheme);
+  const { isDark } = useTheme();
   return {
     preference,
-    theme: preference === "auto" ? systemTheme : preference,
+    theme: preference === "auto" ? (isDark ? "dark" : "light") : preference,
     nextPreference: nextTerminalThemePreference(preference),
   };
 }

@@ -178,6 +178,13 @@ try {
       await page.getByRole("button", { name: "Switch terminal to dark theme", exact: true }).click();
       assert.equal(await terminalBackground(), "rgb(17, 19, 24)");
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:terminal-theme")), "dark");
+      // Matching the app, it changes with it: here the app follows the system.
+      await page.getByRole("button", { name: "Match terminal to app theme", exact: true }).click();
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.locator(`.terminal-panel:visible[data-terminal-theme="${colorScheme}"]`).waitFor();
+      }
+      assert.equal(await terminalBackground(), "rgb(251, 251, 252)");
       await run("printf '\\nREFRESH:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       // The history drawn after the reload holds the question asked above. Its answer typed at
       // the prompt would have joined this command, which then never prints its line.

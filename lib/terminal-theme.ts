@@ -3,7 +3,7 @@ import type { ITheme } from "@xterm/xterm";
 /** The terminal's resolved palette. */
 export type TerminalTheme = "dark" | "light";
 
-/** The terminal's persisted choice: follow the OS, or pin a palette. */
+/** The terminal's persisted choice: follow the app's theme, or pin a palette. */
 export type TerminalThemePreference = "auto" | TerminalTheme;
 
 export const TERMINAL_THEME_STORAGE_KEY = "pi-web:terminal-theme";

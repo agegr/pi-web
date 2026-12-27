@@ -937,7 +937,7 @@ export const enMessages = {
   "terminal.reconnect": "Reconnect terminal",
   "terminal.lightTheme": "Switch terminal to light theme",
   "terminal.darkTheme": "Switch terminal to dark theme",
-  "terminal.autoTheme": "Switch terminal to system theme",
+  "terminal.autoTheme": "Match terminal to app theme",
   "terminal.extraKeys": "Terminal keys",
   "terminal.paste": "Paste",
   "terminal.connecting": "Connecting",
