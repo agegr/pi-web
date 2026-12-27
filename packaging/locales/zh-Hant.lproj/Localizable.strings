@@ -54,7 +54,7 @@
 "update.download" = "下載";
 "remote.unavailableTitle" = "其他裝置存取已關閉";
 "remote.unavailableDetail" = "Pi Web 無法寫入自己的檔案，而從其他裝置存取需要寫入這些檔案才能確保安全，所以暫時只為這台電腦提供服務。請確保 Pi Web 所在的檔案夾可以寫入（Windows 上不要放在 Program Files 下），然後重新開啟。";
-"phone.menu" = "手機遠端存取";
+"phone.menu" = "手機遠端存取（測試版）";
 "phone.setup" = "連接手機…";
 "phone.failed" = "手機遠端存取無法啟動";
 "phone.title" = "允許手機遠端存取？";

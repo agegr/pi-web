@@ -45,7 +45,9 @@ Windows 版 Pi Web 读写的 `%USERPROFILE%\.pi\agent` 和 `pi` 命令行、npm 
 
 ## 手机远程访问
 
-想在外面用安卓手机访问家里的 Pi Web，就在托盘图标的菜单中选择**手机远程访问**并设置密码（如果已经为其他设备设置过，就用同一个）。Pi Web 会重启，并打开一个设置手机的页面。在手机上安装 [Pi Web 安卓应用](https://github.com/agegr/pi-web-android/releases/latest)（安卓 10 或以上），用它扫描页面上的二维码，就会自动连接并登录。它可以保存多台电脑并随时切换。
+这个功能还在测试，可能会有问题，欢迎[反馈](https://github.com/agegr/pi-web/issues)。
+
+想在外面用安卓手机访问家里的 Pi Web，就在托盘图标的菜单中选择**手机远程访问（测试版）**并设置密码（如果已经为其他设备设置过，就用同一个）。Pi Web 会重启，并打开一个设置手机的页面。在手机上安装 [Pi Web 安卓应用](https://github.com/agegr/pi-web-android/releases/latest)（安卓 10 或以上），用它扫描页面上的二维码，就会自动连接并登录。它可以保存多台电脑并随时切换。
 
 也可以改用 EasyTier 应用：
 

@@ -51,7 +51,9 @@ Anyone on that network who has the password can run commands on this Mac, and th
 
 ## Phone Access from Anywhere
 
-To use Pi Web from an Android phone away from home, choose **Phone Access from Anywhere** in the π menu and set a password (the one for other devices, if you have set it). Pi Web restarts, and a page opens that sets the phone up. Install the [Pi Web app for Android](https://github.com/agegr/pi-web-android/releases/latest) (Android 10 or later) on the phone and scan the code on the page with it: it connects and signs in by itself. It keeps several computers and switches between them.
+This feature is in beta: expect rough edges, and [report what goes wrong](https://github.com/agegr/pi-web/issues).
+
+To use Pi Web from an Android phone away from home, choose **Phone Access from Anywhere (Beta)** in the π menu and set a password (the one for other devices, if you have set it). Pi Web restarts, and a page opens that sets the phone up. Install the [Pi Web app for Android](https://github.com/agegr/pi-web-android/releases/latest) (Android 10 or later) on the phone and scan the code on the page with it: it connects and signs in by itself. It keeps several computers and switches between them.
 
 The EasyTier app works too:
 
