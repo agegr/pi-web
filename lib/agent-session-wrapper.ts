@@ -36,6 +36,7 @@ import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions, Too
 import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
+import type { SubagentActiveTool } from "./subagent-progress";
 import { hasSideMetadata } from "./side-session";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
 import { getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
@@ -760,6 +761,15 @@ export class AgentSessionWrapper {
         ? { type: this.lastCommandType, at: this.lastCommandAt }
         : null,
     };
+  }
+
+  /** The tool calls running now, for a subagent's progress (#2359); one inside a codemode script belongs to its script. */
+  getActiveTools(): SubagentActiveTool[] {
+    return [...this.activeToolEvents.values()].map(({ start, startedAt }) => ({
+      toolName: String(start.toolName),
+      args: start.args,
+      elapsedMs: performance.now() - startedAt,
+    }));
   }
 
   /** The MCP host's state for the debug panel; null without a host (Chat only, MCP unavailable). */

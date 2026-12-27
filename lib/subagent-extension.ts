@@ -12,6 +12,7 @@ import {
   type SubagentRunInfo,
 } from "./subagents";
 import { MAX_SUBAGENT_INPUT_BYTES, MAX_SUBAGENT_INPUT_FILES } from "./subagent-input";
+import { subagentProgressText, type SubagentProgress } from "./subagent-progress";
 import { worktreeHasUncommittedFiles } from "./worktree";
 import { errorMessage } from "./errors";
 
@@ -174,6 +175,8 @@ export interface SubagentExtensionRuntime {
   abort(sessionId: string): Promise<void>;
   notifyParent(run: SubagentRunInfo): Promise<void>;
   markResultConsumed(run: Pick<SubagentRunInfo, "sessionId" | "completedAt">): void;
+  /** How far a running run has come; undefined for a session that did not start it. */
+  getProgress(sessionId: string, parentSessionId: string): SubagentProgress | undefined;
 }
 
 export type SubagentProfileProvider = () => readonly SubagentProfile[];
@@ -438,7 +441,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "get_subagent_result",
         label: "Get agent result",
-        description: "Retrieve a subagent session's latest result, such as a report no longer in the conversation. A background run's report arrives on its own when it completes.",
+        description: "Retrieve a subagent session's latest result, such as a report no longer in the conversation. For a subagent of this session that is still running, returns its progress so far: latest text, tool call counts and the tools running now. A background run's report arrives on its own when it completes, so do not poll for it.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
@@ -467,6 +470,9 @@ export function createSubagentExtension(
             run = await runtime.get(params.agent_id);
           }
           if (!run) return { content: [{ type: "text", text: withSubagentCandidates(`Subagent not found: ${params.agent_id}`, ctx?.sessionManager) }], details: undefined, isError: true };
+          const callerId = ctx?.sessionManager?.getSessionId?.();
+          const progress = run.status === "running" && callerId ? runtime.getProgress(run.sessionId, callerId) : undefined;
+          if (progress) return { content: [{ type: "text", text: subagentProgressText(run, progress) }], details: subagentToolDetails(run) };
           // A foreground call that hit its wait limit also owes a completion notification.
           // Mark every collected terminal run so either notification path can suppress duplicates.
           if (TERMINAL_SUBAGENT_STATUSES.has(run.status)) runtime.markResultConsumed(run);
