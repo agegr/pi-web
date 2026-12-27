@@ -12,6 +12,7 @@ const LOCALES: Record<Locale, { label: string; load: () => LocalePlugin | Promis
   ko: { label: "한국어", load: () => import("./messages/ko").then((pack) => pack.koLocale) },
   ru: { label: "Русский", load: () => import("./messages/ru").then((pack) => pack.ruLocale) },
   ar: { label: "العربية", load: () => import("./messages/ar").then((pack) => pack.arLocale) },
+  fr: { label: "Français", load: () => import("./messages/fr").then((pack) => pack.frLocale) },
 };
 
 /** The language menu's rows, in the registry's order. */
@@ -46,6 +47,7 @@ export function resolveBrowserLocale(languages: readonly string[]): Locale {
     if (normalized === "ko" || normalized.startsWith("ko-")) return "ko";
     if (normalized === "ru" || normalized.startsWith("ru-")) return "ru";
     if (normalized === "ar" || normalized.startsWith("ar-")) return "ar";
+    if (normalized === "fr" || normalized.startsWith("fr-")) return "fr";
   }
   return "en";
 }
