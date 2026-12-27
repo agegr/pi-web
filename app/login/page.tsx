@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EyeIcon, EyeOffIcon } from "@/components/PasswordIcons";
 import { I18nProvider, useI18n } from "@/hooks/useI18n";
 import { safeLoginDestination } from "@/lib/login-destination";
@@ -14,9 +14,17 @@ function safeDestination(): string {
 function LoginForm() {
   const { t } = useI18n();
   const [password, setPassword] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Over a slow connection the password is typed or filled in before the
+  // scripts arrive, and no change event tells of it: the button would stay
+  // disabled. The input has no `value`, which would empty it then.
+  useEffect(() => {
+    if (inputRef.current?.value) setPassword(inputRef.current.value);
+  }, []);
 
   const failureMessage = async (response: Response): Promise<string> => {
     if (response.status === 401) return t("auth.invalidPassword");
@@ -63,9 +71,9 @@ function LoginForm() {
           <div className="web-login-composer">
             <label className="web-login-label" htmlFor="web-login-password">{t("auth.password")}</label>
             <input
+              ref={inputRef}
               id="web-login-password"
               type={showPassword ? "text" : "password"}
-              value={password}
               onChange={(event) => {
                 setPassword(event.target.value);
                 if (!event.target.value) setShowPassword(false);
