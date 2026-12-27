@@ -59,6 +59,7 @@ export const zhCNLocale: LocalePlugin = {
     "settings.queueModeOneAtATime": "逐条送达",
     "settings.queueModeAll": "一次全部送达",
     "settings.quoteSelection": "选中文字时显示操作浮窗",
+    "settings.richResponses": "丰富回复",
     "settings.sidebar": "侧边栏",
     "settings.filesPlacement": "文件浏览器",
     "settings.filesPlacementBelow": "会话下方",

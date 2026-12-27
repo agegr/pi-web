@@ -25,6 +25,8 @@ import {
   type WebCardPlacement,
 } from "./web-plugins";
 import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell";
+import { type ResponseExtension } from "./response-extension";
+import { readResponseExtensions } from "./response-extension-server";
 import { type McpCommandCandidate } from "./mcp-command";
 
 type PendingUiResponse = {
@@ -601,6 +603,22 @@ export class ExtensionUiHost {
   getWebCards(): Map<string, WebCard> {
     if (!this.options.webPlugins) return new Map();
     return resolveWebCards(this.options.webPlugins.getRegistrations(), this.options.getAllTools());
+  }
+
+  /**
+   * Static response declarations read from sidecars next to this normal session's resolved
+   * Web Card modules (`<entry>.responses.json`). Only live, registered tools count: a closed
+   * session, Chat only, a side chat or a subagent, an uninstalled, disabled, filtered or
+   * untrusted extension, and a missing sidecar all answer empty. No card module is loaded.
+   */
+  getResponseExtensions(): ResponseExtension[] {
+    if (!this.options.webPlugins || !this.options.isAlive() || !this.options.rememberWebCards) return [];
+    try {
+      return readResponseExtensions(this.getWebCards());
+    } catch (error) {
+      console.warn(`[pi-web] session ${this.options.sessionId()}: could not list response extensions:`, error instanceof Error ? error.message : error);
+      return [];
+    }
   }
 
   rememberCwdWebCards(): void {

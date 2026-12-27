@@ -32,3 +32,12 @@ test("signing out removes the stored drafts once the server signed out", async (
 test("the login page returns only to a destination safeLoginDestination() accepts", () => {
   assert.match(loginSource, /safeLoginDestination\(destination, window\.location\.origin\)/);
 });
+
+test("General Chat exposes the browser-local Rich responses switch", async () => {
+  const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
+  assert.match(panelSource, /const richResponses = useRichResponses\(\);/);
+  assert.match(
+    panelSource,
+    /<span>\{t\("settings\.richResponses"\)\}<\/span>\s*<ConfigSwitch\s+checked=\{richResponses\}\s+label=\{t\("settings\.richResponses"\)\}\s+onChange=\{setRichResponsesEnabled\}\s*\/>/,
+  );
+});

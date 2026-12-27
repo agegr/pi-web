@@ -51,6 +51,7 @@ import { isThinkingLevel } from "./thinking-levels";
 import { ExtensionUiHost } from "./extension-ui-host";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
 import { isRecord } from "./is-record";
+import { withRichResponsePrompt, type RichResponsePromptBinding } from "./rich-prompt";
 
 // AgentSessionWrapper: one pi AgentSession as pi-web runs it (commands, events,
 // extension UI, idle shutdown). lib/rpc-manager.ts keeps the registry of live
@@ -152,6 +153,8 @@ type AgentSessionWrapperOptions = {
   rememberWebCards?: boolean;
   exactSystemPrompt?: () => string;
   chatOnly?: boolean;
+  /** A normal web session may ask for rich responses with an explicit capability flag. */
+  richPromptBinding?: RichResponsePromptBinding;
   onAgentRunComplete?: AgentRunCompleteListener;
   /** A run parked on a dialog that nobody answered within the delay, once per request. */
   onAwaitingInput?: AwaitingInputListener;
@@ -427,6 +430,7 @@ export class AgentSessionWrapper {
   private blockingUiWaiters = new Set<() => void>();
   private readonly exactSystemPrompt?: () => string;
   private readonly chatOnly: boolean;
+  private readonly richPromptBinding?: RichResponsePromptBinding;
   private readonly onAgentRunComplete?: AgentRunCompleteListener;
   private readonly onAwaitingInput?: AwaitingInputListener;
   private readonly awaitingInputPushDelayMs: number;
@@ -489,6 +493,7 @@ export class AgentSessionWrapper {
   ) {
     this.exactSystemPrompt = options.exactSystemPrompt;
     this.chatOnly = options.chatOnly ?? false;
+    this.richPromptBinding = options.richPromptBinding;
     this.ui = new ExtensionUiHost({
       sessionId: () => this.sessionId,
       cwd: () => this.cwd,
@@ -2092,10 +2097,24 @@ export class AgentSessionWrapper {
       });
       let prompt: Promise<void>;
       try {
-        const command = this.extensionCommandForPrompt(promptMessage);
-        prompt = command
-          ? commandPromptScope.run({ wrapper: this, command, release: releasePrompt, duringRun: this.inner.isStreaming }, runPrompt)
-          : runPrompt();
+        const extensionCommand = this.extensionCommandForPrompt(promptMessage);
+        const richPromptBinding = this.richPromptBinding;
+        // Only a direct user prompt that starts a run, on a normal web session, may carry the
+        // capability flag. Queued steer/follow-up, extension commands and exact prompts never do.
+        const useRichPrompt = Boolean(
+          richPromptBinding
+          && !this.chatOnly
+          && !this.sideChat
+          && this.exactSystemPrompt === undefined
+          && command.richResponses === 1
+          && streamingBehavior === undefined
+          && extensionCommand === undefined,
+        );
+        prompt = extensionCommand
+          ? commandPromptScope.run({ wrapper: this, command: extensionCommand, release: releasePrompt, duringRun: this.inner.isStreaming }, runPrompt)
+          : useRichPrompt && richPromptBinding
+            ? withRichResponsePrompt(richPromptBinding, runPrompt)
+            : runPrompt();
       } catch (error) {
         finishPrompt();
         throw error;

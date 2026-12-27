@@ -1,0 +1,37 @@
+[
+  {
+    "type": "ext.ask_user.summary",
+    "version": 1,
+    "description": "Show how many questions ask_user asked and how many the person answered.",
+    "fields": {
+      "questions": "number",
+      "answered": "number"
+    },
+    "template": {
+      "type": "card",
+      "props": {
+        "title": "ask_user",
+        "children": [
+          {
+            "type": "metric",
+            "props": {
+              "label": "Questions",
+              "value": { "field": "questions" }
+            }
+          },
+          {
+            "type": "metric",
+            "props": {
+              "label": "Answered",
+              "value": { "field": "answered" }
+            }
+          }
+        ]
+      }
+    },
+    "example": {
+      "questions": 3,
+      "answered": 3
+    }
+  }
+]

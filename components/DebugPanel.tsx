@@ -6,6 +6,7 @@ import { copyText } from "@/lib/clipboard";
 import type { DebugClientSession, DebugEventConnectionSnapshot, DebugSessionDetail, DebugSessionSummary, DebugSnapshotResponse } from "@/lib/debug-types";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { StatusIcon } from "./AgentSessionPanel";
+import { ResponseInspector } from "./ResponseInspector";
 import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers";
 import { sessionRowTitle } from "./SessionTree";
 import { FolderIcon, SpinnerIcon } from "./SidebarIcons";
@@ -288,6 +289,7 @@ export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, se
       {page !== null && (
         <div className="debug-panel-scroll">
           {issues.length > 0 && <IssueList issues={issues} />}
+          <ResponseInspector key={targetSessionId} session={targetSessionId} />
           {/* What this page holds and measures; what the server holds (its totals and the pages
               connected to it); the sessions it holds, the chat's details under its own row. Three
               columns on a wide panel, the sessions under the server's on a narrower one, all one

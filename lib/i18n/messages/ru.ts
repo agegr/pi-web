@@ -59,6 +59,7 @@ export const ruLocale: LocalePlugin = {
     "settings.queueModeOneAtATime": "По одной",
     "settings.queueModeAll": "Все сразу",
     "settings.quoteSelection": "Показывать действия для выделенного текста",
+    "settings.richResponses": "Расширенные ответы",
     "settings.sidebar": "Боковая панель",
     "settings.filesPlacement": "Файловый браузер",
     "settings.filesPlacementBelow": "Под списком сеансов",

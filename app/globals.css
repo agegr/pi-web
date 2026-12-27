@@ -1,5 +1,7 @@
 @import "@xterm/xterm/css/xterm.css";
 @import "tailwindcss";
+@import "./response-views.css";
+@import "./response-tools.css";
 /* demo/ is a separate project; keep its sources out of this app's class scan. */
 @source not "../demo";
 /* site/ is the home page, with its own CSS. */
@@ -2029,6 +2031,80 @@ pre, code {
 .markdown-code-action.is-active {
   background: var(--bg-selected);
   color: var(--text);
+}
+
+.response-pending {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.response-chart {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: calc(13px + var(--chat-font-size-offset, 0px));
+  overflow-wrap: anywhere;
+}
+.response-chart figcaption, .response-chart [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.response-chart figcaption {
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.response-chart button {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  font-weight: 500;
+}
+.response-chart button:hover, .response-chart button:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.response-chart button[aria-pressed="true"] {
+  background: var(--bg-selected);
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--text);
+}
+.response-chart-rows {
+  display: grid;
+  grid-template-columns: fit-content(32%) minmax(0, 1fr) fit-content(30%);
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px;
+}
+.response-chart-track {
+  position: relative;
+  height: 0.85em;
+  background: var(--bg-subtle);
+}
+.response-chart-track > span, .response-chart-track > i {
+  position: absolute;
+  height: 100%;
+  background: var(--accent);
+}
+.response-chart-track > i {
+  width: 1px;
+  background: var(--text-muted);
+}
+.response-chart-value {
+  display: grid;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.response-chart-value > span { grid-area: 1 / 1; }
+.response-chart-value > [aria-hidden="true"] { visibility: hidden; }
+@media (pointer: coarse) {
+  .response-chart button { min-height: 44px; }
 }
 
 .mermaid-block {

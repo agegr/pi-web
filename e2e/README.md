@@ -32,6 +32,11 @@ Coverage:
   the chat. A small session checks pagination through the root.
 - Branch context follows the selected leaf and excludes the other branch.
 - Markdown, code blocks, and real tool-call/tool-result blocks render.
+- A saved assistant chart switches series by click and keyboard. Values and
+  bar lengths change together on a common scale at desktop and phone widths.
+  A composed numeric control updates a derived metric locally and resets to
+  its declared state.
+  The selected series survives a switch away from the session and back.
 - Chat width and font size persist, existing drafts resize, and short settings
   panels keep every language option reachable on desktop and mobile.
 - Interface/chat and monospace font lists and weights apply live, survive

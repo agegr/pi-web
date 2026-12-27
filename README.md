@@ -129,6 +129,7 @@ npx @agegr/pi-web@latest
 - **Shared with pi**: Pi Web uses pi's `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), so sessions, models, settings and sign-ins are the same in both. To share sessions, run Pi Web where pi runs: the same machine, container or WSL.
 - **File access**: the file browser shows only the project folders Pi Web knows about, not the whole disk.
 - **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md).
+- [Rich responses](./docs/rich-responses/README.md): opt in to guided charts, layouts and local controls in assistant Markdown. The switch is browser-local; ordinary Markdown remains the default.
 - **Web cards for extensions**: a pi extension can draw its tool calls and commands as cards in the chat or a side tab, and keeps its TUI in the pi CLI. Try the two examples, then start a new session; it tells you what to run:
 
   ```bash

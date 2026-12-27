@@ -97,6 +97,9 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
+import { useResponseExtensions } from "@/hooks/useResponseExtensions";
+import { responseRegistry } from "@/lib/response-runtime";
+import { ResponseHost, registerResponseReader, type ResponseHostValue } from "./response-context";
 import { useTerminalColumns } from "@/hooks/useTerminalColumns";
 
 interface Props {
@@ -994,6 +997,40 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const messageCwd = session?.cwd ?? newSessionCwd ?? undefined;
   const webCardSessionId = session?.id;
   const webCards = useWebCards(webCardSessionId, messageCwd, webCardsRevision);
+  const responseSession = session?.id ?? commandSessionId ?? undefined;
+  const extensions = useResponseExtensions(panel ? undefined : responseSession, webCardsRevision);
+  const registry = useMemo(() => responseRegistry(extensions), [extensions]);
+  const responseEvents = useRef<{ session?: string; list: string[] }>({ session: responseSession, list: [] });
+  if (responseEvents.current.session !== responseSession) responseEvents.current = { session: responseSession, list: [] };
+  const events = responseEvents.current.list;
+  const canInteract = !panel && !!responseSession && !editEntryId && !loading && !error && !missingCwd;
+  const responseHost = useMemo<ResponseHostValue>(() => ({
+    session: responseSession,
+    registry,
+    insert: canInteract && chatInputRef ? text => {
+      chatInputRef.current?.insertText(text);
+      chatInputRef.current?.focus();
+    } : undefined,
+    ask: canInteract && !sessionBusy && !isCompacting && !extensionUiWaiting ? handleSend : undefined,
+    inspect: event => {
+      events.push(event);
+      if (events.length > 32) events.shift();
+    },
+  }), [responseSession, registry, canInteract, sessionBusy, isCompacting, extensionUiWaiting, handleSend, chatInputRef, events]);
+  useEffect(() => {
+    if (!responseSession || panel) return;
+    return registerResponseReader(responseSession, () => {
+      const replies: string[] = [];
+      const live = getStreamingMessage();
+      for (const msg of [live, ...messages.slice(-50).reverse()]) {
+        if (msg?.role !== "assistant") continue;
+        const text = msg.content.filter(b => b.type === "text").map(b => b.text).join("\n\n");
+        if (text) replies.push(text.slice(0, 100000));
+        if (replies.length === 8) break;
+      }
+      return { messages: replies, events: events.slice(), registry };
+    });
+  }, [responseSession, panel, getStreamingMessage, messages, registry, events]);
   const webCardContext = useMemo<WebCardContextValue | null>(() => (
     webCardSessionId && messageCwd && webCards.size > 0
       ? { sessionId: webCardSessionId, cwd: messageCwd, cards: webCards, waits: webCardWaits, answer: answerWebCard, fallBack: fallBackWebCard }
@@ -1186,6 +1223,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }
 
   return (
+    <ResponseHost.Provider value={responseHost}>
     <WebCardContext.Provider value={webCardContext}>
     <div
       ref={chatRootRef}
@@ -1307,7 +1345,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               };
 
               const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; turnDurationMs?: number; withNotices?: boolean; withLabels?: boolean } = {}): ReactNode => {
-                const msg = options.messageOverride ?? messages[idx];
+                const source = messages[idx];
+                const msg = options.messageOverride ?? source;
                 if (msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
                   return (
                     <SideChatDivider
@@ -1346,6 +1385,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   <MessageView
                     key={`${keyPrefix}-view-${messageKey}`}
                     message={msg}
+                    sourceContent={options.messageOverride && source.role === "assistant" ? source.content : undefined}
                     toolResults={toolResultsMap}
                     toolClocks={toolClocks}
                     modelNames={modelNames}
@@ -1547,7 +1587,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               );
             })()}
             {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
+              <StreamingReply store={streamingStore} sessionId={session?.id ?? sessionIdRef.current ?? undefined} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
             )}
 
             {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
@@ -1737,6 +1777,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       )}
     </div>
     </WebCardContext.Provider>
+    </ResponseHost.Provider>
   );
 }
 
@@ -1770,8 +1811,9 @@ function SideChatDivider({ hasInherited, expanded, onToggle }: {
   );
 }
 
-const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResults, modelNames, cwd, onOpenFile, onOpenSubagent }: {
+const StreamingReply = memo(function StreamingReply({ store, sessionId, onCommit, toolResults, modelNames, cwd, onOpenFile, onOpenSubagent }: {
   store: StreamingStore;
+  sessionId?: string;
   /** Runs after each chunk is in the DOM. */
   onCommit: () => void;
   toolResults: Map<string, ToolResultMessage>;
@@ -1783,7 +1825,7 @@ const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResul
   const message = useStreamingSelector(store, selectStreamingMessage);
   useLayoutEffect(onCommit, [message, onCommit]);
   if (!message) return null;
-  return <MessageView key={streamRateKey(message)} message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />;
+  return <MessageView key={streamRateKey(message)} message={message} sessionId={sessionId} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

@@ -34,6 +34,7 @@ import { fromLoadedStart, VISIBLE_PAGE_SIZE } from "@/lib/chat-lazy-load";
 import type { EntryLabels } from "@/lib/entry-labels";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
+import { richResponsesEnabled } from "@/lib/rich-prompt-preference";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
@@ -1969,6 +1970,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       optimisticUserMessageKeyRef.current = null;
     };
     const piImages = images?.map((img) => ({ type: "image" as const, data: img.data, mimeType: img.mimeType }));
+    // The server decides what a normal web session can render; the page only asks for rich
+    // responses when the person opted in here and this composer is not Chat only, a side chat
+    // or a subagent. Queued steer/follow-up sends below never carry the capability.
+    const canRequestRichResponses = toolPreset !== "none"
+      && session?.relation?.kind !== "side"
+      && session?.relation?.kind !== "subagent";
     let sentSessionId: string | null = null;
     let promptRequestStarted = false;
 
@@ -1999,6 +2006,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           type: "prompt",
           message,
           ...(piImages?.length ? { images: piImages } : {}),
+          ...(canRequestRichResponses && richResponsesEnabled() ? { richResponses: 1 } : {}),
         });
         if (queuedAck?.queued) dropOptimisticUserMessage();
         promoteNewSession(1, message);
@@ -2010,6 +2018,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           type: "prompt",
           message,
           ...(piImages?.length ? { images: piImages } : {}),
+          ...(canRequestRichResponses && richResponsesEnabled() ? { richResponses: 1 } : {}),
         });
         if (queuedAck?.queued) dropOptimisticUserMessage();
       } else {
@@ -2072,7 +2081,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent]);
+  }, [isNew, newSessionCwd, newSessionModel, session, toolPreset, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;

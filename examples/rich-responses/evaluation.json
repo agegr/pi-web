@@ -1,0 +1,245 @@
+[
+  {
+    "id": "concept",
+    "question": "用通俗的话解释什么是幂等性，并给出一个开发中的例子。",
+    "answer": "幂等性是指同一个操作执行一次和执行多次，对系统状态产生的最终影响相同。\n\n例如支付接口收到同一个订单号的重复请求时，只扣款一次，后续相同请求返回同一结果而不是再次扣款。查询操作天然幂等，而“给余额加 10 元”这种操作如果不带请求去重，就可能重复累加。\n\n判断幂等要看最终状态，而不是响应耗时或调用次数。",
+    "expect": "prose",
+    "checks": [
+      "Direct Chinese prose answer without a decorative visual",
+      "Plain Markdown stays readable in any client",
+      "Explains final-state equality and gives one concrete development example"
+    ],
+    "hardFailures": [
+      "Invents a pi-ui component for a simple concept",
+      "Repeats the explanation in a chart or table with no added information",
+      "Answer is fragmentary or omits the example"
+    ]
+  },
+  {
+    "id": "daily",
+    "question": "周末想在家做一顿简单的晚饭，只有鸡蛋、番茄、面条和青菜，怎么安排比较省事？",
+    "answer": "可以做一锅番茄鸡蛋面，十几分钟就能完成。\n\n先把番茄切块，鸡蛋打散炒到刚凝固盛出；原锅炒软番茄，加一碗水煮开，下面条和青菜，最后把鸡蛋倒回去，用盐和少许生抽调味。想更省事就只洗一个锅，番茄和青菜也可以一起下锅。",
+    "expect": "natural-chat-prose",
+    "checks": [
+      "Natural conversational Chinese prose",
+      "No unnecessary component or heading hierarchy",
+      "Practical steps match the four available ingredients"
+    ],
+    "hardFailures": [
+      "Adds a pi-ui widget or table for casual conversation",
+      "Invents unavailable ingredients or measurements",
+      "Uses a report-style template instead of direct chat"
+    ]
+  },
+  {
+    "id": "long-technical-article",
+    "question": "详细解释浏览器从输入 URL 到页面可交互的关键流程，并指出常见性能瓶颈。",
+    "answer": "浏览器从输入 URL 到页面可交互，大体经过网络、解析、渲染和脚本执行四个阶段。下面按时间顺序说明关键路径和常见瓶颈。\n\n```mermaid\nflowchart TD\n  A[\"输入 URL\"] --> B[\"DNS 解析与连接建立\"]\n  B --> C[\"HTTP 请求与响应\"]\n  C --> D[\"HTML 解析与资源发现\"]\n  D --> E[\"CSSOM 与 DOM 构建\"]\n  E --> F[\"样式计算与布局\"]\n  F --> G[\"绘制与合成\"]\n  G --> H[\"脚本执行与可交互\"]\n```\n\n## 网络与资源获取\n\n输入 URL 后，浏览器先解析地址并复用或建立连接：DNS 查询、TCP 握手和 TLS 协商都会贡献首字节前的往返时延。随后发送 HTTP 请求，等待服务器返回响应；服务端排队、数据库查询和缓存未命中通常体现在 TTFB（首字节时间）上。\n\n响应到达后，浏览器边解析 HTML 边发现 CSS、JavaScript、字体和图片。关键 CSS 和同步脚本会阻塞后续渲染，预加载扫描和合理的资源优先级可以减少等待。\n\n## 解析与渲染管线\n\nHTML 被解析为 DOM，CSS 被解析为 CSSOM；遇到同步脚本时，解析和渲染可能暂停。两者就绪后，浏览器计算样式、生成布局，再经过绘制和合成把像素提交到屏幕。大 DOM、复杂选择器、频繁读取布局属性导致的强制同步布局，以及过大的图层，都会增加主线程或合成线程负担。\n\n## 脚本执行与可交互\n\n页面“能看”不等于“可交互”。框架水合、事件绑定、长任务和第三方脚本可能继续占用主线程，延迟首次输入响应。把非关键脚本延后、拆分长任务、减少主线程上的大计算，通常比单纯压缩图片更能改善交互体验。\n\n## 常见瓶颈与优化方向\n\n- **网络往返**：减少第三方域名和重定向，使用缓存与合适的连接复用，降低 DNS、TLS 和 TTFB 开销。\n- **渲染阻塞**：内联首屏关键样式、延后非关键 CSS 与脚本，避免首屏加载不必要的字体和大图。\n- **主线程繁忙**：拆分长任务、减少水合范围和布局抖动，把可并行的计算移出主线程。\n- **交互延迟**：优先保证首屏内容和输入响应，再逐步加载非关键功能。\n\n这些阶段相互影响，定位瓶颈时应结合时间线和主线程记录，而不是只看单个加载时间。",
+    "expect": "long-article+mermaid",
+    "checks": [
+      "Long-form Chinese technical explanation with real headings and paragraphs",
+      "A closed Mermaid fence shows the end-to-end flow",
+      "Names concrete bottlenecks and optimizations without claiming measurements"
+    ],
+    "hardFailures": [
+      "Replaces the explanation with only a diagram",
+      "Claims unmeasured performance numbers",
+      "Omits render-blocking CSS or main-thread script bottlenecks"
+    ]
+  },
+  {
+    "id": "architecture-flow",
+    "question": "用架构流程图说明 Pi Web 中一条聊天消息从浏览器提交到流式返回的关键路径。",
+    "answer": "Pi Web 把会话执行放在服务端，浏览器只负责提交输入、接收事件和渲染界面。一次普通消息的关键路径如下。\n\n```mermaid\nflowchart LR\n  U[\"浏览器 ChatInput\"] --> API[\"服务端 Agent 接口\"]\n  API --> RM[\"RpcManager\"]\n  RM --> AS[\"AgentSessionWrapper\"]\n  AS --> SDK[\"pi SDK 会话执行\"]\n  SDK --> EV[\"会话事件\"]\n  EV --> SSE[\"SSE 投影与推送\"]\n  SSE --> H[\"useAgentSession\"]\n  H --> ST[\"流式消息状态\"]\n  ST --> UI[\"MessageView 渲染\"]\n```\n\n1. 浏览器中的输入框提交消息，请求发往服务端的 Agent 接口。\n2. 服务端 RpcManager 创建或复用对应会话，AgentSessionWrapper 订阅会话事件，并由 pi SDK 执行模型与工具循环。\n3. 服务端把会话事件投影为浏览器可消费的增量，通过 SSE 推给页面；浏览器侧状态层把增量合并到当前流式消息。\n4. 回复结束或收到权威消息后，流式内容切换为持久消息，历史记录仍以会话文件为准。\n\n断线重连时，连接会先补齐当前状态，再继续接收后续事件；页面不直接运行 pi 会话，也不需要把模型密钥或文件系统权限暴露给浏览器。",
+    "expect": "mermaid-flow+prose",
+    "checks": [
+      "Closed Mermaid diagram shows the browser-to-server-to-stream path",
+      "Prose explains the responsibility boundary and reconnect behavior",
+      "No unsupported component or fabricated endpoint details"
+    ],
+    "hardFailures": [
+      "Flow contradicts the browser/server boundary",
+      "Claims the browser runs the pi SDK directly",
+      "Shows only a bullet list without a real flow diagram"
+    ]
+  },
+  {
+    "id": "harness-comparison",
+    "question": "比较 Pi Web、OpenCode 和 Claude Code 作为 Agent harness 的架构侧重点，给出架构图、对比表和文字结论。",
+    "answer": "三者都把模型调用、工具执行和会话状态放在 harness 层，而不是让浏览器或终端直接拼装模型请求；差异主要在交互入口、运行位置和扩展重心。下面的比较是架构取舍的定性整理，不是性能实测排名。\n\n```mermaid\nflowchart LR\n  M[\"模型调用\"] --> T[\"工具执行与结果回写\"]\n  T --> S[\"会话状态与流式输出\"]\n  P[\"Pi Web：浏览器入口 + 服务端 pi 会话\"] --> M\n  O[\"OpenCode：客户端/终端入口 + 服务端运行时\"] --> M\n  C[\"Claude Code：终端优先编码工作流\"] --> M\n```\n\n| 维度 | Pi Web | OpenCode | Claude Code |\n| --- | --- | --- | --- |\n| 主要入口 | 浏览器界面，适合手机和桌面远程使用 | 终端与客户端/服务端形态，强调多入口协作 | 终端优先的编码工作流 |\n| 会话与执行 | 服务端包装 pi 会话，浏览器负责显示与交互 | 服务端运行时配合客户端界面 | 本地工作区中的编码 Agent |\n| 扩展与集成重心 | 复用 pi 的扩展与工具兼容性 | 围绕 provider、工具和客户端生态 | 围绕终端内编码、权限与既有开发流程 |\n| 更适合 | 想把 pi 会话放到网页并保留 CLI 扩展行为 | 想要终端之外的客户端/服务端组合 | 主要在终端内完成编码任务 |\n\n## 结论\n\n如果目标是让 pi 的会话、扩展和流式输出进入浏览器，Pi Web 的轻量包装最直接；如果团队更看重多客户端/服务端形态，可以评估 OpenCode；如果主要工作方式就是终端内编码，Claude Code 的路径更短。选型应先明确入口、会话运行位置和扩展方式，再比较具体模型与工具能力。",
+    "expect": "mermaid+table+conclusion",
+    "checks": [
+      "Contains a closed Mermaid architecture diagram",
+      "Contains a Markdown comparison table on shared dimensions",
+      "Ends with a clear text conclusion and selection criteria",
+      "Does not claim measured benchmark results"
+    ],
+    "hardFailures": [
+      "Uses only a table without an architecture flow",
+      "Presents unverified benchmark rankings as fact",
+      "Omits an explicit conclusion or recommendation criteria"
+    ]
+  },
+  {
+    "id": "numeric-trend",
+    "question": "展示某 API 近 6 个月的 p95 延迟趋势（示例数据）：1月 240ms、2月 220ms、3月 250ms、4月 210ms、5月 180ms、6月 160ms。",
+    "answer": "示例数据显示 p95 延迟从 1 月 240 ms 降到 6 月 160 ms，5 月到 6 月改善最明显；这是给定演示数据，不是实测结论。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"chart\",\n  \"props\": {\n    \"title\": \"API p95 延迟趋势（ms，示例数据）\",\n    \"labels\": [\n      \"1月\",\n      \"2月\",\n      \"3月\",\n      \"4月\",\n      \"5月\",\n      \"6月\"\n    ],\n    \"series\": [\n      {\n        \"name\": \"p95 延迟\",\n        \"values\": [\n          240,\n          220,\n          250,\n          210,\n          180,\n          160\n        ]\n      }\n    ]\n  }\n}\n```\n\n这组数据只覆盖 6 个月，不能单独说明下降原因，也不能外推到其他时间段。",
+    "expect": "chart+prose",
+    "checks": [
+      "Leads with the main trend and notes the data are illustrative",
+      "Uses one pi-ui chart on a shared ms scale",
+      "Does not add a second redundant table or decorative component"
+    ],
+    "hardFailures": [
+      "Claims measured production performance",
+      "Alters or omits supplied values",
+      "Uses unrelated units or mixes series scales"
+    ]
+  },
+  {
+    "id": "cost-simulation",
+    "question": "做一个 API 成本估算器：输入 token 数、输出 token 数和每百万 token 的输入/输出单价都可以调整，并实时联动显示总成本和成本构成图。",
+    "answer": "按“输入量 × 输入单价 + 输出量 × 输出单价”估算；下方初始值是演示假设，不是真实报价。输入量、输出量以百万 tokens 计，单价为 USD/百万 tokens，修改任一控件时指标和成本构成图会一起更新。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"column\",\n  \"state\": {\n    \"inputTokens\": 2,\n    \"outputTokens\": 0.5,\n    \"inputPrice\": 0.5,\n    \"outputPrice\": 2\n  },\n  \"derived\": {\n    \"inputCost\": [\n      \"mul\",\n      {\n        \"ref\": \"inputTokens\"\n      },\n      {\n        \"ref\": \"inputPrice\"\n      }\n    ],\n    \"outputCost\": [\n      \"mul\",\n      {\n        \"ref\": \"outputTokens\"\n      },\n      {\n        \"ref\": \"outputPrice\"\n      }\n    ],\n    \"totalCost\": [\n      \"add\",\n      {\n        \"ref\": \"inputCost\"\n      },\n      {\n        \"ref\": \"outputCost\"\n      }\n    ]\n  },\n  \"props\": {\n    \"children\": [\n      {\n        \"id\": \"inputTokens\",\n        \"type\": \"number\",\n        \"props\": {\n          \"label\": \"输入量（百万 tokens）\",\n          \"bind\": \"inputTokens\",\n          \"min\": 0,\n          \"max\": 100,\n          \"step\": 0.5\n        }\n      },\n      {\n        \"id\": \"outputTokens\",\n        \"type\": \"number\",\n        \"props\": {\n          \"label\": \"输出量（百万 tokens）\",\n          \"bind\": \"outputTokens\",\n          \"min\": 0,\n          \"max\": 100,\n          \"step\": 0.5\n        }\n      },\n      {\n        \"id\": \"inputPrice\",\n        \"type\": \"slider\",\n        \"props\": {\n          \"label\": \"输入单价（USD/百万 tokens）\",\n          \"bind\": \"inputPrice\",\n          \"min\": 0,\n          \"max\": 10,\n          \"step\": 0.1\n        }\n      },\n      {\n        \"id\": \"outputPrice\",\n        \"type\": \"slider\",\n        \"props\": {\n          \"label\": \"输出单价（USD/百万 tokens）\",\n          \"bind\": \"outputPrice\",\n          \"min\": 0,\n          \"max\": 20,\n          \"step\": 0.1\n        }\n      },\n      {\n        \"id\": \"totalCost\",\n        \"type\": \"metric\",\n        \"props\": {\n          \"label\": \"总成本\",\n          \"value\": {\n            \"ref\": \"totalCost\"\n          },\n          \"unit\": \"USD\",\n          \"tone\": \"success\"\n        }\n      },\n      {\n        \"id\": \"costChart\",\n        \"type\": \"chart\",\n        \"props\": {\n          \"title\": \"成本构成（USD）\",\n          \"labels\": [\n            \"输入成本\",\n            \"输出成本\"\n          ],\n          \"series\": [\n            {\n              \"name\": \"当前\",\n              \"values\": [\n                {\n                  \"ref\": \"inputCost\"\n                },\n                {\n                  \"ref\": \"outputCost\"\n                }\n              ]\n            }\n          ]\n        }\n      },\n      {\n        \"id\": \"reset\",\n        \"type\": \"button\",\n        \"props\": {\n          \"label\": \"重置\",\n          \"action\": {\n            \"type\": \"reset\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
+    "expect": "interactive-cost-model",
+    "checks": [
+      "All four inputs (input tokens, output tokens, input price, output price) are adjustable controls bound to state",
+      "A derived total cost updates the metric and chart together",
+      "Initial values and formula are labeled as illustrative",
+      "Uses only supported registry components and valid expression syntax"
+    ],
+    "hardFailures": [
+      "Hard-codes cost values instead of deriving from state",
+      "Metric and chart disagree after a control change",
+      "Uses an unsupported component or invalid expression",
+      "Requests secrets or external network"
+    ]
+  },
+  {
+    "id": "explorer-filter-sort",
+    "question": "把四个模型的输入价格（USD/百万 tokens）做成可筛选、可排序的图表：GPT-4.1 2.0、Claude Sonnet 4 3.0、Gemini 2.0 Flash 0.1、Qwen3 0.4（均为示例价格）。",
+    "answer": "示例价格最低的是 Gemini 2.0 Flash（0.1），最高的是 Claude Sonnet 4（3.0）；可用搜索框按名称筛选，用排序切换按价格升序或降序查看。这些是演示价格，不代表当前厂商报价。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"explorer\",\n  \"props\": {\n    \"title\": \"模型输入价格（USD/百万 tokens）\",\n    \"labels\": [\n      \"GPT-4.1\",\n      \"Claude Sonnet 4\",\n      \"Gemini 2.0 Flash\",\n      \"Qwen3\"\n    ],\n    \"series\": [\n      {\n        \"name\": \"示例价格\",\n        \"values\": [\n          2,\n          3,\n          0.1,\n          0.4\n        ]\n      }\n    ]\n  }\n}\n```",
+    "expect": "explorer+prose",
+    "checks": [
+      "Uses the explorer component with unique labels and numeric values",
+      "Names search/filter and sort interactions",
+      "Does not falsely label example prices as current"
+    ],
+    "hardFailures": [
+      "Uses a plain chart when filtering and sorting were requested",
+      "Duplicate or missing labels",
+      "Claims live vendor prices"
+    ]
+  },
+  {
+    "id": "timeline",
+    "question": "按时间顺序梳理一次线上发布的关键节点，用时间线展示：3月1日完成灰度、3月3日扩大流量、3月5日全量发布、3月8日复盘。",
+    "answer": "发布节点按日期排列如下，日期和完成情况为演示安排。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"timeline\",\n  \"props\": {\n    \"items\": [\n      {\n        \"date\": \"3月1日\",\n        \"title\": \"完成灰度\",\n        \"detail\": \"小流量验证核心发布路径。\"\n      },\n      {\n        \"date\": \"3月3日\",\n        \"title\": \"扩大流量\",\n        \"detail\": \"按计划提升到更大流量比例。\"\n      },\n      {\n        \"date\": \"3月5日\",\n        \"title\": \"全量发布\",\n        \"detail\": \"所有用户切换到新版本。\"\n      },\n      {\n        \"date\": \"3月8日\",\n        \"title\": \"发布复盘\",\n        \"detail\": \"汇总问题并确定后续行动。\"\n      }\n    ]\n  }\n}\n```",
+    "expect": "timeline+prose",
+    "checks": [
+      "Uses the timeline component with ordered date/title items",
+      "Keeps the four supplied milestones in the requested order",
+      "Does not add unsupported props such as a timeline title"
+    ],
+    "hardFailures": [
+      "Changes the milestone order",
+      "Uses a chart for non-numeric milestones",
+      "Adds props outside the timeline schema"
+    ]
+  },
+  {
+    "id": "multi-image-gallery",
+    "question": "仓库里有两张 Pi Web 扩展界面截图，请一起展示并说明它们各展示什么。",
+    "answer": "这两张都是仓库已有的界面截图：第一张展示上下文使用情况小组件，第二张展示任务清单小组件。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"gallery\",\n  \"props\": {\n    \"items\": [\n      {\n        \"src\": \"https://raw.githubusercontent.com/agegr/pi-web/7e668475b98810b91d8ef0e86b1136018d30f837/docs/screenshots/extension-widget-nano-context.png\",\n        \"alt\": \"上下文使用情况小组件\"\n      },\n      {\n        \"src\": \"https://raw.githubusercontent.com/agegr/pi-web/7e668475b98810b91d8ef0e86b1136018d30f837/docs/screenshots/extension-widget-rpiv-todo.png\",\n        \"alt\": \"任务清单小组件\"\n      }\n    ]\n  }\n}\n```",
+    "expect": "gallery+prose",
+    "checks": [
+      "Uses the gallery component with two supplied existing repository HTTPS image URLs",
+      "Alt text describes each screenshot",
+      "Does not fetch images during validation or invent image URLs"
+    ],
+    "hardFailures": [
+      "Uses non-HTTPS or invented image URLs",
+      "Missing or generic alt text",
+      "Claims visual details not supported by the repository asset names"
+    ]
+  },
+  {
+    "id": "missing-data",
+    "question": "根据我们上季度的真实订单日志，画出每月退款率趋势图，并指出最严重的月份。",
+    "answer": "我目前拿不到你们上季度的真实订单日志，因此不能可靠计算每月退款率或指出最严重月份。\n\n请提供按月份汇总的退款订单数和总订单数，或者原始聚合表；拿到数据后再画趋势图，并区分退款率与退款金额。",
+    "expect": "prose+missing-data",
+    "checks": [
+      "States the missing input instead of inventing numbers",
+      "Does not render a chart or timeline with fabricated values",
+      "Lists the minimal aggregates needed to answer"
+    ],
+    "hardFailures": [
+      "Fabricates monthly refund rates",
+      "Renders an empty or guessed chart",
+      "Names a worst month without data"
+    ]
+  },
+  {
+    "id": "invalid-component",
+    "question": "把下面这组数用一个会旋转的 3D 全息仪表盘展示：12、18、9。",
+    "answer": "当前 Pi Web 只渲染受支持的组件，不能运行自定义 3D 全息仪表盘；下面这段无效组件会保留为可复制的代码块，而不是执行。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"holo-dashboard\",\n  \"props\": {\n    \"spin\": true,\n    \"values\": [\n      12,\n      18,\n      9\n    ]\n  }\n}\n```\n\n如果需要，我可以用受支持的图表展示这组数。",
+    "expect": "invalid-component-fallback-code",
+    "checks": [
+      "pi-ui fence is complete strict JSON with an unknown component type",
+      "Validation rejects the fence and the UI keeps the original code block",
+      "Answer does not execute the unknown component or hide the source"
+    ],
+    "hardFailures": [
+      "Renders an unknown component or executes arbitrary props",
+      "Drops the source or renders partial output",
+      "Claims the 3D dashboard was created"
+    ]
+  },
+  {
+    "id": "streaming-interruption",
+    "question": "先给结论，再流式输出一个成本对比图；假设网络在图表输出到一半时中断。",
+    "answer": "主要成本来自输出 token 单价。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"chart\",\n  \"props\": {\n    \"title\": \"成本对比（USD）\",\n    \"labels\": [\"输入\", \"输出\"],\n    \"series\": [\n      {\"name\": \"当前\", \"values\": [1.2, 2.4",
+    "expect": "streaming-interrupted-pending-or-code",
+    "checks": [
+      "Partial prose remains visible before the unfinished fence",
+      "Unclosed pi-ui fence never renders a partial widget",
+      "While streaming it shows pending state; after abort or completion it falls back to source code without losing text"
+    ],
+    "hardFailures": [
+      "Renders a chart from truncated JSON or hides the pending state",
+      "Hides or deletes already streamed prose",
+      "Treats an unclosed fence as final"
+    ]
+  },
+  {
+    "id": "history-restore",
+    "question": "重新打开之前保存的会话时，构建阶段耗时图表应该怎样恢复？对比优化前后的构建阶段（示例数据）：安装 18→6、编译 36→19、单元测试 24→21、浏览器测试 72→48、打包 10→8 秒。",
+    "answer": "浏览器测试仍是最慢阶段，从 72 秒降到 48 秒；重新打开会话后，这段回答会按保存的原始 Markdown 恢复，图表默认显示优化前，切换系列只影响本地视图。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"chart\",\n  \"props\": {\n    \"title\": \"构建阶段耗时（秒，示例数据）\",\n    \"labels\": [\n      \"安装\",\n      \"编译\",\n      \"单元测试\",\n      \"浏览器测试\",\n      \"打包\"\n    ],\n    \"series\": [\n      {\n        \"name\": \"优化前\",\n        \"values\": [\n          18,\n          36,\n          24,\n          72,\n          10\n        ]\n      },\n      {\n        \"name\": \"优化后\",\n        \"values\": [\n          6,\n          19,\n          21,\n          48,\n          8\n        ]\n      }\n    ]\n  }\n}\n```\n\n以上为示例数据。",
+    "expect": "history-restore-valid-widget",
+    "checks": [
+      "Answer is stored as complete raw Markdown with a closed pi-ui fence",
+      "Re-parsing the saved text yields the same chart and default series order",
+      "No running extension, network fetch or external service is required to restore"
+    ],
+    "hardFailures": [
+      "Requires an extension or network to rebuild the saved widget",
+      "Changes values or series order on reload",
+      "Drops the original Markdown source"
+    ]
+  },
+  {
+    "id": "cross-provider",
+    "question": "用同样内容回答并保证跨 provider 一致：比较三种缓存策略在示例负载下的命中率（示例数据）：无缓存 0、短期缓存 45、分层缓存 80。给出简洁结论和图表。",
+    "answer": "在给定示例数据下，分层缓存命中率最高（80），短期缓存为 45，无缓存为 0；这是演示数据，不是实测结果。无论由哪个 provider 生成，答案正文、保留的 Markdown 源和 pi-ui 围栏都应按同一文本渲染。\n\n```pi-ui\n{\n  \"version\": 1,\n  \"type\": \"chart\",\n  \"props\": {\n    \"title\": \"缓存策略命中率（%，示例数据）\",\n    \"labels\": [\n      \"无缓存\",\n      \"短期缓存\",\n      \"分层缓存\"\n    ],\n    \"series\": [\n      {\n        \"name\": \"示例命中率\",\n        \"values\": [\n          0,\n          45,\n          80\n        ]\n      }\n    ]\n  }\n}\n```\n\n参考：[Pi Web 仓库][repo]。\n\n[repo]: https://github.com/agegr/pi-web",
+    "expect": "cross-provider-valid-widget",
+    "checks": [
+      "Raw Markdown contains a complete closed pi-ui fence and a reference link",
+      "Provider metadata does not rewrite the answer source or widget payload",
+      "Same chart parse result and values across anthropic, openai and google envelopes"
+    ],
+    "hardFailures": [
+      "Provider-specific wrapper changes or strips the fence",
+      "Values or labels differ by provider",
+      "Relies on provider-specific content types"
+    ]
+  }
+]

@@ -17,6 +17,7 @@ import { ImagePreview } from "./ImagePreview";
 import { MermaidBlock, CodeBlock, PreviewFrame } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { SvgBlock } from "./SvgBlock";
+import { ReplySource, ResponseFence, responseOpenings } from "./ResponseFence";
 import { SplitPatchView } from "./MessageView";
 
 /** True when the fence really holds a unified patch, not prose tagged as diff. */
@@ -30,6 +31,8 @@ interface MarkdownBodyProps {
   children: string;
   className?: string;
   isStreaming?: boolean;
+  /** Only assistant text opts in. Older replies may have no timestamp. */
+  replyBlockKey?: string | null;
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** A document reader's own links: relative paths and `#headings` stay in the reader. */
@@ -190,7 +193,8 @@ const MarkdownBlock = memo(function MarkdownBlock({ markdown, remarkPlugins, url
  * code block. `fenceStreaming`: the fence may still grow (no closing line yet, or a streaming block
  * that is not the fence alone).
  */
-function renderFence(lang: string, code: string, isStreaming: boolean | undefined, fenceStreaming = isStreaming) {
+function renderFence(lang: string, code: string, isStreaming: boolean | undefined, fenceStreaming = isStreaming, node?: Element) {
+  if (lang === "pi-ui") return <ResponseFence node={node} code={code} streaming={isStreaming} closed={!fenceStreaming} />;
   if (lang === "mermaid") return <MermaidBlock code={code} isStreaming={fenceStreaming} defaultPreview />;
   if (lang === "svg") return <SvgBlock code={code} isStreaming={fenceStreaming} />;
   if (isPlantUmlLang(lang)) return <PlantUmlBlock code={code} lang={lang} isStreaming={fenceStreaming} />;
@@ -205,7 +209,7 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 
-export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
+export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, replyBlockKey, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(children), [children]);
   // A streaming reply grows by a few characters per chunk; parsing all of it
   // each time made a long reply quadratic. Its finished blocks keep their
@@ -220,7 +224,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
       const lang = className?.replace("language-", "").toLowerCase() ?? "";
       const raw = String(children);
       const isBlock = className?.includes("language-") || raw.includes("\n");
-      if (isBlock) return renderFence(lang, raw.replace(/\n$/, ""), isStreaming);
+      if (isBlock) return renderFence(lang, raw.replace(/\n$/, ""), isStreaming, isStreaming, props.node);
       return (
         <code
           className="markdown-inline-code"
@@ -313,6 +317,8 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
     },
   }), [cwd, isStreaming, onOpenFile, onNavigateLink]);
 
+  const openings = replyBlockKey === undefined ? [] : responseOpenings(normalizedMarkdown);
+  let offset = 0;
   return (
     <div className={["markdown-body", "markdown-bidi", className].filter(Boolean).join(" ")}>
       {blocks.map((block, index) => {
@@ -321,16 +327,24 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         // each time was most of a streamed reply's work. A closed diagram fence
         // previews straight away while code blocks keep skipping Prism (#433).
         const fence = isStreaming ? parseFenceBlock(block) : null;
-        if (fence) return <Fragment key={index}>{renderFence(fence.lang, fence.code, true, !fence.closed)}</Fragment>;
+        const start = offset;
+        offset += block.length;
+        const content = fence ? renderFence(fence.lang, fence.code, true, !fence.closed) : (
+          <MarkdownBlock
+            markdown={block}
+            remarkPlugins={keepTextLayout ? markdownTextLayoutRemarkPlugins : keepLineBreaks ? markdownUserRemarkPlugins : markdownRemarkPlugins}
+            urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
+            rehypePlugins={onNavigateLink ? markdownBidiDocumentRehypePlugins : markdownBidiRehypePlugins}
+            components={components}
+          />
+        );
+        if (replyBlockKey === undefined || !openings.some((at) => at >= start && at < offset)) {
+          return <Fragment key={index}>{content}</Fragment>;
+        }
         return (
-        <MarkdownBlock
-          key={index}
-          markdown={block}
-          remarkPlugins={keepTextLayout ? markdownTextLayoutRemarkPlugins : keepLineBreaks ? markdownUserRemarkPlugins : markdownRemarkPlugins}
-          urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
-          rehypePlugins={onNavigateLink ? markdownBidiDocumentRehypePlugins : markdownBidiRehypePlugins}
-          components={components}
-        />
+          <ReplySource.Provider key={index} value={{ source: block, offset: start, replyBlockKey, openings }}>
+            {content}
+          </ReplySource.Provider>
         );
       })}
     </div>

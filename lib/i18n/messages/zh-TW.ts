@@ -59,6 +59,7 @@ export const zhTWLocale: LocalePlugin = {
     "settings.queueModeOneAtATime": "逐則送達",
     "settings.queueModeAll": "一次全部送達",
     "settings.quoteSelection": "選取文字時顯示操作浮窗",
+    "settings.richResponses": "豐富回覆",
     "settings.sidebar": "側邊欄",
     "settings.filesPlacement": "檔案瀏覽器",
     "settings.filesPlacementBelow": "工作階段下方",

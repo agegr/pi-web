@@ -53,6 +53,8 @@ import { isBuiltInSubagentsEnabled } from "./subagent-settings";
 import { resolveShellTools } from "./powershell-settings";
 import { CHAT_ONLY_RESOURCE_LOADER_OPTIONS, contextFilesSystemPrompt } from "./chat-only";
 import { createExactSystemPromptExtension } from "./exact-system-prompt";
+import { createRichResponsePromptExtension, type RichResponsePromptBinding } from "./rich-prompt";
+import type { ResponseExtension } from "./response-extension";
 import { prepareGitBranchSource } from "./extension-frame";
 import {
   createPiWebBuiltinExtensions,
@@ -809,6 +811,13 @@ export async function startRpcSession(
   const selectedToolNames = sideChatTools
     ? sideRequestToolNames(pinnedToolNames, sideSystemMessages)
     : pinnedToolNames;
+  // Rich responses is available only on a normal web session: never Chat only, a side chat,
+  // a subagent, or a session running an exact prompt. Its inline extension is hidden and its
+  // handler checks the per-prompt scope, so merely having the flag never changes a prompt.
+  let readResponseExtensions: (() => readonly ResponseExtension[]) | undefined;
+  const richPromptBinding: RichResponsePromptBinding | undefined = !subagentResources && !chatOnly && !isSideChat
+    ? { getExtensions: () => readResponseExtensions?.() ?? [] }
+    : undefined;
   const finishStartingSession = trackStartingSession(sessionCwd);
   const starting = (async () => {
     // Some extensions access the SDK's global theme even outside the terminal UI.
@@ -861,6 +870,9 @@ export async function startRpcSession(
     // after the session is created, so the getter is filled in below.
     const exactSystemPromptRef: { current?: () => string } = {};
     const exactSystemPromptExtension = createExactSystemPromptExtension(() => exactSystemPromptRef.current?.());
+    const richResponsePromptExtension = richPromptBinding
+      ? createRichResponsePromptExtension(richPromptBinding)
+      : undefined;
     // codemode, tool-search, and mcp, as the pi CLI loads them, and the host that decides
     // which MCP servers the session connects (ADR 0006).
     const builtins = subagentResources || chatOnly || sideChatTools
@@ -963,6 +975,7 @@ export async function startRpcSession(
                 () => listSubagentProfiles(sessionCwd),
                 isBuiltInSubagentsEnabled,
               ),
+              ...(richResponsePromptExtension ? [richResponsePromptExtension] : []),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),
@@ -1129,6 +1142,7 @@ export async function startRpcSession(
       rememberWebCards: !chatOnly && !subagentResources && !isSideChat,
       exactSystemPrompt,
       chatOnly,
+      ...(richPromptBinding ? { richPromptBinding } : {}),
       onAgentRunComplete: (completedSessionId, sessionName, failed) => {
         void notifySessionComplete(completedSessionId, runtimeNotificationTitle(sessionName, inner.sessionManager), failed).catch((error) => {
           console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
@@ -1162,6 +1176,7 @@ export async function startRpcSession(
         }
         : {}),
     });
+    if (richPromptBinding) readResponseExtensions = () => wrapper.ui.getResponseExtensions();
     const realSessionId = inner.sessionId as string;
     registerRpcWrapper(wrapper);
     recordStartRegisteredId(sessionId, realSessionId);

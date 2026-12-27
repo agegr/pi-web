@@ -174,13 +174,28 @@ try {
         + "| " + Array.from({ length: 8 }, (_, i) => `Column ${i + 1}`).join(" | ") + " |\n"
         + "| " + Array(8).fill("---").join(" | ") + " |\n"
         + "| " + Array.from({ length: 8 }, (_, i) => `release-20260901-${String(i + 1).padStart(6, "0")}`).join(" | ") + " |\n\n"
+        + "Tests remain the slowest stage.\n\n```pi-ui\n"
+        + JSON.stringify({ version: 1, type: "chart", props: {
+          title: "Build time (seconds)", labels: ["Compile", "Test"],
+          series: [{ name: "Before", values: [24, 42] }, { name: "After", values: [9, 21] }],
+        } })
+        + "\n```\n\n"
+        + "```pi-ui\n"
+        + JSON.stringify({ version: 1, type: "column", state: { units: 2 }, derived: { cost: ["mul", { ref: "units" }, 3] }, props: {
+          children: [
+            { type: "number", props: { label: "E2E units", bind: "units", min: 0, max: 10, step: 1 } },
+            { type: "metric", props: { label: "E2E cost", value: { ref: "cost" }, unit: "USD" } },
+            { type: "button", props: { label: "E2E reset", action: { type: "reset" } } },
+          ],
+        } })
+        + "\n```\n\n"
         + "E2E answer paragraph.\n\n".repeat(20)
         + "## E2E reading position\n\n"
         + "E2E answer paragraph.\n\n".repeat(20),
       },
     ]),
   ];
-  Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model" });
+  Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model", timestamp: Date.parse(timestamp) });
   writeSession(RICH, richEntries);
   writeSession(CODE_BACKGROUND, [
     message("user", null, "user", "E2E code background"),
@@ -693,6 +708,30 @@ try {
     assert.equal(await processDetails.count(), 1);
     assert.equal(await thinking.count(), 0, "All thinking stays inside process details");
     const finalMessage = page.locator("[data-entry-id='answer']");
+    const chart = finalMessage.last().locator(".response-chart");
+    const values = chart.locator('.response-chart-value > [aria-hidden="false"]');
+    await chart.scrollIntoViewIfNeeded();
+    assert.deepEqual(await values.allTextContents(), ["24", "42"]);
+    const bar = chart.locator(".response-chart-track > span").last();
+    const before = await bar.boundingBox();
+    const after = chart.getByRole("button", { name: "After" });
+    await after.click();
+    assert.equal(await after.getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await values.allTextContents(), ["9", "21"]);
+    assert.ok(Math.abs((await bar.boundingBox()).width * 2 - before.width) < 1, "The same scale across series");
+    assert.ok(await chart.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await chart.getByRole("button", { name: "Before" }).press("Space");
+    assert.deepEqual(await values.allTextContents(), ["24", "42"]);
+    const calculator = finalMessage.last().locator(".response-layout--column");
+    const cost = calculator.locator(".response-metric-value");
+    assert.equal((await cost.innerText()).replace(/\s+/g, " "), "6 USD");
+    const units = calculator.getByLabel("E2E units", { exact: true });
+    await units.fill("4");
+    await units.press("Enter");
+    assert.equal((await cost.innerText()).replace(/\s+/g, " "), "12 USD");
+    await calculator.getByRole("button", { name: "E2E reset", exact: true }).click();
+    assert.equal(await units.inputValue(), "2");
+    assert.equal((await cost.innerText()).replace(/\s+/g, " "), "6 USD");
     const tables = finalMessage.last().locator(".markdown-table-wrap");
     assert.equal(await tables.count(), 2);
     await tables.first().scrollIntoViewIfNeeded();
@@ -796,6 +835,7 @@ try {
       const olderOffset = await positionForReading(olderMessage);
       await selectSession("Render **E2E markdown**", "user");
       const process = page.getByRole("button", { name: /process details/i });
+      await after.click();
       await process.click();
       const answerHeading = page.getByRole("heading", { name: "E2E reading position", exact: true });
       const answerOffset = await positionForReading(answerHeading);
@@ -803,6 +843,7 @@ try {
       assert.ok(Math.abs(await readingOffset(olderMessage) - olderOffset) < 5, "Returning to older history must restore its reading offset");
       await selectSession("Render **E2E markdown**", "user");
       assert.equal(await process.getAttribute("aria-expanded"), "false");
+      assert.equal(await after.getAttribute("aria-pressed"), "true", "The series selection survives switching sessions");
       assert.ok(Math.abs(await readingOffset(answerHeading) - answerOffset) < 5, "Collapsing process details on remount must not displace the answer");
 
       // Hold pagination until a different branch has loaded, exercising effect cancellation.
