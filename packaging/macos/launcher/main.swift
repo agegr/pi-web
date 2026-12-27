@@ -3,12 +3,11 @@
 // installed PWA, is the one window people use, so it is the one icon.
 //
 // The bundle carries a payload (Node.js + the installed npm package). It is
-// copied once per payload id into ~/Library/Caches and run from there: the
-// server writes into its own .next (bin/rotate-preview-secrets.js), which must
-// never happen inside the signed bundle, and a translocated or read-only
-// bundle could not take the write at all. Caches, because the copy can always
-// be made again from the bundle: Time Machine skips it, cleaners know it, and
-// deleting the app leaves only a cache behind.
+// copied once per payload id into ~/Library/Caches and run from there: Next.js
+// may write caches into its own .next, which must never happen inside the
+// signed bundle. Caches, because the copy can always be made again from the
+// bundle: Time Machine skips it, cleaners know it, and deleting the app leaves
+// only a cache behind.
 
 import AppKit
 
@@ -240,9 +239,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         serverRemote = env["PI_WEB_HOSTNAME"] == "0.0.0.0"
         serverProtected = env["PI_WEB_PASSWORD"] != nil
         if PhoneAccess.enabled && serverProtected { phone.start(runtime: runtime, port: port, logs: logs) }
-        if (RemoteAccess.enabled || PhoneAccess.enabled) && !serverProtected {
-            DispatchQueue.main.async { self.notice(L("remote.unavailableTitle"), L("remote.unavailableDetail")) }
-        }
         if runtimeURL == nil {
             updater.onAvailable = { [weak self] update in self?.updateAvailable(update) }
             // At login the network may not be up yet, and a failed check
@@ -271,11 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
         // Phone access comes in through 127.0.0.1 and needs no more than that.
-        // Nor does either work when pi-web cannot replace the
-        // preview secret its npm package ships with (bin/rotate-preview-secrets.js):
-        // anyone who knows that one gets past the password.
-        let next = runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/.next")
-        if RemoteAccess.enabled || PhoneAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
+        if RemoteAccess.enabled || PhoneAccess.enabled, let password = RemoteAccess.password {
             env["PI_WEB_HOSTNAME"] = RemoteAccess.enabled ? "0.0.0.0" : "127.0.0.1"
             env["PI_WEB_PASSWORD"] = password
         } else {
@@ -283,19 +275,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             env.removeValue(forKey: "PI_WEB_PASSWORD")
         }
         return env
-    }
-
-    /// Whether pi-web can rewrite its prerender manifest here, as it does at
-    /// each start: a file it may create in the folder, and the manifest open
-    /// to writing.
-    private static func canWrite(_ folder: URL) -> Bool {
-        let fm = FileManager.default
-        let manifest = folder.appendingPathComponent("prerender-manifest.json").path
-        if fm.fileExists(atPath: manifest) && !fm.isWritableFile(atPath: manifest) { return false }
-        let probe = folder.appendingPathComponent(".pi-web-write-\(getpid())")
-        guard fm.createFile(atPath: probe.path, contents: nil) else { return false }
-        try? fm.removeItem(at: probe)
-        return true
     }
 
     /// The environment of an interactive login shell, as Terminal opens one:
