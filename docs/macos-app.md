@@ -47,7 +47,29 @@ Commands the agent and the terminal run see the same environment as a shell in T
 
 To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
 
-Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use [phone access](#phone-access-from-anywhere) or a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+
+## Phone Access from Anywhere
+
+To use Pi Web from an Android phone away from home, choose **Phone Access from Anywhere** in the π menu and set a password (the one for other devices, if you have set it). Pi Web restarts, and a page opens that sets the phone up. Install the [Pi Web app for Android](https://github.com/agegr/pi-web-android/releases/latest) (Android 10 or later) on the phone and scan the code on the page with it: it connects and signs in by itself. It keeps several computers and switches between them.
+
+The EasyTier app works too:
+
+1. Install [EasyTier](https://easytier.cn/en/guide/download.html) on the phone.
+2. On the page, open **Option 2: EasyTier app on Android**, scan the code there with the camera and copy the text, or choose **Copy Configuration** and send the text to the phone. In EasyTier, add a new network, choose **Edit as File**, replace everything there with the text, save it and run the network.
+3. Open `http://127.0.0.1:<port>` in the phone's browser and sign in. The browser treats this address as secure, so it can install Pi Web as an app.
+
+On an iPhone, use [EasyTier](https://apps.apple.com/app/easytier/id6788989728) from the App Store (paid, iOS 16 or later, not sold in mainland China). Download the configuration on the page and send the file to the iPhone, with AirDrop for example; in EasyTier, choose **Import Config** under **Management**. Or copy the configuration over, create a network there, choose **Edit in Text**, replace everything and save. Connect, then open the same address in Safari and sign in. Do not scan the code with the iPhone's camera: it offers to search the web for the text, which holds the network's key. This way has not been tried on a real iPhone.
+
+**Connect a Phone…** in the π menu opens the page again: it shows whether a phone is connected, creates a new key, which locks out every phone set up before, and changes the nodes.
+
+- **How it connects**: [EasyTier](https://github.com/EasyTier/EasyTier), which comes with the app, connects the two directly and encrypts the connection. Servers, the nodes, only introduce them; the default ones relay no traffic, and one of them is enough. Most home and mobile networks allow a direct connection, some do not: the phone then cannot connect, and a node of your own that relays, or another VPN such as [Tailscale](https://tailscale.com/), helps.
+- **What it opens**: only Pi Web's port and the one the Pi Web app uses, only to phones that have the key, and only behind the password. Pi Web itself stays on `127.0.0.1`. EasyTier listens on a port of its own and may ask your router to open that one (UPnP).
+- **Keep the codes and the configuration to yourself**: whoever has the network's key can join the network and pose as this computer. The Pi Web app notices and refuses; the EasyTier app does not, and would send your sign-in there. If one got out, choose **Create a New Key** on the page and set the phones up again.
+- With the EasyTier app, EasyTier must keep running on the phone; exempt it from battery optimization if Android stops it. On Android this leaves the phone's one VPN slot free: keep **No TUN Mode** on. On an iPhone, EasyTier is a VPN itself, and another one disconnects.
+- After you change Pi Web's port, set the phone up again. A sleeping Mac does not answer.
+
+The network's key is kept in `~/Library/Application Support/Pi Web/phone-access.json`, readable by your user only.
 
 ## Updates
 
@@ -61,9 +83,10 @@ Pi Web looks for a new version when it starts and once a day; **Check for Update
 | --- | --- |
 | `/Applications/Pi Web.app` | The app |
 | `~/Library/Caches/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version. A cache: Time Machine skips it, and the app makes it again if it is gone |
-| `~/Library/Application Support/Pi Web/` | The password for other devices, when you set one |
 | `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
+| `~/Library/Application Support/Pi Web/phone-access.json` | The key of the phone access network, once you turn it on |
 | `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
+| `~/Library/Logs/Pi Web/phone-access.log` | The last run's phone access log |
 | `~/.pi/agent/` | pi's data, shared with the CLI |
 
 To uninstall, quit Pi Web and move the app to the Trash. What stays is small, apart from the runtime copy, a cache that cache cleaners remove too; to remove everything, also delete `~/Library/Caches/Pi Web`, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.

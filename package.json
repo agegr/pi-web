@@ -94,6 +94,7 @@
     "mermaid": "^11.16.1",
     "playwright": "^1.62.1",
     "postcss": "^8.5.26",
+    "qrcode-generator": "2.0.4",
     "react-markdown": "^10.1.0",
     "react-syntax-highlighter": "^16.1.1",
     "rehype-katex": "^7.0.1",

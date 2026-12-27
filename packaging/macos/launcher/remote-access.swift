@@ -20,14 +20,24 @@ enum RemoteAccess {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    private static var passwordURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(appName).appendingPathComponent("remote-access-password")
+    static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(appName)
     }
+
+    private static var passwordURL: URL { folder.appendingPathComponent("remote-access-password") }
 
     static var password: String? {
         guard let text = try? String(contentsOf: passwordURL, encoding: .utf8), !text.isEmpty else { return nil }
         return text
+    }
+
+    /// The password that turns access on when there is none. It starts with
+    /// both switches off: one stored next to a password that is gone since
+    /// (deleted with its folder, say) must not come back on with this one.
+    static func setFirstPassword(_ password: String) throws {
+        enabled = false
+        PhoneAccess.enabled = false
+        try setPassword(password)
     }
 
     static func setPassword(_ password: String) throws {
