@@ -609,7 +609,7 @@ function AddSkillPanel({
             const skillpart = atIdx > -1 ? r.package.slice(atIdx + 1) : null;
             return (
               <div
-                key={r.package}
+                key={r.id}
                 style={{
                   display: "flex",
                   alignItems: "center",
