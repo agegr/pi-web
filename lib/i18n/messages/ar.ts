@@ -1045,6 +1045,7 @@ export const arLocale: LocalePlugin = {
     "i18n.dormant": "خامل",
     "i18n.hiddenButInvocable": "مخفي عن النموذج، ويمكن استدعاؤه يدويًا",
     "i18n.skillSearchPlaceholder": "مثال: react, testing, deploy",
+    "i18n.skillSecurityWarning": "قد تحتوي المهارات على محتوى خطير. تحقق من كل شيء بنفسك ولا تثق بأي شيء.",
     "i18n.searching": "جارٍ البحث…",
     "i18n.noSkills": "لم يُعثر على مهارات",
     "i18n.checkUpdates": "التحقق من التحديثات",

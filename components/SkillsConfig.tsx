@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type {
+  SkillAudit,
   SkillContentResponse,
   SkillInfo as Skill,
   SkillInstallScope,
@@ -51,6 +52,23 @@ import { MarkdownBody } from "./MarkdownBody";
 import type { Translate } from "@/lib/i18n/types";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+
+type SkillAuditState =
+  | { status: "loading" }
+  | { status: "ready"; audits: SkillAudit[] }
+  | { status: "error"; message: string };
+
+export type SkillAuditTone = "green" | "yellow" | "red";
+
+export function skillAuditTone(audit: SkillAudit): SkillAuditTone {
+  const risk = audit.riskLevel?.toUpperCase();
+  if (risk === "NONE" || risk === "LOW") return "green";
+  if (risk === "MEDIUM") return "yellow";
+  if (risk === "HIGH" || risk === "CRITICAL") return "red";
+  if (audit.status === "pass") return "green";
+  if (audit.status === "warn") return "yellow";
+  return "red";
+}
 
 type SkillScope = "global" | "project" | "path";
 function sourceLabel(skill: Skill): SkillScope {
@@ -402,6 +420,7 @@ function AddSkillPanel({
   const [results, setResults] = useState<SkillSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [auditStates, setAuditStates] = useState<Record<string, SkillAuditState>>({});
   const [installing, setInstalling] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [newlyInstalledPkgs, setNewlyInstalledPkgs] = useState<Set<string>>(
@@ -419,6 +438,7 @@ function AddSkillPanel({
     setSearching(true);
     setSearchError(null);
     setResults([]);
+    setAuditStates({});
     try {
       const res = await fetch("/api/skills/search", {
         method: "POST",
@@ -441,6 +461,28 @@ function AddSkillPanel({
       setSearching(false);
     }
   }, [t]);
+
+  const revealAudit = useCallback(async (id: string) => {
+    setAuditStates((prev) => ({ ...prev, [id]: { status: "loading" } }));
+    try {
+      const res = await fetch("/api/skills/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const d = await readJsonOrThrow<{ audits?: SkillAudit[] }>(res);
+      setAuditStates((prev) => ({ ...prev, [id]: { status: "ready", audits: d.audits ?? [] } }));
+    } catch (e) {
+      const message = errorMessage(e);
+      setAuditStates((prev) => ({
+        ...prev,
+        [id]: {
+          status: "error",
+          message: message.startsWith("Fetch fail:") ? message : `Fetch fail: ${message}`,
+        },
+      }));
+    }
+  }, []);
 
   const install = useCallback(
     async (pkg: string) => {
@@ -535,6 +577,10 @@ function AddSkillPanel({
           </ConfigButton>
         </div>
 
+        <div className="skill-security-warning" role="note">
+          {t("i18n.skillSecurityWarning")}
+        </div>
+
         {/* Errors */}
         {searchError && (
           <div style={{ fontSize: 12, color: "var(--danger)" }}>{searchError}</div>
@@ -556,6 +602,7 @@ function AddSkillPanel({
               installedPackages[scope].has(r.package) ||
               newlyInstalledPkgs.has(`${scope}:${r.package}`);
             const isInstalling = installing === r.package;
+            const auditState = auditStates[r.id];
             // split "owner/repo@skill" for cleaner display
             const atIdx = r.package.indexOf("@");
             const repopart = atIdx > -1 ? r.package.slice(0, atIdx) : r.package;
@@ -623,6 +670,37 @@ function AddSkillPanel({
                       >
                         skills.sh ↗
                       </a>
+                    )}
+                  </div>
+                  <div className="skill-audit-row">
+                    <span className="skill-audit-label">security:</span>
+                    {auditState?.status === "ready" &&
+                      auditState.audits.map((audit, index) => (
+                        <span
+                          key={`${audit.provider}-${index}`}
+                          className={`skill-audit-badge is-${skillAuditTone(audit)}`}
+                          title={`${audit.provider}: ${audit.riskLevel ?? audit.status}${audit.summary ? ` — ${audit.summary}` : ""}`}
+                        />
+                      ))}
+                    {auditState?.status === "error" && (
+                      <span className="skill-audit-error">{auditState.message}</span>
+                    )}
+                    {!(auditState?.status === "ready" && auditState.audits.length > 0) && (
+                      <ConfigButton
+                        size="small"
+                        variant="ghost"
+                        className="skill-audit-reveal"
+                        onClick={() => void revealAudit(r.id)}
+                        disabled={auditState?.status === "loading"}
+                        aria-busy={auditState?.status === "loading" || undefined}
+                        aria-label={`check security audits for ${skillpart ?? repopart}`}
+                      >
+                        {auditState?.status === "loading" ? (
+                          <span className="skill-audit-spinner" aria-hidden="true" />
+                        ) : (
+                          "check"
+                        )}
+                      </ConfigButton>
                     )}
                   </div>
                 </div>

@@ -49,11 +49,23 @@ function parseSearchOutput(raw: string): SkillSearchResult[] {
     // package line: "owner/repo@skill  NNK installs"
     const pkgMatch = line.match(/^([\w.\-]+\/[\w.\-@:]+)\s+([\d.,]+[KMB]?\s+installs)$/);
     if (pkgMatch) {
+      const pkg = pkgMatch[1];
       const urlLine = lines[i + 1]?.trim().replace(/^└\s*/, "");
+      const at = pkg.lastIndexOf("@");
+      const url = urlLine?.startsWith("https://") ? urlLine : "";
+      let urlId = "";
+      if (url) {
+        try {
+          urlId = new URL(url).pathname.replace(/^\/+/, "");
+        } catch {
+          urlId = "";
+        }
+      }
       results.push({
-        package: pkgMatch[1],
+        id: urlId || (at > -1 ? `${pkg.slice(0, at)}/${pkg.slice(at + 1)}` : pkg),
+        package: pkg,
         installs: pkgMatch[2],
-        url: urlLine?.startsWith("https://") ? urlLine : "",
+        url,
       });
     }
   }
@@ -75,6 +87,7 @@ async function searchSkillsApi(query: string, limit: number): Promise<SkillSearc
 
       const pkg = `${source || slug}@${name}`;
       return {
+        id: slug || (source ? `${source}/${name}` : name),
         package: pkg,
         installs: formatInstalls(skill.installs),
         url: slug ? `${SEARCH_API_BASE}/${slug}` : "",

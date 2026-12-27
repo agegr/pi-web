@@ -18,7 +18,10 @@ async function installsFor(counts) {
       body: JSON.stringify({ query: "x" }),
     }));
     const { results } = await res.json();
-    return Object.fromEntries(results.map((r) => [r.package, r.installs]));
+    return {
+      installs: Object.fromEntries(results.map((r) => [r.package, r.installs])),
+      ids: Object.fromEntries(results.map((r) => [r.package, r.id])),
+    };
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -26,7 +29,7 @@ async function installsFor(counts) {
 
 test("install counts pick their unit after rounding, so none reads 1000K", async () => {
   const installs = await installsFor([999, 1_000, 1_250, 999_949, 999_950, 999_999, 1_000_000, 1_250_000]);
-  assert.deepEqual(installs, {
+  assert.deepEqual(installs.installs, {
     "owner/repo@skill-0": "999 installs",
     "owner/repo@skill-1": "1K installs",
     "owner/repo@skill-2": "1.3K installs",
@@ -36,4 +39,5 @@ test("install counts pick their unit after rounding, so none reads 1000K", async
     "owner/repo@skill-6": "1M installs",
     "owner/repo@skill-7": "1.3M installs",
   });
+  assert.deepEqual(installs.ids["owner/repo@skill-0"], "owner/repo/skill-0");
 });

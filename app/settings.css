@@ -1144,6 +1144,64 @@
   min-width: 0;
 }
 
+.skill-security-warning {
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.skill-audit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.skill-audit-label {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+
+.skill-audit-badge {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.skill-audit-badge.is-green { background: var(--success); }
+.skill-audit-badge.is-yellow { background: var(--warning); }
+.skill-audit-badge.is-red { background: var(--danger); }
+
+.skill-audit-error {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.skill-audit-reveal {
+  height: 20px;
+  min-width: 48px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+.skill-audit-spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skill-audit-spinner { animation: none; }
+}
+
 .skill-detail-heading {
   display: flex;
   flex-direction: column;

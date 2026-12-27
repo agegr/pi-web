@@ -1045,6 +1045,7 @@ export const zhTWLocale: LocalePlugin = {
     "i18n.dormant": "休眠",
     "i18n.hiddenButInvocable": "對模型隱藏，仍可手動呼叫",
     "i18n.skillSearchPlaceholder": "例如 react、testing、deploy",
+    "i18n.skillSecurityWarning": "技能可能包含危險內容。請自行檢查一切，不要相信任何內容。",
     "i18n.searching": "搜尋中…",
     "i18n.noSkills": "找不到技能",
     "i18n.checkUpdates": "檢查更新",

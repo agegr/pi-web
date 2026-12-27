@@ -1045,6 +1045,7 @@ export const ruLocale: LocalePlugin = {
     "i18n.dormant": "Неактивно",
     "i18n.hiddenButInvocable": "Скрыт от модели, но доступен для ручного вызова",
     "i18n.skillSearchPlaceholder": "например: react, тестирование, деплой",
+    "i18n.skillSecurityWarning": "Навыки могут содержать опасные вещи. Лучше всё проверять самостоятельно и ничему не доверять.",
     "i18n.searching": "Поиск…",
     "i18n.noSkills": "Навыки не найдены",
     "i18n.checkUpdates": "Проверить обновления",

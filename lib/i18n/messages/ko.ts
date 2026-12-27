@@ -1045,6 +1045,7 @@ export const koLocale: LocalePlugin = {
     "i18n.dormant": "비활성",
     "i18n.hiddenButInvocable": "모델 자동 탐색에서는 숨겨지지만 / 명령으로는 호출 가능",
     "i18n.skillSearchPlaceholder": "예: react, testing, deploy",
+    "i18n.skillSecurityWarning": "스킬에는 위험한 내용이 포함될 수 있습니다. 직접 확인하고 아무것도 믿지 마세요.",
     "i18n.searching": "검색 중…",
     "i18n.noSkills": "등록된 스킬 없음",
     "i18n.checkUpdates": "업데이트 확인",
