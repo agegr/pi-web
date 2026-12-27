@@ -5,9 +5,7 @@
 //     └─ payload\node\node.exe pi-web.js    the npm package's launcher, unchanged
 //          └─ next-server                   in node's own kill-on-close job (libuv)
 //
-// It runs where it was unzipped: Windows has no signed bundle to keep intact,
-// so the server's write to its own .next (bin/rotate-preview-secrets.js)
-// needs only a folder the user can write to.
+// It runs where it was unzipped: Windows has no signed bundle to keep intact.
 //
 // .NET Framework 4.8 ships with Windows 10 and 11, so nothing else installs.
 
@@ -178,15 +176,7 @@ namespace PiWeb
             // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
             // expose it while the switch is off. Phone access comes in through
             // 127.0.0.1 and needs no more than that.
-            // Nor does either work when pi-web cannot replace the
-            // preview secret its npm package ships with
-            // (bin/rotate-preview-secrets.js): anyone who knows that one gets
-            // past the password. Here that is a folder unzipped where the user
-            // cannot write.
             var password = RemoteAccess.Enabled || PhoneAccess.Enabled ? RemoteAccess.Password : null;
-            var next = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", ".next");
-            var refused = password != null && !CanWrite(next);
-            if (refused) password = null;
             if (password != null)
             {
                 env["PI_WEB_HOSTNAME"] = RemoteAccess.Enabled ? "0.0.0.0" : "127.0.0.1";
@@ -210,9 +200,6 @@ namespace PiWeb
             serverProtected = password != null;
             serverRemote = serverProtected && RemoteAccess.Enabled;
             if (serverProtected && PhoneAccess.Enabled) StartPhone();
-            if (refused)
-                ui.BeginInvoke(new Action(() => Dialog.Show(L.T("remote.unavailableTitle"),
-                    L.T("remote.unavailableDetail"), L.T("button.ok"))));
         }
 
         void PhoneFailed(string reason)
@@ -229,26 +216,6 @@ namespace PiWeb
             {
                 WriteLog("[Pi Web] phone access did not start: " + error.Message);
                 if (asked) PhoneFailed(error.Message);
-            }
-        }
-
-        /// Whether pi-web can rewrite its prerender manifest here, as it does
-        /// at each start: a file it may create in the folder, and the manifest
-        /// not read-only.
-        static bool CanWrite(string folder)
-        {
-            try
-            {
-                var manifest = Path.Combine(folder, "prerender-manifest.json");
-                if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReadOnly) != 0) return false;
-                var probe = Path.Combine(folder, ".pi-web-write-" + Process.GetCurrentProcess().Id);
-                File.WriteAllText(probe, "");
-                File.Delete(probe);
-                return true;
-            }
-            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-            {
-                return false;
             }
         }
 

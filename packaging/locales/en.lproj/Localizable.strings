@@ -52,8 +52,6 @@
 "update.downloadMenu" = "Download Pi Web %@…";
 "update.downloadDetail" = "Download the new version, quit Pi Web, then extract the zip over your Pi Web folder.";
 "update.download" = "Download";
-"remote.unavailableTitle" = "Access from other devices is off";
-"remote.unavailableDetail" = "Pi Web cannot write to its own files, which access from other devices needs to stay secure, so for now it serves only this computer. Make sure Pi Web's folder can be written to (on Windows, keep it out of Program Files), then turn it on again.";
 "phone.menu" = "Phone Access from Anywhere (Beta)";
 "phone.setup" = "Connect a Phone…";
 "phone.failed" = "Phone access could not start";

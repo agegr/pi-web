@@ -52,8 +52,6 @@
 "update.downloadMenu" = "下载 Pi Web %@…";
 "update.downloadDetail" = "下载新版本后，先退出 Pi Web，再把 zip 解压覆盖到原来的 Pi Web 文件夹。";
 "update.download" = "下载";
-"remote.unavailableTitle" = "其他设备访问已关闭";
-"remote.unavailableDetail" = "Pi Web 无法写入自己的文件，而从其他设备访问需要写入这些文件才能保证安全，所以暂时只对这台电脑提供服务。请确保 Pi Web 所在的文件夹可以写入（Windows 上不要放在 Program Files 下），然后重新开启。";
 "phone.menu" = "手机远程访问（测试版）";
 "phone.setup" = "连接手机…";
 "phone.failed" = "手机远程访问无法启动";

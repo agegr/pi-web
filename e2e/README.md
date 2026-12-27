@@ -20,7 +20,7 @@ the linked-worktree fixture.
 
 CI runs lint, type checking, and unit tests in one job. A separate job builds
 the application in a clean checkout and runs the same browser tests with
-`E2E_SERVER_MODE=start` against `next start`. Do not build in a checkout used
+`E2E_SERVER_MODE=start` against `next start` (through `bin/next-server.js`). Do not build in a checkout used
 for development.
 
 Coverage:
@@ -49,6 +49,8 @@ Coverage:
   mode, the folded files, the sidebar's width, the panel with its terminal
   (`sidebar.mjs`, 1400px).
 - Unknown sessions and paths outside the fixture project are rejected.
+- In a production build, no request that carries the build's public preview mode
+  id gets past `proxy.ts` (`proxy-bypass.mjs`).
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
   `color-scheme`, is stored, and its name fits its swatch. The desktop run also
