@@ -448,7 +448,7 @@ function McpAddNames({ names }: { names: readonly string[] }) {
 
 /**
  * One value the paste left to fill in: its label and description as the
- * source gave them, a box (a password box for a secret, a list for a choice)
+ * source gave them, a box (dots for a secret, a list for a choice)
  * showing what the paste held there, why it is asked for unless that is a
  * plain placeholder, and what is stored around it (`Bearer ‹your value›`).
  * Where pi resolves every value it fills, the user may name a host variable
@@ -516,8 +516,9 @@ function McpAddFieldInput({
           </select>
         ) : (
           <input
-            className="mcp-add-input"
-            type={field.kind === "password" ? "password" : "text"}
+            // A secret's dots are CSS: password managers take a password box here for a login form.
+            className={field.kind === "password" ? "mcp-add-input config-secret-input" : "mcp-add-input"}
+            type="text"
             aria-label={label}
             value={value}
             autoComplete="off"

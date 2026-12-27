@@ -2,6 +2,7 @@
 
 import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
@@ -231,6 +232,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     // Cancelled while it browsed: nothing is selected.
     if (path && mountedRef.current) onSelect(path);
   };
+
+  // Android's Back closes what is on top, before the drawer under it.
+  useBackToClose(!busy, onCancel);
+  useBackToClose(createOpen && !creating, closeCreateDialog);
 
   if (!portalTarget) return null;
 

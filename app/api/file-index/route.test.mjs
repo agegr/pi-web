@@ -59,3 +59,67 @@ test("the @ index lists a file in a merge conflict once", async () => {
 
   assert.deepEqual((await list(root)).sort(), ["keep.txt", "new file.txt", "other.txt"]);
 });
+
+const LAST_FILE = "d1/d2/d3/d4/d5/d6/d7/d8/last.txt";
+
+/** A folder outside git: five levels of three folders with two files each, and what the walk leaves out. */
+function createPlainFolder() {
+  const root = fs.mkdtempSync(path.join(base, "plain-"));
+  const fill = (dir, depth) => {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const file of ["a.txt", "z.txt"]) fs.writeFileSync(path.join(dir, file), "");
+    if (depth < 4) for (const child of ["m", "n", "o"]) fill(path.join(dir, child), depth + 1);
+  };
+  fill(root, 0);
+  fs.mkdirSync(path.join(root, "node_modules", "dep"), { recursive: true });
+  fs.writeFileSync(path.join(root, "node_modules", "dep", "index.js"), "");
+  // The walk reads eight levels below the root: d8, not d9.
+  const tooDeep = path.join(root, path.dirname(LAST_FILE), "d9");
+  fs.mkdirSync(tooDeep, { recursive: true });
+  fs.writeFileSync(path.join(root, LAST_FILE), "");
+  fs.writeFileSync(path.join(tooDeep, "too-deep.txt"), "");
+  allowFileRoot(root);
+  return root;
+}
+
+/** The listing's definition: one folder after the other, breadth first, entries in readdir order. */
+function breadthFirst(root) {
+  const files = [];
+  const queue = [{ rel: "", depth: 0 }];
+  for (const { rel, depth } of queue) {
+    for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      if (entry.name === "node_modules") continue;
+      const child = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isFile()) files.push(child);
+      else if (depth < 8) queue.push({ rel: child, depth: depth + 1 });
+    }
+  }
+  return files;
+}
+
+const readsIn = (mock, root) => mock.mock.calls.map((call) => String(call.arguments[0])).filter((dir) => dir.startsWith(root));
+
+test("a folder outside git is listed breadth first, without synchronous reads", async (t) => {
+  const root = createPlainFolder();
+  const expected = breadthFirst(root);
+  const readdirSync = t.mock.method(fs, "readdirSync");
+  const files = await list(root);
+
+  assert.deepEqual(readsIn(readdirSync, root), []);
+  assert.deepEqual(files, expected);
+  assert.ok(files.includes(LAST_FILE));
+  assert.ok(!files.some((file) => file.includes("too-deep") || file.includes("node_modules")));
+});
+
+test("requests made while a folder is being walked share that walk", async (t) => {
+  const root = createPlainFolder();
+  const readdir = t.mock.method(fs.promises, "readdir");
+  const [first, second] = await Promise.all([list(root), list(root)]);
+  await list(root);
+
+  const reads = readsIn(readdir, root);
+  assert.ok(reads.length > 0);
+  assert.equal(new Set(reads).size, reads.length, "no folder is read twice");
+  assert.ok(first.includes(LAST_FILE));
+  assert.deepEqual(second, first);
+});

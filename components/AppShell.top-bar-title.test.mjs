@@ -64,3 +64,44 @@ test("a long title is the row's own cut, and an emoji is never left in half", ()
   assert.equal(emojiTitle, `${"a".repeat(49)}\u{1F680}`);
   assert.equal(emojiTitle.isWellFormed(), true);
 });
+
+test("the desktop bar's labels give way to their icons when the bar itself is too narrow", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  // The group around the chat's actions, title, Debug and usage is the size container; its labels
+  // go below the width they need in English with branches and an Agents badge (845 + 21 px measured).
+  assert.match(css, /\.top-bar-actions \{\s*container-type: inline-size;\s*\}/);
+  assert.match(css, /@container \(max-width: 879px\) \{\s*\.top-bar-label \{\s*display: none;\s*\}\s*\}/);
+  assert.match(
+    source,
+    /<div className="top-bar-actions" style=\{\{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "stretch" \}\}>\s*\{renderProjectTrustWarning\(false\)\}\s*\{renderChatToolbarActions\(false\)\}\s*\{renderTopBarSessionTitle\(\)\}\s*\{renderDebugButton\(false\)\}\s*\{renderSessionStatsButton\(false\)\}\s*<\/div>/,
+  );
+  // Every text label of a desktop button goes; the name stays in aria-label and title.
+  const actions = body("renderChatToolbarActions", "const renderSessionStatsButton");
+  const agents = body("renderAgentsButton", "const renderChatToolbarActions");
+  const trust = body("renderProjectTrustWarning", "// While subagents run");
+  for (const [name, part] of [["actions", actions], ["agents", agents], ["trust", trust]]) {
+    const labels = [...part.matchAll(/<span\b[^>]*>\{(?:translate\(|label\})/g)].map((match) => match[0]);
+    assert.ok(labels.length > 0, name);
+    for (const label of labels) assert.match(label, /top-bar-label/, `${name}: ${label}`);
+  }
+  assert.equal([...actions.matchAll(/className="top-bar-label"/g)].length, 5, "history, title, branches, system, tools");
+});
+
+test("the size container holds none of the bar's fixed panels, so they open where they did", () => {
+  // A size container is the containing block of its `position: fixed` descendants. The branch
+  // panel is the BranchNavigator after the group, in both layouts; the group draws only its button.
+  const actions = body("renderChatToolbarActions", "const renderSessionStatsButton");
+  assert.doesNotMatch(actions, /<BranchNavigator/);
+  assert.doesNotMatch(actions, /position: "fixed"/);
+  const group = source.slice(source.indexOf('<div className="top-bar-actions"'), source.indexOf("</div>", source.indexOf('<div className="top-bar-actions"')));
+  assert.doesNotMatch(group, /BranchNavigator|position: "fixed"/);
+  assert.match(source, /<\/div>\s*\)\}\s*\{!isMobile && renderMainFileToggle\(false\)\}\s*\{sessionHasBranches && \(\s*<BranchNavigator[^>]*containerRef=\{topBarRef\}/);
+});
+
+test("the desktop's usage figures give way whole, the context use last", () => {
+  const stats = body("renderSessionStatsButton", "// The session's title in the bar's free space");
+  // One visible line, laid out from its end: what does not fit wraps below it.
+  assert.match(stats, /: \{ flexFlow: "row-reverse wrap", alignContent: "flex-start", columnGap: 10 \}/);
+  const ranks = [...stats.matchAll(/\{(?:tokens && tokens\.)?(\w+)(?: > 0)? && \(\s*<span style=\{(?:\{ \.\.\.)?figure\((\d)\)/g)];
+  assert.deepEqual(ranks.map(([, name, rank]) => `${rank} ${name}`), ["5 input", "4 output", "3 cacheRead", "2 costText", "1 desktopContextText"]);
+});

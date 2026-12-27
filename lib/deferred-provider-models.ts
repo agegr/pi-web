@@ -27,20 +27,44 @@ function catalog(): Map<string, RuntimeModel[]> {
   return globalThis.__piWebProviderModelCatalog;
 }
 
+/** Matches the SDK's VIRTUAL_MODEL_API, the only model api a virtual model uses. */
+const VIRTUAL_MODEL_API = "pi-virtual";
+
 /** Record extension providers and virtual models for runtimes that have not registered them yet. */
 export async function rememberProviderModels(runtime: ModelRuntime): Promise<void> {
   const extensionProviders = new Set(runtime.getRegisteredProviderIds());
+  const available = await runtime.getAvailable();
+  // getModel()/getPhysicalModel() rebuild a provider's model array on every
+  // call, so asking once per available model cost ~0.5 s for ~260 models on
+  // every /api/models load. Index each provider's catalog once instead, after
+  // availability resolved so a concurrent refresh still wins (see the
+  // physical-model-removed test).
+  const catalogs = new Map<string, Map<string, RuntimeModel>>();
+  const catalogOf = (providerId: string): Map<string, RuntimeModel> => {
+    let models = catalogs.get(providerId);
+    if (!models) {
+      models = new Map();
+      for (const model of runtime.getModels(providerId)) {
+        if (model.provider === providerId) models.set(model.id, model);
+      }
+      catalogs.set(providerId, models);
+    }
+    return models;
+  };
   const byProvider = new Map<string, RuntimeModel[]>();
-  for (const model of await runtime.getAvailable()) {
+  for (const model of available) {
     // The built-in registers at resource load. Its router may now be empty,
     // or the project may disable builtin:llama.cpp. Always use its live list.
     if (model.provider === LLAMA_CPP_PROVIDER_ID) continue;
     // Only current virtual models qualify without a provider registration.
     // A concurrent refresh may have removed a physical model while availability loaded.
     if (!extensionProviders.has(model.provider)) {
-      if (!runtime.getModel(model.provider, model.id) || runtime.getPhysicalModel(model.provider, model.id)) continue;
+      const known = catalogOf(model.provider).get(model.id);
+      if (!known || known.api !== VIRTUAL_MODEL_API) continue;
     }
-    byProvider.set(model.provider, [...(byProvider.get(model.provider) ?? []), model]);
+    const models = byProvider.get(model.provider);
+    if (models) models.push(model);
+    else byProvider.set(model.provider, [model]);
   }
   globalThis.__piWebProviderNameCatalog ??= new Map();
   for (const provider of runtime.getProviders?.() ?? []) {

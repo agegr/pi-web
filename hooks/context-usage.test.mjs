@@ -157,6 +157,25 @@ test("only completed assistant messages trigger an immediate usage read", async 
   assert.deepEqual(state.reads.map((read) => read.url), ["/api/agent/a?systemPrompt=0"]);
 });
 
+test("a finished compaction reads usage: what it left is unknown until the next reply", async (t) => {
+  const state = await setup(t);
+  await state.refresh();
+  await state.reply(0, usage(9_000));
+  assert.deepEqual(state.usage(), usage(9_000));
+
+  await state.emit({ type: "compaction_start", reason: "manual" }, { type: "compaction_end", reason: "manual", result: { summary: "short", tokensBefore: 9_000 } });
+  assert.equal(state.reads.length, 2);
+  // What pi answers until an assistant replies after the compaction.
+  const unknown = { percent: null, contextWindow: 10_000, tokens: null };
+  await state.reply(1, unknown);
+  assert.deepEqual(state.usage(), unknown);
+
+  // A failed or cancelled one left the context as it was.
+  await state.emit({ type: "compaction_end", reason: "manual", errorMessage: "Compaction failed: offline" });
+  await state.emit({ type: "compaction_end", reason: "manual", aborted: true });
+  assert.equal(state.reads.length, 2);
+});
+
 test("each event stream connection reads usage, since connecting resumes an idle-reaped session", async (t) => {
   const state = await setup(t);
   for (const isStreaming of [false, true]) {
@@ -172,4 +191,64 @@ test("each event stream connection reads usage, since connecting resumes an idle
   fresh.hook.result.handleAgentEventRef.current({ type: "connected", sessionId: "pending", isStreaming: false });
   await fresh.step();
   assert.deepEqual(fresh.requests.filter((request) => request.url.startsWith("/api/agent/") && !request.command), []);
+});
+
+// A stored session whose model is gone (pi falls back to another) and whose saved level is off. The
+// mount's state read finds no runtime: opening the stream is what resumes the session, so the
+// `connected` read is the first to see what pi runs (#2197).
+async function resumed(t) {
+  const reads = [];
+  const session = await renderSession(t, {
+    connect: false,
+    server: {
+      read: (sid) => sessionRead(sid, { context: { model: { provider: "retired", modelId: "old" }, thinkingLevel: "off" } }),
+      status: (sid, url) => {
+        const read = deferred();
+        reads.push({ url, ...read });
+        return read.promise;
+      },
+      commands: { set_model: (command) => ({ provider: command.provider, id: command.modelId }) },
+    },
+  });
+  const connect = () => session.emit({ type: "connected", sessionId: "s1", isStreaming: false });
+  const reply = async (index, body) => { reads[index].resolve(body); await session.step(); };
+  const live = (model, thinkingLevel = "off") => ({ running: true, state: { model: { provider: "mock", id: model }, thinkingLevel } });
+  const shown = () => {
+    const { displayModel, thinkingLevel } = session.hook.result;
+    return `${displayModel ? `${displayModel.provider}/${displayModel.modelId}` : null} ${thinkingLevel}`;
+  };
+  return { ...session, reads, connect, reply, live, shown };
+}
+
+test("the stream's connected read shows the model and level a resumed session runs on (#2197)", async (t) => {
+  const state = await resumed(t);
+  assert.equal(state.shown(), "retired/old auto");
+  await state.connect();
+  await state.reply(0, state.live("fallback"));
+  assert.equal(state.shown(), "mock/fallback off");
+  // A reply without a runtime knows no model: it leaves the one shown.
+  await state.connect();
+  await state.reply(1, { running: false });
+  assert.equal(state.shown(), "mock/fallback off");
+});
+
+test("a connected read older than another, or than a pick, leaves the model and level alone", async (t) => {
+  const state = await resumed(t);
+  await state.connect();
+  await state.connect();
+  await state.reply(1, state.live("newer", "low"));
+  await state.reply(0, state.live("older", "high"));
+  assert.equal(state.shown(), "mock/newer low");
+
+  // A level and a model picked while a read is out: the read may predate them on the server.
+  await state.connect();
+  await state.hook.result.handleThinkingLevelChange("high");
+  await state.step();
+  await state.reply(2, state.live("newer", "low"));
+  assert.equal(state.shown(), "mock/newer high");
+  await state.connect();
+  await state.hook.result.handleModelChange("mock", "picked");
+  await state.step();
+  await state.reply(3, state.live("newer", "high"));
+  assert.equal(state.shown(), "mock/picked high");
 });

@@ -57,6 +57,44 @@ test("preserves pasted HTML links as Markdown without changing plain text layout
   assert.equal(replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]), null);
 });
 
+test("pasted non-image files take the chat attach path, images stay prompt images", () => {
+  const img = { name: "shot.png", type: "image/png" };
+  const pdf = { name: "doc.pdf", type: "application/pdf" };
+  const txt = { name: "notes.txt", type: "text/plain" };
+  const item = (file) => (typeof file.getAsFile === "function" ? file : { kind: "file", type: file.type, getAsFile: () => file });
+
+  function paste(files, { compact = false, withAttach = true } = {}) {
+    const images = [];
+    const attached = [];
+    const nativeEvent = { defaultPrevented: false };
+    pasteIntoComposer({
+      clipboardData: { items: files.map((file) => item(file)), getData: () => "" },
+      currentTarget: { selectionStart: 0, selectionEnd: 0, isConnected: true },
+      nativeEvent,
+      preventDefault() { nativeEvent.defaultPrevented = true; },
+    }, {
+      compact,
+      processImageFiles: (list) => images.push(...list),
+      ...(withAttach ? { onAttachFiles: (list) => attached.push(...list) } : {}),
+      pendingPasteRef: { current: null },
+      valueRef: { current: "" }, setValue() {}, setHistoryMenuOpen() {}, updateAtQuery() {}, updateHashQuery() {},
+    });
+    return { images, attached, prevented: nativeEvent.defaultPrevented };
+  }
+
+  // One upload path for paste, attach button and chat drop; the clipboard's empty text is not pasted.
+  assert.deepEqual(paste([pdf]), { images: [], attached: [pdf], prevented: true });
+  // Images keep going straight to prompt attachments, even when a chat attach handler exists.
+  assert.deepEqual(paste([img]), { images: [img], attached: [], prevented: true });
+  assert.deepEqual(paste([img, pdf, txt]), { images: [img], attached: [pdf, txt], prevented: true });
+  // Without an attach handler (quote composer or a bare ChatInput) non-image files stay ignored.
+  assert.deepEqual(paste([pdf], { withAttach: false }), { images: [], attached: [], prevented: false });
+  assert.deepEqual(paste([img, pdf], { compact: true }), { images: [], attached: [], prevented: false });
+  // A file item the browser refuses to expose has no effect.
+  const nullFile = { kind: "file", type: "application/pdf", getAsFile: () => null };
+  assert.deepEqual(paste([nullFile]), { images: [], attached: [], prevented: false });
+});
+
 test("a phone stacks the streaming buttons under the draft instead of beside it", () => {
   // Two buttons in the draft's row leave the placeholder about 150px on a 360px
   // phone. Only a streaming run has those buttons; idle keeps the icon-only send
@@ -70,6 +108,18 @@ test("a phone stacks the streaming buttons under the draft instead of beside it"
   assert.equal(stacksComposerLayout(true, true, false), true);
 });
 
+test("a desktop run keeps Stop in the controls row, never beside Steer and Follow-up", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true,
+    })),
+  );
+  const [composerRow, controls] = html.split('class="chat-input-controls"');
+  assert.doesNotMatch(composerRow, /title="Stop agent"/);
+  assert.match(controls, /title="Stop agent"/);
+  assert.match(composerRow, /<span class="chat-composer-run-label">Steer<\/span>/);
+});
+
 // composerKeyAction's state from the composer's own names (the cases below were written
 // against them), with a streaming, idle-menu composer as the default. `enterSendMode` is
 // the Send key stored on this browser ("unset": none), turned into the shortcut in effect
@@ -79,6 +129,7 @@ function keyState(overrides) {
     now: 1000, lastCompositionEndAtRef: { current: 0 },
     isMobile: false, isStreaming: true, enterSendMode: "unset", extensionUiOpen: false, extensionUiWaiting: false,
     onSteer() {}, onFollowUp() {}, onAbort: undefined,
+    onScrollTranscript() {}, draftScrolls: false,
     historyMenuOpen: false, inputHistory: ["previous"], historyActiveIndex: 0,
     slashMenuOpen: false, slashQuery: null, displayedSlashCommands: [{}], slashActiveIndex: 0,
     argumentCompletions: [], argumentCompletionIndex: 0,
@@ -93,6 +144,7 @@ function keyState(overrides) {
     isMobile: old.isMobile, enterSendMode: effectiveEnterSendMode(old.enterSendMode, old.isMobile), isStreaming: old.isStreaming,
     extensionUiOpen: old.extensionUiOpen, extensionUiWaiting: old.extensionUiWaiting,
     canSteer: Boolean(old.onSteer), canFollowUp: Boolean(old.onFollowUp), canAbort: Boolean(old.onAbort),
+    canScrollTranscript: Boolean(old.onScrollTranscript), draftScrolls: () => old.draftScrolls,
     argumentCompletionOwnsEscape: () => false,
     argumentCompletions: { open: true, index: old.argumentCompletionIndex, items: old.argumentCompletions },
     history: { open: old.historyMenuOpen, index: old.historyActiveIndex, items: old.inputHistory },
@@ -177,6 +229,33 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
       isComposing: Boolean(state.isComposingRef?.current || nativeEvent?.isComposing || nativeEvent?.keyCode === 229),
     }, keyState(state));
     assert.equal(keyActionLabel(action), expected, name);
+  }
+});
+
+test("PageUp and PageDown scroll the transcript from the composer, as pi's fullscreen TUI does (#2351)", () => {
+  const cases = [
+    ["while a reply streams", {}, {}, "scrollTranscript"],
+    ["with a draft", {}, { isStreaming: false, value: "draft" }, "scrollTranscript"],
+    ["on a phone's hardware keyboard", {}, { isMobile: true }, "scrollTranscript"],
+    ["beside an extension's dialog, which hides the menus", {}, { extensionUiOpen: true, atMenuOpen: true, atQuery: {} }, "scrollTranscript"],
+    ["no transcript yet", {}, { onScrollTranscript: undefined }, "native"],
+    ["a draft that scrolls itself", {}, { draftScrolls: true, value: "long" }, "native"],
+    ["Shift selects by page", { shiftKey: true }, {}, "native"],
+    ["Ctrl switches browser tabs", { ctrlKey: true }, {}, "native"],
+    ["an IME composition keeps its candidate pages", { isComposing: true }, {}, "native"],
+    ["the slash menu", {}, { slashMenuOpen: true, slashQuery: "c" }, "native"],
+    ["the file menu", {}, { atMenuOpen: true, atQuery: {} }, "native"],
+    ["the session menu", {}, { hashMenuOpen: true, hashQuery: {} }, "native"],
+    ["the history menu", {}, { historyMenuOpen: true }, "native"],
+    ["argument completions", {}, { argumentCompletions: [{}] }, "native"],
+  ];
+  for (const [name, keys, state, expected] of cases) {
+    for (const [key, direction] of [["PageUp", "up"], ["PageDown", "down"]]) {
+      const action = composerKeyAction({
+        key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: false, isComposing: false, ...keys,
+      }, keyState(state));
+      assert.deepEqual(action, expected === "native" ? { type: "native" } : { type: "scrollTranscript", direction }, `${key}: ${name}`);
+    }
   }
 });
 
@@ -345,6 +424,7 @@ test("an empty menu can be dismissed but leaves the caret keys alone; IME owns i
   }
   assert.equal(composerKeyAction({ key: "Escape" }, slash).type, "closeSlash");
   assert.equal(composerKeyAction({ key: "Escape" }, hash).type, "closeHash");
+  assert.equal(composerKeyAction({ key: "Escape", isInterrupt: true }, { ...hash, isStreaming: true, canAbort: true }).type, "closeHash");
 });
 
 test("file mention arrows wrap around the match list", () => {
@@ -383,6 +463,34 @@ test("shows the follow-up shortcut in the button tooltip", () => {
 
   assert.match(html, /title="Queue this message after the agent finishes \(Alt\/Option\+Enter\)"/);
   assert.match(html, /aria-keyshortcuts="Alt\+Enter"/);
+});
+
+test("while an extension's question waits beside a run, the composer says so and its queue buttons wait", (t) => {
+  // A draft typed before the question came: the buttons would otherwise take it.
+  const draftKey = "waiting-extension-draft";
+  setDraft(draftKey, { value: "my answer", images: [] });
+  t.after(() => clearDraft(draftKey));
+  const render = (awaitsAnswer) => renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true, extensionUiWaiting: true, awaitsAnswer, draftKey,
+    })),
+  );
+  const queueButtons = (html) => [...html.matchAll(/<button [^>]*aria-label="(?:Steer|Follow-up)"[^>]*>/g)].map((match) => match[0]);
+
+  const waiting = render(true);
+  assert.match(waiting, />my answer<\/textarea>/);
+  assert.match(waiting, /placeholder="Waiting for your answer above…"/);
+  assert.equal(queueButtons(waiting).length, 2);
+  for (const button of queueButtons(waiting)) {
+    assert.match(button, /\bdisabled=""/);
+    assert.match(button, /title="Waiting for your answer above…"/);
+  }
+
+  // A panel a command opened is there too, but asks nothing.
+  const running = render(false);
+  assert.match(running, /placeholder="Steer now \/ queue follow-up\.\.\."/);
+  assert.equal(queueButtons(running).length, 2);
+  for (const button of queueButtons(running)) assert.doesNotMatch(button, /\bdisabled=""/);
 });
 
 test("scrolls a long queue inside its own box, under the count and Recall (#1428)", () => {
@@ -822,6 +930,7 @@ test("while a run streams, a bare /mcp opens Settings or is queued as before", a
   const run = async (value, handled, { mode = "steer", images = [], references = [] } = {}) => {
     const calls = { builtin: [], prompts: [], steered: [], steered: [], cleared: 0 };
     queueDraft(mode, {
+      awaitsAnswer: false,
       value,
       attachedImages: images,
       attachedReferencesRef: { current: references },
@@ -853,6 +962,36 @@ test("while a run streams, a bare /mcp opens Settings or is queued as before", a
   const token = "[old chat](#session:11111111-2222-3333-4444-555555555555)";
   assert.deepEqual(await run("see this", false, { references: [reference] }), { builtin: [], prompts: [], steered: [`see this\n\n${token}`], cleared: 1 });
   assert.deepEqual(await run("", false, { mode: "followup", references: [reference] }), { builtin: [], prompts: [], steered: [token], cleared: 1 });
+});
+
+test("while an extension's question waits beside a run, no message is queued and the draft stays", async () => {
+  // Typed as the answer, it reached the agent as another message.
+  const run = async (value, { mode = "steer", images = [], handled = false } = {}) => {
+    const calls = [];
+    queueDraft(mode, {
+      awaitsAnswer: true,
+      value,
+      attachedImages: images,
+      attachedReferencesRef: { current: [] },
+      clearInput: () => calls.push("cleared"),
+      onBuiltinCommand: async () => ({ handled }),
+      runBuiltinCommand: async (message) => { calls.push(`ran ${message}`); return handled; },
+      handleSend: async () => calls.push("sent"),
+      onPromptWithStreamingBehavior: () => calls.push("queued"),
+      onSteer: () => calls.push("queued"),
+      onFollowUp: () => calls.push("queued"),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return calls;
+  };
+  assert.deepEqual(await run("staging first please"), []);
+  assert.deepEqual(await run("staging first please", { mode: "followup" }), []);
+  assert.deepEqual(await run("like this", { images: [{}] }), []);
+  assert.deepEqual(await run("/skill:docx draft it"), []);
+  assert.deepEqual(await run("/mcp"), ["ran /mcp"]);
+  // A shell command and the composer's own commands are no message to the agent.
+  assert.deepEqual(await run("!git log -1"), ["sent"]);
+  assert.deepEqual(await run("/copy", { handled: true }), ["ran /copy"]);
 });
 
 test("handleSend lets a handled /mcp through while streaming and sends an unowned one when idle", async () => {

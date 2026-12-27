@@ -17,6 +17,7 @@ import { projectNameMenuEntries, sessionMenuEntries, type SessionMenuActionId } 
 export type SidebarMenuIcon =
   | "open-new-tab"
   | "message"
+  | "copy"
   | "pin"
   | "pin-off"
   | "pencil"
@@ -60,6 +61,7 @@ export type ArchiveDeleteScope = "all" | "old";
 const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   "open-new-tab": "sidebar.openInNewTab",
   "insert-into-chat": "sidebar.insertIntoChat",
+  "copy-id": "session.copyId",
   pin: "sidebar.pin",
   unpin: "sidebar.unpin",
   rename: "sidebar.rename",
@@ -74,6 +76,7 @@ const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
 const SESSION_ACTION_ICONS: Record<SessionMenuActionId, SidebarMenuIcon> = {
   "open-new-tab": "open-new-tab",
   "insert-into-chat": "message",
+  "copy-id": "copy",
   pin: "pin",
   unpin: "pin-off",
   rename: "pencil",
@@ -397,10 +400,14 @@ export interface DeleteQuestion {
 /**
  * A project's "Delete all sessions…": what goes, and how many families are
  * kept because they run or wait for input (`deletable`, familiesToDelete()).
+ * Someone who only wants the project off the list is sent to Archive all
+ * sessions, where that does it: a pinned project stays listed, and
+ * `archivable` is 0 when that item has nothing to archive.
  */
 export function projectDeleteQuestion(
-  project: Pick<SidebarProject, "name" | "root">,
+  project: Pick<SidebarProject, "name" | "root" | "pinned">,
   deletable: { ids: readonly string[]; running: number },
+  archivable: number,
   t: Translate,
 ): DeleteQuestion {
   return {
@@ -409,6 +416,7 @@ export function projectDeleteQuestion(
     notes: [
       t("sidebar.deleteProjectSessionsMessage"),
       ...(deletable.running > 0 ? [t("sidebar.deleteProjectSessionsRunning", { count: deletable.running })] : []),
+      ...(!project.pinned && archivable > 0 ? [t("sidebar.deleteProjectSessionsArchiveHint")] : []),
     ],
     count: deletable.ids.length,
   };

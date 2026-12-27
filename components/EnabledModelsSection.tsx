@@ -381,7 +381,8 @@ export function EnabledModelsSection({
 
   useEffect(() => setQuery(""), [providerId]);
 
-  if (loading && !view) {
+  // Just signed in, the provider is missing only until the view is read again.
+  if (loading && !provider) {
     return <div className="enabled-models-empty">{t("agents.modelsLoading")}</div>;
   }
   if (!provider) {

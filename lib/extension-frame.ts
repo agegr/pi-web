@@ -1,7 +1,7 @@
 import { getPackageDir, type Theme } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
+import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
 import { extensionUiTheme } from "./extension-ui-theme";
 
 // `ctx.ui.setFooter()` and `ctx.ui.setHeader()`: a component that replaces pi's own footer or
@@ -13,6 +13,9 @@ import { extensionUiTheme } from "./extension-ui-theme";
 export type ExtensionFrameFactory = (tui: HeadlessCustomUiTui, theme: Theme) => unknown;
 
 type FrameComponent = { render(width: number): unknown; dispose?: () => void };
+
+/** The most columns the page may widen a frame to: more than any chat column holds. */
+export const MAX_EXTENSION_FRAME_COLUMNS = 400;
 
 export interface ExtensionFrameSlotOptions {
   /** The lines to show changed; `null` when there is no component any more. */
@@ -44,6 +47,11 @@ export class ExtensionFrameSlot {
   private lines: string[] | null = null;
   /** Bumped whenever the component changes, so a factory or render that re-enters is dropped. */
   private generation = 0;
+  /**
+   * The width the component renders to: pi's 92 until the page says how many columns it holds.
+   * It belongs to the page, not the component, so a replaced component keeps it.
+   */
+  private columns = DEFAULT_CUSTOM_UI_COLUMNS;
 
   constructor(private readonly options: ExtensionFrameSlotOptions) {}
 
@@ -54,6 +62,18 @@ export class ExtensionFrameSlot {
   /** The lines the page shows, or `null` without a component. */
   getLines(): string[] | null {
     return this.lines;
+  }
+
+  /**
+   * The page holds `columns` terminal cells here: the component renders again at that width, as
+   * pi's TUI renders its footer again when the terminal is resized.
+   */
+  resize(columns: number): void {
+    if (!Number.isFinite(columns)) return;
+    const next = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_EXTENSION_FRAME_COLUMNS, Math.floor(columns)));
+    if (next === this.columns) return;
+    this.columns = next;
+    this.render();
   }
 
   /** Replaces the component; `undefined` removes it, as pi goes back to its own header or footer. */
@@ -68,7 +88,7 @@ export class ExtensionFrameSlot {
     }
     const tui = createHeadlessCustomUiTui(() => {
       if (this.generation === generation) this.options.requestRender();
-    }, DEFAULT_CUSTOM_UI_COLUMNS);
+    }, () => this.columns);
     let component: unknown;
     try {
       component = factory(tui, extensionUiTheme());
@@ -100,7 +120,7 @@ export class ExtensionFrameSlot {
     const generation = this.generation;
     let lines: unknown;
     try {
-      lines = component.render(DEFAULT_CUSTOM_UI_COLUMNS);
+      lines = component.render(this.columns);
     } catch (error) {
       if (this.generation === generation) this.fail(error);
       return;

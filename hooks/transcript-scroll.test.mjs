@@ -88,10 +88,12 @@ test("streamed output is followed at the tail, and no longer once the reader scr
   hook.result.followLiveOutput();
   runFrames();
   assert.deepEqual(container.calls, [{ top: 5600, behavior: "auto" }]);
+  assert.equal(hook.result.isReadingHistory(), false);
 
   container.userScrollTo(1000);
   hook.flush();
   assert.equal(hook.result.showScrollToBottom, true);
+  assert.equal(hook.result.isReadingHistory(), true);
   container.calls.length = 0;
   container.scrollHeight = 6000;
   hook.result.followLiveOutput();
@@ -121,4 +123,33 @@ test("\"scroll to latest\" mid-run follows the reply, though it grew while the s
   hook.result.followLiveOutput();
   runFrames();
   assert.deepEqual(container.calls, [{ top: 6200, behavior: "auto" }]);
+});
+
+test("a page key scrolls a page less the kept lines, and stops the live follow", (t) => {
+  const { hook, container, render, runFrames, agentRunningRef } = setup(t);
+  render({ loading: false, messageCount: 20 });
+  agentRunningRef.current = true;
+  render({ agentRunning: true });
+  const page = 800 - 60;
+
+  hook.result.scrollByPage("up");
+  assert.equal(container.scrollTop, 4200 - page);
+  container.userScrollTo(container.scrollTop); // The scroll event the browser sends.
+  container.scrollHeight += 300;
+  hook.result.followLiveOutput();
+  runFrames();
+  assert.equal(container.scrollTop, 4200 - page, "output that streams in must not pull the reader back");
+
+  // A held key: each press goes on from the last one.
+  hook.result.scrollByPage("up");
+  hook.result.scrollByPage("up");
+  assert.equal(container.scrollTop, 4200 - 3 * page);
+
+  for (let press = 0; press < 4; press++) hook.result.scrollByPage("down");
+  container.userScrollTo(container.scrollTop);
+  assert.equal(container.scrollTop, 4500);
+  container.scrollHeight += 300;
+  hook.result.followLiveOutput();
+  runFrames();
+  assert.equal(container.scrollTop, 4800, "back at the tail, the follow goes on");
 });

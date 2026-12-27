@@ -70,5 +70,5 @@ export function createStoredChoice<T extends string>(key: string, parse: (raw: s
     return useSyncExternalStore(subscribe, getSnapshot, () => fallback);
   }
 
-  return { use, set };
+  return { use, set, get: getSnapshot };
 }

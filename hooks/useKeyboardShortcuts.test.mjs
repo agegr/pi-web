@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } = await jiti.import("./useKeyboardShortcuts.ts");
+const { DEFAULT_INTERRUPT_KEYS, setInterruptKeys } = await jiti.import("../lib/interrupt-key.ts");
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -38,6 +42,25 @@ test("an Escape something nearer already handled does not stop the agent too", (
   assert.equal(handleGlobalEscape(keydown("Escape", { tagName: "TEXTAREA" })), false);
   assert.equal(handleGlobalEscape(keydown("Escape", { tagName: "INPUT" })), false);
   assert.equal(stopped, 0);
+});
+
+test("pi's app.interrupt decides which key stops the agent (#2280)", (t) => {
+  let stopped = 0;
+  registerAbortHandler(() => { stopped += 1; });
+  t.after(() => { registerAbortHandler(null); setInterruptKeys(DEFAULT_INTERRUPT_KEYS); });
+
+  setInterruptKeys(["ctrl+shift+x"]);
+  const escape = keydown("Escape");
+  assert.equal(handleGlobalEscape(escape), false);
+  assert.equal(escape.defaultPrevented, false);
+  assert.equal(handleGlobalEscape({ ...keydown("X"), ctrlKey: true, shiftKey: true }), true);
+  assert.equal(handleGlobalEscape({ ...keydown("X", { tagName: "TEXTAREA" }), ctrlKey: true, shiftKey: true }), false);
+  assert.equal(stopped, 1);
+
+  // Bound to nothing: only the Stop button stops it.
+  setInterruptKeys([]);
+  assert.equal(handleGlobalEscape(keydown("Escape")), false);
+  assert.equal(stopped, 1);
 });
 
 test("with no run to stop, Escape is left alone", () => {

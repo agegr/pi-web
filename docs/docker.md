@@ -15,6 +15,28 @@ Open <http://localhost:30141>. The published port is bound to host loopback only
 
 The equivalent Podman command is `podman compose up --build -d` when the Compose provider is installed. To build without Compose, run `podman build -t pi-web .`.
 
+## From a phone or another computer
+
+Browsers offer notifications only over HTTPS, so serve Pi Web over HTTPS rather than opening its port to your network. On a Tailscale network, [`tailscale serve`](https://tailscale.com/kb/1312/serve) does that with a real certificate, for devices on that network only. With Tailscale running on the Docker host (a NAS, for example):
+
+1. Set the host's Tailscale name in `.env`, then run `docker compose up -d` again:
+
+   ```dotenv
+   PI_WEB_ALLOWED_HOSTS=nas.your-tailnet.ts.net
+   ```
+
+2. Serve the published port:
+
+   ```sh
+   tailscale serve --bg 30141
+   ```
+
+   If your tailnet has no HTTPS certificates yet, enable them first ([how](https://tailscale.com/kb/1153/enabling-https)). Machine names with a certificate are listed in a public log.
+
+3. Open `https://nas.your-tailnet.ts.net` on the other device and sign in with `PI_WEB_PASSWORD`. In Chrome or Edge, install it as an app from the browser's menu: it gets its own window and icon.
+
+On another kind of private network, a reverse proxy with a certificate the devices trust does the same; see [Serving Pi Web over HTTP/2](http2.md#remote-access).
+
 ## Persistent and injected volumes
 
 `compose.yaml` deliberately shows two different kinds of mount:

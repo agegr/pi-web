@@ -14,6 +14,9 @@ import {
 // was sent (`anchorPrompt`) and when streamed output arrived (`followLiveOutput`); the rest it
 // reads from the transcript's own scroll container.
 
+/** How much of the page before stays in view when a page key scrolls, in pixels. */
+const PAGE_SCROLL_OVERLAP = 60;
+
 export interface UseTranscriptScrollOptions {
   /** How many messages the transcript holds: a change scrolls (to the prompt, or the tail). */
   messageCount: number;
@@ -39,12 +42,16 @@ export interface TranscriptScroll {
   scrollToBottom: (behavior?: ScrollBehavior) => void;
   /** The "scroll to latest" button: back to the tail, following what streams there from now on. */
   scrollToLatest: () => void;
+  /** The composer's PageUp and PageDown: a page of the transcript, less a few lines kept in view. */
+  scrollByPage: (direction: "up" | "down") => void;
   scrollToMessage: (element: HTMLElement, viewportOffset?: number) => void;
   scrollUserMsgToTop: () => void;
   /** A prompt was sent: scroll its message to the top once it renders, and hold it there. */
   anchorPrompt: () => void;
   /** Streamed output arrived: follow it if the reader is at the tail. */
   followLiveOutput: () => void;
+  /** Whether the reader has scrolled up from the tail: what they read must stay where it is. */
+  isReadingHistory: () => boolean;
 }
 
 export function useTranscriptScroll({
@@ -91,6 +98,15 @@ export function useTranscriptScroll({
     scrollToBottom("smooth");
   }, [scrollToBottom]);
 
+  const scrollByPage = useCallback((direction: "up" | "down") => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    // At once, as the reader's own scroll: its scroll event detaches or attaches the live follow,
+    // and a held key loses no page to a smooth scroll still on its way.
+    const page = Math.max(1, container.clientHeight - PAGE_SCROLL_OVERLAP);
+    container.scrollTo({ top: container.scrollTop + (direction === "up" ? -page : page), behavior: "instant" });
+  }, []);
+
   const followLiveOutput = useCallback(() => {
     // Live-follow the streaming output only when the user is already near
     // the bottom of the message list. If they scrolled up, leave them there.
@@ -103,6 +119,8 @@ export function useTranscriptScroll({
       });
     }
   }, [scrollToBottom]);
+
+  const isReadingHistory = useCallback(() => !isNearBottomRef.current, []);
 
   const anchorPrompt = useCallback(() => {
     pendingScrollToUserRef.current = true;
@@ -208,9 +226,11 @@ export function useTranscriptScroll({
     promptAnchorActive,
     scrollToBottom,
     scrollToLatest,
+    scrollByPage,
     scrollToMessage,
     scrollUserMsgToTop,
     anchorPrompt,
     followLiveOutput,
+    isReadingHistory,
   };
 }

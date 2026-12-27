@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keepListedSessions } from "@/lib/listed-sessions";
+import { isSignedOutResponse, loginUrlFor } from "@/lib/login-destination";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { createServerClock } from "@/lib/unread-markers";
 import type { SessionInfo } from "@/lib/types";
@@ -11,6 +13,8 @@ import type { SessionInfo } from "@/lib/types";
 
 export const RUNNING_SESSIONS_POLL_MS = 2500;
 const SESSION_DETAILS_HYDRATION_DELAY_MS = 750;
+// How long a tab with nothing to open waits for the details before it picks a project without them.
+const FIRST_DETAILS_WAIT_MS = 1_000;
 // How long the running poll leaves an unknown list version to the first summary (a cold disk).
 const INITIAL_SUMMARY_WAIT_MS = 15_000;
 
@@ -41,11 +45,15 @@ export interface SessionCatalogOptions {
   noteUiRevision: (revision: number | null | undefined) => void;
   /** Each list loaded, when it lands. */
   onSessionsLoaded?: (sessions: SessionInfo[]) => void;
+  /** No session is being opened: the first details are asked for as soon as the summary lands. */
+  detailsAtOnce?: boolean;
 }
 
-export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded }: SessionCatalogOptions) {
+export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded, detailsAtOnce = false }: SessionCatalogOptions) {
   const onSessionsLoadedRef = useRef(onSessionsLoaded);
   onSessionsLoadedRef.current = onSessionsLoaded;
+  const detailsAtOnceRef = useRef(detailsAtOnce);
+  detailsAtOnceRef.current = detailsAtOnce;
   const [allSessions, setAllSessions] = useState<SessionInfo[]>([]);
   // Tracked in a ref only: the version is compared against the polled value to
   // decide whether the list needs reloading, and no render reads it.
@@ -61,6 +69,14 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
   // project order is first saved from the full details.
   const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A slow or stuck details read must not leave a new tab without a composer.
+  const [detailsLate, setDetailsLate] = useState(false);
+  const detailsSettled = sessionDetailsLoaded || error !== null || detailsLate;
+  useEffect(() => {
+    if (!detailsAtOnce || loading || detailsSettled) return;
+    const timer = setTimeout(() => setDetailsLate(true), FIRST_DETAILS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [detailsAtOnce, loading, detailsSettled]);
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
   const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
   // Sessions whose subagents can still report back with a run there: not done yet (#1434).
@@ -78,6 +94,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
   // running state; late /api/sessions responses must not overwrite it.
   const runningPollAuthoritativeRef = useRef(false);
   const detailsHydrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leftToSignInRef = useRef(false);
 
   // `alongside` runs in the same render as the new list, when it lands: the
   // running poll's answer, so the two never show one state each.
@@ -99,6 +116,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       if (loadId !== sessionLoadIdRef.current) return false;
       sessionListVersionRef.current = data.sessionListVersion;
       setAllSessions(data.sessions);
+      keepListedSessions(data.sessions);
       alongside?.();
       // A summary row whose file changed since the last scan is the only one
       // without its details; the others were checked against their file's stat.
@@ -125,6 +143,9 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
     }
   }, []);
 
+  // Nobody keeps the list current once the sidebar is gone.
+  useEffect(() => () => keepListedSessions(null), []);
+
   const initialLoadDone = useRef(false);
   useEffect(() => {
     const isFirst = !initialLoadDone.current;
@@ -135,7 +156,8 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       // Header/stat metadata is enough to select the URL session and paint the
       // sidebar. Hydrate exact counts, names, and first messages once the
       // selected chat has had a chance to start loading, and only when the
-      // summary has rows a full scan still owes.
+      // summary has rows a full scan still owes. With no chat to load, the
+      // sidebar waits for them to pick a project, so they go at once.
       initialSummaryStartedAtRef.current = Date.now();
       void loadSessions(true, false, true).then((needsDetails) => {
         initialSummaryStartedAtRef.current = null;
@@ -143,7 +165,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
         detailsHydrationTimerRef.current = setTimeout(() => {
           detailsHydrationTimerRef.current = null;
           if (active) void loadSessions(false, true);
-        }, SESSION_DETAILS_HYDRATION_DELAY_MS);
+        }, detailsAtOnceRef.current ? 0 : SESSION_DETAILS_HYDRATION_DELAY_MS);
       });
     } else {
       // Every refreshKey bump follows a change the server already invalidated
@@ -195,7 +217,16 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
           signal: current.signal,
         });
         httpStatus = res.status;
-        if (!res.ok) return;
+        if (!res.ok) {
+          // Pi Web says this browser is signed out (the sign-in ran out, a new password, a
+          // sign-out in another tab): the login page brings it back here. Once a page, so a
+          // person who stays to keep unsaved file edits is not asked again every poll.
+          if (!leftToSignInRef.current && await isSignedOutResponse(res) && !stopped) {
+            leftToSignInRef.current = true;
+            window.location.replace(loginUrlFor(window.location));
+          }
+          return;
+        }
         outcome = "ok";
         const data = await res.json() as {
           sessionListVersion: number;
@@ -271,7 +302,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
   }, [loadSessions, noteUiRevision]);
 
   return {
-    allSessions, setAllSessions, loading, sessionDetailsLoaded, error,
+    allSessions, setAllSessions, loading, sessionDetailsLoaded, detailsSettled, error,
     runningSessionIds, awaitingInputSessionIds, subagentsActiveSessionIds,
     loadSessions,
     /** When the running sets were last observed, on this page's clock (see the sidebar's markers). */

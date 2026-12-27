@@ -21,6 +21,8 @@ const MAX_FILES = 5000;
 const GIT_HARD_CAP = 200_000;
 const WALK_HARD_CAP = 50_000;
 const MAX_WALK_DEPTH = 8;
+// libuv's default thread pool: more reads only queue in front of the server's other fs work.
+const WALK_READ_CONCURRENCY = 4;
 const MAX_QUERY_LENGTH = 500;
 const CACHE_TTL_MS = 10_000;
 const CACHE_MAX_ENTRIES = 20;
@@ -71,36 +73,51 @@ async function listWithGit(cwd: string): Promise<FileListing | null> {
   }
 }
 
-function listWithWalk(cwd: string): FileListing {
+// Async: a synchronous walk of a large folder held the server's event loop, every chat stream
+// with it, until it was done. The folders of one level are read a few at a time and their entries
+// taken in order, so the listing and where a cap cuts it are those of reading one by one.
+async function listWithWalk(cwd: string): Promise<FileListing> {
   const files: string[] = [];
   // BFS so shallow files win when the cap truncates the listing.
-  const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: cwd, rel: "", depth: 0 }];
-  while (queue.length > 0) {
-    const { abs, rel, depth } = queue.shift()!;
-    let dirents: fs.Dirent[];
-    try {
-      dirents = fs.readdirSync(abs, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // The file tree's name list, only for this non-git fallback. Git repos
-      // rely on .gitignore instead (matches the TUI's fd behavior).
-      if (isHiddenOutsideGit(d.name)) continue;
-      const childRel = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) {
-        if (depth + 1 <= MAX_WALK_DEPTH) {
-          queue.push({ abs: path.join(abs, d.name), rel: childRel, depth: depth + 1 });
+  let level: Array<{ abs: string; rel: string }> = [{ abs: cwd, rel: "" }];
+  for (let depth = 0; level.length > 0; depth++) {
+    const next: typeof level = [];
+    for (let start = 0; start < level.length; start += WALK_READ_CONCURRENCY) {
+      const batch = level.slice(start, start + WALK_READ_CONCURRENCY);
+      const listings = await Promise.all(batch.map(({ abs }) => (
+        fs.promises.readdir(abs, { withFileTypes: true }).catch((): fs.Dirent[] => [])
+      )));
+      for (const [index, { abs, rel }] of batch.entries()) {
+        for (const d of listings[index]) {
+          // The file tree's name list, only for this non-git fallback. Git repos
+          // rely on .gitignore instead (matches the TUI's fd behavior).
+          if (isHiddenOutsideGit(d.name)) continue;
+          const childRel = rel ? `${rel}/${d.name}` : d.name;
+          if (d.isDirectory()) {
+            if (depth + 1 <= MAX_WALK_DEPTH) next.push({ abs: path.join(abs, d.name), rel: childRel });
+          } else if (d.isFile()) {
+            if (files.length >= WALK_HARD_CAP) return { files, hardTruncated: true };
+            files.push(childRel);
+          }
         }
-      } else if (d.isFile()) {
-        if (files.length >= WALK_HARD_CAP) {
-          return { files, hardTruncated: true };
-        }
-        files.push(childRel);
       }
     }
+    level = next;
   }
   return { files, hardTruncated: false };
+}
+
+/** Listings being read, by cwd: each letter typed after an `@` asks for one, and a large folder's outlasts several. */
+const pendingListings = new Map<string, Promise<FileListing>>();
+
+function readListing(cwd: string): Promise<FileListing> {
+  const pending = pendingListings.get(cwd);
+  if (pending) return pending;
+  const listing = listWithGit(cwd)
+    .then((listed) => listed ?? listWithWalk(cwd))
+    .finally(() => pendingListings.delete(cwd));
+  pendingListings.set(cwd, listing);
+  return listing;
 }
 
 // GET /api/file-index?cwd=/abs/path[&q=query]
@@ -137,10 +154,11 @@ export async function GET(req: NextRequest) {
     }
 
     const cache = getIndexCache();
-    const now = Date.now();
     let cached = cache.get(cwd);
-    if (!cached || cached.expiresAt <= now) {
-      const listing = (await listWithGit(cwd)) ?? listWithWalk(cwd);
+    if (!cached || cached.expiresAt <= Date.now()) {
+      const listing = await readListing(cwd);
+      // From when the listing is done: a walk may take longer than an entry is kept.
+      const now = Date.now();
       for (const [key, entry] of cache) {
         if (entry.expiresAt <= now) cache.delete(key);
       }

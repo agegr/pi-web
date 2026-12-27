@@ -35,7 +35,11 @@ export interface StartupIssueSources {
 export const STARTUP_ISSUE_LIMIT = 8;
 
 function withPath(message: string, path: string | undefined): string {
-  return path && !message.includes(path) ? `${path}: ${message}` : message;
+  // pi names the file with forward slashes inside its own message, while `path` is
+  // the platform's: compare them with one separator, so a message that already
+  // names the file is not given a second, different-looking one on Windows.
+  const slashed = (value: string) => value.replace(/\\/g, "/");
+  return path && !slashed(message).includes(slashed(path)) ? `${path}: ${message}` : message;
 }
 
 /** Every issue, for the server log; `limitStartupNotices()` picks what the page is told. */

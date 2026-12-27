@@ -201,7 +201,9 @@ test("a password field takes a host variable instead, and the name field says wh
   });
   let html = decode(pane({ draft: { text: paste } }));
   // The box shows what the paste held there; the line under it, what is stored around the value.
-  assert.match(html, /<input class="mcp-add-input" type="password" aria-label="pat" autoComplete="off" placeholder="\$\{input:pat\}"[^>]*value=""\/>/);
+  // CSS hides the secret: a password manager would take a password box for a login form.
+  assert.doesNotMatch(html, /type="password"/);
+  assert.match(html, /<input class="mcp-add-input config-secret-input" type="text" aria-label="pat" autoComplete="off" placeholder="\$\{input:pat\}"[^>]*value=""\/>/);
   assert.match(text(html), /GitHub personal access token/);
   assert.match(text(html), /Stored as Bearer ‹your value›\./);
   assert.match(text(html), /Read it from a variable of the computer running Pi Web/);

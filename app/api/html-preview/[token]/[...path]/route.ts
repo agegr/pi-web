@@ -60,5 +60,5 @@ export async function GET(
       },
     });
   }
-  return streamFile(filePath, stat, contentType, request.headers.get("range"), false, PREVIEW_HEADERS);
+  return streamFile(filePath, stat, contentType, request.headers, false, PREVIEW_HEADERS);
 }

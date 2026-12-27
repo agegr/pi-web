@@ -24,7 +24,6 @@ import {
   EMPTY_DEBUG_SAMPLES,
   EMPTY_DEBUG_SERVER_READING,
   barFraction,
-  createDebugPanelEscapeListener,
   createDebugPoller,
   debugHolderLabel,
   debugHolderTone,
@@ -94,16 +93,12 @@ interface Props {
   selectedSessionId: string | null;
   /** AppShell's session catalog: names and projects for the sessions the server lists. */
   sessions: readonly SessionInfo[];
-  /** Escape; `restoreFocus`: focus was inside the panel, so it goes back to the Debug button. */
-  onClose(restoreFocus: boolean): void;
 }
 
-export function DebugPanel({ readerRef, selectedSessionId, sessions, onClose }: Props) {
+export function DebugPanel({ readerRef, selectedSessionId, sessions }: Props) {
   const { t } = useI18n();
   const selectedRef = useRef(selectedSessionId);
   selectedRef.current = selectedSessionId;
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const pollerRef = useRef<DebugPoller | null>(null);
   const disposedRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -200,19 +195,6 @@ export function DebugPanel({ readerRef, selectedSessionId, sessions, onClose }: 
   useEffect(() => {
     pollerRef.current?.sync();
   }, [selectedSessionId]);
-
-  // Escape closes the panel. On `document`, so it runs after whatever is nearer (a menu, ChatInput
-  // stopping a run, React's own handlers, which run from `document` first) and before the window's
-  // Stop shortcut, which a handled Escape skips.
-  useEffect(() => {
-    const handleKeyDown = createDebugPanelEscapeListener(
-      document,
-      () => sectionRef.current,
-      (restoreFocus) => onCloseRef.current(restoreFocus),
-    );
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   const handleCopy = () => {
     const payload = { client: page, server: server.reply };

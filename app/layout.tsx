@@ -12,7 +12,9 @@ import "./system-panels.css";
 import "./session-info.css";
 
 const notoSansMono = Noto_Sans_Mono({
-  subsets: ["latin", "cyrillic"],
+  // Only what every page preloads. The other subsets stay in the font's CSS by `unicode-range`:
+  // the browser fetches one (Cyrillic, Greek) once a page shows its characters.
+  subsets: ["latin"],
   variable: "--font-noto-mono",
   display: "swap",
 });

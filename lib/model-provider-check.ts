@@ -29,6 +29,26 @@ export class ProviderEntryError extends Error {
   }
 }
 
+const OVERRIDE_FIELDS = ["modelOverrides", "imageModelOverrides", "classifierModelOverrides"] as const;
+
+/** Whether the entry overrides any built-in model; an empty map overrides nothing. */
+export function hasModelOverrides(entry: object): boolean {
+  return OVERRIDE_FIELDS.some((field) => {
+    const overrides = (entry as Record<string, unknown>)[field];
+    return isRecord(overrides) && Object.keys(overrides).length > 0;
+  });
+}
+
+/**
+ * Whether the entry holds model overrides and nothing else: it belongs to its
+ * managed provider. An empty override map overrides nothing and pi refuses it,
+ * so that entry stays a listed custom provider Save can select to be deleted
+ * (#1353).
+ */
+export function isOverridesOnly(entry: object): boolean {
+  return hasModelOverrides(entry) && Object.keys(entry).every((key) => (OVERRIDE_FIELDS as readonly string[]).includes(key));
+}
+
 /** The store drops models with a blank id before writing, so pi never sees them. */
 function isWrittenModel(model: unknown): boolean {
   return !isRecord(model) || typeof model.id !== "string" || model.id.trim().length > 0;
@@ -42,8 +62,7 @@ export function checkProviderEntries(config: { providers?: unknown }): void {
     if (!isRecord(entry)) continue;
     if (entry.oauth && !entry.baseUrl) throw new ProviderEntryError(providerId, "baseUrl");
     const hasModels = Array.isArray(entry.models) && entry.models.some(isWrittenModel);
-    const hasOverrides = isRecord(entry.modelOverrides) && Object.keys(entry.modelOverrides).length > 0;
-    if (!hasModels && !entry.baseUrl && !entry.headers && !entry.compat && !hasOverrides
+    if (!hasModels && !entry.baseUrl && !entry.headers && !entry.compat && !hasModelOverrides(entry)
       && !entry.apiKey && !entry.oauth && entry.authHeader === undefined) {
       throw new ProviderEntryError(providerId, "empty");
     }

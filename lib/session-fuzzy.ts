@@ -24,6 +24,11 @@ export interface HashQueryMatch {
  * token, while a space right after the `#` is still a heading. A later `#` after
  * whitespace starts a token of its own: `see #1801 and #agent` searches
  * "agent", not "1801 and #agent".
+ *
+ * A number is an issue or a pull request, not a search: with the menu open over
+ * `fix issue #12`, Enter swapped the number for a session that happened to
+ * mention 12 instead of sending. It ends where its digits do, as in `#12 again`
+ * or `#12的问题`; one that runs on into a word (`#3d-viewer`, `#2026-12`) searches.
  */
 export function extractHashQuery(textBeforeCursor: string): HashQueryMatch | null {
   // One line only: a token never spans a line break, nor a later ` #`.
@@ -33,6 +38,7 @@ export function extractHashQuery(textBeforeCursor: string): HashQueryMatch | nul
   // `# `, `## `, `### ` … is a Markdown heading: a space right after the
   // hashes is the title being typed, not a session search.
   if (/^#*\s/.test(query)) return null;
+  if (/^\d+(?![\w-])/.test(query)) return null;
   return {
     start: textBeforeCursor.length - (query.length + 1),
     query,

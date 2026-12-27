@@ -36,8 +36,7 @@ export interface InlineImageContent {
 }
 
 /**
- * An image in the shape pi-web builds itself: a tool result's image the history defers to a
- * URL (`deferToolResultBase64Images()`), or the page's own copy of a prompt it just sent.
+ * A user or tool image deferred to a URL in history, or the page's own copy of a sent prompt.
  */
 export interface SourceImageContent {
   type: "image";
@@ -46,6 +45,8 @@ export interface SourceImageContent {
     media_type?: string;
     data?: string;
     url?: string;
+    /** A deferred upload's size in bytes, so it still matches the inline image of the prompt it was sent as. */
+    uploadBytes?: number;
   };
 }
 
@@ -212,6 +213,11 @@ export type ExtensionUiRequest =
       method: "custom";
       lines: string[];
       closed?: boolean;
+      /**
+       * pi-web's own: no run waits for this one, so messages go to the agent beside it. A command
+       * opened it for itself, or it is an overlay that leaves the keys to the editor.
+       */
+      besideRun?: true;
       /**
        * pi-web's own: a web card answers this request (ADR 0008), and `lines` are its fallback.
        * A tool call's card, or the card a command's `custom()` named: its placement and the

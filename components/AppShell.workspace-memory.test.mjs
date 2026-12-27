@@ -93,7 +93,7 @@ test("New restores the draft after session navigation and workspace auto-restore
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const hookSource = await readFile(new URL("../hooks/useAgentSession.ts", import.meta.url), "utf8");
   const cleanupStart = hookSource.indexOf("    return () => {", hookSource.indexOf("  // Load session on mount"));
@@ -211,7 +211,7 @@ test("New in another project adopts it up front and parks the composer's draft",
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const fileTab = { id: "file:/p1/notes.md", filePath: "/p1/notes.md" };
   const context = vm.createContext({
@@ -296,7 +296,7 @@ test("the composer's bar moves the fresh composer's draft and model picks instea
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const fileTab = { id: "file:/p1/notes.md", filePath: "/p1/notes.md" };
   const choices = { model: { provider: "custom", modelId: "fast" }, thinkingLevel: "high" };
@@ -469,7 +469,7 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
     callbackBody("restoreWorkspaceContext", "handleCwdChange"),
     callbackBody("handleCwdChange", "handleSelectSession"),
     callbackBody("handleSelectSession", "handleNewSession"),
-    callbackBody("handleNewSession", "hydrateSelectedSession"),
+    callbackBody("handleNewSession", "handleSessionCreated"),
   ].join("\n");
   const frames = [];
   const focused = [];
@@ -540,4 +540,37 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
   context.isMobile = true;
   context.navigate.handleNewSession("kb-2", "/p1");
   assert.equal(frames.length, 0);
+});
+
+test("a new session or a fork reads no session list of its own: the sidebar's reload completes its row", async () => {
+  const { mergeCatalogRow } = await jiti.import("./session-catalog-helpers.ts");
+  const requests = [];
+  let selected = null;
+  let refreshes = 0;
+  const context = vm.createContext({
+    useCallback: (callback) => callback,
+    fetch: (url) => { requests.push(url); return new Promise(() => {}); },
+    setRefreshKey: () => { refreshes++; },
+    setSessionKey() {},
+    setNewSessionCwd() {},
+    setSelectedSession: (update) => { selected = typeof update === "function" ? update(selected) : update; },
+    invalidateWorkspaceRestore() {},
+    handleSelectSession() {},
+    activeNewSessionDraftKeyRef: { current: "draft" },
+    router: { replace() {} },
+  });
+  vm.runInContext(stripTypeScriptTypes(`${callbackBody("handleSessionCreated", "deliverSessionNotification")}
+    ${callbackBody("handleSessionForked", "handleInitialRestoreDone")}
+    globalThis.created = handleSessionCreated;
+    globalThis.forked = handleSessionForked;`), context);
+
+  context.created({ id: "new", cwd: "/p", path: "", created: "", modified: "", messageCount: 1, firstMessage: "hi", transient: true }, "draft");
+  context.forked("fork");
+  assert.deepEqual(requests, []);
+  assert.equal(refreshes, 2);
+  // What handleSessionsChange does with the sidebar's reloaded row.
+  const row = { id: "fork", cwd: "/p", path: "/fork.jsonl", projectKey: "/p-key", created: "", modified: "", messageCount: 3, firstMessage: "hi", transient: false };
+  const merged = mergeCatalogRow(selected, row);
+  assert.equal(merged.projectKey, "/p-key");
+  assert.equal(merged.transient, false);
 });

@@ -204,8 +204,8 @@ export function uploadTopEntries(paths: readonly string[]): Array<{ path: string
 }
 
 /**
- * The `@` mentions for what a drop put in the working directory, in drop
- * order: a file, or a dropped folder (`@folder/`) rather than each of its files.
+ * The mentions for what a drop put in the working directory, in drop
+ * order: a file, or a dropped folder (`folder/`) rather than each of its files.
  * @param items The dropped files
  * @param present Paths the upload reports as written or already there
  * @returns Mentions ready to insert, or an empty string

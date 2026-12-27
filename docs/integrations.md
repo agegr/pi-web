@@ -23,8 +23,8 @@ window.addEventListener("pi-web:session-row-contextmenu", (event) => {
 The detail object contains `id`, `path`, `cwd`, optional `name`, pointer
 coordinates, and a `refresh()` callback for actions that change the session
 list. If no listener cancels the extension event, Pi Web opens its built-in
-session menu (pin, rename, fork, mark read or unread, archive, open in new
-tab, delete) at the pointer instead of the browser's native context menu.
+session menu (pin, rename, fork, mark read or unread, archive, insert into
+chat, copy session ID, open in new tab, delete) at the pointer instead of the browser's native context menu.
 The row's `⋯` button always opens the built-in menu and does not dispatch the
 event. Sessions not yet saved to disk get no built-in menu, so the native one
 still appears for them. This hook is browser-side and independent of Pi agent
@@ -113,7 +113,8 @@ export default function askUserCard(card) {
   imports are not resolved, so bundle anything bigger first.
 - **Sandbox.** The card runs in a `sandbox="allow-scripts"` frame without
   `allow-same-origin` and with `connect-src 'none'`: no cookies, no Pi Web API,
-  no network. Inline styles, `data:` and `blob:` images work.
+  no network. Inline styles, `data:` and `blob:` images work. A click in the
+  card may call `requestFullscreen()`.
 - **Fallback.** A card that fails to load, throws, or does not start within 5
   seconds falls back to the default tool card, and a request it was to answer
   shows the extension's own panel, where the TUI component answers it.

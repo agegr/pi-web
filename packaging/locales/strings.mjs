@@ -1,6 +1,6 @@
 // The desktop apps' menu and alert text: <lang>.lproj/Localizable.strings,
-// read by the macOS launcher (Foundation) and the Windows one (its own
-// parser, the same rules as parseStrings below). Keys are what the
+// read by the macOS launcher (Foundation), the Windows one (its own parser, the
+// same rules as parseStrings below) and the phone access page (parseStrings). Keys are what the
 // launchers' L("key") / L.T("key") calls ask for; %@ marks each argument.
 //
 //   node packaging/locales/strings.mjs    checks every table, exits 1 on a problem
@@ -27,10 +27,10 @@ export function parseStrings(text) {
   return table;
 }
 
-/** Keys the launchers ask for: L("key") in Swift, L.T("key") in C#. */
+/** Keys the apps ask for: L("key") in Swift and in the phone access page (T there escapes it), L.T("key") in C#. */
 export function usedKeys(sources) {
   const keys = new Set();
-  for (const source of sources) for (const match of source.matchAll(/\bL(?:\.T)?\("([^"]+)"/g)) keys.add(match[1]);
+  for (const source of sources) for (const match of source.matchAll(/\b(?:L|L\.T|T)\("([^"]+)"/g)) keys.add(match[1]);
   return [...keys].sort();
 }
 
@@ -62,7 +62,7 @@ export function readTables(dir = here) {
 
 export function readLauncherSources(root = packaging) {
   const sources = [];
-  for (const [dir, extension] of [["macos/launcher", ".swift"], ["windows/launcher", ".cs"]]) {
+  for (const [dir, extension] of [["macos/launcher", ".swift"], ["windows/launcher", ".cs"], ["phone-access", "page.mjs"]]) {
     for (const file of readdirSync(join(root, dir))) {
       if (file.endsWith(extension)) sources.push(readFileSync(join(root, dir, file), "utf8"));
     }

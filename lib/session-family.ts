@@ -3,6 +3,20 @@ import type { SessionInfo } from "./types";
 /** The hidden message at the end of a side chat's inherited history; the chat draws its line there. */
 export const SIDE_BOUNDARY_MESSAGE_TYPE = "pi-web:side-boundary";
 
+/** Collapse a side chat's inherited parent messages by default until the user expands them. */
+export function getSideChatHistoryState(
+  messages: readonly { role?: string; customType?: string }[],
+  hasEarlierMessages: boolean,
+  expanded: boolean,
+): { boundaryIndex: number; hasInherited: boolean; collapsed: boolean; displayOffset: number } {
+  const boundaryIndex = messages.findIndex(
+    (msg) => msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE,
+  );
+  const hasInherited = boundaryIndex > 0 || (boundaryIndex === 0 && hasEarlierMessages);
+  const collapsed = hasInherited && !expanded;
+  return { boundaryIndex, hasInherited, collapsed, displayOffset: collapsed ? boundaryIndex : 0 };
+}
+
 /** The name a side chat starts with, until its first question replaces it. */
 export const SIDE_SESSION_NAME = "Side chat";
 

@@ -14,6 +14,8 @@ on:
     paths:
       - "packaging/windows/**"
       - "packaging/locales/**"
+      - "packaging/easytier/**"
+      - "packaging/phone-access/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
       - "packaging/slim-next.mjs"
@@ -68,7 +70,13 @@ jobs:
       #    and next-server with it;
       # 2. with access from other devices on (stored as the app stores it),
       #    it listens on every interface and asks the LAN address for the
-      #    password.
+      #    password. The port chosen in the menu (stored too) wins over PORT.
+      #    It is started as at login, and its Start at Login entry, left with
+      #    another folder's path, follows it to this one;
+      # 3. with phone access on instead, it listens on 127.0.0.1 alone, and a
+      #    "phone" on this runner opens Pi Web over EasyTier with the setup
+      #    page's configuration (phone-access/e2e.mjs). easytier-core.exe ends
+      #    with the app too.
       - name: Start the x64 app
         shell: powershell
         run: |
@@ -89,7 +97,7 @@ jobs:
               try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 $url).StatusCode -eq 200) { return $i } } catch { Start-Sleep -Seconds 1 }
             }
             if (Test-Path $log) { Get-Content $log }
-            throw "Pi Web did not answer on $url"
+            throw "no answer on $url"
           }
           function Stop-App($app) {
             Stop-Process -Id $app.Id -Force
@@ -106,10 +114,14 @@ jobs:
 
           # 1. The page, the update notice, and the hard stop.
           $feed = Join-Path $env:RUNNER_TEMP "feed"
+          $feedLog = Join-Path $env:RUNNER_TEMP "feed.log"
           New-Item -ItemType Directory $feed | Out-Null
           Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"Pi-Web-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/Pi-Web-windows-x64.zip"}]}'
-          $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden
+          $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden -RedirectStandardError $feedLog
           $env:PI_WEB_UPDATE_URL = "http://127.0.0.1:8765/latest.json"
+          # The app asks once, 5 s after it starts, then a day later: a feed
+          # that is not up yet on a slow runner would never be noticed.
+          $null = Wait-Page $env:PI_WEB_UPDATE_URL
           $app = Start-Process -FilePath $exe -PassThru
           $seconds = Wait-Page "http://127.0.0.1:$port/"
           if (Test-Path $log) { Get-Content $log }
@@ -119,7 +131,11 @@ jobs:
             Start-Sleep -Milliseconds 500
             $noticed = [bool](Select-String -Path $log -Pattern "Pi Web 99.0.0 is available" -SimpleMatch -Quiet)
           }
-          if (-not $noticed) { throw "the app did not notice v99.0.0" }
+          if (-not $noticed) {
+            "requests to the feed (the first is this script's):"
+            Get-Content $feedLog
+            throw "the app did not notice v99.0.0"
+          }
           $windows = Get-Windows $app.Id
           "update noticed; windows open: $($windows.Count)"
           if ($windows.Count) { throw "the update opened a window: $($windows[0].Current.Name)" }
@@ -134,8 +150,16 @@ jobs:
           [System.IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password"), $sealed)
           New-Item -Path "HKCU:\Software\Pi Web" -Force | Out-Null
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 1 -Type DWord
-          $app = Start-Process -FilePath $exe -PassThru
+          $port = 30198
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name Port -Value $port -Type DWord
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          if (-not (Test-Path $run)) { New-Item -Path $run | Out-Null }
+          Set-ItemProperty -Path $run -Name "Pi Web" -Value '"C:\moved\Pi Web.exe" --login'
+          $app = Start-Process -FilePath $exe -ArgumentList "--login" -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
+          $entry = (Get-ItemProperty -Path $run)."Pi Web"
+          "starts at login: $entry"
+          if ($entry -ne "`"$exe`" --login") { throw "the login entry did not follow the app" }
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
           "listening on: $($listen -join ', ')"
           if ($listen -notcontains "0.0.0.0") { throw "not listening on every interface" }
@@ -153,6 +177,43 @@ jobs:
           "wrong password -> $wrong, right password -> $right"
           if ($wrong -ne "401" -or $right -ne "200") { throw "the password check did not hold" }
           Stop-App $app
+
+          # 3. Phone access. The switch of 2. is still on, but its password goes:
+          # with a new first one, it must stay off.
+          Remove-Item (Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password")
+          $remote = [System.Reflection.Assembly]::LoadFile($exe).GetType("PiWeb.RemoteAccess")
+          $null = $remote.GetMethod("SetFirstPassword").Invoke($null, @($password))
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
+          # An earlier build's key file, with less in it: phone access starts with it.
+          Set-Content (Join-Path $env:LOCALAPPDATA "Pi Web\phone-access.json") '{"networkName":"pi-web-0123456789abcdef","networkSecret":"made-up-for-this-runner-0123456789","nodes":null}'
+          $app = Start-Process -FilePath $exe -PassThru
+          $null = Wait-Page "http://127.0.0.1:$port/login"
+          $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
+          "listening on: $($listen -join ', ')"
+          if (($listen -join ",") -ne "127.0.0.1") { throw "phone access opened Pi Web's port to the network" }
+          $core = Join-Path $dir "Pi Web\payload\easytier\easytier-core.exe"
+          & node packaging/phone-access/e2e.mjs $core (Join-Path $env:LOCALAPPDATA "Pi Web\Logs\phone-access.log") $port $password
+          if ($LASTEXITCODE) { throw "the phone did not reach Pi Web" }
+          function Assert-NoTunnel($when) {
+            for ($i = 0; $i -lt 20; $i++) {
+              if (-not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { return "no tunnel $when" }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "easytier-core.exe still runs $when"
+          }
+          Stop-App $app
+          Assert-NoTunnel "after the app ended"
+
+          # The server ends on its own: the app says so in a dialog, which nobody
+          # answers here, and the tunnel is gone already.
+          $app = Start-Process -FilePath $exe -PassThru
+          $null = Wait-Page "http://127.0.0.1:$port/login"
+          for ($i = 0; $i -lt 40 -and -not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count; $i++) { Start-Sleep -Milliseconds 500 }
+          if (-not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { throw "no tunnel to begin with" }
+          & $ours | Where-Object { $_.CommandLine -like "*pi-web.js*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Assert-NoTunnel "while the app shows the error"
+          if ($app.HasExited) { throw "the app showed no error" }
+          Stop-Process -Id $app.Id -Force
 
       # One artifact per architecture, so a tester downloads only the one
       # they need (an artifact downloads as a zip of everything in it).

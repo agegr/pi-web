@@ -34,6 +34,8 @@ const outcomes = {
   network: () => { throw new TypeError("Failed to fetch"); },
   proxy503: () => new Response("Service Unavailable", { status: 503 }),
   rejected: () => json({ error: "Rejected by the server", code: "prompt_rejected", accepted: false }, 500),
+  // proxy.ts, before any route: the page's sign-in ran out.
+  signedOut: () => json({ error: "Authentication required", code: "signed_out" }, 401),
   accepted: () => json({ success: true, data: null }),
 };
 
@@ -104,8 +106,8 @@ async function setup({ fresh = false, context } = {}) {
       });
   await settle();
   hook.flush();
-  const connect = async () => {
-    for (const source of sources) if (source.readyState === 0) source.emit({ type: "connected", sessionId: sid, isStreaming: false });
+  const connect = async (isStreaming = false) => {
+    for (const source of sources) if (source.readyState === 0) source.emit({ type: "connected", sessionId: sid, isStreaming });
     await settle();
     hook.flush();
   };
@@ -144,7 +146,13 @@ async function setup({ fresh = false, context } = {}) {
     // A cached view would open the next test's session on this one's messages.
     for (const key of ["A", "s1"]) deleteSessionViewSnapshot(key);
   };
-  return { hook, sid, server, prompts, connect, tick, emit, answer, notices, bubble, cachedBubble, unmount, teardown };
+  // The server goes away: every stream open or opening fails, as an unreachable server's do.
+  const dropStreams = async () => {
+    for (const source of sources) if (source.readyState !== 2) { source.readyState = 2; source.onerror?.(); }
+    await settle();
+    hook.flush();
+  };
+  return { hook, sid, server, prompts, connect, tick, emit, answer, notices, bubble, cachedBubble, unmount, teardown, dropStreams };
 }
 
 async function withSetup(options, body) {
@@ -333,6 +341,60 @@ for (const mode of ["steer", "followUp"]) {
   });
 }
 
+// The stream could not be opened, so the prompt request never started: nothing
+// could have arrived, and no server is there to say it is idle.
+test("normal send: a prompt that never left the page ends the run at once; the stream still shows another tab's run", async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  const env = await setup();
+  try {
+    env.server.statusDown = true;
+    await env.dropStreams();
+    const sending = env.hook.result.handleSend("first submission", [image]);
+    await settle();
+    await env.dropStreams();
+    await sending;
+    env.hook.flush();
+    assert.equal(env.prompts.length, 0, "no prompt request went out");
+    assert.equal(env.hook.result.agentRunning, false, "no run waits for a server that is away");
+    assert.equal(getDraft("A").value, "first submission");
+    assert.deepEqual(getDraft("A").images, restoredImages);
+    assert.ok(!env.bubble());
+    assert.equal(env.notices().length, 1);
+
+    // The server comes back with a run another tab started.
+    env.server.statusDown = false;
+    await env.tick(5_000);
+    await env.connect(true);
+    assert.equal(env.hook.result.agentRunning, true, "the stream kept reconnecting and shows it");
+    assert.equal(getDraft("A").value, "first submission", "restored once");
+  } finally {
+    console.error = originalError;
+    env.teardown();
+  }
+});
+
+test("fresh composer: a session made but a stream that cannot open ends the run at once", async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  const env = await setup({ fresh: true });
+  try {
+    env.server.statusDown = true;
+    const sending = env.hook.result.handleSend("first submission", [image]);
+    await settle();
+    await env.dropStreams();
+    await sending;
+    env.hook.flush();
+    assert.equal(env.prompts.length, 0);
+    assert.equal(env.hook.result.agentRunning, false);
+    assert.equal(getDraft("new:draft").value, "first submission");
+    assert.ok(!env.bubble());
+  } finally {
+    console.error = originalError;
+    env.teardown();
+  }
+});
+
 test("normal send: a definite refusal gives the text back at once and drops the bubble", async () => {
   await withSetup({}, async (env) => {
     const { sending } = await sendNormal(env);
@@ -341,6 +403,16 @@ test("normal send: a definite refusal gives the text back at once and drops the 
     assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
     assert.ok(!env.bubble());
     assert.deepEqual(env.notices(), [["error", "Rejected by the server"]]);
+  });
+});
+
+test("normal send: Pi Web's own sign-in refusal gives the text back at once, as a refusal does", async () => {
+  await withSetup({}, async (env) => {
+    const { sending } = await sendNormal(env);
+    await env.answer("signedOut");
+    await sending;
+    assert.equal(getDraft("A").value, "first submission\n\nsecond draft");
+    assert.ok(!env.bubble());
   });
 });
 

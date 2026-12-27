@@ -21,8 +21,12 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
     "-c", "user.name=Pi Web E2E", "-c", "user.email=pi-web-test@example.invalid", ...args,
   ], { env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }, timeout: 10_000, stdio: "pipe" });
   git("init", "-q");
-  git("commit", "--allow-empty", "-qm", "fixture");
+  writeFileSync(join(root, "removed-note.txt"), "gone\n");
+  git("add", "removed-note.txt");
+  git("commit", "-qm", "fixture");
   git("worktree", "add", "-b", "test/project-tab", worktree);
+  // The worktree's two changes: a deleted file and a new one.
+  rmSync(join(worktree, "removed-note.txt"));
   const note = join(worktree, "project-note.html");
   writeFileSync(note, filePanelFixture);
   const id = "e2e-project-navigation";
@@ -33,6 +37,47 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
   ];
   writeFileSync(join(sessionDir, `2026-08-23T00-00-00-000Z_${id}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
   return { id, root, worktree, empty, note };
+}
+
+/** Right-click on a changed file's row opens the file menu, and on a menu's own field the browser's. */
+async function checkFilesRightClick(page, fixture) {
+  const files = page.locator("#session-sidebar-panel-files");
+  const menu = page.getByRole("menu", { name: "File actions", exact: true });
+  const changes = files.getByRole("button", { name: "2 changed files", exact: true });
+  await changes.click();
+  const menuOf = async (name) => {
+    await files.locator(".file-tree-row").filter({ hasText: name }).click({ button: "right" });
+    await menu.waitFor();
+    return (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
+  };
+  const items = await menuOf("project-note.html");
+  // Show in Finder depends on the machine.
+  assert.deepEqual(items.filter((label) => !label.startsWith("Show in ")), ["Insert path into chat", "Copy absolute path", "Delete…"]);
+  await menu.getByRole("menuitem", { name: /^Delete…/ }).click();
+  await page.getByText("Delete project-note.html?", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  // Another row's right-click replaces an open menu.
+  await menuOf("project-note.html");
+  assert.deepEqual(await menuOf("removed-note.txt"), ["Insert path into chat", "Copy absolute path"]);
+  await page.keyboard.press("Escape");
+  await changes.click();
+  await files.getByTitle(fixture.note.replace(/\\/g, "/"), { exact: true }).waitFor();
+
+  await files.locator(".project-picker button[aria-haspopup]").last().click();
+  await page.getByRole("menuitem", { name: "New worktree…", exact: true }).click();
+  await page.evaluate(() => {
+    window.addEventListener("contextmenu", (event) => {
+      setTimeout(() => { window.fieldMenuShown = !event.defaultPrevented; });
+    }, { capture: true, once: true });
+  });
+  await page.locator(".sidebar-worktree-input").click({ button: "right" });
+  await page.waitForFunction(() => window.fieldMenuShown !== undefined);
+  assert.equal(await page.evaluate(() => window.fieldMenuShown), true, "the name field keeps the browser's menu");
+  await page.keyboard.press("Escape");
+  await page.locator(".sidebar-worktree-input").waitFor({ state: "detached" });
+  console.log("PASS: right-click on a changed file opens the file menu, and on a menu's field the browser's own");
 }
 
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {
@@ -138,6 +183,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
           fileFrame = await (await iframe.elementHandle()).contentFrame();
           await fileFrame.locator("#notes").fill("Keep this file preview");
           fileInstance = await fileFrame.evaluate(() => window.previewInstance);
+          await checkFilesRightClick(page, fixture);
         }
         for (const [key, cwd, label] of [
           [current.projectKey, current.cwd, "current worktree"],

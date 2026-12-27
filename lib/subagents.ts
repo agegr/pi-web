@@ -981,12 +981,19 @@ export function scopeSubagentExtensions(names: readonly string[], packageRoots?:
       || extensionCandidateNames(described[index]).some((name) => wanted.has(name) && owners.get(name)?.size === 1)
     ));
     const kept = new Set(extensions.map((extension) => extension.path));
+    const dropped = new Set(base.extensions.map((extension) => extension.path).filter((path) => !kept.has(path)));
+    const errors = dropped.size === 0
+      ? base.errors
+      : base.errors.filter((error) => (
+          !dropped.has(error.path)
+          && ![...dropped].some((path) => error.error.endsWith(` conflicts with ${path}`))
+        ));
     const { runtime } = base;
     // Registrations queued by a dropped extension's factory would still reach the model runtime.
     runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter((item) => kept.has(item.extensionPath));
     runtime.pendingNativeProviderRegistrations = runtime.pendingNativeProviderRegistrations.filter((item) => kept.has(item.extensionPath));
     runtime.pendingVirtualModelRegistrations = runtime.pendingVirtualModelRegistrations.filter((item) => kept.has(item.extensionPath));
-    return { ...base, extensions };
+    return { ...base, extensions, errors };
   };
 }
 

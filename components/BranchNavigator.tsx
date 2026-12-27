@@ -1,29 +1,27 @@
 "use client";
 
-import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import type { BranchPreview, SessionEntry, SessionTreeNode } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import type { EntryLabels } from "@/lib/entry-labels";
+import { EntryLabelIcon } from "./EntryLabel";
 
 interface Props {
   tree: SessionTreeNode[];
   activeLeafId: string | null;
   onLeafChange: (leafId: string | null) => void;
-  /** When true, renders as a compact inline button for embedding in a top bar */
+  /** Only the panel, under `containerRef`: the top bar draws its button itself */
   inline?: boolean;
-  /** When inline, use this ref's bounding rect to size/position the dropdown */
+  /** When inline, use this ref's bounding rect to size/position the panel */
   containerRef?: React.RefObject<HTMLElement | null>;
   /** Controlled open state for inline mode */
   open?: boolean;
-  /** Called when the button is clicked in inline mode */
-  onToggle?: () => void;
   /** Whether a session is currently active (used to show appropriate empty reason) */
   hasSession?: boolean;
-  /** When inline, render icon-only (no text label) to save horizontal space */
-  compact?: boolean;
-  /** Keep the inline dropdown mounted while another control supplies its trigger */
-  hideInlineButton?: boolean;
   /** The session is running: the tree stays readable but branches cannot be switched */
   locked?: boolean;
+  /** pi's entry labels: a row shows those of the entries it stands for, as `/tree` shows them */
+  labels?: EntryLabels;
 }
 
 // Find the visible entry IDs on the path from root to activeLeafId.
@@ -55,23 +53,39 @@ function isMessageEntry(entry: SessionEntry): boolean {
 // Server-side compressed IDs also count as skipped nodes.
 // branchPreview is the bounded preview of the first message on the source
 // chain. labelEntry keeps unprojected/test shapes working as a fallback.
+// entryIds are every entry the row stands for, in order, the server's
+// compressed ones included.
 export function compressChain(node: SessionTreeNode): {
   node: SessionTreeNode;
   skipped: number;
   branchPreview?: BranchPreview;
   labelEntry: SessionEntry;
+  entryIds: string[];
 } {
   let current = node;
   let branchPreview = current.branchPreview;
   let labelEntry: SessionEntry | null = isMessageEntry(current.entry) ? current.entry : null;
   let skipped = current.compressedEntryIds?.length ?? 0;
+  const entryIds = [...(current.compressedEntryIds ?? []), current.entry.id];
   while (current.children.length === 1) {
     current = current.children[0];
     branchPreview ??= current.branchPreview;
     if (!labelEntry && isMessageEntry(current.entry)) labelEntry = current.entry;
     skipped += 1 + (current.compressedEntryIds?.length ?? 0);
+    entryIds.push(...(current.compressedEntryIds ?? []), current.entry.id);
   }
-  return { node: current, skipped, branchPreview, labelEntry: labelEntry ?? current.entry };
+  return { node: current, skipped, branchPreview, labelEntry: labelEntry ?? current.entry, entryIds };
+}
+
+/** The entry labels of a row's entries, in their order. */
+export function rowEntryLabels(entryIds: readonly string[], labels: EntryLabels | undefined): string[] {
+  if (!labels) return [];
+  const rowLabels: string[] = [];
+  for (const entryId of entryIds) {
+    const label = labels[entryId];
+    if (label) rowLabels.push(label);
+  }
+  return rowLabels;
 }
 
 // Top-level rows of the panel: with multiple roots (a branch was started from
@@ -128,10 +142,13 @@ interface TreeNodeProps {
   parentLines: boolean[]; // whether ancestor at each depth has more siblings after
   /** Absent while switching is locked */
   onSelect?: (id: string) => void;
+  labels?: EntryLabels;
 }
 
-function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelect }: TreeNodeProps) {
-  const { node: rep, skipped, branchPreview, labelEntry } = compressChain(node);
+function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelect, labels }: TreeNodeProps) {
+  const { t } = useI18n();
+  const { node: rep, skipped, branchPreview, labelEntry, entryIds } = compressChain(node);
+  const entryLabels = rowEntryLabels(entryIds, labels);
   const isActive = activePathIds.has(rep.entry.id);
   const isOnPath = activePathIds.has(node.entry.id) || activePathIds.has(rep.entry.id);
   const label = branchPreview?.text ?? getLabel(labelEntry);
@@ -228,6 +245,29 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           </span>
         )}
 
+        {/* pi's entry labels, before the text as /tree puts them */}
+        {entryLabels.length > 0 && (
+          <span
+            data-branch-entry-labels=""
+            title={entryLabels.map((entryLabel) => t("chat.entryLabel", { label: entryLabel })).join("\n")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              minWidth: 0,
+              maxWidth: "50%",
+              marginRight: 6,
+              fontSize: 11,
+              color: "var(--accent)",
+            }}
+          >
+            <EntryLabelIcon size={10} />
+            <span dir="auto" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {entryLabels.join(" · ")}
+            </span>
+          </span>
+        )}
+
         {/* Label */}
         <span style={{
           fontSize: 11,
@@ -253,22 +293,22 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           isLast={idx === rep.children.length - 1}
           parentLines={[...parentLines, !isLast]}
           onSelect={onSelect}
+          labels={labels}
         />
       ))}
     </div>
   );
 }
 
-export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, containerRef, open: openProp, onToggle, hasSession, compact, hideInlineButton, locked = false }: Props) {
+export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, containerRef, open: openProp, hasSession, locked = false, labels }: Props) {
   const { t } = useI18n();
   const [openInternal, setOpenInternal] = useState(false);
   const open = openProp !== undefined ? openProp : openInternal;
-  const btnRef = useRef<HTMLButtonElement>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number; width: number } | null>(null);
 
   useEffect(() => {
     if (!open || !inline) return;
-    const anchor = containerRef?.current ?? btnRef.current;
+    const anchor = containerRef?.current;
     if (!anchor) return;
     const update = () => {
       const rect = anchor.getBoundingClientRect();
@@ -322,65 +362,36 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
 
 
   if (inline) {
+    if (!open || !dropdownPos) return null;
     return (
-      <div style={{ height: "100%", display: "flex", alignItems: "stretch" }}>
-        <button
-          ref={btnRef}
-          onClick={() => onToggle ? onToggle() : setOpenInternal((v) => !v)}
-          style={{
-            display: hideInlineButton ? "none" : "flex",
-            alignItems: "center",
-            gap: 6,
-            height: "100%",
-            padding: "0 12px",
-            background: open ? "var(--bg-selected)" : "none",
-            border: "none",
-            borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
-            borderRight: "1px solid var(--border)",
-            cursor: "pointer",
-            color: open ? "var(--text)" : "var(--text-muted)",
-            fontSize: 11,
-            whiteSpace: "nowrap",
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.color = open ? "var(--text)" : "var(--text-muted)"; }}
-           title={t("i18n.branches")}
-           aria-label={t("i18n.branches")}
-          aria-pressed={open}
-        >
-          {branchIcon}
-           {!compact && <span>{t("i18n.branches")}</span>}
-        </button>
-        {open && dropdownPos && (
-          <div style={{
-            position: "fixed",
-            top: dropdownPos.top,
-            left: dropdownPos.left,
-            width: dropdownPos.width,
-            background: "var(--bg-panel)",
-            borderBottom: "1px solid var(--border)",
-            zIndex: 500,
-          }}>
-            {hasContent ? (
-              <div style={{ padding: "4px 12px 8px 12px", maxHeight: 260, overflowY: "auto" }}>
-                {lockedNotice}
-                {topLevel.map((child, idx) => (
-                  <TreeNodeView
-                    key={child.entry.id}
-                    node={child}
-                    activePathIds={activePathIds}
-                    depth={0}
-                    isLast={idx === topLevel.length - 1}
-                    parentLines={[]}
-                    onSelect={selectBranch}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div style={{ padding: "10px 16px", fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
-                {noBranchReason}
-              </div>
-            )}
+      <div style={{
+        position: "fixed",
+        top: dropdownPos.top,
+        left: dropdownPos.left,
+        width: dropdownPos.width,
+        background: "var(--bg-panel)",
+        borderBottom: "1px solid var(--border)",
+        zIndex: 500,
+      }}>
+        {hasContent ? (
+          <div style={{ padding: "4px 12px 8px 12px", maxHeight: 260, overflowY: "auto" }}>
+            {lockedNotice}
+            {topLevel.map((child, idx) => (
+              <TreeNodeView
+                key={child.entry.id}
+                node={child}
+                activePathIds={activePathIds}
+                depth={0}
+                isLast={idx === topLevel.length - 1}
+                parentLines={[]}
+                onSelect={selectBranch}
+                labels={labels}
+              />
+            ))}
+          </div>
+        ) : (
+          <div style={{ padding: "10px 16px", fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
+            {noBranchReason}
           </div>
         )}
       </div>
@@ -435,6 +446,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
                   isLast={idx === topLevel.length - 1}
                   parentLines={[]}
                   onSelect={selectBranch}
+                  labels={labels}
                 />
               ))}
             </div>

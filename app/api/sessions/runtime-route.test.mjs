@@ -14,6 +14,7 @@ const { DELETE: deleteSession, GET: getSessionDetail, PATCH: renameSession } = a
 const { GET: getSessionList } = await jiti.import("./route.ts");
 const { GET: getRunningSessions } = await jiti.import("../agent/running/route.ts");
 const { GET: getSessionState } = await jiti.import("./[id]/state/route.ts");
+const { GET: getSessionContext } = await jiti.import("./[id]/context/route.ts");
 const {
   cacheSessionPath,
   invalidateSessionPathCache,
@@ -321,6 +322,76 @@ test("live detail and state routes work without a persisted JSONL file", async (
   });
 });
 
+test("context route pages down through a search hit on the branch, and answers none for one on another", async (t) => {
+  const previousRegistry = globalThis.__piSessions;
+  const id = "live-route-through-test";
+  const timestamp = "2026-12-23T01:02:03.000Z";
+  const entries = Array.from({ length: 1200 }, (_, i) => ({
+    type: "message",
+    id: `e${i}`,
+    parentId: i === 0 ? null : `e${i - 1}`,
+    timestamp,
+    message: i % 2 === 0
+      ? { role: "user", content: `prompt ${i}` }
+      : { role: "assistant", content: [{ type: "text", text: `answer ${i}` }] },
+  }));
+  entries.push({ type: "message", id: "elsewhere", parentId: "e3", timestamp, message: { role: "user", content: "another branch" } });
+  const sessionManager = {
+    getHeader: () => ({ type: "session", id, cwd: "/tmp", timestamp }),
+    getEntries: () => entries,
+    getLeafId: () => "e1199",
+    getSessionFile: () => `/tmp/pi-web-live-route-not-persisted-${process.pid}.jsonl`,
+  };
+  globalThis.__piSessions = new Map([[id, {
+    isAlive: () => true,
+    isRunning: () => false,
+    inner: { sessionManager },
+    sessionFile: sessionManager.getSessionFile(),
+    sessionId: id,
+    cwd: "/tmp",
+  }]]);
+  t.after(() => {
+    globalThis.__piSessions = previousRegistry;
+  });
+  const read = async (query) => {
+    const response = await getSessionContext(
+      new Request(`http://localhost/api/sessions/${id}/context?${query}`),
+      { params: Promise.resolve({ id }) },
+    );
+    assert.equal(response.status, 200);
+    return (await response.json()).context;
+  };
+
+  const page = await read("before=e1150&through=e4");
+  assert.ok(page.entryIds.includes("e4"));
+  assert.equal(page.entryIds.at(-1), "e1149");
+  assert.equal(page.messages.length, page.entryIds.length);
+  assert.equal(await read("before=e1150&through=elsewhere"), null);
+});
+
+test("session detail sends the first prompt as the title the list has, not whole", async (t) => {
+  const paste = `Summarize this log:\n${"2026-12-24 12:00:00 GET /api/sessions 200\n".repeat(2_000)}`;
+  const dir = await mkdtemp(join(tmpdir(), "pi-web-first-prompt-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const manager = SessionManager.create(dir, dir);
+  manager.appendMessage({ role: "user", content: [{ type: "text", text: paste }], timestamp: 1 });
+  manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 2 });
+  for (let turn = 0; turn < 3; turn += 1) {
+    manager.appendMessage({ role: "user", content: `question ${turn}`, timestamp: 3 + turn });
+  }
+  const id = manager.getSessionId();
+  cacheSessionPath(id, manager.getSessionFile());
+  t.after(() => invalidateSessionPathCache(id));
+
+  const response = await getSessionDetail(
+    new Request(`http://localhost/api/sessions/${id}?tail=2&tree=summary`),
+    { params: Promise.resolve({ id }) },
+  );
+  const text = await response.text();
+  assert.equal(JSON.parse(text).info.firstMessage, paste.slice(0, 500));
+  assert.ok(text.length < 5_000, `a page without the prompt took ${text.length} characters`);
+});
+
 test("session detail leaves compression to Next when the client accepts gzip", async (t) => {
   const previousRegistry = globalThis.__piSessions;
   const id = "live-route-encoding-test";
@@ -363,5 +434,5 @@ test("session detail leaves compression to Next when the client accepts gzip", a
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Content-Encoding"), null);
   const payload = await response.json();
-  assert.equal(payload.info.firstMessage, firstMessage);
+  assert.equal(payload.context.messages[0].content, firstMessage);
 });

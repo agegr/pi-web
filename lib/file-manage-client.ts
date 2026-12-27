@@ -22,13 +22,14 @@ export async function moveFileEntry(source: string, destination: string, name: s
   return (await post(source, "move", { destination, name })).path ?? "";
 }
 
-export async function deleteFileEntry(source: string): Promise<void> {
-  await post(source, "delete", {});
+/** `isDir`: what the user was asked about; a folder is not deleted as a file. */
+export async function deleteFileEntry(source: string, isDir: boolean): Promise<void> {
+  await post(source, "delete", { isDir });
 }
 
 /**
  * What an explorer row carries while dragged, under its own type so a drop
- * tells it from a file or text from another app: its path, and the @ mention
+ * tells it from a file or text from another app: its path, and the mention
  * the composer inserts when it lands there.
  */
 export const FILE_ENTRY_DRAG_MIME = "application/x-pi-web-file";
@@ -42,7 +43,7 @@ interface DragSource {
   getData(format: string): string;
 }
 
-/** The dragged row's @ mention, or null when this drag is not an explorer row. */
+/** The dragged row's mention, or null when this drag is not an explorer row. */
 export function readFileEntryMention(dataTransfer: DragSource): string | null {
   if (!dataTransfer.types.includes(FILE_ENTRY_DRAG_MIME)) return null;
   try {

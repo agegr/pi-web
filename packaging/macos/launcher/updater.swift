@@ -38,9 +38,10 @@ final class Updater {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    func start() {
-        check()
-        timer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in self?.check() }
+    func start(after delay: TimeInterval) {
+        let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 24 * 60 * 60, repeats: true) { [weak self] _ in self?.check() }
+        RunLoop.main.add(timer, forMode: .default)
+        self.timer = timer
     }
 
     private struct Release: Decodable {
@@ -53,6 +54,7 @@ final class Updater {
         let assets: [Asset]
     }
 
+    /// Soon after the start and once a day, in silence: a failure waits for the next one.
     private func check() {
         Task {
             guard let found = try? await latest() else { return }
@@ -64,19 +66,26 @@ final class Updater {
         }
     }
 
-    /// The latest published release, when it is newer than this app and has
-    /// this app's zip.
+    /// The menu's check: `available` holds what it found, and an error says
+    /// that it could not tell.
+    @MainActor func checkNow() async throws {
+        if let found = try await latest() { available = found }
+    }
+
+    /// The latest published release, or nil when it is not newer than this
+    /// app. A newer one without this app's zip throws: "up to date" would be
+    /// wrong.
     private func latest() async throws -> AvailableUpdate? {
         var request = URLRequest(url: feed)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw LaunchError(L("update.tryLater")) }
         let release = try JSONDecoder().decode(Release.self, from: data)
         let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-        guard Self.isNewer(version, than: Self.currentVersion),
-              let asset = release.assets.first(where: { $0.name == "Pi-Web-macos-\(appArch).zip" }),
+        guard Self.isNewer(version, than: Self.currentVersion) else { return nil }
+        guard let asset = release.assets.first(where: { $0.name == "Pi-Web-macos-\(appArch).zip" }),
               let digest = asset.digest, digest.hasPrefix("sha256:")
-        else { return nil }
+        else { throw LaunchError(L("update.tryLater")) }
         return AvailableUpdate(version: version, url: asset.browser_download_url, sha256: String(digest.dropFirst(7)))
     }
 

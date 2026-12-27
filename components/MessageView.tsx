@@ -8,15 +8,19 @@ import { EXPANDABLE_TITLE_STYLE, ExpandableBlock } from "./ExpandableBlock";
 import { splitSessionReferences } from "@/lib/session-reference-block";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
+import { FileText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
+import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
 import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
+import { formatStepStart, toolCallStartTimes } from "@/lib/step-start";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { editPreviewFile } from "@/lib/edit-preview";
@@ -134,7 +138,7 @@ function SafeMarkdownBody({ children, className, maxHeight, ...props }: React.Co
 
   if (children.length <= MAX_MARKDOWN_CHARS) {
     const body = <MarkdownBody className={className} {...props}>{children}</MarkdownBody>;
-    return maxHeight === undefined ? body : <div style={{ maxHeight, overflowY: "auto", minWidth: 0 }}>{body}</div>;
+    return maxHeight === undefined ? body : <div style={{ maxHeight, overflowY: "auto", minWidth: 0, "--stuck-top": "0px" } as CSSProperties}>{body}</div>;
   }
   if (!showRaw) {
     return (
@@ -289,6 +293,9 @@ const MESSAGE_ACTION_STYLE: React.CSSProperties = {
   cursor: "pointer",
   fontSize: 11, fontWeight: 400,
   whiteSpace: "nowrap",
+  // A selection that runs past the message leaves the label out (#2334).
+  userSelect: "none",
+  WebkitUserSelect: "none",
 };
 
 /** A message's Copy action, the same on user, assistant and extension messages. */
@@ -462,15 +469,40 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
 
+  const restoreRequest = useRef<AbortController | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  useEffect(() => () => { restoreRequest.current?.abort(); }, [entryId, forkEntryId]);
+  async function withUploads(action: (restored: UserMessage) => void) {
+    if (!imageBlocks.some(img => "source" in img && typeof img.source.uploadBytes === "number")) return action(editTarget);
+    if (restoreRequest.current) return;
+    const controller = new AbortController();
+    restoreRequest.current = controller;
+    setRestoring(true);
+    setRestoreFailed(false);
+    try {
+      const restored = await restoreHistoryUploads(editTarget, controller.signal);
+      if (!controller.signal.aborted) action(restored);
+    } catch {
+      if (!controller.signal.aborted) setRestoreFailed(true);
+    } finally {
+      restoreRequest.current = null;
+      setRestoring(false);
+    }
+  }
+
   const imageBlocksNode = imageBlocks.length > 0 && (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {imageBlocks.map((img, i) => {
         const src = imageSrc(img);
+        if (!src) return null;
         return (
           <ImagePreview key={i} src={src}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={src}
+              loading="lazy"
+              decoding="async"
               alt=""
               style={{ maxWidth: 240, maxHeight: 240, borderRadius: 6, objectFit: "contain", display: "block", border: "1px solid rgba(59,130,246,0.15)" }}
             />
@@ -524,6 +556,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
       </div>
 
+      {restoreFailed && <span role="alert">{t("files.imageLoadFailed")}</span>}
       {/* Bottom row: action buttons + timestamp */}
       {(time || canFork || canEdit || true) && (
         <div style={{
@@ -537,10 +570,12 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
               opacity: (hovered || forking || canCancelEdit) ? 1 : 0,
               pointerEvents: (hovered || forking || canCancelEdit) ? "auto" : "none",
               transition: "opacity 0.12s",
+              userSelect: "none", WebkitUserSelect: "none",
             }}>
               {canEdit && !canCancelEdit && (
                 <button
-                  onClick={() => onEditContent!(editTarget, entryId!)}
+                  disabled={restoring}
+                  onClick={() => void withUploads(restored => onEditContent!(restored, entryId!))}
                    title={t("i18n.editFromHereTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,
@@ -587,8 +622,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
               )}
               {canFork && (
                 <button
-                  onClick={() => { onFork!(forkEntryId!, editTarget); }}
-                  disabled={forking}
+                  onClick={() => void withUploads(restored => onFork!(forkEntryId!, restored))}
+                  disabled={forking || restoring}
                    title={forking ? t("i18n.creatingSession") : t("i18n.newSessionTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,
@@ -757,6 +792,8 @@ function AssistantMessageView({
     }
     return map;
   }, [toolResults, message.timestamp]);
+  // When each call started, for its duration's title (#2134).
+  const toolCallStarts = useMemo(() => toolCallStartTimes(message, toolResults), [message, toolResults]);
 
   const textContent = blocks
     .filter((b): b is TextContent => b.type === "text")
@@ -843,7 +880,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolCallStarts={toolCallStarts} stepStartedAt={recordedMs(message.timestamp)} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -939,18 +976,18 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolCallStarts, stepStartedAt, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolCallStarts?: Map<string, number>; stepStartedAt?: number; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} startedAt={stepStartedAt} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
+    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} startedAt={toolCallStarts?.get(tc.toolCallId)} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
   }
   return null;
 }
@@ -976,9 +1013,19 @@ function ThinkingText({ text: rawText }: { text: string }) {
   return pieces.map((piece, index) => <div key={index} style={{ unicodeBidi: "plaintext", textAlign: "start" }}>{piece.text}</div>);
 }
 
-export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
+/**
+ * Open, the thinking's lamp follows the reading down its own column, so long thinking
+ * folds from anywhere in it (#2248). It stops under the stuck header of the Process
+ * details around it, 24px tall at the scroller's edge; a sticky offset counts from
+ * below the transcript's `pt-4`.
+ */
+const THINKING_TOGGLE_TOP = "calc(30px - var(--spacing) * 4)";
+
+export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, blockIndex }: {
   block: ThinkingContent;
   duration?: number;
+  /** When the response started (its request `timestamp`), for the duration's title. */
+  startedAt?: number;
   sessionId?: string;
   entryId?: string;
   blockIndex: number;
@@ -1001,6 +1048,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   const tRef = useRef(t);
   tRef.current = t;
   const preview = getThinkingPreview(block.thinking);
+  const { ref: toggleRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
 
   // Keep already-mounted blocks in sync when the preference changes.
   useEffect(() => {
@@ -1041,7 +1089,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
 
   return (
-    <div style={{
+    <div data-thinking="" style={{
       display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
       border: "1px solid var(--border)",
       borderRadius: 7,
@@ -1052,12 +1100,17 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
       lineHeight: 1.5,
     }}>
       <button
+        ref={toggleRef}
         type="button"
         aria-expanded={expanded}
         aria-label={`${t("i18n.thinking")}${preview ? `: ${preview}` : ""}`}
         title={t("i18n.thinking")}
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => {
+          if (expanded) holdPlace();
+          setExpanded((v) => !v);
+        }}
         style={{
+          ...(expanded ? { position: "sticky", top: THINKING_TOGGLE_TOP } : {}),
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
@@ -1097,7 +1150,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
         </div>
       )}
       {duration !== undefined && (
-        <span style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );
@@ -1145,7 +1198,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
+function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
@@ -1160,13 +1213,18 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
     ...(result ? { result: { content: result.content, details: result.details } } : {}),
   }), [block.toolCallId, block.toolName, block.input, webCardStatus, result]);
   const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
   const toggleExpanded = () => {
     const next = !expanded;
+    if (!next) holdPlace();
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
   };
   const writtenFileText = getWrittenFileText(block);
   const inputStr = writtenFileText ?? getToolCallInputText(block);
+  // A read's text and a write's take their file's colors, as in pi's TUI; an error does not.
+  const filePath = toolFilePath(block);
+  const readPath = block.toolName === "read" && !result?.isError ? filePath : null;
   const isStreamingInput = block.rawInput !== undefined;
   const isEditTool = isEditToolName(block.toolName);
   const resultDiff = result && !result.isError ? getResultDiff(result) : null;
@@ -1227,20 +1285,29 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
   const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
   const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
+  const background = isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)";
+
   return (
     <div
+      data-transcript-card=""
       data-tool-state={isError ? "error" : pending ? "pending" : "done"}
       style={{
         borderRadius: 7,
-        overflow: "hidden",
+        overflow: "clip",
         fontSize: 12,
         border: isError ? "1px solid rgba(248,113,113,0.45)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
+        background,
       }}
     >
       {/* ── Tool call header ── */}
-      <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
+      <div
+        ref={headerRef}
+        className={`transcript-card-header${expanded ? " is-open" : ""}`}
+        // Stuck over the body, the card's tint needs the page's color under it.
+        style={{ display: "flex", alignItems: "stretch", minWidth: 0, background: expanded ? `linear-gradient(${background}, ${background}), var(--bg)` : undefined }}
+      >
         <button
+          aria-expanded={expanded}
           onClick={toggleExpanded}
           style={{
             display: "flex",
@@ -1279,7 +1346,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             </span>
           )}
           {duration !== undefined ? (
-            <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
+            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
           ) : clock && (
             // Keyed by the start: a reconnect's replayed start gives a new one, and a stale tick would count from it.
             <ToolClockTime key={"startedAt" in clock ? clock.startedAt : "ended"} clock={clock} />
@@ -1344,7 +1411,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
               wordBreak: "break-all",
             }}
           >
-            {codemode ? codemode.code.replace(/\r/g, "").trimEnd() : inputStr}
+            {codemode
+              ? codemode.code.replace(/\r/g, "").trimEnd()
+              : writtenFileText !== null && filePath !== null
+                ? <FileText text={writtenFileText} path={filePath} />
+                : inputStr}
           </pre>
         )
       )}
@@ -1354,10 +1425,10 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
         <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} divider={divider} />
       )}
 
-      {/* ── Result images — always visible, independent of the collapsed details ── */}
-      {resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
+      {/* ── Expanded: result images ── */}
+      {expanded && resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
 
-      {/* ── The model saw a placeholder for the image above: shown collapsed too, as pi's TUI does ── */}
+      {/* ── The model saw a placeholder for the result's image: shown collapsed too, as pi's TUI does ── */}
       {imageUnsupportedBy && (
         <div
           data-image-unsupported-notice
@@ -1388,6 +1459,13 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
         </div>
       )}
 
+      {/* ── Expanded: the result's applied diff ── */}
+      {expanded && resultDiff && !patchFiles && (
+        <PairedDiffResult
+          diff={resultDiff}
+        />
+      )}
+
       {/* ── Paired result — only shown when expanded ── */}
       {expanded && result && patchFiles && isError && (
         <PairedResult
@@ -1396,19 +1474,14 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
           isError={isError}
         />
       )}
-      {expanded && result && !patchFiles && !codemodeRunning && (
-        resultDiff ? (
-          <PairedDiffResult
-            diff={resultDiff}
-          />
-        ) : (!resultIsEmpty || resultImages.length === 0) && (
-          <PairedResult
-            text={resultText ?? ""}
-            isEmpty={resultIsEmpty}
-            isError={isError}
-            pending={pending}
-          />
-        )
+      {expanded && result && !patchFiles && !codemodeRunning && !resultDiff && (!resultIsEmpty || resultImages.length === 0) && (
+        <PairedResult
+          text={resultText ?? ""}
+          isEmpty={resultIsEmpty}
+          isError={isError}
+          pending={pending}
+          filePath={readPath}
+        />
       )}
       </>)}
       {expanded && result && resultFooter}
@@ -1435,10 +1508,12 @@ function PairedDiffResult({ diff }: {
   );
 }
 
-function SplitPatchView({ text }: { text: string }) {
+// noToolHeader: no tool header names the file (a patch in a reply), so a
+// one-file patch shows its --- / +++ paths above the columns when it has any.
+export function SplitPatchView({ text, noToolHeader = false }: { text: string; noToolHeader?: boolean }) {
   const files = useMemo(() => parseUnifiedPatch(text), [text]);
   if (!files) return <PatchTextView text={text} />;
-  return <SplitFilesView files={files} />;
+  return <SplitFilesView files={files} noToolHeader={noToolHeader} />;
 }
 
 /** Two code columns side by side, or one column of patch lines. */
@@ -1450,14 +1525,15 @@ export type PatchDiffLayout = "split" | "stacked";
  * — a removed line above the line that replaces it, each with its own number —
  * the way the file viewer's diff has always been drawn. See `unifiedDiffLines()`.
  */
-function SplitFilesView({ files }: { files: SplitDiffFile[] }) {
+function SplitFilesView({ files, noToolHeader = false }: { files: SplitDiffFile[]; noToolHeader?: boolean }) {
   const layout: PatchDiffLayout = useIsMobile() ? "stacked" : "split";
-  return <PatchDiffFiles files={files} layout={layout} />;
+  return <PatchDiffFiles files={files} layout={layout} noToolHeader={noToolHeader} />;
 }
 
-export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layout: PatchDiffLayout }) {
+export function PatchDiffFiles({ files, layout, noToolHeader = false }: { files: SplitDiffFile[]; layout: PatchDiffLayout; noToolHeader?: boolean }) {
   const { t } = useI18n();
-  const showFileHeaders = files.length > 1;
+  const multipleFiles = files.length > 1;
+  const showHeader = (file: SplitDiffFile) => multipleFiles || (noToolHeader && Boolean(file.oldPath || file.newPath));
 
   return (
     <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", background: "var(--bg)" }}>
@@ -1473,7 +1549,7 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
             lineHeight: 1.55,
           }}
         >
-          {showFileHeaders && layout === "split" && (
+          {showHeader(file) && layout === "split" && (
             <div
               style={{
                 display: "grid",
@@ -1485,12 +1561,13 @@ export function PatchDiffFiles({ files, layout }: { files: SplitDiffFile[]; layo
                 borderBottom: "1px solid var(--border)",
               }}
             >
-               <SplitDiffHeader title={file.oldPath || t("i18n.before")} side="left" />
-               <SplitDiffHeader title={file.newPath || t("i18n.after")} side="right" />
+               {/* A missing path beside a present one is a file added or deleted. */}
+               <SplitDiffHeader title={file.oldPath || t(file.newPath ? "i18n.newFile" : "i18n.before")} side="left" />
+               <SplitDiffHeader title={file.newPath || t(file.oldPath ? "i18n.deletedFile" : "i18n.after")} side="right" />
             </div>
           )}
 
-          {showFileHeaders && layout === "stacked" && stackedFilePath(file) && (
+          {showHeader(file) && layout === "stacked" && stackedFilePath(file) && (
             <div
               title={stackedFilePath(file)}
               style={{
@@ -1829,12 +1906,14 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
   );
 }
 
-function PairedResult({ text, isEmpty, isError, pending = false }: {
+function PairedResult({ text, isEmpty, isError, pending = false, filePath = null }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
   /** A shell's live output, before the call's final result. */
   pending?: boolean;
+  /** The file whose text this is, for its colors. */
+  filePath?: string | null;
 }) {
   const { t } = useI18n();
   return (
@@ -1860,7 +1939,7 @@ function PairedResult({ text, isEmpty, isError, pending = false }: {
           opacity: isEmpty ? 0.6 : 1,
         }}
       >
-        {isEmpty ? t("i18n.noOutput") : text}
+        {isEmpty ? t("i18n.noOutput") : filePath !== null ? <FileText text={text} path={filePath} /> : text}
       </pre>
     </div>
   );
@@ -1870,6 +1949,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
   const { t } = useI18n();
   // Collapsed by default, as in pi's TUI: a summary can run to pages.
   const [expanded, setExpanded] = useState(false);
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
   const summary = getMessageText(message.content);
   const time = formatTime(message.timestamp);
   const tokensBefore = (message.details as { tokensBefore?: unknown } | undefined)?.tokensBefore;
@@ -1879,10 +1959,11 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
   return (
     <div style={{ marginBottom: 16 }}>
       <div
+        data-transcript-card=""
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
-          overflow: "hidden",
+          overflow: "clip",
           background: "var(--bg)",
         }}
       >
@@ -1905,18 +1986,24 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
 
         <div style={{ padding: "11px 13px 12px" }}>
           <button
+            ref={headerRef}
             type="button"
             aria-expanded={expanded}
             title={expanded ? t("i18n.collapse") : t("i18n.expand")}
-            onClick={() => setExpanded((v) => !v)}
+            className={`transcript-card-header${expanded ? " is-open" : ""}`}
+            onClick={() => {
+              if (expanded) holdPlace();
+              setExpanded((v) => !v);
+            }}
             style={{
               display: "flex",
               alignItems: "flex-start",
               gap: 8,
               width: "100%",
-              padding: 0,
+              // Open, the text scrolls away under it: 6px of the gap below are its own.
+              padding: expanded ? "0 0 6px" : 0,
               border: "none",
-              background: "transparent",
+              background: "var(--bg)",
               color: "var(--text)",
               cursor: "pointer",
               font: "inherit",
@@ -1954,7 +2041,9 @@ export function CompactionSummaryDetails({ summary }: { summary: string }) {
   const parsedSummary = useMemo(() => parseCompactionSummary(summary), [summary]);
 
   return (
-    <div style={{ marginTop: 10 }}>
+    // The card's own header is the one that sticks: its height varies, so a fence's
+    // in here would have no fixed place under it.
+    <div style={{ marginTop: 4, "--stuck-top": "auto" } as CSSProperties}>
       {parsedSummary.body ? (
         <MarkdownBody className="markdown-compaction-message">{parsedSummary.body}</MarkdownBody>
       ) : (
@@ -2005,6 +2094,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
   const { t } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
+  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(contentExpanded);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const text = getMessageText(message.content);
@@ -2022,14 +2112,17 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
       onMouseLeave={() => setHovered(false)}
     >
       <div
+        data-transcript-card=""
         style={{
           border: "1px solid var(--border)",
           borderRadius: 8,
-          overflow: "hidden",
+          overflow: "clip",
           background: "var(--bg)",
         }}
       >
         <div
+          ref={headerRef}
+          className={`transcript-card-header${contentExpanded ? " is-open" : ""}`}
           style={{
             display: "flex",
             alignItems: "center",
@@ -2043,7 +2136,10 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
         >
           <button
             type="button"
-            onClick={() => setContentExpanded((v) => !v)}
+            onClick={() => {
+              if (contentExpanded) holdPlace();
+              setContentExpanded((v) => !v);
+            }}
             aria-expanded={contentExpanded}
             title={contentExpanded ? t("i18n.collapse") : t("i18n.expand")}
             style={{
@@ -2077,7 +2173,8 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
 
         {contentExpanded && (
           <>
-            <div style={{ padding: "6px 9px" }}>
+            {/* A fence's header stops under the card's, 31px tall. */}
+            <div style={{ padding: "6px 9px", "--stuck-top": "calc(var(--card-stuck-top, calc(var(--spacing) * -4)) + 31px)" } as CSSProperties}>
               {images.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: text ? 8 : 0 }}>
                   {images.map((img, i) => {
@@ -2180,6 +2277,12 @@ function getWrittenFileText(block: ToolCallContent): string | null {
   const { content } = block.input;
   if (typeof content !== "string" || content === "") return null;
   return Object.keys(block.input).every((key) => WRITE_VIEW_KEYS.has(key)) ? content : null;
+}
+
+/** The file a call names, as pi's `read` and `write` take it. */
+function toolFilePath(block: ToolCallContent): string | null {
+  const path = block.input?.file_path ?? block.input?.path;
+  return typeof path === "string" && path !== "" ? path : null;
 }
 
 const TOOL_FIELD_LABEL: CSSProperties = {

@@ -6,9 +6,21 @@ export interface SearchTreeNode {
   children: SearchTreeNode[];
 }
 
+// Numeric and case-blind, as the app's other lists: step2 before step10.
+const FILE_NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * The order of names in a file listing. Names the collator holds equal
+ * (README and readme, 01 and 1) fall back to their code units, so they keep
+ * one order wherever they are listed.
+ */
+export function compareFileNames(a: string, b: string): number {
+  return FILE_NAME_COLLATOR.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 /**
  * Fold flat search-result paths into a directory tree. Directories come
- * before files and siblings are sorted alphabetically at every level, so the
+ * before files and siblings are sorted by name at every level, so the
  * results read like the real file tree. Duplicate paths collapse into a
  * single node.
  */
@@ -31,9 +43,26 @@ export function buildSearchTree(paths: string[]): SearchTreeNode[] {
     }
   }
   const sort = (nodes: SearchTreeNode[]) => {
-    nodes.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
+    nodes.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : compareFileNames(a.name, b.name)));
     nodes.forEach((n) => sort(n.children));
   };
   sort(roots);
   return roots;
+}
+
+/**
+ * The topmost file a reader sees in a folded tree: folders come first, so it
+ * may sit below them, and a closed folder hides what it holds.
+ */
+export function firstShownFile<T extends { isDir: boolean; children?: T[] }>(
+  nodes: T[],
+  isOpen: (folder: T) => boolean,
+): T | null {
+  for (const node of nodes) {
+    if (!node.isDir) return node;
+    if (!isOpen(node)) continue;
+    const file = firstShownFile(node.children ?? [], isOpen);
+    if (file) return file;
+  }
+  return null;
 }

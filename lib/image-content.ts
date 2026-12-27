@@ -13,6 +13,12 @@ export function inlineImageData(image: ImageContent): { data: string; mimeType: 
     : null;
 }
 
+/** How many bytes a base64 string decodes to. */
+export function base64DecodedBytes(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor(data.length * 3 / 4) - padding);
+}
+
 /** The `src` an `<img>` shows the image from: its inline data as a data URL, or its URL. */
 export function imageSrc(image: ImageContent): string {
   if ("source" in image && image.source.type === "url") return image.source.url ?? "";

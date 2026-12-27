@@ -18,6 +18,7 @@ export type NoticeState = {
 export type NoticeAction =
   | { type: "add"; notice: NoticeItem }
   | { type: "mark_oldest_exiting" }
+  | { type: "dismiss"; id: string }
   | { type: "remove"; id: string };
 
 export const MAX_NOTICES = 5;
@@ -69,6 +70,13 @@ export function noticeReducer(state: NoticeState, action: NoticeAction): NoticeS
     }
     case "mark_oldest_exiting":
       return { ...state, visible: markOldestNoticeExiting(state.visible) };
+    // Closed by hand: it leaves the way an expired one does, wherever it stands on the shelf.
+    case "dismiss":
+      if (!state.visible.some((notice) => notice.id === action.id && !notice.exiting)) return state;
+      return {
+        ...state,
+        visible: state.visible.map((notice) => (notice.id === action.id ? { ...notice, exiting: true } : notice)),
+      };
     case "remove": {
       const visible = state.visible.filter((notice) => notice.id !== action.id);
       return fillPendingNotices(visible, state.pending);

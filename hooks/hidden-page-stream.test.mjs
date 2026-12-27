@@ -275,6 +275,28 @@ test("a running session keeps its stream while hidden and lets go a grace after 
   }
 });
 
+test("a run that ended on an error reaches the page as failed, a stopped one as stopped", async () => {
+  const state = await setup();
+  try {
+    const source = state.open()[0];
+    for (const settled of [
+      { type: "agent_settled", aborted: false, failed: true },
+      { type: "agent_settled", aborted: false },
+      { type: "agent_settled", aborted: true },
+    ]) {
+      source.emit({ type: "connected", sessionId: "s1", isStreaming: true });
+      await settle();
+      state.hook.flush();
+      source.emit(settled);
+      await settle();
+      state.hook.flush();
+    }
+    assert.deepEqual(state.ends, [{ aborted: false, failed: true }, { aborted: false }, { aborted: true }]);
+  } finally {
+    await teardown(state);
+  }
+});
+
 test("the server's own run at the end of the grace keeps the stream", async () => {
   const state = await setup();
   try {
@@ -415,7 +437,7 @@ test("the debug reader asks nothing and opens nothing, however often it reads", 
     const pageId = peekPageId();
     assert.match(pageId, /^[\w-]+$/);
     assert.equal(snapshot.pageId, pageId);
-    assert.equal(state.sources[0].url, `/api/agent/s1/events?holder=${encodeURIComponent(pageId)}`, "the stream is labelled with the page's id");
+    assert.equal(state.sources[0].url, `/api/agent/s1/events?holder=${encodeURIComponent(pageId)}&outputDeltas=1&deferImages=1`, "the stream is labelled with the page's id");
     assert.ok(state.requests.includes("/api/agent/s1/lease"), "the lease request carries no page id");
     assert.ok(!state.requests.some((url) => url.startsWith("/api/agent/s1/lease?")));
     // A Fast Refresh evaluates the module again; the page, and its open stream, keep their id.

@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { BranchNavigator, buildActivePath, compressChain, hasSessionBranches, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
+const { BranchNavigator, buildActivePath, compressChain, hasSessionBranches, rowEntryLabels, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
@@ -230,4 +230,53 @@ test("a branch label cut at 40 characters never cuts an emoji in half", () => {
   ));
   assert.match(html, new RegExp(`${"x".repeat(39)}\u{1F680}\u2026`, "u"));
   assert.doesNotMatch(html, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+});
+
+test("a row stands for every entry of its chain, the server's folded ones included", () => {
+  const arm = {
+    entry: msg("a2", "assistant", "答一"),
+    children: [],
+    compressedEntryIds: ["s1", "u2"],
+    branchPreview: { role: "user", text: "分支一" },
+  };
+  const chain = node(info("s0"), [arm]);
+  assert.deepEqual(compressChain(chain).entryIds, ["s0", "s1", "u2", "a2"]);
+  assert.deepEqual(rowEntryLabels(["s0", "s1", "u2", "a2"], { a2: "end", u2: "start", other: "elsewhere" }), ["start", "end"]);
+  assert.deepEqual(rowEntryLabels(["s0"], undefined), []);
+});
+
+test("a branch row shows the labels of the entries it stands for, as /tree does", () => {
+  const tree = [node(msg("u1", "user", "question"), [
+    {
+      entry: msg("a1", "assistant", "first answer"),
+      children: [],
+      compressedEntryIds: ["u2"],
+      branchPreview: { role: "user", text: "first follow-up" },
+    },
+    node(msg("a2", "assistant", "second answer")),
+  ])];
+  const render = (labels) => renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchNavigator, {
+      tree,
+      activeLeafId: "a1",
+      onLeafChange() {},
+      open: true,
+      hasSession: true,
+      labels,
+    }),
+  ));
+
+  const html = render({ u2: "folded entry", a2: "second", u1: "trunk" });
+  const rows = html.split("data-branch-entry-labels").slice(1);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /folded entry/);
+  assert.match(rows[0], /first follow-up/);
+  assert.match(rows[1], /second/);
+  // The trunk above the first branch point has no row, and no row takes its label.
+  assert.doesNotMatch(html, /trunk/);
+  assert.match(html, /title="Label: folded entry"/);
+
+  assert.doesNotMatch(render(undefined), /data-branch-entry-labels/);
 });

@@ -5,9 +5,15 @@ import { useI18n } from "@/hooks/useI18n";
 import { formatRelativeTime } from "@/lib/i18n/format";
 import { projectNameOf } from "@/lib/session-tree";
 import { sideChatHit } from "@/lib/session-search-hit";
+import type { Translate } from "@/lib/i18n/types";
 import type { SessionInfo } from "@/lib/types";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import type { SessionSearchResponse } from "@/lib/session-search";
+
+/** The results' count: "1 matching conversation", "3 matching conversations". */
+export function sessionSearchCount(t: Translate, count: number): string {
+  return t(count === 1 ? "sidebar.sessionSearchCountOne" : "sidebar.sessionSearchCount", { count });
+}
 
 export function SessionSearch({ open, query, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
   open: boolean;
@@ -65,7 +71,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
       <div role="status" className="px-3 py-2 text-xs text-text-muted">
         {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
           : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
-          : t("sidebar.sessionSearchCount", { count: response.results.length })}
+          : sessionSearchCount(t, response.results.length)}
       </div>
       {response?.truncated && (
         <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>

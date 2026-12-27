@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import fs, { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
+
+// In place before the imports below, which take the function as it is when they load.
+const sessionFilesReadWhole = [];
+const originalReadFileSync = fs.readFileSync;
+fs.readFileSync = function (path, ...args) {
+  if (typeof path === "string" && path.endsWith(".jsonl")) sessionFilesReadWhole.push(path);
+  return originalReadFileSync.call(this, path, ...args);
+};
+syncBuiltinESMExports();
+test.after(() => {
+  fs.readFileSync = originalReadFileSync;
+  syncBuiltinESMExports();
+});
 
 const jiti = createJiti(import.meta.url, {
   alias: { "@": process.cwd() },
@@ -13,6 +27,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const { POST: deleteSessionsRoute } = await jiti.import("./delete/route.ts");
 const { DELETE: deleteSessionRoute } = await jiti.import("./[id]/route.ts");
+const { GET: eventsRoute } = await jiti.import("../agent/[id]/events/route.ts");
 const { MAX_SESSION_DELETE_IDS } = await jiti.import("../../../lib/session-delete.ts");
 const { PROJECT_DELETE_IDS_PER_REQUEST } = await jiti.import("../../../lib/sidebar-actions.ts");
 const { invalidateSessionListCache, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
@@ -132,6 +147,56 @@ test("deletes a project's sessions in one request, with their subagents, keeping
   assert.equal(forkHeader.parentSession, keepRoot);
   // Pins and archive times go with the sessions; the others stay.
   assert.deepEqual(Object.keys(readSessionUiState().sessions), ["keep-root"]);
+});
+
+test("reads only the start of the sessions beside a deleted one, and still finds a subagent whose prompt is long", async (t) => {
+  const { sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = "/work/alpha";
+  const parent = await writeSession(sessionsDir, "parent", { id: "big-parent", cwd });
+  const fork = await writeSession(sessionsDir, "fork", { id: "big-fork", cwd, parentSession: join(sessionsDir, "elsewhere.jsonl") });
+  const other = await writeSession(sessionsDir, "other", { id: "big-other", cwd });
+  const side = await writeSession(sessionsDir, "side", { id: "big-side", cwd, parentSession: parent, sideOf: { id: "big-parent" } });
+  const sub = await writeSession(sessionsDir, "sub", { id: "big-sub", cwd, parentSession: parent, subagentOf: { id: "big-parent", path: parent } });
+  // The metadata entry holds the subagent's prompt: past the 256 KB the session list reads of it.
+  const [header, meta, ...rest] = readFileSync(sub, "utf8").split("\n");
+  const longMeta = JSON.parse(meta);
+  longMeta.data.resourceSnapshot = { version: 1, appendSystemPrompt: ["p".repeat(300 * 1024)], tools: [] };
+  await writeFile(sub, [header, JSON.stringify(longMeta), ...rest].join("\n"));
+  ids.push("big-parent", "big-fork", "big-other", "big-side", "big-sub");
+
+  sessionFilesReadWhole.length = 0;
+  const response = await post({ ids: ["big-parent"] });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).deleted.toSorted(), ["big-parent", "big-side", "big-sub"]);
+  for (const path of [parent, side, sub]) assert.equal(existsSync(path), false, path);
+  for (const path of [fork, other]) assert.equal(existsSync(path), true, path);
+  assert.deepEqual(sessionFilesReadWhole, []);
+});
+
+// A page still on a deleted session leaves it on `session_ended`; a 404 made
+// it retry every second. An id never deleted here (a session pi has not
+// written yet, across a restart) is still just not found, and a deleted one
+// whose file is back (a backup) opens again.
+test("a deleted session's event stream says it ended; an unknown or restored one's does not", async (t) => {
+  const { sessionsDir, ids } = await scratchAgentDir(t);
+  await writeSession(sessionsDir, "gone", { id: "gone-here", cwd: "/work/alpha" });
+  ids.push("gone-here");
+  const events = (id) => eventsRoute(new Request(`http://localhost/api/agent/${id}/events`), { params: Promise.resolve({ id }) });
+
+  assert.equal((await deleteSessionRoute(new Request("http://localhost/api/sessions/gone-here", { method: "DELETE", headers: { host: "localhost" } }), { params: Promise.resolve({ id: "gone-here" }) })).status, 200);
+  const ended = await events("gone-here");
+  assert.equal(ended.status, 200);
+  assert.equal(ended.headers.get("Content-Type"), "text/event-stream");
+  assert.deepEqual(JSON.parse((await ended.text()).replace(/^data: /, "")), { type: "session_ended", sessionId: "gone-here" });
+  assert.equal((await events("never-written")).status, 404);
+
+  await writeSession(sessionsDir, "2026-10-01T00-00-00-000Z_gone-here", { id: "gone-here", cwd: "/work/alpha" });
+  // Leaves once the file is found, before pi starts.
+  const leaving = new Request("http://localhost/api/agent/gone-here/events");
+  let looks = 0;
+  Object.defineProperty(leaving, "signal", { value: { get aborted() { return looks++ > 0; } } });
+  assert.equal((await eventsRoute(leaving, { params: Promise.resolve({ id: "gone-here" }) })).status, 204);
 });
 
 test("deletes one side chat alone, and still takes the rest with its parent", async (t) => {

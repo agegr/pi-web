@@ -27,6 +27,24 @@ export function sessionDisplayTitle(session: { id: string; name?: string; firstM
     || session.id.slice(0, 12);
 }
 
+/** Code points of a notification's title: as many as the sidebar row shows. */
+const NOTIFICATION_TITLE_MAX = 50;
+
+/** The session list's first message for a session with no user text (scanSessionFileInfo()). */
+const NO_USER_TEXT = "(no messages)";
+
+/**
+ * A completion or waiting notification's title: `sessionDisplayTitle()` on one line, cut to
+ * NOTIFICATION_TITLE_MAX code points, so several sessions' notifications can be told apart as
+ * their rows are. Undefined with neither a name nor a first message with text: an id names
+ * nothing on a lock screen, and the caller's generic title stands.
+ */
+export function sessionNotificationTitle(session: { name?: string; firstMessage?: string }): string | undefined {
+  const firstMessage = session.firstMessage === NO_USER_TEXT ? "" : session.firstMessage ?? "";
+  const title = (session.name || (skillExpansionToCommand(firstMessage) ?? firstMessage)).replace(/\s+/g, " ").trim();
+  return title ? shortenToCodePoints(title, NOTIFICATION_TITLE_MAX) : undefined;
+}
+
 /** `text` cut to at most `max` code points, the last an ellipsis; a surrogate pair is never split. */
 export function shortenToCodePoints(text: string, max: number): string {
   const points = Array.from(text);

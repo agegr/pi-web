@@ -107,6 +107,25 @@ for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
   });
 }
 
+// The selected session row is marked by its fill alone (no accent bar), so a light theme's is
+// a step past --bg-selected; its title, its time and a run's spinner must still read on it.
+for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
+  test(`${theme}: the selected session row stands out and its text meets WCAG AA`, () => {
+    const variables = themeVariables(theme);
+    const resolve = (name) => {
+      const reference = /^var\(--([\w-]+)\)$/.exec(variables[name]);
+      return reference ? resolve(reference[1]) : parseColor(variables[name]).rgb;
+    };
+    const fill = resolve("bg-selected-row");
+    for (const text of ["text", "text-muted", "text-dim", "accent"]) {
+      const ratio = contrast(resolve(text), fill);
+      assert.ok(ratio >= 4.5, `--${text} on --bg-selected-row: ${ratio.toFixed(2)}:1`);
+    }
+    const panel = resolve("bg-panel");
+    assert.ok(contrast(fill, panel) > contrast(resolve("bg-hover"), panel), "the selected row must stand out more than a hovered one");
+  });
+}
+
 // The tokens only help where they are used: status text, an icon's stroke and a border take
 // them, never a literal red, amber or green, which reads on one background and not another
 // (a light green on white is 1.7:1). Backgrounds keep their own colors: white text sits on a

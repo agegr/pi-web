@@ -3,6 +3,8 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { spawnSync } = require("child_process");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const net = require("net");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const path = require("path");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { openInBrowser } = require("./browser-opener");
@@ -115,4 +117,44 @@ async function runCommand(options, {
   }
 }
 
-module.exports = { getPackageVersion, runCommand, stopServer };
+// Binds the port as Next.js will (same port, same host) and lets it go again.
+// Only EADDRINUSE counts: any other failure is left for Next.js to report.
+function isPortInUse(port, hostname) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", (error) => resolve(error.code === "EADDRINUSE"));
+    server.once("listening", () => server.close(() => resolve(false)));
+    server.listen(Number(port), hostname);
+  });
+}
+
+// Runs before a start does anything a second start must not (rotating the
+// running server's preview secrets in the shared .next). Returns null to go on,
+// or the exit code when the port is taken. That stays 1 even when it is a Pi
+// Web: a supervisor restarting a server that is still going down must retry.
+async function checkStartPort({ port, hostname, openBrowser }, {
+  runDir = records.getRunDir(),
+  inUse = isPortInUse,
+  open = openInBrowser,
+  isAnswering = records.isServerAnswering,
+  isOurs = records.isRecordProcess,
+  interactive = Boolean(process.stdout.isTTY),
+  error = console.error,
+} = {}) {
+  if (port === "0" || !(await inUse(port, hostname))) return null;
+  const running = (await records.listRunRecords(runDir, { isAnswering, isOurs }))
+    .filter((record) => String(record.port) === port);
+  const pi = running.find((record) => record.hostname === hostname) ?? running[0];
+  if (pi) {
+    error(`Pi Web is already running at ${pi.url}. To start another one, pass --port <port>.`);
+    // Only for a person at a terminal: a supervisor's retries would open a tab each.
+    if (openBrowser && interactive) open(pi.url);
+    return 1;
+  }
+  // A Pi Web that was going down may have let go of the port since.
+  if (!(await inUse(port, hostname))) return null;
+  error(`Port ${port} is in use by another program. Start Pi Web on another one with --port <port>.`);
+  return 1;
+}
+
+module.exports = { checkStartPort, getPackageVersion, isPortInUse, runCommand, stopServer };

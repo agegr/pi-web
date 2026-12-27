@@ -70,6 +70,31 @@ test("Test model prepares the probe like a chat request: auth and models.json he
   assert.match(request.headers.get("x-opencode-session") ?? "", /^[0-9a-f-]{36}$/);
 });
 
+test("Test model sends the session headers a model asks for", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    requests.push(new Request(input, init));
+    return completionStream();
+  });
+  const probe = async (compat) => {
+    const response = await POST(new Request("http://localhost/api/models-config/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Host: "localhost" },
+      body: JSON.stringify({
+        providerName: "gateway",
+        provider: { baseUrl: "https://example.test/v1", api: "openai-completions", apiKey: "k", compat },
+        model: { id: "m", api: "openai-completions", input: ["text"] },
+      }),
+    }));
+    const result = await response.json();
+    assert.equal(result.ok, true, result.error);
+    return requests.pop().headers;
+  };
+
+  assert.match((await probe({ sendSessionAffinityHeaders: true })).get("x-session-affinity") ?? "", /^[0-9a-f-]{36}$/);
+  assert.equal((await probe({})).get("x-session-affinity"), null);
+});
+
 test("Test model runs a `!command` key once", { skip: process.platform === "win32" }, async (t) => {
   const counter = join(testAgentDir, "key-command-runs");
   t.mock.method(globalThis, "fetch", async () => completionStream());

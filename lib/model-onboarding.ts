@@ -73,3 +73,21 @@ export function recordModelAvailability(noModels: boolean): void {
 export function lastSeenNoModels(): boolean {
   return noModelsSeen;
 }
+
+/**
+ * Whether AppShell shows the no-project placeholder ("Get started"): wait until the
+ * initial session list has settled and any auto-selected project has landed, so
+ * returning users do not see the onboarding cards flash before their project opens.
+ */
+export function showsProjectPlaceholder(state: {
+  initialSessionRestored: boolean;
+  showChat: boolean;
+  catalogLoaded: boolean;
+  activeCwd: string | null;
+  requestedCwd: string | null;
+  hasRecentProjects: boolean;
+}): boolean {
+  if (!state.initialSessionRestored || state.showChat || !state.catalogLoaded) return false;
+  if (!state.activeCwd && state.requestedCwd === null && state.hasRecentProjects) return false;
+  return true;
+}

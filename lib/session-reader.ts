@@ -9,18 +9,20 @@ import { isAbsolute, join, normalize as normalizePath, relative, resolve as reso
 import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types";
 import { normalizeToolCalls } from "./normalize";
 import { withoutMessageSignatures } from "./message-signatures";
-import { getThinkingPreview, getTurnAnchors, type TurnAnchorMessage } from "./message-display";
+import { withoutRepeatedToolDetails } from "./tool-result-display";
+import { getBlankExchanges, getThinkingPreview, getTurnAnchors, isEmptyReply, type TurnAnchorMessage } from "./message-display";
 import { projectIdentityKey } from "./project-identity";
 import { sessionPathKey } from "./session-path";
 import { skillExpansionToCommand } from "./slash-display";
 import { sessionReferencesAsMentions } from "./session-reference-block";
 import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-result-images";
 import { resolveProject, type ProjectInfo } from "./worktree";
-import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
+import { readSubagentParentSessionId, readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readSideRelation } from "./side-session";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
 import { isRecord } from "./is-record";
+import { base64DecodedBytes } from "./image-content";
 
 export { getAgentDir };
 
@@ -157,6 +159,20 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
     ...prefixEntries,
     ...parseSessionEntries(readBoundedTailLines(filePath, SESSION_RESULT_MAX_BYTES)),
   ];
+}
+
+/**
+ * A session file's header, and the session it hangs under when it is a subagent's or a side
+ * chat's. Reads two lines, not the file: pi-web writes the entry that names the parent right after
+ * the header. A subagent's holds its prompt too, so that line is read whole however long it is.
+ */
+export function readSessionHead(filePath: string): { header: SessionHeader; familyParentId: string | null } | null {
+  const [header, ...entries] = parseSessionEntries(
+    readBoundedLines(filePath, Number.POSITIVE_INFINITY, SESSION_RELATION_MAX_LINES),
+  ) as [SessionHeader | undefined, ...SessionEntry[]];
+  if (header?.type !== "session" || typeof header.id !== "string") return null;
+  const familyParentId = readSubagentParentSessionId(entries) ?? readSideRelation(entries)?.parentSessionId ?? null;
+  return { header, familyParentId };
 }
 
 export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
@@ -786,9 +802,12 @@ export function getSessionSettings(entries: readonly SessionEntry[], leafId?: st
 export interface BuildSessionContextOptions {
   deferThinking?: boolean;
   deferToolResultImages?: boolean;
+  deferUploads?: boolean;
   tail?: number;
   excludeLeaf?: boolean;
-  /** Session id used to build lazy URLs for historical tool-result images. */
+  /** An older entry on the branch the page must reach (a search hit): `tail` counts from it. */
+  through?: string;
+  /** Session id used to build lazy URLs for historical images. */
   sessionId?: string;
 }
 
@@ -797,29 +816,27 @@ export function buildSessionContext(
   leafId?: string | null,
   options: BuildSessionContextOptions = {},
 ): SessionContext {
-  const { tail, excludeLeaf } = options;
+  const { tail, excludeLeaf, through } = options;
   // History pages retain the original branch order, including compacted messages.
   // SDK context filtering can drop a page's messages when firstKeptEntryId is outside it.
   const sliced = leafId === null ? [] : sliceActiveBranch(
-    entries, leafId ?? null, tail && tail > 0 ? tail : entries.length, excludeLeaf,
+    entries, leafId ?? null, tail && tail > 0 ? tail : entries.length, excludeLeaf, through,
   );
   const hasMore = Boolean(tail && tail > 0 && sliced[0]?.parentId);
   const turnsBefore = hasMore ? countTurnsBefore(entries, sliced) : 0;
 
   // Convert messages and their IDs together to keep fork/navigation targets aligned.
-  const messages: AgentMessage[] = [];
-  const entryIds: string[] = [];
+  const converted: { message: AgentMessage; entryId: string }[] = [];
   for (const entry of sliced) {
-    const m = entryToUiMessage(entry, options);
-    if (m) {
-      messages.push(m);
-      entryIds.push(entry.id);
-    }
+    const message = entryToUiMessage(entry, options);
+    if (message) converted.push({ message, entryId: entry.id });
   }
+  const blank = getBlankExchanges(converted.map(({ message }) => message));
+  const shown = converted.filter((_, idx) => !blank[idx]);
 
   return {
-    messages,
-    entryIds,
+    messages: shown.map(({ message }) => message),
+    entryIds: shown.map(({ entryId }) => entryId),
     oldestEntryId: sliced[0]?.id ?? null,
     hasMore,
     turnsBefore,
@@ -867,11 +884,15 @@ function countTurnsBefore(entries: readonly SessionEntry[], page: readonly Sessi
   }
   above.reverse();
   const shown = page.map(turnAnchorShape).filter((shape): shape is TurnAnchorMessage => shape !== null);
-  const onBranch = getTurnAnchors([...above, ...shown]);
-  const onPage = getTurnAnchors(shown);
+  // Left out as buildSessionContext() leaves them out of the pages.
+  const blank = getBlankExchanges([...above, ...shown]);
+  const aboveShown = above.filter((_, idx) => !blank[idx]);
+  const pageShown = shown.filter((_, idx) => !blank[above.length + idx]);
+  const onBranch = getTurnAnchors([...aboveShown, ...pageShown]);
+  const onPage = getTurnAnchors(pageShown);
   let turns = 0;
   for (let idx = 0; idx < onBranch.length; idx++) {
-    if (onBranch[idx] && (idx < above.length || !onPage[idx - above.length])) turns++;
+    if (onBranch[idx] && (idx < aboveShown.length || !onPage[idx - aboveShown.length])) turns++;
   }
   return turns;
 }
@@ -911,6 +932,7 @@ export function sliceActiveBranch(
   leafId: string | null,
   tail: number,
   excludeLeaf = false,
+  through?: string,
 ): readonly SessionEntry[] {
   if (tail <= 0) return entries;
   const byId = new Map<string, SessionEntry>();
@@ -925,15 +947,35 @@ export function sliceActiveBranch(
   let current: SessionEntry | undefined = leaf;
   let visible = 0;
   const rawCap = rawWindowCap(tail);
+  // With `through`, the page goes down to that entry whatever its size, and the window counts from there.
+  let reached = !through;
+  let windowStart = 0;
   while (current) {
+    if (current.id === through) {
+      reached = true;
+      visible = 0;
+      windowStart = chain.length;
+    }
     chain.push(current);
     if (countsTowardTail(current)) visible++;
-    if (visible >= tail || chain.length >= rawCap) break;
+    // Never between an empty reply and what it answers: getBlankExchanges() reads the two together.
+    const splitsExchange = current.type === "message" && isEmptyReply(current.message as AgentMessage);
+    if (reached && (visible >= tail || chain.length - windowStart >= rawCap) && !splitsExchange) break;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
   chain.reverse();
   return chain;
 }
+/** Whether `entryId` is `fromId` or one of its ancestors. */
+export function branchHolds(entries: readonly SessionEntry[], fromId: string | null, entryId: string): boolean {
+  const parents = new Map<string, string | null>();
+  for (const e of entries) parents.set(e.id, e.parentId);
+  for (let id = fromId; id; id = parents.get(id) ?? null) {
+    if (id === entryId) return true;
+  }
+  return false;
+}
+
 function parseEntryTimestamp(timestamp: string): number | undefined {
   const parsed = Date.parse(timestamp);
   return Number.isNaN(parsed) ? undefined : parsed;
@@ -953,16 +995,17 @@ function base64ImageInfo(block: unknown): { bytes: number; mime?: string } | nul
   }
   if (!data) return null;
 
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return { bytes: Math.max(0, Math.floor(data.length * 3 / 4) - padding), mime };
+  return { bytes: base64DecodedBytes(data), mime };
 }
 
-function deferToolResultBase64Images(
+function deferHistoryImages(
   message: AgentMessage,
   sessionId: string | undefined,
   entryId: string,
 ): AgentMessage {
-  if (message.role !== "toolResult") return message;
+  if (message.role !== "toolResult" && message.role !== "user") return message;
+  if (typeof message.content === "string") return message;
+  const endpoint = message.role === "user" ? "user-image" : "tool-result-image";
 
   let omitted = 0;
   let bytes = 0;
@@ -971,8 +1014,7 @@ function deferToolResultBase64Images(
     const image = base64ImageInfo(block);
     if (!image) return [block];
 
-    // Keep the initial history response small, but preserve an image block that
-    // the browser can load only when its collapsed tool result is expanded.
+    // The original block index must match the raw entry, including its text blocks.
     if (
       sessionId &&
       image.mime &&
@@ -983,11 +1025,13 @@ function deferToolResultBase64Images(
       const source: SourceImageContent["source"] = {
         type: "url",
         media_type: image.mime,
-        url: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/tool-result-image?blockIndex=${blockIndex}`,
+        ...(message.role === "user" ? { uploadBytes: image.bytes } : {}),
+        url: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/${endpoint}?blockIndex=${blockIndex}`,
       };
       return [{ type: "image", source } satisfies SourceImageContent];
     }
 
+    if (message.role === "user") return [block];
     // Retain the old bounded fallback for callers that do not have a session id.
     omitted += 1;
     bytes += image.bytes;
@@ -1022,10 +1066,12 @@ function entryToUiMessage(
       if (entry.message.role === "system") return null;
       // pi stores summaries as entries of their own (below); `appendMessage()` takes no summary message.
       if (entry.message.role === "branchSummary" || entry.message.role === "compactionSummary") return null;
-      const displayMessage = withoutMessageSignatures(entry.message);
-      let message = options.deferToolResultImages
-        ? deferToolResultBase64Images(normalizeToolCalls(displayMessage), options.sessionId, entry.id)
-        : normalizeToolCalls(displayMessage);
+      const displayMessage = withoutRepeatedToolDetails(withoutMessageSignatures(entry.message));
+      let message = normalizeToolCalls(displayMessage);
+      if ((message.role === "user" && options.deferUploads) ||
+          (message.role === "toolResult" && options.deferToolResultImages)) {
+        message = deferHistoryImages(message, options.sessionId, entry.id);
+      }
       const legacyContent = message.role === "assistant" ? (message as { content: unknown }).content : undefined;
       if (typeof legacyContent === "string") {
         message = { ...message, content: [{ type: "text", text: legacyContent }] } as AgentMessage;

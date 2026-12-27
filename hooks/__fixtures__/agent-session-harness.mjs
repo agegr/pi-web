@@ -61,7 +61,7 @@ export class StubEventSource {
  * composer when `session` is null (`newSessionCwd` "/project", draft key "new:draft").
  * `props` are more hook options. `server` is the scripted server, which a test
  * may change at any point:
- * - `read(sid)` answers a session read, `state(sid)` its state read, `status(sid, url)`
+ * - `read(sid, url)` answers a session read, `state(sid)` its state read, `status(sid, url)`
  *   a GET /api/agent/[id] (the status reads and the agent_end read);
  * - `commands[type](command, sid)` answers a POST /api/agent/[id]: its `data`, or a
  *   Response (a refusal), or a promise of either; it may throw (no network);
@@ -107,7 +107,7 @@ export async function renderSession(t, {
     if (area === "sessions" && sid && sub === "state") return server.state(sid);
     if (area === "sessions" && sid && !sub) {
       readSessions.add(sid);
-      return server.read(sid);
+      return server.read(sid, url);
     }
     return {};
   };

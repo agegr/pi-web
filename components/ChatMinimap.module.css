@@ -377,3 +377,27 @@
 .list[data-touch="true"] .heading[data-level="3"] {
   padding-left: 76px;
 }
+
+/* pi's entry labels on the turn, under its prompt: the accent the transcript's mark and the rail's node take. */
+.label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 10px 6px 6px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list[data-touch="true"] .label {
+  padding: 0 16px 8px 22px;
+  font-size: 12px;
+  line-height: 18px;
+}

@@ -1,14 +1,15 @@
 "use client";
 
 import type { MessageKey } from "@/lib/i18n/types";
-import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
+import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
-import { checkProviderEntries, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
+import { checkProviderEntries, isOverridesOnly, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
 import { isRecord } from "@/lib/is-record";
@@ -102,6 +103,8 @@ interface ApiKeyProvider {
   displayName: string;
   configured: boolean;
   source?: string;
+  /** What the server's environment has for it, when the key comes from there. */
+  sourceLabel?: string;
   /** auth.json holds a key for it that does not resolve (a failing `!command`). */
   unresolved?: true;
   modelCount: number;
@@ -219,15 +222,6 @@ function customSelectionExists(config: ModelsJson, selection: Selection): boolea
   return Boolean(config.providers?.[selection.providerName]?.models?.[selection.index]);
 }
 
-/**
- * An entry holding only model overrides belongs to its managed provider. An
- * empty `modelOverrides` overrides nothing and pi refuses it, so that entry
- * stays a listed custom provider Save can select to be deleted (#1353).
- */
-function isOverridesOnly(entry: ProviderEntry): boolean {
-  return Object.keys(entry).length === 1 && Object.keys(entry.modelOverrides ?? {}).length > 0;
-}
-
 const API_OPTIONS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const;
 
 const PROVIDER_ENTRY_MESSAGES: Record<ProviderEntryProblem, MessageKey> = {
@@ -254,6 +248,10 @@ function TextInput({ value, onChange, placeholder, mono, inputMode }: { value: s
     style={{ ...inputStyle, fontFamily: mono ? "var(--font-mono)" : "inherit" }} />;
 }
 
+/**
+ * An API key, dots until the eye is pressed. The dots are CSS on a text box, never a password box:
+ * password managers take one in Settings for a login form and offer to save the key it holds.
+ */
 function SecretTextInput({
   value,
   onChange,
@@ -285,17 +283,20 @@ function SecretTextInput({
   return (
     <div style={{ position: "relative", width: "100%", ...style }}>
       <input
-        type={visible ? "text" : "password"}
+        type="text"
+        className={visible ? undefined : "config-secret-input"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         style={{ ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" }}
         autoComplete={autoComplete}
+        autoCapitalize="off"
+        autoCorrect="off"
         spellCheck={spellCheck}
         enterKeyHint={enterKeyHint}
       />
-      <button
+      {value && <button
         type="button"
         onClick={() => setVisible((v) => !v)}
          aria-label={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
@@ -318,7 +319,7 @@ function SecretTextInput({
         }}
       >
         {visible ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -1678,7 +1679,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
                   size="small"
                   onClick={handleLogout}
                 >
-                   {t("i18n.disconnect")}
+                   {t("i18n.delete")}
                 </ConfigButton>
               )}
             </>
@@ -1807,7 +1808,14 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   const [savedOk, setSavedOk] = useState(false);
   const { t } = useI18n();
   const canSave = Boolean(llama ? serverUrl.trim() : apiKey.trim());
-  const hasStoredKey = provider.configured || Boolean(provider.unresolved);
+  const hasKey = provider.configured || Boolean(provider.unresolved);
+  // Delete removes the key in auth.json. One from the server's environment is not there.
+  const hasStoredKey = provider.source === "stored" || Boolean(provider.unresolved);
+  const configuredText = !provider.sourceLabel
+    ? t("i18n.configured")
+    : isEnvironmentVariableLabel(provider.sourceLabel)
+      ? t("models.keyFromEnvironment", { name: provider.sourceLabel })
+      : provider.sourceLabel;
   const statusColor = provider.configured ? "var(--success)" : provider.unresolved ? "var(--danger)" : undefined;
 
   async function handleSave() {
@@ -1825,7 +1833,6 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
       setApiKey("");
       if (llama) {
         setServerUrl("");
-        enabledModels.refresh();
         if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
       }
       setSavedOk(true);
@@ -1862,7 +1869,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor ?? "var(--border)", display: "inline-block" }} />
             <span style={{ fontSize: 11, color: statusColor ?? "var(--text-dim)" }}>
-               {provider.configured ? t("i18n.configured") : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
+               {provider.configured ? configuredText : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
             </span>
           </div>
           {hasStoredKey && (
@@ -1872,7 +1879,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
               onClick={handleRemove}
               disabled={removing}
             >
-               {removing ? t("i18n.removing") : t("i18n.disconnect")}
+               {removing ? t("i18n.removing") : t("i18n.delete")}
             </ConfigButton>
           )}
         </ConfigDetailActions>
@@ -1885,7 +1892,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
             onChange={(event) => setServerUrl(event.target.value)} spellCheck={false} />
         </label>
       )}
-      {!llama && !hasStoredKey && (
+      {!llama && !hasKey && (
         <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
           {provider.modelCount === 1
             ? t("models.apiKeyEnableOne", { provider: provider.displayName })
@@ -1902,7 +1909,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
             if (e.key === "Enter") handleSave();
           }}
           enterKeyHint="done"
-          placeholder={llama ? t("models.optionalApiKey") : hasStoredKey ? t("models.replaceApiKey") : "sk-…"}
+          placeholder={llama ? t("models.optionalApiKey") : hasKey ? t("models.replaceApiKey") : "sk-…"}
           style={{ flex: 1 }}
           autoComplete="off"
           spellCheck={false}
@@ -1966,6 +1973,8 @@ function AddProviderPicker({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 30); }, []);
+  // Android's Back closes the picker, not Settings under it.
+  useBackToClose(true, onClose);
 
   const q = search.trim().toLowerCase();
 
@@ -2175,6 +2184,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     })
     .catch(() => false)
     .finally(() => setAuthListed(true)), []);
+
+  // A key or a sign-in decides which providers have models, so the switches are read again too.
+  const { refresh: refreshEnabledModels } = enabledModels;
+  const refreshAfterAuthChange = useCallback(() => {
+    void refreshAuthProviders();
+    refreshEnabledModels();
+  }, [refreshAuthProviders, refreshEnabledModels]);
 
   useEffect(() => {
     fetch("/api/models-config")
@@ -2585,12 +2601,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];
@@ -2870,7 +2886,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || savedOk || loadError !== null}
+            disabled={saving || savedOk || !dirty}
             className={savedOk ? "is-success" : undefined}
           >
             {savedOk && (

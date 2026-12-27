@@ -110,6 +110,7 @@ interface ExtensionRunnerLike {
   emit?(event:
     | { type: "session_shutdown"; reason: "quit" }
     | { type: "session_before_fork"; entryId: string; position: "before" | "at" }
+    | { type: "session_before_switch"; reason: "new" | "resume"; targetSessionFile?: string }
   ): Promise<unknown>;
   hasHandlers?(eventType: string): boolean;
   /** pi's `user_bash` hook: an extension may run a `!` command itself (`result`) or say how (`operations`). */
@@ -258,4 +259,6 @@ export interface AgentSessionLike {
   setActiveToolsByName(names: string[]): void;
   abortCompaction(): void;
   getContextUsage(): ContextUsage | undefined;
+  /** Rebuilds the agent's messages from the session file; after a `ctx.newSession()` setup wrote to it. */
+  refreshContext?(): void;
 }

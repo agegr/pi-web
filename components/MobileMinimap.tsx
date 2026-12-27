@@ -3,6 +3,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { AgentMessage } from "@/lib/types";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useTurnNavigation } from "@/hooks/useTurnNavigation";
 import { focusModalPanel, listenForStackedDialogEscape } from "@/lib/stacked-dialog";
@@ -21,6 +22,7 @@ interface Props {
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
   turnAnchors: readonly boolean[];
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 /**
@@ -37,6 +39,7 @@ export const MobileMinimap = memo(function MobileMinimap({
   onRevealHistory,
   turnsBefore,
   turnAnchors,
+  messageLabels,
 }: Props) {
   const { t } = useI18n();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
@@ -56,6 +59,7 @@ export const MobileMinimap = memo(function MobileMinimap({
     getStreamingMessage,
     onRevealHistory,
     active: open,
+    messageLabels,
   });
 
   useEffect(() => {
@@ -66,6 +70,7 @@ export const MobileMinimap = memo(function MobileMinimap({
     if (!open) return;
     return listenForStackedDialogEscape(document, onClose);
   }, [open, onClose]);
+  useBackToClose(open, onClose);
 
   // Focus the panel and give focus back to the top-bar trigger when it closes.
   useLayoutEffect(() => {

@@ -18,9 +18,14 @@ function subscribe(cb: () => void): () => void {
 const getSnapshot = () => document.visibilityState === "hidden";
 const getServerSnapshot = () => false;
 
+/** True while the page is hidden: another tab is in front, the window is minimized, the phone is locked. */
+export function usePageHidden(): boolean {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
 /** True once the page has been hidden for `graceMs`; false again as soon as it shows. */
 export function usePageHiddenFor(graceMs: number): boolean {
-  const hidden = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const hidden = usePageHidden();
   const [graceOver, setGraceOver] = useState(false);
   useEffect(() => {
     if (!hidden) {

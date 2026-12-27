@@ -35,7 +35,8 @@ const ORDERED_ITEM = /^([ \t]*)(\d{1,9})([.)])([ \t]+)(\[[ xX]\](?:[ \t]+|$))?/;
 // Short numbers keep enumerations such as "2020、2021年" out of the list.
 const CJK_ORDERED_ITEM = /^([ \t]*)(\d{1,3})(、)([ \t]*)/;
 const THEMATIC_BREAK = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const CODE_FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+// A later backtick makes it a code span, not a fence: "```npm test``` runs it".
+const CODE_FENCE = /^[ \t]{0,3}(`{3,}(?!.*`)|~{3,})/;
 
 function parseListItemPrefix(line: string): ListItemPrefix | null {
   if (THEMATIC_BREAK.test(line)) return null;
@@ -274,6 +275,8 @@ export function getMarkdownListIndentEdit(
     : " ".repeat(width);
   const indents: (string | null)[] = [];
   const numbers: (number | null)[] = [];
+  let level = first.indent;
+  let movedFrom: string | null = null;
   let counter = 0;
   let previousNumber = 0;
   let edited = false;
@@ -285,11 +288,24 @@ export function getMarkdownListIndentEdit(
       counter = 0;
       continue;
     }
+    // Move descendants by the same amount as their selected parent. Their
+    // markers belong to another list and never advance or reset this counter.
+    if (movedFrom !== null && item.indent.length > movedFrom.length) {
+      indents.push(direction === "indent" ? item.indent + unit : level + item.indent.slice(movedFrom.length));
+      numbers.push(null);
+      continue;
+    }
     const indent = direction === "indent"
       ? item.indent + unit
       : outdentIndent(lines, blockFirst + i, item, inCode);
     indents.push(indent);
     if (indent !== null) edited = true;
+    movedFrom = indent === null ? null : item.indent;
+
+    // Count siblings at the level they leave on Tab or join on Shift+Tab.
+    const itemLevel = direction === "indent" ? item.indent : (indent ?? item.indent);
+    if (itemLevel.length < level.length) counter = 0;
+    level = itemLevel;
     if (item.number === null) {
       // A bullet breaks the run: an ordered list after it starts at 1 again.
       numbers.push(null);
@@ -297,8 +313,9 @@ export function getMarkdownListIndentEdit(
       continue;
     }
     if (direction === "indent") {
-      // Renumber the run from 1 while preserving the gaps between its numbers.
-      if (counter === 0) {
+      // Renumber the run from 1 while preserving the gaps between its numbers. A
+      // number below the one before it starts another list.
+      if (counter === 0 || Number(item.number) < previousNumber) {
         counter = 1;
       } else {
         counter += Number(item.number) - previousNumber;
@@ -364,11 +381,6 @@ export function getMarkdownListIndentEdit(
   // run the items left when they nest, or the one they joined when they move back
   // out, counts on from its new last number.
   let edit: TextareaEdit = { start: blockStart, end: blockEnd, text, caret: blockStart };
-  let lastItem = items.length - 1;
-  while (!items[lastItem]) lastItem--;
-  const level = direction === "indent"
-    ? first.indent
-    : (indents[lastItem] ?? items[lastItem]!.indent);
   const blockLast = blockFirst + blockLines.length - 1;
   const before = runEndAt(lines, blockLast, level.length, inCode);
   if (before?.number) {

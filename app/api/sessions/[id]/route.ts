@@ -8,9 +8,12 @@ import {
   invalidateSessionListCache,
   invalidateSessionManagerCache,
   buildSessionContext,
+  catalogFirstMessage,
 } from "@/lib/session-reader";
 import { getLiveRpcSession, renameRpcSession, subagentDisplayStatus } from "@/lib/rpc-manager";
+import { isBlankUserMessage } from "@/lib/message-display";
 import { projectTreeForResponse, toSummaryTree } from "@/lib/project-tree";
+import { readEntryLabels } from "@/lib/entry-labels";
 import { computeSessionTotalActiveMs } from "@/lib/session-timing";
 import { computeSessionStats } from "@/lib/session-stats";
 import { startServerPerf } from "@/lib/perf";
@@ -58,6 +61,8 @@ export async function GET(
     const tree = summaryTree
       ? toSummaryTree(projectTreeForResponse(sm.getTree()))
       : projectTreeForResponse(sm.getTree());
+    // Beside the tree, not in it: the projection folds an entry into its chain, and the summary keeps no labels.
+    const labels = readEntryLabels(entries, (entryId) => sm.getLabel(entryId));
     perf?.span("tree");
     const deferThinking = searchParams.has("deferThinking");
     const deferToolResultImages = searchParams.has("deferMedia");
@@ -73,8 +78,9 @@ export async function GET(
     const context = attachTranscriptNotices(buildSessionContext(entries, leafId, {
       deferThinking,
       deferToolResultImages,
+      deferUploads: searchParams.get("deferUploads") === "1",
       tail,
-      sessionId: id, // local: lazy URLs for historical tool-result images
+      sessionId: id,
     }), transcriptNotices);
     perf?.span("context");
     const ownEntries = sideOwnEntries(entries);
@@ -97,7 +103,7 @@ export async function GET(
       leafId: leafId ?? null,
     });
     const sessionName = sm.getSessionName();
-    const firstUserEntry = entries.find((entry) => entry.type === "message" && entry.message.role === "user");
+    const firstUserEntry = entries.find((entry) => entry.type === "message" && entry.message.role === "user" && !isBlankUserMessage(entry.message));
     const firstUserMessage = firstUserEntry?.type === "message" ? firstUserEntry.message : undefined;
 
     const header = sm.getHeader();
@@ -120,12 +126,13 @@ export async function GET(
       created: header.timestamp,
       modified,
       messageCount: stats.totalMessages,
-      firstMessage: firstUserMessage
+      // A title, as in the session list: a pasted first prompt would go out whole with every read.
+      firstMessage: catalogFirstMessage(firstUserMessage
         ? (() => {
             const c = (firstUserMessage as { content: unknown }).content;
             return typeof c === "string" ? c : (Array.isArray(c) ? (c.find((b: { type: string }) => b.type === "text") as { text: string } | undefined)?.text ?? "" : "") || "(no messages)";
           })()
-        : "(no messages)",
+        : "(no messages)"),
       parentSessionId,
       ...(subagent
         ? { relation: { kind: "subagent" as const, parentSessionId: subagent.parentSessionId, profile: subagent.profile, description: subagent.description, status: subagentDisplayStatus(header.id, subagent.status) } }
@@ -149,6 +156,7 @@ export async function GET(
         context,
         stats,
         totalActiveMs,
+        ...(labels ? { labels } : {}),
         ...(toolNames !== undefined ? { toolNames } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },
@@ -164,6 +172,7 @@ export async function GET(
         context,
         stats,
         totalActiveMs,
+        ...(labels ? { labels } : {}),
         ...(toolNames !== undefined ? { toolNames } : {}),
         ...(wrapperRebuilt ? { wrapperRebuilt: true } : {}),
       },

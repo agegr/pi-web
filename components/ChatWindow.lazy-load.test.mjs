@@ -6,10 +6,9 @@ const { forgetRequestedCursor, loadOlderHistoryPage, onHistorySentinel } = await
 // Mounts the observer effect with the given history state; `reachTop()` is the
 // sentinel coming into view, `render(cursor)` the next cursor rendering.
 function mount({ hasEarlierMessages, landed = true }) {
-  const calls = { visibleCount: 50, loads: [] };
+  const calls = { visibleCount: 50, loads: [], anchors: 0 };
   const context = {
-    scrollContainerRef: { current: { scrollHeight: 4000, scrollTop: 0 } },
-    loadingOlderRef: { current: false }, prevScrollDistanceRef: { current: null }, requestedCursorRef: { current: null },
+    loadingOlderRef: { current: false }, requestedCursorRef: { current: null },
     hasEarlierMessages, historyCursor: "older", session: { id: "a" }, sessionIdRef: { current: "a" }, activeLeafId: "leaf",
     setVisibleCount: (update) => { calls.visibleCount = update(calls.visibleCount); },
     loadContext: (...args) => { calls.loads.push(args); return Promise.resolve(landed ? { oldestEntryId: "oldest" } : undefined); },
@@ -22,9 +21,8 @@ function mount({ hasEarlierMessages, landed = true }) {
   const run = () => {
     const { historyCursor } = context;
     observed = (entries) => onHistorySentinel(entries, {
-      container: context.scrollContainerRef.current,
       loadingOlderRef: context.loadingOlderRef,
-      prevScrollDistanceRef: context.prevScrollDistanceRef,
+      captureScrollAnchor: () => { calls.anchors += 1; },
       requestedCursorRef: context.requestedCursorRef,
       hasEarlierMessages: context.hasEarlierMessages,
       historyCursor,
@@ -50,20 +48,21 @@ function mount({ hasEarlierMessages, landed = true }) {
 }
 
 async function reachTop(state) {
-  const { calls, context, reachTop: report } = mount(state);
+  const { calls, reachTop: report } = mount(state);
   await report();
-  return { ...calls, scrollDistance: context.prevScrollDistanceRef.current };
+  return calls;
 }
 
 const cursors = (calls) => calls.loads.map((args) => args[2]);
 
 test("with every message loaded, reaching the top widens the window over rows still hidden", async () => {
-  assert.deepEqual(await reachTop({ hasEarlierMessages: false }), { visibleCount: 100, loads: [], scrollDistance: 4000 });
+  assert.deepEqual(await reachTop({ hasEarlierMessages: false }), { visibleCount: 100, loads: [], anchors: 1 });
 });
 
 test("with older history on the server, reaching the top fetches the previous page", async () => {
-  const { visibleCount, loads } = await reachTop({ hasEarlierMessages: true });
+  const { visibleCount, loads, anchors } = await reachTop({ hasEarlierMessages: true });
   assert.equal(visibleCount, 50);
+  assert.equal(anchors, 1);
   assert.deepEqual(loads.map((args) => [...args]), [["a", "leaf", "older", undefined]]);
 });
 
@@ -72,6 +71,7 @@ test("a report before the next cursor renders does not fetch the landed page aga
   await chat.reachTop();
   await chat.reachTop();
   assert.deepEqual(cursors(chat.calls), ["older"]);
+  assert.equal(chat.calls.anchors, 1);
   chat.render("oldest");
   await chat.reachTop();
   assert.deepEqual(cursors(chat.calls), ["older", "oldest"]);

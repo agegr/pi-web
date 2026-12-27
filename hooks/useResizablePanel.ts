@@ -81,7 +81,6 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
   const restoredRef = useRef(false);
   // With persistClamp off: the user's size, which only their own commits change.
   const preferredRef = useRef(defaultWidth);
-  const [width, setWidth] = useState(defaultWidth);
   const [isResizing, setIsResizing] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -95,6 +94,18 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
     (candidate: number) => clampPanelWidth(candidate, minWidth, effectiveMaxWidth()),
     [effectiveMaxWidth, minWidth],
   );
+
+  // The size this tab was left at, or the browser's last choice, or the default.
+  const storedWidth = useCallback(
+    () => readStoredWidth("sessionStorage", storageKey)
+      ?? readStoredWidth("localStorage", storageKey)
+      ?? getDefaultWidth?.()
+      ?? defaultWidth,
+    [defaultWidth, getDefaultWidth, storageKey],
+  );
+  // From the first render: one that started at the default and was corrected
+  // by the effect below slid to its size on every load (the width transitions).
+  const [width, setWidth] = useState(() => typeof window === "undefined" ? defaultWidth : clampWidth(storedWidth()));
 
   const applyLiveWidth = useCallback((nextWidth: number) => {
     widthRef.current = nextWidth;
@@ -236,13 +247,8 @@ export function useResizablePanel(options: UseResizablePanelOptions) {
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
-
-    const candidate = readStoredWidth("sessionStorage", storageKey)
-      ?? readStoredWidth("localStorage", storageKey)
-      ?? getDefaultWidth?.()
-      ?? defaultWidth;
-    commitWidth(candidate, "restore");
-  }, [commitWidth, defaultWidth, getDefaultWidth, storageKey]);
+    commitWidth(storedWidth(), "restore");
+  }, [commitWidth, storedWidth]);
 
   useEffect(() => {
     if (!restoredRef.current) return;

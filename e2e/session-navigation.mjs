@@ -146,9 +146,9 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await menu.waitFor();
     const items = (await menu.getByRole("menuitem").allInnerTexts()).map((text) => text.split("\n")[0].trim());
     // After the actions that manage the session, beside Insert into chat (which
-    // only adds a chip), just before Delete; never first (it would take the focus).
-    assert.deepEqual(items.slice(-3), ["Insert into chat", "Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
-    assert.equal(items[items.length - 4], "Archive", `menu items: ${items.join(" | ")}`);
+    // only adds a chip) and Copy session ID, just before Delete; never first (it would take the focus).
+    assert.deepEqual(items.slice(-4), ["Insert into chat", "Copy session ID", "Open in new tab", "Delete…"], `menu items: ${items.join(" | ")}`);
+    assert.equal(items[items.length - 5], "Archive", `menu items: ${items.join(" | ")}`);
     let tab = await newTab(() => menu.getByRole("menuitem", { name: /^Open in new tab/ }).click());
     await expectShows(tab, b.id);
     await expectShows(page, a.id);
@@ -161,6 +161,25 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await expectShows(tab, b.id);
     await expectShows(page, a.id);
     console.log("PASS: right-click and ⋯ menus open the clicked row's session in a new tab (click and T)");
+
+    // Copy session ID copies the clicked row's id, not the open session's, and opens nothing.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(base).origin });
+    await row(page, b.id).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: /^Copy session ID/ }).click();
+    await page.locator(".sidebar-toast").getByText("Copied", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), b.id);
+    await expectShows(page, a.id);
+    console.log("PASS: the row menu copies the clicked row's session ID without opening it");
+
+    // A project's header opens its ⋯ menu the same way, and stays as it was.
+    const groupHeader = panel(page).locator(".session-tree-group").first();
+    const groupToggle = groupHeader.locator(".session-tree-group-toggle");
+    const wasExpanded = await groupToggle.getAttribute("aria-expanded");
+    await groupToggle.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Archive all sessions/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    assert.equal(await groupToggle.getAttribute("aria-expanded"), wasExpanded, "a right-click must not fold the project");
 
     // Each tab keeps its own session through a reload, and an explicit
     // ?session= wins over the other tab's memory. The original tab reloads
@@ -198,6 +217,10 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await panel(page).locator('[data-row-key="footer-archived"] button').click();
     await link(page, b.id, "archive").waitFor();
     assert.equal(await link(page, b.id, "archive").getAttribute("href"), `?session=${b.id}`);
+    await panel(page).locator(".session-tree-archive-group").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Restore all/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
     tab = await newTab(() => link(page, b.id, "archive").click({ modifiers: ["ControlOrMeta"] }));
     await expectShows(tab, b.id, { archived: true });
     await tab.close();

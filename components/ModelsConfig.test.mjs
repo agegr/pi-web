@@ -3,7 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
+const { createElement: h } = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { ModelsConfig } = await jiti.import("./ModelsConfig.tsx");
 const {
   collectModelRenames,
   deleteProviderEntry,
@@ -38,6 +42,14 @@ test("the models.json draft is measured against the file as loaded and as saved"
   assert.match(source, /setSavedOk\(true\);\s*setSavedConfig\(draft\);/);
   assert.match(source, /return !sameModelsConfigDraft\(config, savedConfig\);/);
   assert.match(source, /onDirtyChange\?\.\(dirty\)/);
+});
+
+test("Save waits for a draft that differs from models.json", () => {
+  // Before the file is read the draft is empty, and saving it would write a models.json without providers.
+  const html = renderToStaticMarkup(h(I18nProvider, null, h(ModelsConfig, { embedded: true, onClose: () => {} })));
+  const save = html.match(/<button[^>]*config-button-primary[^>]*>/g);
+  assert.equal(save?.length, 1);
+  assert.match(save[0], / disabled=""/);
 });
 
 test("Save refuses sampling params pi would refuse before writing models.json (#2007)", async () => {

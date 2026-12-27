@@ -138,7 +138,8 @@ export function buildDebugSnapshot(sessionId: string | null, now = Date.now()): 
     page[kind] += 1;
   };
   for (const stream of streams) countFor(stream.holder, stream.address, stream.client, "agent");
-  for (const stream of read(() => listPageStreams(), [])) {
+  const pageStreams = read(() => listPageStreams(), []);
+  for (const stream of pageStreams) {
     countFor(stream.holder, stream.address, stream.client, stream.kind === "terminal" ? "terminal" : "fileWatch");
   }
   const agentTotal = read(() => countAgentEventStreams(), streams.length);
@@ -158,8 +159,8 @@ export function buildDebugSnapshot(sessionId: string | null, now = Date.now()): 
       // The closer registry also counts streams opened before a hot reload of the stream module.
       total: agentTotal,
     },
-    // The counters, not the page list: they also hold streams opened without a page id.
-    sseTotal: agentTotal + terminals.listeners + fileWatches,
+    // A page's terminals share one stream, so their listeners are not connections.
+    sseTotal: agentTotal + pageStreams.filter((stream) => stream.kind === "terminal").length + fileWatches,
     pages: [...pages.values()],
     fileWatches,
     terminals,

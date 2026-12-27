@@ -248,8 +248,9 @@ export function normalizeCustomPanelLines(lines: string[]): string[] {
     normalized.push(trimEndVisibleSpaces(line));
   }
 
-  while (normalized.length > 0 && stripAnsi(normalized[0]).trim() === "") normalized.shift();
-  while (normalized.length > 0 && stripAnsi(normalized[normalized.length - 1]).trim() === "") normalized.pop();
+  // A row of painted spaces shows: a `Box`'s vertical padding, a bar, an empty input's cursor.
+  while (normalized.length > 0 && isBlankAnsiLine(normalized[0])) normalized.shift();
+  while (normalized.length > 0 && isBlankAnsiLine(normalized[normalized.length - 1])) normalized.pop();
   return normalized.length ? normalized : lines.map(resolveTuiCursorMarkers);
 }
 
