@@ -718,6 +718,7 @@ export const koLocale: LocalePlugin = {
     "files.copiedPath": "경로가 복사되었습니다",
     "files.mention": "멘션",
     "files.pickElement": "요소 선택",
+    "files.contents": "목차",
     "files.download": "파일 다운로드",
     "files.more": "더보기",
     "files.downloadItem": "다운로드",

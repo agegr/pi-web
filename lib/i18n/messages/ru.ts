@@ -718,6 +718,7 @@ export const ruLocale: LocalePlugin = {
     "files.copiedPath": "Путь скопирован",
     "files.mention": "упомянуть",
     "files.pickElement": "Выбрать элемент",
+    "files.contents": "Содержание",
     "files.download": "Скачать файл",
     "files.more": "Ещё действия",
     "files.downloadItem": "Скачать",

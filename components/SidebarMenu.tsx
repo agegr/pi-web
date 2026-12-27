@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
+import { Children, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { CheckIcon } from "./SidebarIcons";
@@ -8,7 +8,8 @@ import { CheckIcon } from "./SidebarIcons";
 /**
  * The session sidebar's popup menu: a row's ⋯ or right-click menu, a project
  * group's menu; also the project and worktree menus of the files tab and of
- * the bar above a fresh composer (components/ProjectWorktreePicker.tsx). On a
+ * the bar above a fresh composer (components/ProjectWorktreePicker.tsx) and a
+ * Markdown preview's contents (components/MarkdownContentsButton.tsx). On a
  * desktop it is a small menu placed at a point or beside a button; on a phone
  * (`sheet`) a bottom sheet over its own backdrop. Either way it is portaled to `document.body`: the mobile sidebar
  * drawer moves with `transform`, which would make a `position: fixed` menu
@@ -58,6 +59,8 @@ export type SidebarMenuItem =
       mono?: boolean;
       /** A path (or a branch): cut at its left, where it differs least. */
       path?: boolean;
+      /** Depth in an outline (0 is the top): indents the label, which takes the icon's place too. */
+      level?: number;
       danger?: boolean;
       disabled?: boolean;
       /** Shown on the right of a disabled item, in place of its shortcut. */
@@ -407,6 +410,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
     choice ? "is-choice" : "",
     item.danger ? "is-danger" : "",
     item.checked ? "is-checked" : "",
+    item.level !== undefined ? "is-leveled" : "",
   ].filter(Boolean).join(" ");
   const labelClassName = ["sidebar-menu-label", item.mono ? "is-mono" : "", item.path ? "is-path" : ""].filter(Boolean).join(" ");
   let trailing: ReactNode = null;
@@ -428,12 +432,15 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
       title={item.title}
       data-sidebar-menu-item=""
       className={className}
+      style={item.level !== undefined ? { "--menu-item-level": item.level } as CSSProperties : undefined}
       onClick={(event) => onActivate(item, event.shiftKey)}
       onKeyDown={activateOnEnter(item, onActivate)}
     >
-      <span className="sidebar-menu-icon">
-        {choice ? (item.checked ? <CheckIcon size={13} /> : null) : item.icon}
-      </span>
+      {item.level === undefined && (
+        <span className="sidebar-menu-icon">
+          {choice ? (item.checked ? <CheckIcon size={13} /> : null) : item.icon}
+        </span>
+      )}
       <span className={labelClassName}>{item.path ? <span>{item.label}</span> : item.label}</span>
       {item.badge}
       {trailing}
