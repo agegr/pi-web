@@ -937,6 +937,7 @@ export const ruLocale: LocalePlugin = {
     "terminal.reconnect": "Переподключить терминал",
     "terminal.lightTheme": "Переключить терминал на светлую тему",
     "terminal.darkTheme": "Переключить терминал на тёмную тему",
+    "terminal.systemTheme": "Переключить терминал на системную тему",
     "terminal.extraKeys": "Клавиши терминала",
     "terminal.paste": "Вставить",
     "terminal.connecting": "Подключение",

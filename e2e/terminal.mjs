@@ -96,6 +96,11 @@ try {
     const showTab = (name) => (name === "Files" ? showSidebarFiles(page) : showSidebarSessions(page));
     const filesPanel = page.locator("#session-sidebar-panel-files");
     const showPanel = () => page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    // A phone opens Settings on the list of sections; General holds the fonts.
+    const openSettingsGeneral = async () => {
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      if (viewport.width <= 640) await page.getByRole("button", { name: "General", exact: true }).click();
+    };
     const hidePanel = async () => {
       const button = page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true, includeHidden: true });
       if (await button.getAttribute("aria-expanded") === "true") await button.click();
@@ -121,7 +126,7 @@ try {
       page.on("request", trackFontConnections);
       await hidePanel();
       await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await openSettingsGeneral();
       await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
       await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
       await page.keyboard.press("Escape");
@@ -178,6 +183,15 @@ try {
       await page.getByRole("button", { name: "Switch terminal to dark theme", exact: true }).click();
       assert.equal(await terminalBackground(), "rgb(17, 19, 24)");
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:terminal-theme")), "dark");
+      // System mode follows the browser's scheme live, and the header button returns to it.
+      await page.getByRole("button", { name: "Switch terminal to system theme", exact: true }).click();
+      await page.locator('.terminal-panel:visible[data-terminal-theme="light"]').waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:terminal-theme")), "auto");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.locator('.terminal-panel:visible[data-terminal-theme="dark"]').waitFor();
+      assert.equal(await terminalBackground(), "rgb(17, 19, 24)");
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.locator('.terminal-panel:visible[data-terminal-theme="light"]').waitFor();
       await run("printf '\\nREFRESH:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       // The history drawn after the reload holds the question asked above. Its answer typed at
       // the prompt would have joined this command, which then never prints its line.
@@ -206,7 +220,7 @@ try {
       page.on("request", trackFontConnections);
       await hidePanel();
       await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await openSettingsGeneral();
       await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
       await page.keyboard.press("Escape");
       if (viewport.width <= 640) {
