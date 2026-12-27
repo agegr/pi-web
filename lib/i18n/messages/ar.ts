@@ -937,6 +937,7 @@ export const arLocale: LocalePlugin = {
     "terminal.reconnect": "إعادة اتصال الطرفية",
     "terminal.lightTheme": "تبديل الطرفية إلى السمة الفاتحة",
     "terminal.darkTheme": "تبديل الطرفية إلى السمة الداكنة",
+    "terminal.autoTheme": "مطابقة الطرفية لسمة التطبيق",
     "terminal.extraKeys": "مفاتيح الطرفية",
     "terminal.paste": "لصق",
     "terminal.connecting": "جارٍ الاتصال",

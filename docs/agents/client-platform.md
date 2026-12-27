@@ -42,7 +42,7 @@
 - `e2e/terminal.mjs`'s `touch-paste` part checks both in Chromium with touch emulation: the PASTE key, the text box under a touch (with the paste event the menu would send), and a drag's target. Whether iOS then shows the menu can be seen only on an iPhone. A touch beside the cursor goes to the text box there even without this: the browser's touch adjustment picks a nearby editable element.
 
 ## Terminal theme (`lib/terminal-theme.ts`, `hooks/useTerminalTheme.ts`)
-- The terminal header's sun/moon button switches the terminal alone between dark (the default) and light, apart from the app theme. The choice is per browser in `localStorage` (`pi-web:terminal-theme`), shared by every open terminal and synced across tabs by the `storage` event.
+- The terminal header's button cycles the terminal alone through the app's theme (`auto`, the default), light and dark (#2374). `auto` takes the light or dark of `useTheme()`, not the system's own setting: the app follows the system unless the user picked a theme, and a dark app on a light system must not get a light terminal. The choice is per browser in `localStorage` (`pi-web:terminal-theme`), shared by every open terminal and synced across tabs by the `storage` event.
 - A switch sets `terminal.options.theme` on the live xterm, never recreating it, so the shell and its SSE stream stay. The panel's chrome reads `--terminal-*` variables that `.terminal-panel[data-terminal-theme="light"]` overrides; `--terminal-bg` must match each xterm palette's `background`.
 
 ## Terminal font size (`terminalFontSize()` in `hooks/useChatAppearance.ts`)
