@@ -234,6 +234,16 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
     pre({ children }) {
       return <>{children}</>;
     },
+    input(rawProps) {
+      const { type, checked, ...props } = rawProps as ComponentProps<"input"> & ExtraProps;
+      delete props.node;
+      if (type === "checkbox") {
+        // Keep checked defined on every render: remark-gfm omits it for unchecked
+        // items, which otherwise flips React between controlled and uncontrolled.
+        return <input {...props} type="checkbox" checked={Boolean(checked)} readOnly />;
+      }
+      return <input {...props} type={type} />;
+    },
     a({ href, children, ...props }) {
       // `node` is react-markdown metadata, not a DOM attribute.
       delete props.node;

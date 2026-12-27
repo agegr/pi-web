@@ -30,6 +30,14 @@ function renderMarkdown(markdown, props = {}) {
   );
 }
 
+test("markdown checkboxes keep a defined checked prop and are read-only", () => {
+  const html = renderMarkdown("- [ ] task\n- [x] done\n\n<input type=\"checkbox\">");
+  const inputs = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+  assert.equal(inputs.length, 3);
+  assert.ok(inputs.every((input) => /readOnly/i.test(input)));
+  assert.equal(inputs.filter((input) => /checked/.test(input)).length, 1);
+});
+
 test("a document reader keeps local links in the page without an href", () => {
   const local = renderMarkdown("[relative](references/setup.md#config) [anchor](#config) [outside](../outside.md) [absolute](/etc/test.md) [attachment](image.png)", { onOpenFile: undefined, onNavigateLink() {} });
   assert.equal((local.match(/<a role="link" tabindex="0">/g) ?? []).length, 5);
