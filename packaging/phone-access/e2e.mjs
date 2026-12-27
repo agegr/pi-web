@@ -143,14 +143,22 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
   // Nor is a phone open to the network's other devices. "open" is a phone
   // without that limit: that it can be reached shows that the check can fail.
   const service = createHttpServer((_, response) => response.end("private")).listen(0, "127.0.0.1");
+  service.unref();  // A failed check must end this process too.
   await new Promise((resolve) => service.once("listening", resolve));
-  const member = async (name, change) => {
-    const child = await easytier(name, change(config.replace(`127.0.0.1:${phonePort}`, `127.0.0.1:${await freePort()}`)));
-    return until(`an address for ${name}`, () => [...child.output.matchAll(/new=Some\(([\d.]+)/g)].at(-1)?.[1]);
-  };
-  const targets = [await member("closed", (text) => text), await member("open", (text) => text.replace(/^(tcp|udp)_whitelist.*\n/gm, ""))];
+  // Addresses of their own: two that ask for one at the same moment can get the same.
+  const targets = [];
+  for (const [name, address, change] of [
+    ["closed", "10.177.170.21", (text) => text],
+    ["open", "10.177.170.22", (text) => text.replace(/^(tcp|udp)_whitelist.*\n/gm, "")],
+  ]) {
+    const own = config.replace(`127.0.0.1:${phonePort}`, `127.0.0.1:${await freePort()}`).replace("dhcp = true", `ipv4 = "${address}/24"`);
+    assert.ok(own.includes(address));
+    const child = await easytier(name, change(own));
+    await until(`${name} in the network`, () => child.output.includes("new peer added"));
+    targets.push(address);
+  }
   const ports = [await freePort(), await freePort()];
-  await member("other device", (text) => text + targets.map((address, index) => `
+  await easytier("other device", config.replace(`127.0.0.1:${phonePort}`, `127.0.0.1:${await freePort()}`) + targets.map((address, index) => `
 [[port_forward]]
 proto = "tcp"
 bind_addr = "127.0.0.1:${ports[index]}"
