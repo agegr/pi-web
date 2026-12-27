@@ -44,6 +44,7 @@ import { DelimitedTable } from "./DelimitedTable";
 import { FrontmatterCard } from "./FrontmatterCard";
 import { FileTextEditor } from "./FileTextEditor";
 import { HighlightedText } from "./HighlightedText";
+import { MarkdownContentsButton } from "./MarkdownContentsButton";
 import { copyText } from "@/lib/clipboard";
 import {
   endFileDraft,
@@ -2075,6 +2076,9 @@ function TextFileViewer({
                   </svg>
                 </button>
               </>
+            )}
+            {isMarkdown && !editing && effectiveDisplayMode === "preview" && (
+              <MarkdownContentsButton rootRef={markdownPreviewRef} source={markdownPreview} plugins={markdownPreviewPlugins} />
             )}
           </div>
 

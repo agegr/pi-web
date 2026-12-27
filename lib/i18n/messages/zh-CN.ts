@@ -718,6 +718,7 @@ export const zhCNLocale: LocalePlugin = {
     "files.copiedPath": "已复制路径",
     "files.mention": "提及",
     "files.pickElement": "点选元素",
+    "files.contents": "目录",
     "files.download": "下载文件",
     "files.more": "更多操作",
     "files.downloadItem": "下载",

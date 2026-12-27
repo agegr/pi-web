@@ -101,6 +101,11 @@ test("desktop menu markup: menu roles, check marks, shortcuts, notes and disable
   assert.equal((html.match(/data-sidebar-menu-item=""/g) ?? []).length, 5);
 });
 
+test("an outline's entry is indented by its level and has no icon slot", () => {
+  const html = surface({ items: [{ type: "item", id: "setup", label: "Setup", level: 2, onSelect: noop }] });
+  assert.match(html, /class="sidebar-menu-item is-leveled" style="--menu-item-level:2"><span class="sidebar-menu-label">Setup<\/span>/);
+});
+
 test("desktop width is configurable and a custom body is a dialog, not a menu", () => {
   const html = surface({ width: 240, children: h("form", null, h("input", { placeholder: "Branch name" })) });
   assert.match(html, /^<div class="sidebar-menu" role="dialog" aria-label="Session actions" style="width:240px">/);

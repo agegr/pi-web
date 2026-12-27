@@ -718,6 +718,7 @@ export const zhTWLocale: LocalePlugin = {
     "files.copiedPath": "已複製路徑",
     "files.mention": "提及",
     "files.pickElement": "點選元素",
+    "files.contents": "目錄",
     "files.download": "下載檔案",
     "files.more": "更多操作",
     "files.downloadItem": "下載",

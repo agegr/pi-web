@@ -718,6 +718,7 @@ export const enMessages = {
   "files.copiedPath": "Copied path",
   "files.mention": "mention",
   "files.pickElement": "Pick an element",
+  "files.contents": "Table of contents",
   "files.download": "Download file",
   "files.more": "More actions",
   "files.downloadItem": "Download",

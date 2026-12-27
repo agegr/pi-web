@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { showSidebarFiles } from "./sidebar.mjs";
 
 // Loaded by the page by a relative URL, as a page opened from disk loads it.
@@ -268,4 +270,69 @@ export async function checkElementPick(page, filePath) {
   await panel.getByRole("button", { name: "Preview", exact: true }).click();
   await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
   console.log(`PASS: HTML preview element pick at ${page.viewportSize().width}px`);
+}
+
+// Issue #2380: a Markdown preview lists its headings and jumps to the one chosen.
+export async function checkMarkdownContents({ browser, base, project, sessionId, artifacts }) {
+  const filler = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}.\n`).join("\n");
+  const file = join(project, "contents.md");
+  writeFileSync(file, [
+    "# Guide", filler, "## Setup", filler, "```sh\n# not a heading\n```", "### With `npm` and $x^2$", filler,
+    "## Setup", filler, "<details><summary>More</summary>\n\n### Folded\n\nHidden text.\n\n</details>", filler,
+  ].join("\n\n"));
+  writeFileSync(join(project, "contents-short.md"), "# One\n\n## Two\n");
+  for (const width of [1280, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    try {
+      const openFile = async (path) => {
+        const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+        if (await showSidebar.isVisible()) await showSidebar.click();
+        await showSidebarFiles(page);
+        await page.getByTitle(path.replace(/\\/g, "/"), { exact: true }).click();
+      };
+      await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+      await page.locator(".chat-input-textarea").waitFor();
+      await openFile(file);
+      const panel = page.locator("#file-panel");
+      const contents = panel.getByRole("button", { name: "Table of contents", exact: true });
+      const list = page.getByRole("menu", { name: "Table of contents" });
+      const top = (heading) => heading.evaluate((el) => (
+        el.getBoundingClientRect().top - el.closest(".file-viewer-content").getBoundingClientRect().top
+      ));
+      await contents.click();
+      await panel.locator("h3 .katex").waitFor();
+      assert.deepEqual(await list.getByRole("menuitem").allInnerTexts(), ["Guide", "Setup", "With npm and x2", "Setup", "Folded"]);
+      const indents = await list.getByRole("menuitem").evaluateAll((items) => items.map((el) => parseFloat(getComputedStyle(el).paddingInlineStart)));
+      assert.ok(indents[0] < indents[1] && indents[1] < indents[2] && indents[1] === indents[3], `Indents by level: ${indents}`);
+      await page.waitForTimeout(400); // The opening motion.
+      await page.screenshot({ path: join(artifacts, `markdown-contents-${width}.png`) });
+
+      // The second of two headings with one name.
+      await list.getByRole("menuitem", { name: "Setup", exact: true }).last().click();
+      await list.waitFor({ state: "detached" });
+      const second = panel.locator('[data-heading-anchor="setup-1"]');
+      assert.ok(Math.abs(await top(second)) < 40, `The chosen heading is at the top: ${await top(second)}`);
+
+      await contents.click();
+      await list.getByRole("menuitem", { name: "Folded" }).click();
+      await panel.getByText("Hidden text.").waitFor({ state: "visible" });
+
+      await contents.click();
+      await list.waitFor();
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "detached" });
+      assert.equal(await contents.evaluate((el) => el === document.activeElement), true, "Escape gives focus back to the button");
+      await panel.getByRole("button", { name: "Source", exact: true }).click();
+      assert.equal(await contents.count(), 0, "The source view has no contents");
+      await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
+      await openFile(join(project, "contents-short.md"));
+      await panel.getByRole("heading", { name: "Two" }).waitFor();
+      assert.equal(await contents.count(), 0, "Two headings need no contents");
+    } finally {
+      await context.close();
+    }
+  }
+  console.log("PASS: a Markdown preview's table of contents");
 }

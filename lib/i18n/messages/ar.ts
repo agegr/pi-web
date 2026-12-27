@@ -718,6 +718,7 @@ export const arLocale: LocalePlugin = {
     "files.copiedPath": "تم نسخ المسار",
     "files.mention": "إشارة",
     "files.pickElement": "تحديد عنصر",
+    "files.contents": "جدول المحتويات",
     "files.download": "تنزيل الملف",
     "files.more": "المزيد من الإجراءات",
     "files.downloadItem": "تنزيل",

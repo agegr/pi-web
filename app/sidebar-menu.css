@@ -89,6 +89,11 @@
   color: var(--accent);
 }
 
+/* An outline's entry (a Markdown preview's contents). */
+.sidebar-menu-item.is-leveled {
+  padding-inline-start: calc(8px + var(--menu-item-level) * 12px);
+}
+
 .sidebar-menu-label {
   flex: 1;
   min-width: 0;
@@ -486,6 +491,10 @@ html[data-keyboard-open] .sidebar-sheet {
   padding: 0 16px;
   border-radius: 0;
   font-size: 15px;
+}
+
+.sidebar-sheet .sidebar-menu-item.is-leveled {
+  padding-inline-start: calc(16px + var(--menu-item-level) * 14px);
 }
 
 .sidebar-sheet .sidebar-menu-label.is-mono {
