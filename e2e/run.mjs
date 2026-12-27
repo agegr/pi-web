@@ -31,6 +31,7 @@ import { checkModelContext } from "./model-context.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, checkPanelSizes, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
+import { checkSessionSwipe } from "./session-swipe.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
@@ -727,6 +728,7 @@ try {
     deleteSession,
   });
   await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
+  await checkSessionSwipe({ browser, base, session: BRANCH });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
