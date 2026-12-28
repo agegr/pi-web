@@ -1,10 +1,12 @@
 name: macOS App
 
 # Builds Pi Web.app (packaging/macos) for Apple Silicon and Intel from the
-# tagged commit's own build, and attaches the zips to the tag's GitHub Release.
-# The release is created as a draft when it does not exist yet, so the app's
-# updater (which reads releases/latest) sees a version only once the
-# maintainer publishes it with its notes (docs/release.md, step 5).
+# tagged commit's own build, and attaches the zips to the tag's GitHub Release,
+# each with the file the installed app's update check reads
+# (packaging/update-feed.mjs). The release is created as a draft when it does
+# not exist yet, so the app's updater (which reads releases/latest) sees a
+# version only once the maintainer publishes it with its notes
+# (docs/release.md, step 5).
 # Pull requests that touch the app, and manual runs, only build the zips as
 # workflow artifacts.
 
@@ -20,6 +22,7 @@ on:
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
       - "packaging/slim-next.mjs"
+      - "packaging/update-feed.mjs"
       - ".github/workflows/macos-app.yml"
   workflow_dispatch:
 
@@ -68,12 +71,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pi-web-macos-arm64
-          path: packaging/macos/out/Pi-Web-macos-arm64.zip
+          path: |
+            packaging/macos/out/Pi-Web-macos-arm64.zip
+            packaging/macos/out/Pi-Web-macos-arm64.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: pi-web-macos-x64
-          path: packaging/macos/out/Pi-Web-macos-x64.zip
+          path: |
+            packaging/macos/out/Pi-Web-macos-x64.zip
+            packaging/macos/out/Pi-Web-macos-x64.json
           if-no-files-found: error
 
   release:
@@ -99,4 +106,4 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
             || gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" Pi-Web-macos-*.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" Pi-Web-macos-*.zip Pi-Web-macos-*.json --clobber
