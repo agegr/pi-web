@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getTerminalCwd, killTerminal, resizeTerminal, writeTerminal } from "@/lib/terminal-manager";
+import { getTerminalCwd, killTerminal, resizeTerminal, writeTerminal, writeTerminalInOrder } from "@/lib/terminal-manager";
+import { TERMINAL_WRITER_ID } from "@/lib/terminal-input-order";
 import { errorMessage } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +20,20 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const body = await req.json() as { type?: unknown; data?: unknown; cols?: unknown; rows?: unknown };
+    const body = await req.json() as { type?: unknown; data?: unknown; cols?: unknown; rows?: unknown; writerId?: unknown; seq?: unknown };
     if (body.type === "input" && typeof body.data === "string" && body.data.length <= 64 * 1024) {
+      // A page opened before an update sends no seq, and one request at a time.
+      if (body.writerId !== undefined || body.seq !== undefined) {
+        if (typeof body.writerId !== "string" || !TERMINAL_WRITER_ID.test(body.writerId)
+          || !Number.isSafeInteger(body.seq) || (body.seq as number) < 1) {
+          return NextResponse.json({ error: "Invalid terminal command" }, { status: 400 });
+        }
+        const written = await writeTerminalInOrder(id, body.writerId, body.seq as number, body.data);
+        if (written) return NextResponse.json({ success: true });
+        return written === null
+          ? NextResponse.json({ error: "Terminal not found" }, { status: 404 })
+          : NextResponse.json({ error: "Some terminal input was lost on the way, so what followed it was not typed. Reconnect to continue." }, { status: 409 });
+      }
       return writeTerminal(id, body.data)
         ? NextResponse.json({ success: true })
         : NextResponse.json({ error: "Terminal not found" }, { status: 404 });

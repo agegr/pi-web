@@ -73,11 +73,16 @@ connection to a shell the panel just created is the exception: no page has
 answered that output yet, and a shell such as fish 4.1+ waits at startup for
 the device attributes.
 
-Input and resizes are serialized. Pending adjacent input is batched so remote
-connections do not require one round trip per keystroke; large pastes are split
-without splitting Unicode characters. Failed input is not retried because its
-delivery may be ambiguous. Reconnect attaches to the same process with a fresh
-writer; restart explicitly replaces the process.
+Input goes out in up to three requests at once, numbered, and the server types
+them in that order whichever arrives first; keys typed while all three are out
+go together in the next. So a key does not wait a round trip for the one before
+it. With many Pi Web tabs open over HTTP/1.1 the browser has fewer connections
+left, and fewer requests go out at once. Input that waits 10 seconds for a missing request is refused with all that
+follows it, never typed without it. Resizes go beside the input, only the newest
+waiting. Large pastes are split without splitting Unicode characters. Failed
+input is not retried because its delivery may be ambiguous. Reconnect
+attaches to the same process with a fresh writer; restart explicitly replaces
+the process.
 
 `bin/prepare-terminal.js` repairs node-pty 1.1.0's macOS spawn-helper executable
 bits during installation, including published/npm-installed Pi Web packages.
