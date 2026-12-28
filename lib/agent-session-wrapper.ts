@@ -49,6 +49,7 @@ import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type 
 import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSessionPrices } from "./transcript-notices-server";
 import { readSessionToolSelection } from "./session-tool-selection";
 import { isThinkingLevel } from "./thinking-levels";
+import type { CustomUiInput } from "./custom-ui-input";
 import { ExtensionUiHost } from "./extension-ui-host";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
 import { isRecord } from "./is-record";
@@ -299,6 +300,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   extension_footer_resize: { readOnly: true },
   custom_ui_result: { readOnly: true },
   custom_ui_message: { readOnly: true },
+  custom_ui_inputs: { readOnly: true },
   fork: { copiesSession: true },
   clone: { copiesSession: true },
 };
@@ -1906,8 +1908,15 @@ export class AgentSessionWrapper {
         return null;
       }
 
-      case "extension_ui_input": {
-        this.ui.handleExtensionUiInput(command.id as string, command.data as string);
+      case "extension_ui_input":
+      case "custom_ui_message":
+      case "custom_ui_result": {
+        this.ui.takeCustomUiInput(command as CustomUiInput);
+        return null;
+      }
+
+      case "custom_ui_inputs": {
+        for (const input of command.inputs as CustomUiInput[]) this.ui.takeCustomUiInput(input);
         return null;
       }
 
@@ -1918,16 +1927,6 @@ export class AgentSessionWrapper {
 
       case "extension_footer_resize": {
         this.ui.resizeExtensionFooter(command.columns);
-        return null;
-      }
-
-      case "custom_ui_result": {
-        this.ui.settleClaimedCustomUi(command.id, command.value);
-        return null;
-      }
-
-      case "custom_ui_message": {
-        this.ui.sendWebCardMessage(command.id, command.message);
         return null;
       }
 
