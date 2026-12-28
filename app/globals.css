@@ -1160,6 +1160,31 @@ html[data-keyboard-open] .terminal-extra-keys {
   display: none;
 }
 
+/* A running turn's thought preview keeps five lines and follows its newest text;
+   its scrollbar stays hidden (RunThoughtPreview scrolls it to the end on each change). */
+.run-thought-scroll {
+  scrollbar-width: none;
+}
+/* Tint only the fifth line (line-height: 1.45). A mask on the text itself also
+   changes the antialiasing of the first four lines in Chrome on Windows. */
+@media (prefers-contrast: no-preference) {
+  [data-run-thought]:not(:hover):not(:focus-within)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(transparent 5.8em, color-mix(in srgb, var(--bg) 20%, transparent) 6.8em, var(--bg) 7.25em);
+  }
+}
+.run-thought-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.process-line-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* The terminal picks its surface apart from the app theme, so --text-dim
    could disappear against it. */
 .terminal-xterm .xterm-viewport::-webkit-scrollbar-thumb {
@@ -1961,15 +1986,18 @@ pre, code {
    `hidden` did. `--stuck-top` is where: a sticky box stops at its scroller's padding
    edge, so by default minus the transcript's `pt-4`; Process details and the boxes
    that scroll by themselves set their own. */
-.chat-transcript .markdown-body {
+.chat-transcript .markdown-body,
+.steps-transcript .markdown-body {
   display: flow-root;
   overflow: visible;
   overflow-x: clip;
 }
-.chat-transcript .markdown-code-block {
+.chat-transcript .markdown-code-block,
+.steps-transcript .markdown-code-block {
   overflow: clip;
 }
-.chat-transcript .markdown-code-header {
+.chat-transcript .markdown-code-header,
+.steps-transcript .markdown-code-header {
   position: sticky;
   top: var(--stuck-top, calc(var(--spacing) * -4));
   z-index: 1;
@@ -1978,7 +2006,8 @@ pre, code {
    same at `--card-stuck-top`, over its body: above a fence's header or a diff's own
    (1), below that of the Process details around it (3). A body that holds fences sets
    their `--stuck-top` to stop under it. */
-.chat-transcript .transcript-card-header.is-open {
+.chat-transcript .transcript-card-header.is-open,
+.steps-transcript .transcript-card-header.is-open {
   position: sticky;
   top: var(--card-stuck-top, calc(var(--spacing) * -4));
   z-index: 2;

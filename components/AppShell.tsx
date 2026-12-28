@@ -30,6 +30,9 @@ import { AgentMiniStrip } from "./AgentMiniStrip";
 import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
 import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { SessionChatPanel } from "./SessionChatPanel";
+import { ProcessStepsPane } from "./ProcessStepsPane";
+import { useProcessDetailsPlacement } from "@/hooks/useProcessDetailsPlacement";
+import type { StepsFeed } from "@/lib/steps-feed";
 import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
@@ -139,6 +142,8 @@ const subscribeNowhere = () => () => {};
 
 /** No toolbar feed to watch (no chat shown, or another session's): its state is the empty one. */
 const subscribeToNothing = () => () => {};
+/** Right-panel tab showing the main chat's process details when they open in the panel. */
+const STEPS_TAB_ID = "steps";
 
 export function AppShell() {
   const router = useRouter();
@@ -149,6 +154,7 @@ export function AppShell() {
   // Restore fonts even when Settings and the chat composer have not been opened.
   useFontPreferences();
   const { locale, t: translate } = useI18n();
+  const processDetailsInPanel = useProcessDetailsPlacement() === "panel";
   const isMobile = useIsMobile();
   const isNarrowMobile = useIsNarrowMobile();
   useViewportHeight();
@@ -726,6 +732,10 @@ export function AppShell() {
   const [panelTabOrder, setPanelTabOrder] = useState<string[]>([]);
   // The main chat's long-lived extension UIs, one tab each while they are open (LongLivedUiTab).
   const [longLivedUiFeed, setLongLivedUiFeed] = useState<LongLivedUiFeed | null>(null);
+  // The main chat's process details, one tab showing one turn while it is open (ProcessStepsPane).
+  const [stepsFeed, setStepsFeed] = useState<StepsFeed | null>(null);
+  const [stepsTabOpen, setStepsTabOpen] = useState(false);
+  const [stepsTurnId, setStepsTurnId] = useState<string | null>(null);
   const longLivedTabs = useSyncExternalStore(
     longLivedUiFeed?.subscribe ?? subscribeNowhere,
     longLivedUiFeed?.getTabs ?? noLongLivedUiTabs,
@@ -756,6 +766,12 @@ export function AppShell() {
       filePath: tab.label || translate("chat.extensionPanel"),
       kind: "extension" as const,
     })),
+    ...(stepsTabOpen && stepsFeed ? [{
+      id: STEPS_TAB_ID,
+      label: translate("chat.steps"),
+      filePath: translate("chat.steps"),
+      kind: "steps" as const,
+    }] : []),
   ], panelTabOrder);
   // A closed tab leaves the saved order, so reopening it appends it like any new tab.
   // A key that changes only with the ids, in JSON: a file tab's id holds its path, and a
@@ -776,7 +792,8 @@ export function AppShell() {
     try {
       const saved = restoreTerminalTabs(window.sessionStorage.getItem(TERMINAL_TABS_KEY));
       setTerminalTabs(saved.tabs);
-      if (saved.activeId) {
+      // The steps tab is not restored: a saved id for it would point at no tab.
+      if (saved.activeId && saved.activeId !== STEPS_TAB_ID) {
         setActiveFileTabId(saved.activeId);
         setRightPanelOpen(saved.open);
       }
@@ -1490,6 +1507,39 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
+  // Hidden panels and inactive tabs are folded, even when they remember a turn.
+  const visibleStepsTurnId = rightPanelOpen && stepsTabOpen && activeFileTabId === STEPS_TAB_ID ? stepsTurnId : null;
+  const handleOpenProcessSteps = useCallback((turnId: string) => {
+    if (turnId === visibleStepsTurnId) {
+      closeRightPanel();
+      return;
+    }
+    setStepsTurnId(turnId);
+    setStepsTabOpen(true);
+    setActiveFileTabId(STEPS_TAB_ID);
+    setRightPanelOpen(true);
+    if (isMobile) setSidebarOpen(false);
+  }, [closeRightPanel, isMobile, visibleStepsTurnId]);
+
+  useEffect(() => {
+    // Steps belong to the session whose chat built them, and to panel mode alone.
+    setStepsTabOpen(false);
+    setStepsTurnId(null);
+  }, [selectedSession?.id, processDetailsInPanel]);
+  useEffect(() => {
+    if (stepsTabOpen && !stepsFeed) {
+      setStepsTabOpen(false);
+      setStepsTurnId(null);
+    }
+  }, [stepsFeed, stepsTabOpen]);
+  useEffect(() => {
+    // The steps tab is gone (closed, not restored, or its chat unmounted): show another tab.
+    if (activeFileTabId !== STEPS_TAB_ID || (stepsTabOpen && stepsFeed)) return;
+    const next = panelTabAfterClosing(panelStripIds, [STEPS_TAB_ID]);
+    setActiveFileTabId((cur) => (cur === STEPS_TAB_ID ? next : cur));
+    if (!next) setRightPanelOpen(false);
+  }, [activeFileTabId, stepsTabOpen, stepsFeed, panelStripIds]);
+
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
@@ -1692,6 +1742,14 @@ export function AppShell() {
     // goes once the UI is gone.
     if (tabId.startsWith(LONG_LIVED_UI_TAB_PREFIX)) {
       longLivedUiFeed?.close(tabId.slice(LONG_LIVED_UI_TAB_PREFIX.length));
+      return;
+    }
+    if (tabId === STEPS_TAB_ID) {
+      const next = panelTabAfterClosing(panelStripIds, [tabId]);
+      setStepsTabOpen(false);
+      setStepsTurnId(null);
+      setActiveFileTabId((cur) => (cur === tabId ? next : cur));
+      if (!next) setRightPanelOpen(false);
       return;
     }
     if (terminalTabs.some((tab) => tab.id === tabId)) {
@@ -3224,6 +3282,10 @@ export function AppShell() {
               chatInputRef={chatInputRef}
               onToolbarFeed={handleToolbarFeed}
               onLongLivedUiFeed={setLongLivedUiFeed}
+              onStepsFeed={setStepsFeed}
+              processDetailsInPanel={processDetailsInPanel}
+              onOpenProcessSteps={handleOpenProcessSteps}
+              visibleStepsTurnId={visibleStepsTurnId}
               onSessionStatsPanelOpen={openSessionStatsPanel}
               onOpenSettings={openSettingsSection}
               onOpenFile={handleOpenLinkedFile}
@@ -3424,7 +3486,7 @@ export function AppShell() {
               </div>
             );
           })}
-          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab && (
+          {!activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab && activeFileTabId !== STEPS_TAB_ID && (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
                {translate("files.noneOpen")}
             </div>
@@ -3443,6 +3505,9 @@ export function AppShell() {
           ))}
           {activeLongLivedTab && longLivedUiFeed && (
             <LongLivedUiTab key={activeLongLivedTab.id} feed={longLivedUiFeed} requestId={activeLongLivedTab.requestId} />
+          )}
+          {rightPanelOpen && activeFileTabId === STEPS_TAB_ID && stepsFeed && (
+            <ProcessStepsPane feed={stepsFeed} selectedTurnId={stepsTurnId} onSelectTurn={setStepsTurnId} />
           )}
           {activeAgentTab && (
             <SessionChatPanel

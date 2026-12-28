@@ -18,6 +18,7 @@ import {
 } from "@/hooks/useChatAppearance";
 import { useEnterSendMode, setEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useFilesPlacement, setFilesPlacement } from "@/hooks/useFilesPlacement";
+import { useProcessDetailsPlacement, setProcessDetailsPlacement } from "@/hooks/useProcessDetailsPlacement";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { clearStoredDrafts } from "@/lib/draft-store";
 import type { ProjectTrustStatus, ToolSettingsResponse } from "@/lib/api-types";
@@ -89,6 +90,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
   const enterSendMode = useEnterSendMode();
   const filesPlacement = useFilesPlacement();
+  const processDetailsPlacement = useProcessDetailsPlacement();
   const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
   const [shellError, setShellError] = useState<string | null>(null);
@@ -394,6 +396,14 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 setThinkingExpandedByDefault(enabled);
                 setThinkingExpanded(enabled);
               }}
+            />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.processDetailsInPanel")}</span>
+            <ConfigSwitch
+              checked={processDetailsPlacement === "panel"}
+              label={t("settings.processDetailsInPanel")}
+              onChange={(enabled) => setProcessDetailsPlacement(enabled ? "panel" : "inline")}
             />
           </div>
           <div className="settings-chat-option settings-chat-switch-option">
