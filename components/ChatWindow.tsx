@@ -3,7 +3,7 @@ import type { Translate } from "@/lib/i18n/types";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type {
   AgentMessage,
   AssistantContentBlock,
@@ -245,6 +245,60 @@ function findFinalAssistantIndex(messages: AgentMessage[], userIdx: number, endI
     if (messages[candidateIdx]?.role === "assistant") return candidateIdx;
   }
   return -1;
+}
+
+interface TurnScrollProps {
+  scroll: TranscriptScroll;
+  live: boolean;
+  streaming: boolean;
+  folded: boolean;
+  replyRow: () => HTMLElement | null;
+}
+
+// Thinking and earlier steps leave the front of the reply. Match its text blocks
+// from the end: even when the row stays put, the text can move inside it.
+function answerText({ scroll, streaming, replyRow }: TurnScrollProps) {
+  const reply = streaming
+    ? scroll.scrollContainerRef.current?.querySelector('.chat-transcript > [data-message-role="assistant"]')
+    : replyRow();
+  return Array.from(reply?.querySelectorAll<HTMLElement>("[data-message-text]") ?? []).reverse();
+}
+
+// A layout effect is too late to measure the steps React just removed. The streamed
+// reply can move into the rows one commit before the turn folds.
+class TurnScrollAnchor extends Component<TurnScrollProps> {
+  getSnapshotBeforeUpdate(prev: TurnScrollProps) {
+    const { scroll, streaming, folded } = this.props;
+    if (!(prev.live && folded) && !(prev.streaming && !streaming)) return null;
+    if (!scroll.isReadingHistory()) return null;
+    const container = scroll.scrollContainerRef.current;
+    const prompt = scroll.lastUserMsgRef.current;
+    if (!container) return null;
+    const { top, bottom } = container.getBoundingClientRect();
+    if (prompt && prompt.getBoundingClientRect().bottom > top) return null;
+    return answerText(prev).map((block) => {
+      const rect = block.getBoundingClientRect();
+      return rect.top < bottom && rect.bottom > top ? rect.top - top : null;
+    });
+  }
+
+  componentDidUpdate(_: TurnScrollProps, _state: unknown, offsets: (number | null)[] | null) {
+    if (!offsets) return;
+    const { scroll, folded } = this.props;
+    const prompt = scroll.lastUserMsgRef.current;
+    // The fold can bring the prompt back into view. Lay it out before measuring
+    // the answer: an image may have loaded since its offscreen height was saved.
+    if (folded) prompt?.style.removeProperty("content-visibility");
+    const blocks = answerText(this.props);
+    for (let i = 0; i < blocks.length; i++) {
+      const offset = offsets[i];
+      if (offset != null) return scroll.scrollToMessage(blocks[i], offset);
+    }
+    // Only the steps were in view. Start at the prompt, as far up as the reply allows.
+    if (folded && prompt) scroll.scrollToMessage(prompt);
+  }
+
+  render() { return null; }
 }
 
 function getUserInputText(message: AgentMessage): string | null {
@@ -1386,6 +1440,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               };
 
               const rendered: ReactNode[] = [];
+              let answerRefIndex: number | undefined;
+              let folded = false;
               for (let idx = displayOffset; idx < messages.length;) {
                 const hasAnchor = isAnchor(idx);
                 if (!hasAnchor && (idx !== 0 || idx === sideHistory.boundaryIndex)) {
@@ -1412,8 +1468,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   continue;
                 }
 
-                const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
-                if (isLiveTail) {
+                const lastTurn = endIdx === messages.length && userIdx === lastAnchorIdx;
+                if (lastTurn) answerRefIndex = visibleRefIndexByMessage.get(finalAssistantIdx);
+                if (openTail && lastTurn) {
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
                     rendered.push(renderMessage(renderIdx));
                   }
@@ -1488,6 +1545,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   rendered.push(...processViews);
                 } else if (processViews.length > 0) {
                   const answered = collapsesProcessDetails(finalAnswerMessage);
+                  if (lastTurn && userIdx === lastUserIdx) folded = answered && !revealProcess;
                   // The steps inside the fold: the final message's own notices and usage go under its answer.
                   const foldedMessages = messages.slice(userIdx + 1, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
                   rendered.push(
@@ -1544,6 +1602,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                     </div>
                   )}
                   <div ref={attachTranscriptRows} className="transcript-rows">{rendered.slice(startIndex)}</div>
+                  <TurnScrollAnchor
+                    scroll={transcriptScroll}
+                    live={openTail}
+                    streaming={isStreaming && hasStreamingContent}
+                    folded={folded}
+                    replyRow={() => answerRefIndex === undefined ? null : messageRefs.current[answerRefIndex]}
+                  />
                 </>
               );
             })()}
