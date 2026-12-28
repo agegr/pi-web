@@ -75,8 +75,7 @@ export default function askUser(pi: ExtensionAPI) {
       "Write ask_user's questions and options in the user's language, and mark the option you recommend, if any, as described in the tool.",
     ],
     parameters: Parameters,
-    // It waits for a person, so the model calls it and a codemode script never does: a script's
-    // nested call has no card or panel of its own to answer in.
+    // It waits for a person, so the model calls it and a codemode script never does.
     exposure: "model-only",
     prepareArguments: (args) => prepareArguments(args) as Static<typeof Parameters>,
     renderCall: (args, theme) => renderCall(args, theme),

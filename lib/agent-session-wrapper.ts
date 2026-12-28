@@ -33,7 +33,7 @@ import { getProjectTrustStatus } from "./project-trust";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, NavigateTreeOptions, ToolInfo } from "./pi-types";
-import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, SessionMessageEntry } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, NestedToolCall, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
 import type { SubagentActiveTool } from "./subagent-progress";
@@ -399,8 +399,8 @@ export class AgentSessionWrapper {
   // next stream miss that same event.
   private listeners = new Set<EventListener>();
   private activeToolEvents = new Map<string, ActiveToolEvents>();
-  /** Calls another tool made while it ran (`ctx.executeTool()`), kept until their parent ends. */
-  private nestedToolCalls = new Map<string, { name: string; args: unknown }>();
+  /** The running calls another tool made (`ctx.executeTool()`), for a web card's claim (ADR 0008). */
+  private nestedToolCalls = new Map<string, NestedToolCall>();
   private completedToolEvents = new Map<string, SdkEvent<"tool_execution_end">>();
   private pendingParallelToolCalls = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
@@ -508,9 +508,9 @@ export class AgentSessionWrapper {
       getAllTools: () => this.inner.getAllTools(),
       toolNameOfCall: (toolCallId) => {
         const toolName = (this.activeToolEvents.get(toolCallId)?.start as { toolName?: unknown } | undefined)?.toolName;
-        return typeof toolName === "string" ? toolName : this.nestedToolCalls.get(toolCallId)?.name;
+        return typeof toolName === "string" ? toolName : undefined;
       },
-      nestedToolOfCall: (toolCallId) => this.nestedToolCalls.get(toolCallId),
+      nestedToolCall: (toolCallId) => this.nestedToolCalls.get(toolCallId),
       commandScope: () => {
         const scope = commandPromptScope.getStore();
         return scope?.wrapper === this ? scope : undefined;
@@ -902,12 +902,8 @@ export class AgentSessionWrapper {
     const toolCallId = event.toolCallId;
     if (typeof toolCallId !== "string") return;
     if (isNestedToolExecutionEvent(event)) {
-      // Nested calls are not active tool cards, but a card's claim names their id: remember
-      // the tool and its arguments so the card can be recognised and drawn (ADR 0008).
-      if (event.type === "tool_execution_start") {
-        const name = typeof event.toolName === "string" ? event.toolName : undefined;
-        if (name !== undefined) this.nestedToolCalls.set(toolCallId, { name, args: event.args ?? {} });
-      }
+      if (event.type === "tool_execution_start") this.nestedToolCalls.set(toolCallId, { name: event.toolName, args: event.args });
+      else if (event.type === "tool_execution_end") this.nestedToolCalls.delete(toolCallId);
       return;
     }
     if (event.type === "tool_execution_start") {
@@ -922,9 +918,6 @@ export class AgentSessionWrapper {
       const nestedPrefix = `${toolCallId}/`;
       for (const id of this.activeToolEvents.keys()) {
         if (id.startsWith(nestedPrefix)) this.activeToolEvents.delete(id);
-      }
-      for (const id of this.nestedToolCalls.keys()) {
-        if (id.startsWith(nestedPrefix)) this.nestedToolCalls.delete(id);
       }
     }
   }

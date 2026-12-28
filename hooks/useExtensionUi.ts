@@ -230,10 +230,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     const waits = new Map<string, WebCardWait>();
     for (const request of extensionCustomUis) {
       if (request.webCard && "toolCallId" in request.webCard && !webCardFallbacks.has(request.id)) {
-        waits.set(request.webCard.toolCallId, {
-          requestId: request.id,
-          ...(request.webCard.nestedTool ? { nestedTool: request.webCard.nestedTool } : {}),
-        });
+        const { toolCallId, nestedTool } = request.webCard;
+        waits.set(toolCallId, { requestId: request.id, ...(nestedTool ? { nestedTool } : {}) });
       }
     }
     return waits;

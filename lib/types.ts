@@ -226,19 +226,16 @@ export type ExtensionUiRequest =
       webCard?: WebCardOnRequest;
     };
 
+/** A call another tool made while it ran (`ctx.executeTool()`, a codemode script's). */
+export type NestedToolCall = { name: string; args: unknown };
+
 export type WebCardOnRequest =
-  | {
-    toolCallId: string;
-    /** A nested call's tool and arguments, when a tool (codemode) made the call. */
-    nestedTool?: { name: string; args: unknown };
-  }
+  /** `nestedTool`: the call has no tool card of its own in the page, so what it is comes along. */
+  | { toolCallId: string; nestedTool?: NestedToolCall }
   | { placement: "float" | "panel"; props?: unknown };
 
-/** A tool call's open web card request, as the page's card context holds it. */
-export type WebCardWait = {
-  requestId: string;
-  nestedTool?: { name: string; args: unknown };
-};
+/** The open request a tool call's web card answers. */
+export type WebCardWait = { requestId: string; nestedTool?: NestedToolCall };
 
 export type BlockingExtensionUiRequest = Extract<
   ExtensionUiRequest,

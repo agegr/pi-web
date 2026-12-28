@@ -10,7 +10,7 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
-import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, NestedToolCall, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
 import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
@@ -89,12 +89,7 @@ function customUiBlockedMessage(options: unknown): string | undefined {
  * command's `custom()` named, with what the extension handed over to feed it.
  */
 type CustomUiClaim =
-  | {
-    card: WebCardModuleRef;
-    toolCallId: string;
-    /** The nested call's tool and arguments, for a card a codemode script opened. */
-    nestedTool?: { name: string; args: unknown };
-  }
+  | { toolCallId: string; nestedTool?: NestedToolCall }
   | {
     card: WebCardModuleRef;
     placement: WebCardPlacement;
@@ -141,8 +136,8 @@ export interface ExtensionUiHostOptions {
   getAllTools(): ToolInfo[];
   /** The tool a running call belongs to, for a tool card's claim. */
   toolNameOfCall(toolCallId: string): string | undefined;
-  /** A nested call's tool and arguments, when the call is one a tool made through `ctx.executeTool()`. */
-  nestedToolOfCall?(toolCallId: string): { name: string; args: unknown } | undefined;
+  /** The running call another tool made under this id, for the same claim. */
+  nestedToolCall(toolCallId: string): NestedToolCall | undefined;
   /** The extension command running in this session right now (`commandPromptScope`), if any. */
   commandScope(): { command: McpCommandCandidate; release: () => void } | undefined;
   /** What is being opened is a command's own: no run waits for it. */
@@ -625,12 +620,7 @@ export class ExtensionUiHost {
    * that are not JSON within 64 KiB, leave the card with the last ones it had.
    */
   private webCardForRequest(id: string, claim: CustomUiClaim): WebCardOnRequest {
-    if ("toolCallId" in claim) {
-      return {
-        toolCallId: claim.toolCallId,
-        ...(claim.nestedTool ? { nestedTool: claim.nestedTool } : {}),
-      };
-    }
+    if ("toolCallId" in claim) return claim;
     if (claim.props) {
       try {
         const json = JSON.stringify(claim.props());
@@ -661,16 +651,10 @@ export class ExtensionUiHost {
     const id = this.claimingCustomUiId;
     if (!id) return;
     if ("toolCallId" in claim) {
-      const toolName = this.options.toolNameOfCall(claim.toolCallId);
-      if (toolName === undefined) return;
-      const card = this.getWebCards().get(toolName);
-      if (!card) return;
-      const nestedTool = this.options.nestedToolOfCall?.(claim.toolCallId);
-      this.claimedCustomUis.set(id, {
-        card,
-        toolCallId: claim.toolCallId,
-        ...(nestedTool ? { nestedTool } : {}),
-      });
+      const nestedTool = this.options.nestedToolCall(claim.toolCallId);
+      const toolName = nestedTool?.name ?? this.options.toolNameOfCall(claim.toolCallId);
+      if (toolName === undefined || !this.getWebCards().has(toolName)) return;
+      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId, ...(nestedTool ? { nestedTool } : {}) });
       return;
     }
     const scope = this.options.commandScope();
@@ -685,10 +669,10 @@ export class ExtensionUiHost {
     });
   }
 
-  /** The module of the card an open custom request is answered by, for the page to load. */
+  /** The module of the card a command's open custom request named, for the page to load. */
   getCustomUiCardModule(id: string): WebCardModuleRef | null {
     const claim = this.claimedCustomUis.get(id);
-    return claim && this.activeCustomUis.has(id) ? claim.card : null;
+    return claim && "card" in claim && this.activeCustomUis.has(id) ? claim.card : null;
   }
 
   /**
@@ -699,7 +683,7 @@ export class ExtensionUiHost {
     if (typeof id !== "string") return;
     const claim = this.claimedCustomUis.get(id);
     const custom = this.activeCustomUis.get(id);
-    if (!claim || "toolCallId" in claim || !claim.onMessage || !custom) return;
+    if (!claim || !("card" in claim) || !claim.onMessage || !custom) return;
     let json: string | undefined;
     try {
       json = JSON.stringify(message);
@@ -841,7 +825,7 @@ export class ExtensionUiHost {
           // A command's card placed in the panel stays open beside the chat: the command's
           // prompt is handed back (CommandPromptScope), and Stop, which stops a run, leaves it.
           const claim = this.claimedCustomUis.get(id);
-          const inPanel = claim !== undefined && !("toolCallId" in claim) && claim.placement === "panel";
+          const inPanel = claim !== undefined && "card" in claim && claim.placement === "panel";
           const custom: ActiveCustomUi = {
             component: component as CustomUiComponent,
             width,
