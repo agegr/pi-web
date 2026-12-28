@@ -2366,6 +2366,13 @@
   to   { stroke-dashoffset: 0;  opacity: 1; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .config-button-primary.is-success,
+  .config-button-success-icon {
+    animation: none;
+  }
+}
+
 /* Settings › MCP (components/McpConfig.tsx). Rows keep the shared 30px
    height on the 190px phone sidebar: a badge never wraps and gives way to the
    name, and an empty group says so in small type, not a full message block.
