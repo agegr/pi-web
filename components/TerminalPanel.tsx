@@ -142,10 +142,24 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     const onData = terminal.onData((data) => {
       if (connected && !exited && !inputFailed && !drawingHistory) writer.write(applyTerminalModifiers(data, consumeModifiers()));
     });
+    // xterm pauses its renderer while the terminal is off screen (a closed file panel, another tab).
+    // Fitted to fewer rows then, it still scrolls by the old row count, lands above the last line,
+    // takes that for the user scrolling up and stops following the output. So nothing is fitted off
+    // screen: the terminal is fitted when it is back.
+    let onScreen = true;
+    let returnFrame = 0;
     const fitAndResize = () => {
-      if (!container.offsetWidth || !container.offsetHeight) return;
+      if (!onScreen || !container.offsetWidth || !container.offsetHeight) return;
       fit.fit();
     };
+    const visibilityObserver = new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      cancelAnimationFrame(returnFrame);
+      // By the next frame xterm's own observer, told in the same turn, has resumed the renderer.
+      if (onScreen) returnFrame = requestAnimationFrame(fitAndResize);
+    });
+    // The element xterm itself observes.
+    visibilityObserver.observe(screen ?? container);
     const onResize = terminal.onResize(({ cols, rows }) => {
       if (!connected || exited || inputFailed) return;
       writer.resize(Math.max(2, cols), Math.max(2, rows));
@@ -239,6 +253,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       detach();
       void writer.stop();
       resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      cancelAnimationFrame(returnFrame);
       unsubscribeFonts();
       onData.dispose();
       onResize.dispose();
@@ -257,7 +273,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
   useEffect(() => {
     const terminal = terminalRef.current;
     if (!terminal || terminal.options.fontSize === fontSize) return;
-    // A refit sends the new cols/rows to the shell through onResize, as a font change does.
+    // A refit sends the new cols/rows to the shell through onResize, as a font change does; off
+    // screen it waits until the terminal is back.
     terminal.options.fontSize = fontSize;
     refitRef.current();
   }, [fontSize]);

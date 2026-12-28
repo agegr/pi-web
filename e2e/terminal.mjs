@@ -224,8 +224,14 @@ try {
         await waitOutput(`${label}:[0-9]+ [0-9]+`);
         return Number((await text()).match(new RegExp(`${label}:\\d+ (\\d+)`))[1]);
       };
+      const rowCount = () => page.locator(".terminal-panel:visible .xterm-rows > div").count();
       assert.equal(await xtermFontSize(), "13px");
+      // More output than the screen holds: fewer rows must leave the terminal at its last line,
+      // also when the size changes while the file panel is closed.
+      await run("for i in {1..80}; do echo line-$i; done");
+      await waitOutput("line-80");
       const columnsBefore = await ptyColumns("COLS_BEFORE");
+      const rowsBefore = await rowCount();
       fontConnections.length = 0;
       page.on("request", trackFontConnections);
       await hidePanel();
@@ -239,6 +245,11 @@ try {
       await showPanel();
       await ready();
       assert.equal(await xtermFontSize(), "17px");
+      // The terminal is refitted once it is back on screen; the keys typed here are faster than a person's.
+      await page.waitForFunction((rows) => {
+        const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+        return panel?.querySelectorAll(".xterm-rows > div").length < rows;
+      }, rowsBefore);
       assert.ok(await ptyColumns("COLS_AFTER") < columnsBefore, "A larger font must refit the PTY to fewer columns");
       page.off("request", trackFontConnections);
       assert.deepEqual(fontConnections, [], "A font size change must not recreate the terminal or reconnect its stream");
