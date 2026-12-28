@@ -2,8 +2,9 @@ name: Windows App
 
 # Builds Pi Web for Windows (packaging/windows) for x64 and arm64 from the
 # tagged commit's own build, tests the x64 zip on the runner, and
-# attaches the zips to the tag's GitHub Release, which it creates as a draft
-# when missing (docs/release.md, step 5), as the macOS App workflow does.
+# attaches the zips, each with the file its update check reads, to the tag's
+# GitHub Release, which it creates as a draft when missing (docs/release.md,
+# step 5), as the macOS App workflow does.
 # Pull requests that touch the app, and manual runs, only build the zips as
 # workflow artifacts.
 
@@ -19,6 +20,7 @@ on:
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
       - "packaging/slim-next.mjs"
+      - "packaging/update-feed.mjs"
       - ".github/workflows/windows-app.yml"
   workflow_dispatch:
 
@@ -116,7 +118,10 @@ jobs:
           $feed = Join-Path $env:RUNNER_TEMP "feed"
           $feedLog = Join-Path $env:RUNNER_TEMP "feed.log"
           New-Item -ItemType Directory $feed | Out-Null
-          Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"Pi-Web-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/Pi-Web-windows-x64.zip"}]}'
+          # This build's own file, as a later release would carry it.
+          $next = Get-Content packaging/windows/out/Pi-Web-windows-x64.json -Raw | ConvertFrom-Json
+          $next.version = "99.0.0"
+          Set-Content (Join-Path $feed "latest.json") ($next | ConvertTo-Json)
           $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden -RedirectStandardError $feedLog
           $env:PI_WEB_UPDATE_URL = "http://127.0.0.1:8765/latest.json"
           # The app asks once, 5 s after it starts, then a day later: a feed
@@ -220,12 +225,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pi-web-windows-x64
-          path: packaging/windows/out/Pi-Web-windows-x64.zip
+          path: |
+            packaging/windows/out/Pi-Web-windows-x64.zip
+            packaging/windows/out/Pi-Web-windows-x64.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: pi-web-windows-arm64
-          path: packaging/windows/out/Pi-Web-windows-arm64.zip
+          path: |
+            packaging/windows/out/Pi-Web-windows-arm64.zip
+            packaging/windows/out/Pi-Web-windows-arm64.json
           if-no-files-found: error
 
   release:
@@ -251,4 +260,4 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
             || gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" Pi-Web-windows-*.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" Pi-Web-windows-*.zip Pi-Web-windows-*.json --clobber

@@ -35,7 +35,7 @@ import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-displa
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
-import { PluginToolCard } from "./PluginToolCard";
+import { NestedToolCards, PluginToolCard } from "./PluginToolCard";
 import { useWebCardForCall } from "./web-card-context";
 import type { WebCardTool } from "@/lib/web-card-shell";
 import { toolFieldsOfInput, toolInputPreview, type ToolField } from "@/lib/tool-fields";
@@ -1204,6 +1204,12 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
   const [webCardFailed, setWebCardFailed] = useState(false);
   const onWebCardFailed = useCallback(() => setWebCardFailed(true), []);
+  // A call that asks again after its card failed: the extension's panel takes that one too.
+  const fallBackWebCard = webCard?.fallBack;
+  const cardlessRequestId = webCardFailed ? webCard?.requestId : null;
+  useEffect(() => {
+    if (cardlessRequestId) fallBackWebCard?.(cardlessRequestId);
+  }, [cardlessRequestId, fallBackWebCard]);
   const webCardStatus: WebCardTool["status"] = result ? (result.isError ? "error" : "done") : notRun ? "error" : "running";
   const webCardTool = useMemo<WebCardTool>(() => ({
     toolCallId: block.toolCallId,
@@ -1367,6 +1373,8 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
           </button>
         )}
       </div>
+
+      <NestedToolCards parentCallId={block.toolCallId} divider={divider} />
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (

@@ -219,6 +219,39 @@
   opacity: 0.5;
 }
 
+/* The chevron lies over the row's start, so the row's highlight covers both. */
+.models-sidebar-provider {
+  position: relative;
+}
+
+.models-sidebar-provider-toggle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.models-sidebar-provider-toggle:hover .session-tree-chevron {
+  color: var(--text);
+}
+
+.models-sidebar-provider-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.models-sidebar-provider-item,
 .models-sidebar-indented-item {
   padding-left: 26px;
 }
@@ -2291,6 +2324,14 @@
     font-size: 14px;
   }
 
+  .config-split-view[data-pane] .models-sidebar-provider-toggle {
+    width: 40px;
+  }
+
+  .config-split-view[data-pane] :is(.models-sidebar-provider-item, .models-sidebar-indented-item) {
+    padding-left: 40px;
+  }
+
   .config-split-view[data-pane] .models-sidebar-sort-button {
     width: 40px;
     height: 44px;
@@ -2323,6 +2364,13 @@
 @keyframes saved-check-draw {
   from { stroke-dashoffset: 18; opacity: 0; }
   to   { stroke-dashoffset: 0;  opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .config-button-primary.is-success,
+  .config-button-success-icon {
+    animation: none;
+  }
 }
 
 /* Settings › MCP (components/McpConfig.tsx). Rows keep the shared 30px

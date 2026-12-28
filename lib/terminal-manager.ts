@@ -6,6 +6,7 @@ import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
 import { sanitizeProjectCommandEnvironment } from "./project-command-env";
+import { clearTerminalInputWriters, orderedTerminalInput, type TerminalInputState } from "./terminal-input-order";
 import type { DebugServerGlobal } from "./debug-types";
 
 export type TerminalEvent =
@@ -30,6 +31,8 @@ interface TerminalRecord {
    * (a stream is attached). A record created before a hot reload has none.
    */
   cleanupAt?: number | null;
+  /** Each page's input, by its writer's id. A record created before a hot reload has none. */
+  inputWriters?: Map<string, TerminalInputState>;
 }
 
 declare global {
@@ -205,6 +208,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     record.cleanupAt = null;
     record.exited = true;
     record.exitCode = exitCode;
+    if (record.inputWriters) clearTerminalInputWriters(record.inputWriters);
     emit(record, { type: "exit", exitCode });
     scheduleCleanup(id, record);
   });
@@ -280,6 +284,16 @@ export function writeTerminal(id: string, data: string): boolean {
   return true;
 }
 
+/** `writeTerminal()` for input that waits its turn: false when it was refused, null when there is no shell to type into. */
+export async function writeTerminalInOrder(id: string, writerId: string, seq: number, data: string): Promise<boolean | null> {
+  const record = registry().get(id);
+  if (!record || record.exited) return null;
+  record.inputWriters ??= new Map();
+  if (await orderedTerminalInput(record.inputWriters, writerId, seq, data, (input) => record.pty.write(input))) return true;
+  // The shell may have ended, or the terminal been closed, while this was held.
+  return record.exited || !hasTerminal(id) ? null : false;
+}
+
 export function resizeTerminal(id: string, cols: number, rows: number): boolean {
   const record = registry().get(id);
   if (!record || record.exited) return false;
@@ -290,6 +304,7 @@ export function resizeTerminal(id: string, cols: number, rows: number): boolean 
 export function killTerminal(id: string, force = false): boolean {
   const record = registry().get(id);
   if (!record) return false;
+  if (record.inputWriters) clearTerminalInputWriters(record.inputWriters);
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupAt = null;
   registry().delete(id);

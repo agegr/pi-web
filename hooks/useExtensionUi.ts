@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { stripAnsi } from "@/lib/ansi";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
+import { createCustomUiInputQueue, type CustomUiInput } from "@/lib/custom-ui-input";
 import {
   enqueueExtensionUiRequest,
   isPanelWebCardRequest,
@@ -17,6 +18,7 @@ import type {
   ExtensionStatusItem,
   ExtensionUiRequest,
   ExtensionWidgetItem,
+  WebCardWait,
 } from "@/lib/types";
 
 // What a session's extensions show in the page through `ctx.ui`: dialogs and
@@ -159,19 +161,15 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     if (state?.extensionHeader !== undefined) setExtensionHeader(frameLines(state.extensionHeader));
   }, []);
 
-  const sendExtensionCustomInput = useCallback(async (request: ExtensionUiCustomRequest, data: string) => {
+  const [queueCustomUiInput] = useState(createCustomUiInputQueue);
+  const sendCustomUiInput = useCallback((input: CustomUiInput) => {
     const sid = sessionIdRef.current;
-    if (!sid) return;
-    try {
-      await sendAgentCommand(sid, {
-        type: "extension_ui_input",
-        id: request.id,
-        data,
-      });
-    } catch (e) {
-      console.error("Failed to send extension custom UI input:", e);
-    }
-  }, [sessionIdRef]);
+    if (sid) queueCustomUiInput(sid, input);
+  }, [sessionIdRef, queueCustomUiInput]);
+
+  const sendExtensionCustomInput = useCallback((request: ExtensionUiCustomRequest, data: string) => {
+    sendCustomUiInput({ type: "extension_ui_input", id: request.id, data });
+  }, [sendCustomUiInput]);
 
   // The panel's width in terminal cells, and its height for a fullscreen one: the component
   // renders again to fit them.
@@ -197,26 +195,14 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
   }, [sendFooterColumns]);
 
   // A web card's `done(value)` or `cancel()` (ADR 0008): the server settles the claimed request.
-  const answerWebCard = useCallback(async (requestId: string, value: unknown) => {
-    const sid = sessionIdRef.current;
-    if (!sid) return;
-    try {
-      await sendAgentCommand(sid, { type: "custom_ui_result", id: requestId, value });
-    } catch (e) {
-      console.error("Failed to send web card answer:", e);
-    }
-  }, [sessionIdRef]);
+  const answerWebCard = useCallback((requestId: string, value: unknown) => {
+    sendCustomUiInput({ type: "custom_ui_result", id: requestId, value });
+  }, [sendCustomUiInput]);
 
   // A command card's `send(message)`: the server hands it to the extension's `onMessage`.
-  const messageWebCard = useCallback(async (requestId: string, message: unknown) => {
-    const sid = sessionIdRef.current;
-    if (!sid) return;
-    try {
-      await sendAgentCommand(sid, { type: "custom_ui_message", id: requestId, message });
-    } catch (e) {
-      console.error("Failed to send web card message:", e);
-    }
-  }, [sessionIdRef]);
+  const messageWebCard = useCallback((requestId: string, message: unknown) => {
+    sendCustomUiInput({ type: "custom_ui_message", id: requestId, message });
+  }, [sendCustomUiInput]);
 
   const fallBackWebCard = useCallback((requestId: string) => {
     setWebCardFallbacks((previous) => previous.has(requestId) ? previous : new Set(previous).add(requestId));
@@ -232,10 +218,11 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     [extensionCustomUis, webCardFallbacks],
   );
   const webCardWaits = useMemo(() => {
-    const waits = new Map<string, string>();
+    const waits = new Map<string, WebCardWait>();
     for (const request of extensionCustomUis) {
       if (request.webCard && "toolCallId" in request.webCard && !webCardFallbacks.has(request.id)) {
-        waits.set(request.webCard.toolCallId, request.id);
+        const { toolCallId, nestedTool } = request.webCard;
+        waits.set(toolCallId, { requestId: request.id, ...(nestedTool ? { nestedTool } : {}) });
       }
     }
     return waits;

@@ -1079,6 +1079,14 @@ html[data-keyboard-open] .terminal-extra-keys {
   height: 100%;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* xterm blinks its cursor in CSS, whoever asked for it: `cursorBlink` or an
+     application (DECSET 12). !important: its own rule names more classes. */
+  .terminal-xterm .xterm .xterm-cursor-blink {
+    animation: none !important;
+  }
+}
+
 .terminal-xterm .xterm-viewport {
   background-color: var(--terminal-bg);
 }

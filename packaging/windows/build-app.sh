@@ -103,7 +103,7 @@ echo "    longest path: $longest"
 
 # Stops the server if the launcher is gone, behind the launcher's job.
 cp "$here/../exit-with-app.cjs" "$payload/"
-# The update check looks for this copy's own zip (Pi-Web-windows-<arch>.zip).
+# The update check reads this copy's own file (Pi-Web-windows-<arch>.json).
 printf '%s\n' "$arch" > "$payload/arch"
 
 echo "==> Locales"
@@ -139,3 +139,5 @@ else (cd "$stage" && powershell.exe -NoProfile -Command "Compress-Archive -Path 
 rm -rf "$work"
 echo "    zip $(du -sh "$zip" | cut -f1)"
 echo "    $zip"
+# What installed apps read to find this one.
+node "$here/../update-feed.mjs" "$zip" "$version"

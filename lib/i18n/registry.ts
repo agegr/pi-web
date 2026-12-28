@@ -4,12 +4,13 @@ import { zhTWLocale } from "./messages/zh-TW";
 import { koLocale } from "./messages/ko";
 import { ruLocale } from "./messages/ru";
 import { arLocale } from "./messages/ar";
+import { frLocale } from "./messages/fr";
 import type { LocalePlugin } from "./types";
 
 export { resolveBrowserLocale } from "./locales";
 
 /** Every pack at once: for the server and the tests. The browser loads one (./locales). */
-const localePlugins: LocalePlugin[] = [enLocale, zhCNLocale, zhTWLocale, koLocale, ruLocale, arLocale];
+const localePlugins: LocalePlugin[] = [enLocale, zhCNLocale, zhTWLocale, koLocale, ruLocale, arLocale, frLocale];
 
 /**
  * 根据标识获取已注册的语言包。

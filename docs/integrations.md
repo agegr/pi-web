@@ -119,6 +119,9 @@ export default function askUserCard(card) {
   seconds falls back to the default tool card, and a request it was to answer
   shows the extension's own panel, where the TUI component answers it.
 - **Answers** are JSON up to 64 KiB.
+- **A call from a script.** When another tool makes the call
+  (`ctx.executeTool()`, as a Code mode script does), its card shows under that
+  tool's call while it waits for the answer, and goes once it has one.
 
 ### A command's card
 

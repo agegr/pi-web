@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { WebCardWait } from "@/lib/types";
 
 /**
  * What a chat's tool cards need to draw a web plugin (ADR 0008): which tools have a card in
@@ -11,8 +12,8 @@ export type WebCardContextValue = {
   cwd: string;
   /** Tool names with a card in this session. */
   cards: ReadonlySet<string>;
-  /** Claimed custom requests the cards answer: tool call id → request id. */
-  waits: ReadonlyMap<string, string>;
+  /** Claimed custom requests the cards answer, by tool call id. */
+  waits: ReadonlyMap<string, WebCardWait>;
   answer: (requestId: string, value: unknown) => void;
   /** The card could not take the request: show the extension's panel instead. */
   fallBack: (requestId: string) => void;
@@ -35,7 +36,7 @@ export function useWebCardForCall(toolName: string, toolCallId: string): WebCard
   return {
     sessionId: context.sessionId,
     cwd: context.cwd,
-    requestId: context.waits.get(toolCallId) ?? null,
+    requestId: context.waits.get(toolCallId)?.requestId ?? null,
     answer: context.answer,
     fallBack: context.fallBack,
   };
