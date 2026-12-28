@@ -10,7 +10,7 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
-import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, WebCardOnRequest } from "./types";
+import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, NestedToolCall, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
 import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
@@ -89,7 +89,7 @@ function customUiBlockedMessage(options: unknown): string | undefined {
  * command's `custom()` named, with what the extension handed over to feed it.
  */
 type CustomUiClaim =
-  | { toolCallId: string }
+  | { toolCallId: string; nestedTool?: NestedToolCall }
   | {
     card: WebCardModuleRef;
     placement: WebCardPlacement;
@@ -136,6 +136,8 @@ export interface ExtensionUiHostOptions {
   getAllTools(): ToolInfo[];
   /** The tool a running call belongs to, for a tool card's claim. */
   toolNameOfCall(toolCallId: string): string | undefined;
+  /** The running call another tool made under this id, for the same claim. */
+  nestedToolCall(toolCallId: string): NestedToolCall | undefined;
   /** The extension command running in this session right now (`commandPromptScope`), if any. */
   commandScope(): { command: McpCommandCandidate; release: () => void } | undefined;
   /** What is being opened is a command's own: no run waits for it. */
@@ -618,7 +620,7 @@ export class ExtensionUiHost {
    * that are not JSON within 64 KiB, leave the card with the last ones it had.
    */
   private webCardForRequest(id: string, claim: CustomUiClaim): WebCardOnRequest {
-    if ("toolCallId" in claim) return { toolCallId: claim.toolCallId };
+    if ("toolCallId" in claim) return claim;
     if (claim.props) {
       try {
         const json = JSON.stringify(claim.props());
@@ -649,9 +651,10 @@ export class ExtensionUiHost {
     const id = this.claimingCustomUiId;
     if (!id) return;
     if ("toolCallId" in claim) {
-      const toolName = this.options.toolNameOfCall(claim.toolCallId);
+      const nestedTool = this.options.nestedToolCall(claim.toolCallId);
+      const toolName = nestedTool?.name ?? this.options.toolNameOfCall(claim.toolCallId);
       if (toolName === undefined || !this.getWebCards().has(toolName)) return;
-      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId });
+      this.claimedCustomUis.set(id, { toolCallId: claim.toolCallId, ...(nestedTool ? { nestedTool } : {}) });
       return;
     }
     const scope = this.options.commandScope();
