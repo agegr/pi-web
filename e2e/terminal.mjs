@@ -177,14 +177,22 @@ try {
 
       // Keys go out side by side; ones that overtake each other on the way are typed in order.
       let inputRequests = 0;
+      let onTheWay = 0;
+      let mostOnTheWay = 0;
       await page.route("**/api/terminal/*", async (route) => {
-        if (route.request().postDataJSON()?.type === "input") await delay([300, 0, 150][inputRequests++ % 3]);
+        if (route.request().postDataJSON()?.type === "input") {
+          mostOnTheWay = Math.max(mostOnTheWay, ++onTheWay);
+          await delay([300, 0, 150][inputRequests++ % 3]);
+          onTheWay -= 1;
+        }
         await route.continue();
       });
       await page.keyboard.type("printf '\\nORDER:%s\\n' the-quick-brown-fox", { delay: 40 });
       await page.keyboard.press("Enter");
       await waitOutput("ORDER:the-quick-brown-fox");
-      assert.ok(inputRequests > 10, `the keys went out in ${inputRequests} requests`);
+      // Not the number of requests: the page takes the delays above for a shortage of connections
+      // (`watchConnections()`) and soon sends fewer at once.
+      assert.ok(mostOnTheWay > 1, "keys must not wait for the request before them");
       await page.unroute("**/api/terminal/*");
 
       await page.reload();
