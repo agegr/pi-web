@@ -11,8 +11,8 @@ export interface Tab {
   id: string;
   label: string;
   filePath: string;
-  /** No kind: a file. `extension`: a long-lived extension UI (LongLivedUiTab). */
-  kind?: "terminal" | "agent" | "side" | "extension";
+  /** No kind: a file. `extension`: a long-lived extension UI (LongLivedUiTab). `steps`: a turn's process details (ProcessStepsPane). */
+  kind?: "terminal" | "agent" | "side" | "extension" | "steps";
   closing?: boolean;
   sourceSessionId?: string | null;
   initialDisplayMode?: FileViewerDisplayMode;
@@ -155,6 +155,10 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               ) : tab.kind === "extension" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7z" />
+                </svg>
+              ) : tab.kind === "steps" ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="6" r="2" /><path d="M12 6h8" /><circle cx="6" cy="12" r="2" /><path d="M12 12h8" /><circle cx="6" cy="18" r="2" /><path d="M12 18h8" />
                 </svg>
               ) : getFileIcon(tab.label, 13)}
             </span>

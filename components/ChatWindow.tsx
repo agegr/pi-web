@@ -1,9 +1,8 @@
 "use client";
-import type { Translate } from "@/lib/i18n/types";
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type {
   AgentMessage,
   AssistantContentBlock,
@@ -23,6 +22,7 @@ import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/exte
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import {
   collapsesProcessDetails,
+  isAssistantAborted,
   countToolCallBlocks,
   getDisplayableAssistantBlocks,
   getTurnAnchors,
@@ -37,7 +37,8 @@ import {
 } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
-import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
+import { getTurnDurationMs, recordedMs } from "@/lib/turn-duration";
+import { shortenText } from "@/lib/text-cut";
 import type { DroppedItem } from "@/lib/file-upload-client";
 import { attachFilesToChat, dropIntoChat, type ChatDropTarget } from "@/lib/chat-drop";
 import type { SessionReferenceTarget } from "@/lib/session-reference-target";
@@ -70,7 +71,6 @@ import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, u
 import type { StreamingStore } from "@/lib/streaming-message";
 import { streamRateKey } from "@/lib/stream-token-rate";
 import { useDragDrop } from "@/hooks/useDragDrop";
-import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
@@ -78,8 +78,12 @@ import type { DebugClientSession } from "@/lib/debug-types";
 import type { AppUpdateResponse } from "@/lib/api-types";
 import type { ToolEntry } from "@/lib/tool-presets";
 import type { ModelsSettingsTarget, SettingsSection } from "@/lib/settings-navigation";
-import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
-import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
+import { getTranscriptNotices, summarizeCacheMisses } from "@/lib/transcript-notices";
+import { TranscriptNoticeLines } from "@/components/TranscriptNotices";
+import { ProcessDetailsGroup } from "./ProcessDetailsGroup";
+import { RunThoughtPreview } from "./RunThoughtPreview";
+import { currentRunStep, newestThoughtText, opensInSteps } from "@/lib/process-details";
+import { createStepsFeed, type ProcessStepTurn, type StepsFeed } from "@/lib/steps-feed";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { claimDoneChime, DONE_CHIME_SAME_EVENT_MS } from "@/lib/done-chime";
 import {
@@ -140,6 +144,14 @@ interface Props {
    * null once this chat unmounts. A panel chat keeps its own in the floating extension panel.
    */
   onLongLivedUiFeed?: (feed: LongLivedUiFeed | null) => void;
+  /**
+   * The main chat's process details for the right panel's steps tab; null once this chat
+   * unmounts. With `processDetailsInPanel`, a folded turn's line opens them there instead.
+   */
+  onStepsFeed?: (feed: StepsFeed | null) => void;
+  processDetailsInPanel?: boolean;
+  onOpenProcessSteps?: (turnId: string) => void;
+  visibleStepsTurnId?: string | null;
   onSessionStatsPanelOpen?: () => void;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => void;
@@ -237,14 +249,20 @@ function hasFinalAssistantAnswer(message: AgentMessage): boolean {
   ));
 }
 
-function findFinalAssistantIndex(messages: AgentMessage[], userIdx: number, endIdx: number): number {
+function findFinalAssistantIndex(messages: AgentMessage[], userIdx: number, endIdx: number, stepsInPanel: boolean): number {
+  let lastAssistantIdx = -1;
   for (let candidateIdx = endIdx - 1; candidateIdx > userIdx; candidateIdx--) {
-    if (hasFinalAssistantAnswer(messages[candidateIdx])) return candidateIdx;
+    const message = messages[candidateIdx];
+    if (message.role !== "assistant") continue;
+    if (lastAssistantIdx === -1) {
+      lastAssistantIdx = candidateIdx;
+      // In Steps mode the stopped message owns the marker, even if an earlier
+      // intermediate message had text. Its process must not spill below the fold.
+      if (stepsInPanel && isAssistantAborted(message as AssistantMessage)) return candidateIdx;
+    }
+    if (hasFinalAssistantAnswer(message)) return candidateIdx;
   }
-  for (let candidateIdx = endIdx - 1; candidateIdx > userIdx; candidateIdx--) {
-    if (messages[candidateIdx]?.role === "assistant") return candidateIdx;
-  }
-  return -1;
+  return lastAssistantIdx;
 }
 
 function getUserInputText(message: AgentMessage): string | null {
@@ -261,82 +279,18 @@ function getUserInputText(message: AgentMessage): string | null {
   return text.length > 0 ? text : null;
 }
 
-function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, cacheMisses, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; durationMs?: number; cost?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: Translate }) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  // Open, the header sticks to the top of the transcript, so a long turn folds from
-  // wherever the reading is (#2113).
-  const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
-  useLayoutEffect(() => {
-    if (reveal) setExpanded(true);
-  }, [reveal]);
-  // The chevron already says this folds; the words stay in the accessible name.
-  const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
-  if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
-  if (durationMs !== undefined) parts.push(t("chat.turnDuration", { time: formatTurnDuration(durationMs) }));
-  // Folded, the cost of the steps inside is added up here (#1768); open, each shows under its step.
-  if (cost !== undefined && !(expanded || reveal)) parts.push(`$${cost.toFixed(4)}`);
-  // Folded, the cache misses inside are added up here (#1265); open, each shows under its step.
-  const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
-
-  return (
-    <div data-process-details="" style={{ marginBottom: 14 }}>
-      <div
-        ref={headerRef}
-        data-process-header=""
-        // A sticky box stops at its scroller's padding edge: the negative top undoes the
-        // transcript's `pt-4`, so no strip of the steps shows above the stuck header.
-        style={expanded || reveal ? { position: "sticky", top: "calc(var(--spacing) * -4)", zIndex: 3, background: "var(--bg)" } : undefined}
-      >
-        <button
-          type="button"
-          aria-expanded={expanded || reveal}
-          aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
-          onClick={() => {
-            if (expanded) holdPlace();
-            setExpanded((v) => !v);
-          }}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            width: "auto",
-            maxWidth: "100%",
-            minHeight: 24,
-            padding: "2px 0",
-            border: "none",
-            background: "transparent",
-            color: "var(--text-muted)",
-            cursor: "pointer",
-            fontSize: 12,
-            textAlign: "left",
-          }}
-          title={expanded ? t("chat.collapseProcess") : t("chat.expandProcess")}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
-            <polyline points="4 2.5 7.5 6 4 9.5" />
-          </svg>
-          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {/* Each part keeps its own direction: in Arabic a count would otherwise land beside the cost. */}
-            {parts.map((part, index) => <Fragment key={index}>{index > 0 && " · "}<bdi>{part}</bdi></Fragment>)}
-            {cacheMissText && <span style={{ color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
-          </span>
-        </button>
-      </div>
-      {(expanded || reveal) && (
-        // A code fence's header, or an open card's, stops under this group's, 24px tall.
-        <div style={{ marginTop: 8, "--stuck-top": "calc(24px - var(--spacing) * 4)", "--card-stuck-top": "calc(24px - var(--spacing) * 4)" } as CSSProperties}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
+/** A turn's first prompt line, for the steps tab's turn switch. */
+function stepsTurnLabel(message: AgentMessage | undefined): string {
+  const text = message ? getUserInputText(message) : null;
+  if (!text) return "";
+  return shortenText(text.replace(/\s+/g, " ").trim(), 60);
 }
 
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
 const noop = () => {};
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onStepsFeed, processDetailsInPanel = false, onOpenProcessSteps, visibleStepsTurnId, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -407,6 +361,22 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     onToolbarFeed(toolbarFeed);
     return () => onToolbarFeed(null);
   }, [toolbarFeed, onToolbarFeed]);
+
+  // Process details in the right panel's steps tab: the chat builds each turn's rows in
+  // the render below and hands them over after it commits; only the pane listens, so a
+  // closed tab costs nothing. A panel chat (a side chat or subagent tab) has no right
+  // panel of its own and keeps process details inline.
+  const stepsInPanel = processDetailsInPanel && !panel && onOpenProcessSteps !== undefined && onStepsFeed !== undefined;
+  const [stepsFeed] = useState(createStepsFeed);
+  const stepsTurnsRef = useRef<ProcessStepTurn[]>([]);
+  useEffect(() => {
+    if (!stepsInPanel) return;
+    onStepsFeed(stepsFeed);
+    return () => onStepsFeed(null);
+  }, [stepsInPanel, onStepsFeed, stepsFeed]);
+  useLayoutEffect(() => {
+    stepsFeed.set(stepsInPanel ? stepsTurnsRef.current : []);
+  });
 
   const {
     data: sessionData,
@@ -1185,6 +1155,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     );
   }
 
+  // Set by the live folded branch while rendering the transcript below: the streaming
+  // reply then draws only its answer text (thinking is in the lines and steps tab).
+  let foldedLiveRun = false;
+
   return (
     <WebCardContext.Provider value={webCardContext}>
     <div
@@ -1386,6 +1360,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               };
 
               const rendered: ReactNode[] = [];
+              stepsTurnsRef.current = [];
               for (let idx = displayOffset; idx < messages.length;) {
                 const hasAnchor = isAnchor(idx);
                 if (!hasAnchor && (idx !== 0 || idx === sideHistory.boundaryIndex)) {
@@ -1402,8 +1377,91 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 let endIdx = idx + 1;
                 while (endIdx < messages.length && !isAnchor(endIdx)) endIdx += 1;
 
-                const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx);
+                const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
+                // A send already has an anchor. Don't wait for the first assistant message
+                // before showing the waiting state and folding the streaming thought.
+                if (isLiveTail && stepsInPanel && openTail) {
+                  // Panel mode folds a running turn too: its finished steps go under one
+                  // line while the reply streams below, live in the steps tab.
+                  const firstProcessIdx = hasAnchor ? userIdx + 1 : groupStartIdx;
+                  const liveProcessViews: ReactNode[] = [];
+                  let liveMessageCount = 0;
+                  let liveToolCount = 0;
+                  let liveRefIdx: number | undefined;
+                  const liveLabels: string[] = [];
+                  for (let processIdx = firstProcessIdx; processIdx < endIdx; processIdx++) {
+                    const processMessage = messages[processIdx];
+                    if (processMessage.role === "custom") {
+                      if (isHiddenCustomMessage(processMessage)) continue;
+                      liveMessageCount += 1;
+                      liveLabels.push(...(messageLabels?.[processIdx] ?? []));
+                      liveProcessViews.push(renderMessage(processIdx, { attachRef: false, keyPrefix: "process", withLabels: false }));
+                      continue;
+                    }
+                    if (processMessage.role !== "assistant") {
+                      liveLabels.push(...(messageLabels?.[processIdx] ?? []));
+                      continue;
+                    }
+                    const blocks = getDisplayableAssistantBlocks(processMessage);
+                    if (blocks.length === 0) {
+                      const notices = getTranscriptNotices(processMessage);
+                      if (notices.length > 0) liveProcessViews.push(<TranscriptNoticeLines key={`process-notices-${messageKeys[processIdx]}`} notices={notices} />);
+                      continue;
+                    }
+                    liveRefIdx ??= visibleRefIndexByMessage.get(processIdx);
+                    liveToolCount += countToolCallBlocks(blocks);
+                    liveMessageCount += 1;
+                    liveProcessViews.push(renderMessage(processIdx, {
+                      attachRef: false,
+                      keyPrefix: "process",
+                      showTimestamp: false,
+                      withNotices: true,
+                      withLabels: false,
+                    }));
+                  }
+                  if (hasAnchor) rendered.push(renderMessage(userIdx));
+                  const liveLabelsMark = liveLabels.length > 0
+                    ? <EntryLabelMark key={`process-labels-${messageKeys[groupStartIdx]}`} labels={liveLabels} align="start" />
+                    : null;
+                  const liveTurnId = entryIds[hasAnchor ? userIdx : groupStartIdx] ?? messageKeys[hasAnchor ? userIdx : groupStartIdx] ?? `turn:${groupStartIdx}`;
+                  const liveFoldedMessages = messages.slice(firstProcessIdx, endIdx);
+                  const liveCost = sumCost(liveFoldedMessages);
+                  const runningToolIds = new Set(agentPhase?.kind === "running_tools" ? agentPhase.tools.map((tool) => tool.id) : []);
+                  const liveStep = currentRunStep(messages, firstProcessIdx, endIdx, runningToolIds);
+                  const thinking = liveStep.key === "chat.stepWorking" && hasStreamingContent
+                    && getStreamingMessage()?.content.some((block) => block.type === "thinking");
+                  const liveStatus = thinking ? t("chat.thinking") : t(liveStep.key, liveStep.detail !== undefined ? { detail: liveStep.detail } : undefined);
+                  const liveThought = newestThoughtText(messages, firstProcessIdx, endIdx);
+                  const liveAnchorIdx = hasAnchor ? userIdx : groupStartIdx;
+                  const liveStartedAt = recordedMs(messages[liveAnchorIdx]?.timestamp) ?? recordedMs(messages[firstProcessIdx]?.timestamp);
+                  foldedLiveRun = true;
+                  rendered.push(
+                    <div
+                      key={`process-group-${messageKeys[groupStartIdx]}`}
+                      ref={liveRefIdx === undefined ? undefined : (el) => { messageRefs.current[liveRefIdx] = el; }}
+                    >
+                      {liveLabelsMark}
+                      <ProcessDetailsGroup key="running" messageCount={liveMessageCount} toolCallCount={liveToolCount} cost={liveCost} defaultExpanded={false} running status={liveStatus} startedAt={liveStartedAt} panelOpen={visibleStepsTurnId === liveTurnId} onOpen={() => onOpenProcessSteps?.(liveTurnId)}>
+                        {liveProcessViews}
+                      </ProcessDetailsGroup>
+                      <RunThoughtPreview store={streamingStore} committedThought={liveThought} />
+                    </div>,
+                  );
+                  stepsTurnsRef.current.push({
+                    id: liveTurnId,
+                    label: hasAnchor ? stepsTurnLabel(messages[userIdx]) : "",
+                    messageCount: liveMessageCount,
+                    toolCallCount: liveToolCount,
+                    cost: liveCost,
+                    running: true,
+                    content: liveProcessViews,
+                    streamingStore,
+                  });
+                  idx = endIdx;
+                  continue;
+                }
 
+                const finalAssistantIdx = isLiveTail ? -1 : findFinalAssistantIndex(messages, userIdx, endIdx, stepsInPanel);
                 if (finalAssistantIdx === -1) {
                   for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
                     rendered.push(renderMessage(renderIdx));
@@ -1411,16 +1469,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   idx = endIdx;
                   continue;
                 }
-
-                const isLiveTail = (sessionBusy || isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
-                if (isLiveTail) {
-                  for (let renderIdx = groupStartIdx; renderIdx < endIdx; renderIdx++) {
-                    rendered.push(renderMessage(renderIdx));
-                  }
-                  idx = endIdx;
-                  continue;
-                }
-
                 if (hasAnchor) rendered.push(renderMessage(userIdx));
 
                 // A leading segment without its anchor has no start time, and neither has the bubble a
@@ -1490,6 +1538,25 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   const answered = collapsesProcessDetails(finalAnswerMessage);
                   // The steps inside the fold: the final message's own notices and usage go under its answer.
                   const foldedMessages = messages.slice(userIdx + 1, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
+                  const foldedCost = sumCost(foldedMessages);
+                  const foldedCacheMisses = summarizeCacheMisses(foldedMessages);
+                  const stepAnchorIdx = hasAnchor ? userIdx : groupStartIdx;
+                  const stepTurnId = stepsInPanel
+                    ? (entryIds[stepAnchorIdx] ?? messageKeys[stepAnchorIdx] ?? `turn:${groupStartIdx}`)
+                    : "";
+                  if (stepsInPanel) {
+                    stepsTurnsRef.current.push({
+                      id: stepTurnId,
+                      label: hasAnchor ? stepsTurnLabel(messages[userIdx]) : "",
+                      messageCount: processMessageCount,
+                      toolCallCount: processToolCount,
+                      durationMs: turnDurationMs,
+                      cost: foldedCost,
+                      cacheMisses: foldedCacheMisses,
+                      running: false,
+                      content: processViews,
+                    });
+                  }
                   rendered.push(
                     <div
                       key={`process-group-${messageKeys[groupStartIdx]}`}
@@ -1501,7 +1568,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           would otherwise stay open once its answer shows up, e.g. when
                           switching between an answered and an unanswered leaf of the same
                           turn. Manual toggles survive every other re-render. */}
-                      <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
+                      <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={foldedCost} cacheMisses={foldedCacheMisses} defaultExpanded={!answered} reveal={revealProcess} panelOpen={visibleStepsTurnId === stepTurnId} onOpen={stepsInPanel && opensInSteps(finalAnswerMessage) ? () => onOpenProcessSteps?.(stepTurnId) : undefined}>
                         {processViews}
                       </ProcessDetailsGroup>
                     </div>,
@@ -1548,10 +1615,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               );
             })()}
             {isStreaming && hasStreamingContent && (
-              <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
+              <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} answersOnly={foldedLiveRun} />
             )}
 
-            {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && (
+            {(agentRunning || isCompacting) && !hasStreamingContent && (agentPhase || isCompacting) && !foldedLiveRun && (
               <div className="break-words py-2 text-[13px] text-text-muted">
                 <span className="animate-[pulse_1.5s_infinite] motion-reduce:animate-none">{phaseLabel(agentPhase, t, isCompacting, (queuedMessages?.steering.length ?? 0) + (queuedMessages?.followUp.length ?? 0))}</span>
               </div>
@@ -1771,7 +1838,7 @@ function SideChatDivider({ hasInherited, expanded, onToggle }: {
   );
 }
 
-const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResults, modelNames, cwd, onOpenFile, onOpenSubagent }: {
+const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResults, modelNames, cwd, onOpenFile, onOpenSubagent, answersOnly = false }: {
   store: StreamingStore;
   /** Runs after each chunk is in the DOM. */
   onCommit: () => void;
@@ -1780,11 +1847,19 @@ const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResul
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
+  /** A folded live run draws only the answer's text and images here; its thoughts and calls stay in the lines and steps tab. */
+  answersOnly?: boolean;
 }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
   useLayoutEffect(onCommit, [message, onCommit]);
   if (!message) return null;
-  return <MessageView key={streamRateKey(message)} message={message} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />;
+  let displayed = message;
+  if (answersOnly) {
+    const content = (message.content ?? []).filter((block) => block.type === "image" || (block.type === "text" && block.text.trim().length > 0));
+    if (content.length === 0) return null;
+    displayed = { ...message, content };
+  }
+  return <MessageView key={streamRateKey(message)} message={displayed} toolResults={toolResults} isStreaming modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />;
 });
 
 // A one-line notice is exactly as tall as its entrance animation pins it, and

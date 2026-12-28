@@ -26,6 +26,7 @@ import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus, checkComposerPageKeys } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
+import { checkProcessSteps } from "./process-steps.mjs";
 import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
@@ -745,6 +746,7 @@ try {
     // The only fence in there; its text is gone once folded.
     const longFence = page.locator("[data-process-details] .markdown-code-block");
     await checkFoldsFromAnywhere(page, longFence.locator(".markdown-code-fold"), { block: ".markdown-code-block", what: "a long code block" });
+    await checkProcessSteps(page, base, RICH);
     await checkLongCards(page, { url: `${base}/?session=${LONG_CARDS}` });
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /^Process details/ }).click();
