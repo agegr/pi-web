@@ -2,7 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
-import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
@@ -51,6 +51,7 @@ import {
   type ModelOrderChange,
 } from "./models-config-helpers";
 import { EyeIcon, EyeOffIcon } from "./PasswordIcons";
+import { ChevronIcon } from "./SidebarIcons";
 import {
   ConfigButton,
   ConfigDetail,
@@ -2164,6 +2165,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
    */
   const [modelSelection, setModelSelection] = useState<{ providerName: string; indices: Set<number> } | null>(null);
   const selectionAnchorRef = useRef<number | null>(null);
+  /** Custom providers whose models are listed; the others show how many they have (#2389). */
+  const [openProviders, setOpenProviders] = useState<ReadonlySet<string>>(() => new Set());
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
@@ -2216,6 +2219,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
 
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
+  }, [selection]);
+
+  // Opening a provider or one of its models lists its models. Nothing folds by
+  // itself: the rows below would move up under the pointer.
+  useLayoutEffect(() => {
+    const name = selection?.type === "provider" ? selection.name : selection?.type === "model" ? selection.providerName : null;
+    if (name !== null) setOpenProviders((prev) => prev.has(name) ? prev : new Set(prev).add(name));
   }, [selection]);
 
   // A provider name typed but not applied is part of the draft, as Save writes it.
@@ -2306,6 +2316,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!next) return null;
     setConfig(next);
     setProviderNameDraft(null);
+    // Save can rename a provider that is open but no longer selected.
+    setOpenProviders((prev) => prev.has(oldName) ? new Set(prev).add(newName) : prev);
     setSelection((prev) => {
       if (!prev) return prev;
       if (prev.type === "provider" && prev.name === oldName) return { type: "provider", name: newName };
@@ -2478,6 +2490,16 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     draggedModelRef.current = null;
     setModelDrop(null);
   }, []);
+
+  const toggleProviderModels = (providerName: string) => {
+    // Its rows and their footer go, so a selection there could be neither seen nor deleted.
+    if (modelSelection?.providerName === providerName) exitModelSelection();
+    setOpenProviders((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(providerName)) next.add(providerName);
+      return next;
+    });
+  };
 
   const toggleSelectedModel = (providerName: string, index: number, shiftKey: boolean) => {
     if (!modelSelection || modelSelection.providerName !== providerName) return;
@@ -2714,28 +2736,34 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const models = pData.models ?? [];
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
+                const isOpen = openProviders.has(pName);
+                const label = customProviderLabel(pName, pData);
                 return (
                   <div key={pName} style={{ marginBottom: 2 }}>
-                    {/* Provider row */}
-                    <ConfigSidebarItem
-                      onClick={() => setSelection({ type: "provider", name: pName })}
-                      active={isProviderSelected}
-                    >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
-                        <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
-                        <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
-                        <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
-                        <line x1="20" y1="9" x2="23" y2="9" /><line x1="20" y1="14" x2="23" y2="14" />
-                        <line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
-                      </svg>
-                      <ConfigSidebarText className="is-grow">
-                        {customProviderLabel(pName, pData)}
-                      </ConfigSidebarText>
-                      {scopeBadge(pName)}
-                    </ConfigSidebarItem>
+                    {/* Provider row: the chevron only folds, the row opens the provider and lists its models. */}
+                    <div className="models-sidebar-provider">
+                      <button
+                        type="button"
+                        className="models-sidebar-provider-toggle"
+                        aria-expanded={isOpen}
+                        aria-label={`${t(isOpen ? "i18n.collapse" : "i18n.expand")}: ${label}`}
+                        title={t(isOpen ? "i18n.collapse" : "i18n.expand")}
+                        onClick={() => toggleProviderModels(pName)}
+                      >
+                        <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${isOpen ? " is-open" : ""}`} />
+                      </button>
+                      <ConfigSidebarItem
+                        onClick={() => setSelection({ type: "provider", name: pName })}
+                        active={isProviderSelected}
+                        className="models-sidebar-provider-item"
+                      >
+                        <ConfigSidebarText className="is-grow">{label}</ConfigSidebarText>
+                        {scopeBadge(pName) ?? (!isOpen && <span className="models-sidebar-badge">{models.length}</span>)}
+                      </ConfigSidebarItem>
+                    </div>
 
                     {/* Model rows */}
-                    {models.map((m, i) => {
+                    {isOpen && models.map((m, i) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;
                       const isChecked = selecting && modelSelection.indices.has(i);
                       let modelKey = modelKeysRef.current.get(m);
@@ -2795,7 +2823,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                     })}
 
                     {/* Keyed apart, so the Select button unmounts instead of becoming Delete and keeping the focus. */}
-                    {selecting ? (
+                    {!isOpen ? null : selecting ? (
                       <div key="selecting" className="models-sidebar-model-footer models-sidebar-selection-footer">
                         <button
                           type="button"

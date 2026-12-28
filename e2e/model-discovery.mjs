@@ -29,9 +29,11 @@ export async function checkModelDiscovery(page) {
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await settings.getByRole("button", { name: "Models", exact: true }).click();
     const modelRows = settings.locator(".models-sidebar-indented-item");
-    await modelRows.filter({ hasText: /^claude-existing$/ }).waitFor(); // a model without a name is listed by its id
-    assert.equal(await modelRows.filter({ hasText: /^Relay Existing$/ }).count(), 1, "A model is listed by its models.json name");
-    await settings.locator(".config-sidebar-item").filter({ hasText: /^Anthropic$/ }).click();
+    // A provider lists its models once it is opened; until then its row ends with their count.
+    await settings.locator(".config-sidebar-item").filter({ hasText: /^relay1?$/ }).click();
+    await modelRows.filter({ hasText: /^Relay Existing$/ }).waitFor(); // a model is listed by its models.json name
+    await settings.locator(".config-sidebar-item").filter({ hasText: /^Anthropic1?$/ }).click();
+    await modelRows.filter({ hasText: /^claude-existing$/ }).waitFor(); // one without a name by its id
     const api = settings.locator(".config-field-label").filter({ hasText: /^API$/ }).locator("..").locator("select");
     assert.equal(await api.inputValue(), "", "A missing protocol stays unspecified in the editor");
     const discover = async () => {
