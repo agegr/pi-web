@@ -1678,12 +1678,20 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         )}
+        <div style={{ flexShrink: 0, minWidth: 0, marginRight: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>
+          <ExtensionStatusBar
+            statuses={extensionStatuses}
+            widgets={extensionWidgets}
+            widgetPlacement="aboveEditor"
+          />
+        </div>
         {chatInputElement}
         {/* The status shelf ends at the minimap's rail, as the composer does. */}
         <div style={{ flexShrink: 0, minWidth: 0, marginRight: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>
           <ExtensionStatusBar
             statuses={extensionStatuses}
             widgets={extensionWidgets}
+            widgetPlacement="belowEditor"
             footer={extensionFooter}
             onFooterResize={resizeExtensionFooter}
             onCommand={handleSend}

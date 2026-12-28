@@ -115,6 +115,7 @@ export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines:
 export function ExtensionStatusBar({
   statuses,
   widgets = [],
+  widgetPlacement,
   footer = null,
   onFooterResize,
   onCommand,
@@ -122,6 +123,8 @@ export function ExtensionStatusBar({
 }: {
   statuses: ExtensionStatusItem[];
   widgets?: ExtensionWidgetItem[];
+  /** Only widgets with this placement render; statuses and footer stay below. */
+  widgetPlacement?: ExtensionWidgetItem["placement"];
   /** The lines of an extension's custom footer, `null` without one. */
   footer?: string[] | null;
   /** The footer holds this many terminal columns: the server renders it again to fit them. */
@@ -130,10 +133,15 @@ export function ExtensionStatusBar({
   onCommand?: (command: string) => void;
   commandsDisabled?: boolean;
 }) {
-  const cells = buildExtensionStatusCells(statuses, { customFooter: footer !== null });
+  const placedWidgets = widgetPlacement
+    ? widgets.filter((widget) => widget.placement === widgetPlacement)
+    : widgets;
+  const cells = widgetPlacement === "aboveEditor"
+    ? []
+    : buildExtensionStatusCells(statuses, { customFooter: footer !== null });
   // A footer that draws nothing takes no room, as in pi's TUI.
-  const footerText = footer && !footer.every(isBlankAnsiLine) ? footer.join("\n") : null;
-  if (cells.length === 0 && widgets.length === 0 && !footerText) return null;
+  const footerText = widgetPlacement !== "aboveEditor" && footer && !footer.every(isBlankAnsiLine) ? footer.join("\n") : null;
+  if (cells.length === 0 && placedWidgets.length === 0 && !footerText) return null;
 
   const hasCommands = cells.some((cell) => cell.kind === "command");
   const plainStatusLine = cells
@@ -171,9 +179,9 @@ export function ExtensionStatusBar({
 
   return (
     <div
-      className={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}${footerText ? " has-footer" : ""}`}
+      className={`extension-status-shelf${placedWidgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}${footerText ? " has-footer" : ""}`}
     >
-      {widgets.length > 0 ? <ExtensionWidgets widgets={widgets}>{statusLine}</ExtensionWidgets> : statusLine}
+      {placedWidgets.length > 0 ? <ExtensionWidgets widgets={placedWidgets}>{statusLine}</ExtensionWidgets> : statusLine}
       {footerText && (
         <ExtensionFooter text={footerText} onResize={onFooterResize} />
       )}
