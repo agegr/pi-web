@@ -32,6 +32,10 @@ test("filters model options by model name, id, provider, and provider/id", () =>
   assert.deepEqual(filterModelOptions(options, "gpt-6"), [options[1]]);
   assert.deepEqual(filterModelOptions(options, "acme/custom"), [options[2]]);
   assert.deepEqual(filterModelOptions(options, "gateway"), [options[2]]);
+  // Several words narrow one provider's models, in any order.
+  assert.deepEqual(filterModelOptions(options, "gateway custom"), [options[2]]);
+  assert.deepEqual(filterModelOptions(options, "one  Acme"), [options[2]]);
+  assert.deepEqual(filterModelOptions(options, "anthropic gpt"), []);
   assert.deepEqual(filterModelOptions(options, "   "), options);
   assert.deepEqual(filterModelOptions(options, "nonexistent"), []);
 });

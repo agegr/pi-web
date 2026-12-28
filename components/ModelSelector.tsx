@@ -46,15 +46,15 @@ interface ModelSelectorProps {
 
 const MODEL_FILTER_THRESHOLD = 8;
 
+/** Every word has to match, in any order, as in pi's /model: "relay glm" finds one provider's GLM. */
 export function filterModelOptions(options: ModelSelectorOption[], query: string): ModelSelectorOption[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) return options;
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return options;
 
-  return options.filter((option) => (
-    `${option.name} ${option.providerName ?? ""} ${option.modelId} ${option.provider}/${option.modelId}`
-      .toLocaleLowerCase()
-      .includes(normalizedQuery)
-  ));
+  return options.filter((option) => {
+    const text = `${option.name} ${option.providerName ?? ""} ${option.modelId} ${option.provider}/${option.modelId}`.toLocaleLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 }
 
 /** Groups in first-appearance order; never re-sorts, so a models.json provider keeps its file's order (#783). */
