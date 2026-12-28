@@ -1912,7 +1912,7 @@ export class AgentSessionWrapper {
       }
 
       case "extension_ui_resize": {
-        this.ui.resizeCustomUi(command.id, command.columns);
+        this.ui.resizeCustomUi(command.id, command.columns, command.rows);
         return null;
       }
 
