@@ -258,19 +258,22 @@ namespace PiWeb
         }
     }
 
+    /// What the release's file for this app says of its zip, as
+    /// packaging/update-feed.mjs writes it.
+    [DataContract]
     sealed class AvailableUpdate
     {
-        public string Version;
-        public string Url;
+        [DataMember(Name = "version")] public string Version = null;
+        [DataMember(Name = "url")] public string Url = null;
     }
 
-    /// The latest published release (a draft is not one) of the repository,
-    /// and this app's zip in it: Pi-Web-windows-<arch>.zip.
+    /// The file the latest published release (a draft is not one) of the
+    /// repository carries for this app: Pi-Web-windows-<arch>.json.
     sealed class UpdateCheck
     {
         /// Set PI_WEB_UPDATE_URL to try it against a local copy of the feed.
         readonly string feed = Environment.GetEnvironmentVariable("PI_WEB_UPDATE_URL")
-            ?? "https://api.github.com/repos/agegr/pi-web/releases/latest";
+            ?? "https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-" + Arch + ".json";
         static readonly HttpClient Http = CreateClient();
 
         public AvailableUpdate Available { get; private set; }
@@ -278,9 +281,7 @@ namespace PiWeb
         static HttpClient CreateClient()
         {
             var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            // api.github.com refuses a request without one.
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Pi-Web/" + Current);
-            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
 
@@ -309,21 +310,17 @@ namespace PiWeb
         }
 
         /// Null when the latest release is not newer than this app. Throws
-        /// when that cannot be told: offline, rate-limited, a feed in another
-        /// shape, or a newer release without this app's zip.
+        /// when that cannot be told: offline, a feed in another shape, or a
+        /// release without this app's file.
         public async Task<AvailableUpdate> Latest()
         {
             var json = await Http.GetStringAsync(feed);
-            Release release;
+            AvailableUpdate update;
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
-            if (release.Tag == null) throw new InvalidDataException("no tag_name in the feed");
-            var version = release.Tag.TrimStart('v');
-            if (!IsNewer(version, Current)) return null;
-            var name = "Pi-Web-windows-" + Arch + ".zip";
-            var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
-            if (asset == null || asset.Url == null) throw new InvalidDataException("no " + name + " in " + release.Tag);
-            Available = new AvailableUpdate { Version = version, Url = asset.Url };
+                update = (AvailableUpdate)new DataContractJsonSerializer(typeof(AvailableUpdate)).ReadObject(stream);
+            if (update.Version == null || update.Url == null) throw new InvalidDataException("no version or url in the feed");
+            if (!IsNewer(update.Version, Current)) return null;
+            Available = update;
             return Available;
         }
 
@@ -347,20 +344,6 @@ namespace PiWeb
                 int number;
                 return int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out number) ? number : 0;
             }).ToArray();
-        }
-
-        [DataContract]
-        sealed class Release
-        {
-            [DataMember(Name = "tag_name")] public string Tag = null;
-            [DataMember(Name = "assets")] public Asset[] Assets = null;
-        }
-
-        [DataContract]
-        sealed class Asset
-        {
-            [DataMember(Name = "name")] public string Name = null;
-            [DataMember(Name = "browser_download_url")] public string Url = null;
         }
     }
 

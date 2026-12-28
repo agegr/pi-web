@@ -96,7 +96,7 @@ The tag starts the Release workflow (`publish.yml`). Its `check-tag` job fails t
 - `npm` runs `npm ci`, `npm run build` and `npm publish --access public`. It takes about three minutes.
 - `container` builds `linux/amd64` and `linux/arm64` images and pushes them to GHCR. The arm64 half runs under QEMU: the v0.14.1 build took 33 minutes of its 45-minute timeout.
 
-The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, five to ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app on the runner and checks it; it takes about fifteen minutes. Whichever of the two gets there first creates the draft, and the other attaches to it.
+The same tag starts the macOS App workflow (`macos-app.yml`). It builds the app for both architectures from the tagged commit, five to ten minutes, and attaches the two zips to the tag's GitHub Release. When the release does not exist yet it creates it as a draft, which step 5 publishes. The Windows App workflow (`windows-app.yml`) does the same for the two Windows zips, and also starts the x64 app on the runner and checks it; it takes about fifteen minutes. Whichever of the two gets there first creates the draft, and the other attaches to it. With each zip goes a small `.json` of the same name: its version, URL and sha256, which the installed apps read to find the update (`packaging/update-feed.mjs`). A zip replaced by hand needs its `.json` replaced too, or the Mac app refuses the download.
 
 Follow them:
 
@@ -216,7 +216,7 @@ Prepared from commits in `v<previous>..v<version>`.
 
 ## 5. Create or Update the GitHub Release
 
-The macOS App or Windows App workflow has normally created the release already, as a draft holding the app zips. Wait until both runs have succeeded and the draft lists all four zips:
+The macOS App or Windows App workflow has normally created the release already, as a draft holding the app zips. Wait until both runs have succeeded and the draft lists all four zips, each with its `.json`:
 
 ```bash
 gh release view v<version> --repo agegr/pi-web --json isDraft,assets -q '{draft: .isDraft, assets: [.assets[].name]}'
@@ -231,7 +231,7 @@ gh release edit v<version> \
   --notes-file "$NOTES"
 ```
 
-Publishing is what releases the apps: Pi Web.app and Pi Web.exe offer an update only once its version is the latest published release, so a draft can wait for its notes. It also moves the README's download links (`releases/latest/download/Pi-Web-<platform>-<arch>.zip`) to this release, so a release published without all four zips breaks those links until they are attached.
+Publishing is what releases the apps: Pi Web.app and Pi Web.exe offer an update only once its version is the latest published release, so a draft can wait for its notes. It also moves the README's download links (`releases/latest/download/Pi-Web-<platform>-<arch>.zip`) to this release, so a release published without all four zips breaks those links until they are attached. The apps cannot check for updates while the latest release lacks their `.json`.
 
 If the workflow has not created it (it failed, or is still running), create the release yourself; the workflow attaches the zips to it when it gets there:
 
@@ -298,6 +298,14 @@ for zip in macos-arm64 macos-x64 windows-x64 windows-arm64; do
 done
 ```
 
+And that the installed apps find this version:
+
+```bash
+for app in macos-arm64 macos-x64 windows-x64 windows-arm64; do
+  curl -sL "https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-$app.json"
+done
+```
+
 Expected:
 
 - GitHub Release exists and is not a draft unless intentionally published as one.
@@ -307,6 +315,7 @@ Expected:
 - npm exact version resolves and `latest` points at it (allow a few minutes, see step 3).
 - Every image tag answers `200`.
 - Every desktop download link answers `302` (a redirect to the zip), not `404`.
+- Every app's `.json` names `<version>`.
 - The home page (https://agegr.github.io/pi-web/) links “What's new in `v<version>`” above its title.
 - `git ls-remote --tags origin` shows no tag you did not mean to publish.
 - `main` is aligned with `origin/main`.
