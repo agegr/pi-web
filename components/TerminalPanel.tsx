@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
-import { prefersReducedMotion } from "@/lib/reduced-motion";
 import { useI18n } from "@/hooks/useI18n";
 import { setTerminalTheme, useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
@@ -101,8 +100,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       };
     };
     const terminal = new Terminal({
-      // A blinking cursor is motion the user may have asked the system to stop.
-      cursorBlink: !prefersReducedMotion(),
+      cursorBlink: true,
       ...readTerminalFont(),
       fontSize: fontSizeRef.current,
       lineHeight: 1.25,
@@ -162,9 +160,6 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       fitAndResize();
     };
     const unsubscribeFonts = subscribeFontPreferences(updateFont);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const applyCursorBlink = () => { terminal.options.cursorBlink = !reducedMotion.matches; };
-    reducedMotion.addEventListener("change", applyCursorBlink);
 
     const connect = () => {
       if (disposed || exited) return;
@@ -243,7 +238,6 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       void writer.stop();
       resizeObserver.disconnect();
       unsubscribeFonts();
-      reducedMotion.removeEventListener("change", applyCursorBlink);
       onData.dispose();
       onResize.dispose();
       detachTouchPaste();

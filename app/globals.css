@@ -1080,7 +1080,8 @@ html[data-keyboard-open] .terminal-extra-keys {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* xterm's cursor blink (class set by cursorBlink or DECSET 12). */
+  /* xterm blinks its cursor in CSS, whoever asked for it: `cursorBlink` or an
+     application (DECSET 12). !important: its own rule names more classes. */
   .terminal-xterm .xterm .xterm-cursor-blink {
     animation: none !important;
   }
