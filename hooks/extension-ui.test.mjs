@@ -47,7 +47,7 @@ test("a tool call's web card waits in its card until it falls back to the panel"
   request(custom("tool", { toolCallId: "call-1" }));
   request(custom("game", { placement: "panel" }));
   request(custom("float", { placement: "float" }));
-  assert.deepEqual([...ui().webCardWaits], [["call-1", "tool"]]);
+  assert.deepEqual([...ui().webCardWaits], [["call-1", { requestId: "tool" }]]);
   assert.deepEqual(ui().waitingCustomUis.map((item) => item.id), ["plain", "float"]);
   assert.deepEqual(ui().longLivedCustomUis.map((item) => item.id), ["game"]);
   ui().fallBackWebCard("tool");
@@ -55,6 +55,13 @@ test("a tool call's web card waits in its card until it falls back to the panel"
   assert.deepEqual(ui().waitingCustomUis.map((item) => item.id), ["plain", "tool", "float"]);
   request({ ...custom("plain"), closed: true });
   assert.deepEqual(ui().waitingCustomUis.map((item) => item.id), ["tool", "float"]);
+});
+
+test("a nested call's web card wait carries the tool and arguments it was claimed with", () => {
+  const { ui, request } = setup();
+  const nestedTool = { name: "ask_user", args: { question: "Pick one" } };
+  request(custom("nested", { toolCallId: "call-1/1", nestedTool }));
+  assert.deepEqual(ui().webCardWaits.get("call-1/1"), { requestId: "nested", nestedTool });
 });
 
 test("only a question holds the composer's messages: not a panel a command opened, nor a passive overlay", () => {

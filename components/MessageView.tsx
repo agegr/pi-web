@@ -36,7 +36,7 @@ import type { SubagentToolDetails } from "@/lib/subagent-extension";
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
 import { PluginToolCard } from "./PluginToolCard";
-import { useWebCardForCall } from "./web-card-context";
+import { useNestedWebCards, useWebCardForCall, useWebCardHost, type NestedWebCard, type NestedWebCardHost } from "./web-card-context";
 import type { WebCardTool } from "@/lib/web-card-shell";
 import { toolFieldsOfInput, toolInputPreview, type ToolField } from "@/lib/tool-fields";
 import { parseStreamingJson } from "@earendil-works/pi-ai/utils/json-parse";
@@ -1194,6 +1194,68 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
   return <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(ms)}</span>;
 }
 
+type RetainedNestedCard = Omit<NestedWebCard, "requestId"> & {
+  /** The request whose module was loaded, kept so the card stays drawn after its answer. */
+  moduleRequestId: string;
+  /** The open request, or null once it was answered or given up. */
+  requestId: string | null;
+};
+
+/** Keeps a nested call's card mounted after its request closes, so it can show its done state. */
+function useRetainedNestedCards(pending: NestedWebCard[]): RetainedNestedCard[] {
+  const [cards, setCards] = useState<RetainedNestedCard[]>([]);
+  useEffect(() => {
+    setCards((previous) => {
+      let changed = false;
+      const next = previous.map((card) => {
+        const live = pending.find((item) => item.toolCallId === card.toolCallId);
+        const requestId = live ? live.requestId : null;
+        if (card.requestId === requestId) return card;
+        changed = true;
+        return { ...card, requestId };
+      });
+      for (const live of pending) {
+        if (next.some((card) => card.toolCallId === live.toolCallId)) continue;
+        changed = true;
+        next.push({ ...live, moduleRequestId: live.requestId });
+      }
+      return changed ? next : previous;
+    });
+  }, [pending]);
+  return cards;
+}
+
+// One nested call's card (a codemode script calling a tool with a web card).
+function NestedToolCard({ card, host, expanded, onFailed }: {
+  card: RetainedNestedCard;
+  host: NestedWebCardHost;
+  expanded: boolean;
+  onFailed: (toolCallId: string) => void;
+}) {
+  const tool = useMemo<WebCardTool>(() => ({
+    toolCallId: card.toolCallId,
+    name: card.name,
+    args: card.args,
+    status: card.requestId !== null ? "running" : "done",
+  }), [card.toolCallId, card.name, card.args, card.requestId]);
+  const onCardFailed = useCallback(() => onFailed(card.toolCallId), [card.toolCallId, onFailed]);
+  const hidden = !expanded && card.requestId === null;
+  return (
+    <div style={{ display: hidden ? "none" : undefined, borderTop: "1px solid var(--border)", background: "var(--bg)" }}>
+      <PluginToolCard
+        sessionId={host.sessionId}
+        cwd={host.cwd}
+        tool={tool}
+        requestId={card.requestId}
+        moduleRequestId={card.moduleRequestId}
+        onAnswer={host.answer}
+        onFallBack={host.fallBack}
+        onFailed={onCardFailed}
+      />
+    </div>
+  );
+}
+
 // `resultFooter` is drawn under the result, so only while the card is expanded:
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
@@ -1202,6 +1264,14 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
+  const nestedHost = useWebCardHost();
+  const pendingNestedCards = useNestedWebCards(block.toolCallId);
+  const retainedNestedCards = useRetainedNestedCards(pendingNestedCards);
+  const [failedNestedCards, setFailedNestedCards] = useState<ReadonlySet<string>>(() => new Set());
+  const onNestedCardFailed = useCallback((toolCallId: string) => {
+    setFailedNestedCards((previous) => new Set(previous).add(toolCallId));
+  }, []);
+  const visibleNestedCards = retainedNestedCards.filter((card) => !failedNestedCards.has(card.toolCallId));
   const [webCardFailed, setWebCardFailed] = useState(false);
   const onWebCardFailed = useCallback(() => setWebCardFailed(true), []);
   const webCardStatus: WebCardTool["status"] = result ? (result.isError ? "error" : "done") : notRun ? "error" : "running";
@@ -1367,6 +1437,17 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
           </button>
         )}
       </div>
+
+      {/* ── Cards a nested call (codemode) opened: shown expanded, and always while one waits ── */}
+      {nestedHost && visibleNestedCards.map((card) => (
+        <NestedToolCard
+          key={card.toolCallId}
+          card={card}
+          host={nestedHost}
+          expanded={expanded}
+          onFailed={onNestedCardFailed}
+        />
+      ))}
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (

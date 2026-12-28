@@ -399,6 +399,8 @@ export class AgentSessionWrapper {
   // next stream miss that same event.
   private listeners = new Set<EventListener>();
   private activeToolEvents = new Map<string, ActiveToolEvents>();
+  /** Calls another tool made while it ran (`ctx.executeTool()`), kept until their parent ends. */
+  private nestedToolCalls = new Map<string, { name: string; args: unknown }>();
   private completedToolEvents = new Map<string, SdkEvent<"tool_execution_end">>();
   private pendingParallelToolCalls = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
@@ -506,8 +508,9 @@ export class AgentSessionWrapper {
       getAllTools: () => this.inner.getAllTools(),
       toolNameOfCall: (toolCallId) => {
         const toolName = (this.activeToolEvents.get(toolCallId)?.start as { toolName?: unknown } | undefined)?.toolName;
-        return typeof toolName === "string" ? toolName : undefined;
+        return typeof toolName === "string" ? toolName : this.nestedToolCalls.get(toolCallId)?.name;
       },
+      nestedToolOfCall: (toolCallId) => this.nestedToolCalls.get(toolCallId),
       commandScope: () => {
         const scope = commandPromptScope.getStore();
         return scope?.wrapper === this ? scope : undefined;
@@ -794,6 +797,7 @@ export class AgentSessionWrapper {
         invalidateSessionListCache();
         // Every tool call of the run has finished; nothing is left to replay.
         this.activeToolEvents.clear();
+        this.nestedToolCalls.clear();
         this.completedToolEvents.clear();
         this.pendingParallelToolCalls.clear();
       }
@@ -896,7 +900,16 @@ export class AgentSessionWrapper {
     }
     if (event.type !== "tool_execution_start" && event.type !== "tool_execution_update" && event.type !== "tool_execution_end") return;
     const toolCallId = event.toolCallId;
-    if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return;
+    if (typeof toolCallId !== "string") return;
+    if (isNestedToolExecutionEvent(event)) {
+      // Nested calls are not active tool cards, but a card's claim names their id: remember
+      // the tool and its arguments so the card can be recognised and drawn (ADR 0008).
+      if (event.type === "tool_execution_start") {
+        const name = typeof event.toolName === "string" ? event.toolName : undefined;
+        if (name !== undefined) this.nestedToolCalls.set(toolCallId, { name, args: event.args ?? {} });
+      }
+      return;
+    }
     if (event.type === "tool_execution_start") {
       this.activeToolEvents.set(toolCallId, { start: event, startedAt: performance.now() });
     } else if (event.type === "tool_execution_update") {
@@ -909,6 +922,9 @@ export class AgentSessionWrapper {
       const nestedPrefix = `${toolCallId}/`;
       for (const id of this.activeToolEvents.keys()) {
         if (id.startsWith(nestedPrefix)) this.activeToolEvents.delete(id);
+      }
+      for (const id of this.nestedToolCalls.keys()) {
+        if (id.startsWith(nestedPrefix)) this.nestedToolCalls.delete(id);
       }
     }
   }
@@ -2450,6 +2466,7 @@ export class AgentSessionWrapper {
     this.ui.pendingUiResponses.clear();
     this.ui.pendingUiRequests.clear();
     this.activeToolEvents.clear();
+    this.nestedToolCalls.clear();
     this.completedToolEvents.clear();
     this.pendingParallelToolCalls.clear();
     this.ui.clearExtensionWidgets(false);

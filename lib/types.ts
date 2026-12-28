@@ -227,8 +227,18 @@ export type ExtensionUiRequest =
     };
 
 export type WebCardOnRequest =
-  | { toolCallId: string }
+  | {
+    toolCallId: string;
+    /** A nested call's tool and arguments, when a tool (codemode) made the call. */
+    nestedTool?: { name: string; args: unknown };
+  }
   | { placement: "float" | "panel"; props?: unknown };
+
+/** A tool call's open web card request, as the page's card context holds it. */
+export type WebCardWait = {
+  requestId: string;
+  nestedTool?: { name: string; args: unknown };
+};
 
 export type BlockingExtensionUiRequest = Extract<
   ExtensionUiRequest,

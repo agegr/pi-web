@@ -17,6 +17,7 @@ import type {
   ExtensionStatusItem,
   ExtensionUiRequest,
   ExtensionWidgetItem,
+  WebCardWait,
 } from "@/lib/types";
 
 // What a session's extensions show in the page through `ctx.ui`: dialogs and
@@ -226,10 +227,13 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     [extensionCustomUis, webCardFallbacks],
   );
   const webCardWaits = useMemo(() => {
-    const waits = new Map<string, string>();
+    const waits = new Map<string, WebCardWait>();
     for (const request of extensionCustomUis) {
       if (request.webCard && "toolCallId" in request.webCard && !webCardFallbacks.has(request.id)) {
-        waits.set(request.webCard.toolCallId, request.id);
+        waits.set(request.webCard.toolCallId, {
+          requestId: request.id,
+          ...(request.webCard.nestedTool ? { nestedTool: request.webCard.nestedTool } : {}),
+        });
       }
     }
     return waits;
