@@ -287,3 +287,16 @@ test("a custom header shows its lines, and nothing without any", () => {
   assert.equal(render([""]), "");
   assert.equal(render(["  pi", "v1"]), '<pre class="extension-header"><span>  pi\nv1</span></pre>');
 });
+
+test("renders only widgets matching the requested placement", () => {
+  const widgets = [
+    { key: "above-test", lines: ["above"], placement: "aboveEditor" },
+    { key: "below-test", lines: ["below"], placement: "belowEditor" },
+  ];
+  const above = renderStatusBar({ statuses: [], widgets, widgetPlacement: "aboveEditor" });
+  const below = renderStatusBar({ statuses: [], widgets, widgetPlacement: "belowEditor" });
+  assert.match(above, /above-test/);
+  assert.doesNotMatch(above, /below-test/);
+  assert.match(below, /below-test/);
+  assert.doesNotMatch(below, /above-test/);
+});
