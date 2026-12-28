@@ -6,6 +6,7 @@
 // answers and input to it; the host reaches the session only through `options`.
 
 import type { PiWebAgentEvent } from "./agent-events";
+import type { CustomUiInput } from "./custom-ui-input";
 import { Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
@@ -675,11 +676,20 @@ export class ExtensionUiHost {
     return claim && "card" in claim && this.activeCustomUis.has(id) ? claim.card : null;
   }
 
+  /** What the page hands a custom UI, one at a time and in its order (`lib/custom-ui-input.ts`). */
+  takeCustomUiInput(input: CustomUiInput): void {
+    switch (input.type) {
+      case "extension_ui_input": return this.handleExtensionUiInput(input.id, input.data);
+      case "custom_ui_message": return this.sendWebCardMessage(input.id, input.message);
+      case "custom_ui_result": return this.settleClaimedCustomUi(input.id, input.value);
+    }
+  }
+
   /**
    * A command card's `send(message)`: the extension's `onMessage` gets it, as its component's
    * `handleInput` gets a key, and the card is drawn again from its props.
    */
-  sendWebCardMessage(id: unknown, message: unknown): void {
+  private sendWebCardMessage(id: unknown, message: unknown): void {
     if (typeof id !== "string") return;
     const claim = this.claimedCustomUis.get(id);
     const custom = this.activeCustomUis.get(id);
@@ -705,7 +715,7 @@ export class ExtensionUiHost {
   }
 
   /** A card's `done(value)`: only a claimed request that is still open takes it. */
-  settleClaimedCustomUi(id: unknown, value: unknown): void {
+  private settleClaimedCustomUi(id: unknown, value: unknown): void {
     if (typeof id !== "string" || !this.claimedCustomUis.has(id) || !this.activeCustomUis.has(id)) return;
     this.closeCustomUi(id, value);
   }
@@ -732,7 +742,7 @@ export class ExtensionUiHost {
     custom.resolve(value);
   }
 
-  handleExtensionUiInput(id: string, data: string): void {
+  private handleExtensionUiInput(id: string, data: string): void {
     const custom = this.activeCustomUis.get(id);
     if (!custom || typeof data !== "string") return;
     try {
