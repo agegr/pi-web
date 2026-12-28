@@ -170,6 +170,18 @@ try {
       await run("printf '\\033[>c'; read -rs -d c -t 5; printf '\\nQUERY:%s\\n' done");
       await waitOutput("QUERY:done");
 
+      // Keys go out side by side; ones that overtake each other on the way are typed in order.
+      let inputRequests = 0;
+      await page.route("**/api/terminal/*", async (route) => {
+        if (route.request().postDataJSON()?.type === "input") await delay([300, 0, 150][inputRequests++ % 3]);
+        await route.continue();
+      });
+      await page.keyboard.type("printf '\\nORDER:%s\\n' the-quick-brown-fox", { delay: 40 });
+      await page.keyboard.press("Enter");
+      await waitOutput("ORDER:the-quick-brown-fox");
+      assert.ok(inputRequests > 10, `the keys went out in ${inputRequests} requests`);
+      await page.unroute("**/api/terminal/*");
+
       await page.reload();
       await ready();
       await expectFontWeight(600);

@@ -1,142 +1,94 @@
 /**
- * Bounded reorder buffer for pipelined terminal input.
+ * Puts a page's terminal input back in the order it was typed.
  *
- * The browser sends input POSTs with a writerId and a monotonic seq, keeping a few
- * requests in flight so a keystroke no longer waits for the previous one's full RTT.
- * HTTP requests can arrive out of order, so this module writes to the PTY strictly in
- * seq order. A missing seq is never skipped: on timeout, overflow or PTY failure the
- * writer is poisoned and every buffered and subsequent input is refused, so ambiguous
- * input is never replayed (#2383).
+ * The page sends a few input requests side by side, so that a key does not wait a round trip for
+ * the one before it (#2383), and they may arrive in any order. Each carries its writer's id and a
+ * seq: one that is early is held, with its response, until those before it are in the PTY. One
+ * that never comes is not skipped: the writer ends, and what it held or sends later is refused,
+ * so a command never runs with a piece missing.
  */
 
 export const TERMINAL_WRITER_ID = /^[a-zA-Z0-9_-]{1,64}$/;
-export const TERMINAL_INPUT_GAP_MS = 2000;
-export const TERMINAL_REORDER_LIMIT = 64;
-export const TERMINAL_REORDER_BYTES = 256 * 1024;
-const MAX_WRITERS = 16;
 
-interface PendingInput {
+/**
+ * How long input is held for the one before it. A lost packet is sent again after a second or
+ * more, twice that the next time, and only one of the page's connections waits for it. Shorter
+ * than the page's own limit on a request (15 s), so the page is told why.
+ */
+export const TERMINAL_INPUT_GAP_MS = 10_000;
+
+interface HeldInput {
   data: string;
+  applied: Promise<boolean>;
   resolve: (applied: boolean) => void;
+  reject: (error: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
+/** One page's input. It stays until the terminal ends: a page that is quiet for hours goes on where it was. */
 export interface TerminalInputState {
   expectedSeq: number;
-  buffered: Map<number, PendingInput>;
-  bufferedBytes: number;
-  poisoned: boolean;
-  gapTimer: ReturnType<typeof setTimeout> | null;
+  held: Map<number, HeldInput>;
+  ended: boolean;
 }
 
-export function newTerminalInputState(): TerminalInputState {
-  return { expectedSeq: 1, buffered: new Map(), bufferedBytes: 0, poisoned: false, gapTimer: null };
+function endWriter(state: TerminalInputState): void {
+  state.ended = true;
+  for (const input of state.held.values()) {
+    clearTimeout(input.timer);
+    input.resolve(false);
+  }
+  state.held.clear();
 }
 
-export function clearTerminalInputState(state: TerminalInputState, applied = false): void {
-  state.poisoned = true;
-  if (state.gapTimer) clearTimeout(state.gapTimer);
-  state.gapTimer = null;
-  for (const pending of state.buffered.values()) pending.resolve(applied);
-  state.buffered.clear();
-  state.bufferedBytes = 0;
-}
-
-/** Releases every held request when the terminal is killed or its shell exits. */
+/** Answers every held request when the terminal is closed or its shell exits. */
 export function clearTerminalInputWriters(writers: Map<string, TerminalInputState>): void {
-  for (const state of writers.values()) clearTerminalInputState(state);
+  for (const state of writers.values()) endWriter(state);
   writers.clear();
 }
 
-/** Bounds the number of writers tracked for one terminal. */
-function acquireWriter(writers: Map<string, TerminalInputState>, writerId: string): TerminalInputState {
-  const existing = writers.get(writerId);
-  if (existing) return existing;
-  if (writers.size >= MAX_WRITERS) {
-    let oldest: TerminalInputState | null = null;
-    let oldestId = "";
-    for (const [id, state] of writers) {
-      if (!oldest || state.expectedSeq < oldest.expectedSeq) {
-        oldest = state;
-        oldestId = id;
-      }
-    }
-    if (oldest) {
-      clearTerminalInputState(oldest);
-      writers.delete(oldestId);
-    }
-  }
-  const state = newTerminalInputState();
-  writers.set(writerId, state);
-  return state;
-}
-
 /**
- * Applies one ordered input chunk, holding its response until its seq is written to the
- * PTY. Returns true when applied; false when the writer was poisoned. `apply` returns
- * false or throws when the PTY is gone.
+ * Writes one input once every input before it is written. Resolves to true then, and to false
+ * when it is refused; rejects with the PTY's own error.
  */
-export async function orderedTerminalInput(
+export function orderedTerminalInput(
   writers: Map<string, TerminalInputState>,
   writerId: string,
   seq: number,
   data: string,
-  apply: (data: string) => boolean,
+  write: (data: string) => void,
 ): Promise<boolean> {
-  const state = acquireWriter(writers, writerId);
-  if (state.poisoned) return false;
-  // A retry of an already applied seq is a duplicate; applying it again would type twice.
-  if (seq < state.expectedSeq) return true;
-
-  if (seq > state.expectedSeq) {
-    if (state.buffered.size >= TERMINAL_REORDER_LIMIT || state.bufferedBytes + data.length > TERMINAL_REORDER_BYTES) {
-      clearTerminalInputState(state);
-      return false;
-    }
-    return new Promise<boolean>((resolve) => {
-      state.buffered.set(seq, { data, resolve });
-      state.bufferedBytes += data.length;
-      if (!state.gapTimer) {
-        state.gapTimer = setTimeout(() => clearTerminalInputState(state), TERMINAL_INPUT_GAP_MS);
-        state.gapTimer.unref?.();
-      }
-    });
+  let state = writers.get(writerId);
+  if (!state) {
+    state = { expectedSeq: 1, held: new Map(), ended: false };
+    writers.set(writerId, state);
   }
+  // A browser sends a request again by itself when a reused connection closes under it: the input
+  // is not typed twice, and both requests get the one answer.
+  if (seq < state.expectedSeq) return Promise.resolve(true);
+  if (state.ended) return Promise.resolve(false);
+  const same = state.held.get(seq);
+  if (same) return same.applied;
 
-  return new Promise<boolean>((resolve) => {
-    let applied = false;
+  const { held } = state;
+  let resolve!: HeldInput["resolve"];
+  let reject!: HeldInput["reject"];
+  const applied = new Promise<boolean>((onApplied, onError) => { resolve = onApplied; reject = onError; });
+  const timer = setTimeout(endWriter, TERMINAL_INPUT_GAP_MS, state);
+  timer.unref?.();
+  held.set(seq, { data, applied, resolve, reject, timer });
+
+  for (let input = held.get(state.expectedSeq); input; input = held.get(state.expectedSeq)) {
+    held.delete(state.expectedSeq);
+    clearTimeout(input.timer);
     try {
-      applied = apply(data);
-    } catch {
-      applied = false;
-    }
-    state.expectedSeq += 1;
-    if (!applied) {
-      clearTerminalInputState(state);
-      resolve(false);
-      return;
-    }
-    resolve(true);
-    while (!state.poisoned && state.buffered.has(state.expectedSeq)) {
-      const pending = state.buffered.get(state.expectedSeq)!;
-      state.buffered.delete(state.expectedSeq);
-      state.bufferedBytes -= pending.data.length;
+      write(input.data);
       state.expectedSeq += 1;
-      let ok = false;
-      try {
-        ok = apply(pending.data);
-      } catch {
-        ok = false;
-      }
-      if (!ok) {
-        pending.resolve(false);
-        clearTerminalInputState(state);
-        break;
-      }
-      pending.resolve(true);
+      input.resolve(true);
+    } catch (error) {
+      input.reject(error);
+      endWriter(state);
     }
-    if (state.buffered.size === 0 && state.gapTimer) {
-      clearTimeout(state.gapTimer);
-      state.gapTimer = null;
-    }
-  });
+  }
+  return applied;
 }

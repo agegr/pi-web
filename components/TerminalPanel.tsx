@@ -131,7 +131,8 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     });
 
     const writer = createTerminalWriter(id, (reason) => {
-      if (disposed) return;
+      // Keys typed as the shell ended have nowhere to go; that is no error.
+      if (disposed || exited) return;
       inputFailed = true;
       terminal.options.disableStdin = true;
       setError(reason.message);
@@ -188,6 +189,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
               return;
             }
             exited = true;
+            setError(null);
             setExitCode(event.type === "exit" ? event.exitCode : null);
             setStatus("exited");
           }
