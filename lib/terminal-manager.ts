@@ -6,6 +6,7 @@ import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
 import { sanitizeProjectCommandEnvironment } from "./project-command-env";
+import { clearTerminalInputWriters, type TerminalInputState } from "./terminal-input-order";
 import type { DebugServerGlobal } from "./debug-types";
 
 export type TerminalEvent =
@@ -30,6 +31,8 @@ interface TerminalRecord {
    * (a stream is attached). A record created before a hot reload has none.
    */
   cleanupAt?: number | null;
+  /** Ordered input streams, keyed by the browser writer's id. */
+  inputWriters: Map<string, TerminalInputState>;
 }
 
 declare global {
@@ -187,6 +190,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     exitCode: null,
     cleanupTimer: null,
     cleanupAt: null,
+    inputWriters: new Map(),
   };
   registry().set(id, record);
   // Includes creations whose response or initial SSE connection never arrives.
@@ -200,6 +204,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     emit(record, { type: "output", data, offset: record.offset });
   });
   pty.onExit(({ exitCode }) => {
+    clearTerminalInputWriters(record.inputWriters);
     if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
     record.cleanupTimer = null;
     record.cleanupAt = null;
@@ -217,6 +222,10 @@ export function hasTerminal(id: string): boolean {
 
 export function getTerminalCwd(id: string): string | undefined {
   return registry().get(id)?.cwd;
+}
+
+export function getTerminalInputWriters(id: string): Map<string, TerminalInputState> | undefined {
+  return registry().get(id)?.inputWriters;
 }
 
 /**
@@ -290,6 +299,7 @@ export function resizeTerminal(id: string, cols: number, rows: number): boolean 
 export function killTerminal(id: string, force = false): boolean {
   const record = registry().get(id);
   if (!record) return false;
+  if (record.inputWriters) clearTerminalInputWriters(record.inputWriters);
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupAt = null;
   registry().delete(id);
