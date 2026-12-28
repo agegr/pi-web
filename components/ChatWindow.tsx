@@ -1476,7 +1476,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 // the run brings the session file's entry (the only kind with an entry id).
                 const turnDurationMs = hasAnchor && entryIds[userIdx] ? getTurnDurationMs(messages, userIdx, endIdx) : undefined;
 
-                const finalViews = getFinalAnswerViews(finalAnswerViewCache, messages[finalAssistantIdx] as AssistantMessage);
+                const storedFinalMessage = messages[finalAssistantIdx] as AssistantMessage;
+                const finalViews = getFinalAnswerViews(finalAnswerViewCache, storedFinalMessage);
                 const finalAnswerMessage = finalViews.answer;
 
                 const processViews: ReactNode[] = [];
@@ -1568,7 +1569,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                           would otherwise stay open once its answer shows up, e.g. when
                           switching between an answered and an unanswered leaf of the same
                           turn. Manual toggles survive every other re-render. */}
-                      <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={foldedCost} cacheMisses={foldedCacheMisses} defaultExpanded={!answered} reveal={revealProcess} panelOpen={visibleStepsTurnId === stepTurnId} onOpen={stepsInPanel && opensInSteps(finalAnswerMessage) ? () => onOpenProcessSteps?.(stepTurnId) : undefined}>
+                      <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={foldedCost} cacheMisses={foldedCacheMisses} defaultExpanded={!answered} reveal={revealProcess} panelOpen={visibleStepsTurnId === stepTurnId} onOpen={stepsInPanel && opensInSteps(finalAnswerMessage, storedFinalMessage) ? () => onOpenProcessSteps?.(stepTurnId) : undefined}>
                         {processViews}
                       </ProcessDetailsGroup>
                     </div>,
@@ -1855,6 +1856,9 @@ const StreamingReply = memo(function StreamingReply({ store, onCommit, toolResul
   if (!message) return null;
   let displayed = message;
   if (answersOnly) {
+    // A reply that calls a tool is process, even when it carries text before the
+    // call: that text (and its token speed) belongs in Steps, not the chat answer.
+    if ((message.content ?? []).some((block) => block.type === "toolCall")) return null;
     const content = (message.content ?? []).filter((block) => block.type === "image" || (block.type === "text" && block.text.trim().length > 0));
     if (content.length === 0) return null;
     displayed = { ...message, content };

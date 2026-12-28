@@ -34,6 +34,8 @@ test("a turn's steps show its label, counts, tool calls and content", () => {
   assert.match(html, /took 1m 5s/);
   assert.match(html, /\$0\.1234/);
   assert.match(html, /data-step-row="a">step a</);
+  assert.match(html, /--stuck-top:-12px/, "sticky headers undo the steps scroller's padding");
+  assert.match(html, /--card-stuck-top:-12px/);
 });
 
 test("several turns offer a switch, and an unknown selection falls back to the newest", () => {
@@ -83,6 +85,18 @@ test("starting the answer keeps the last thought in Steps without leaking answer
 test("a text-only stream has no thought card or answer in Steps", () => {
   const html = renderStream([{ type: "text", text: "Only an answer" }]);
   assert.doesNotMatch(html, /data-thinking|Only an answer/);
+});
+
+test("a streamed reply that calls a tool shows its text and call in Steps", () => {
+  const html = renderStream([
+    { type: "thinking", thinking: "Planning" },
+    { type: "text", text: "Checking the route first" },
+    { type: "toolCall", id: "t1", name: "bash", arguments: { command: "echo route" }, toolCallId: "t1", toolName: "bash", input: { command: "echo route" }, rawInput: "" },
+  ]);
+  assert.match(html, /data-thinking=""/);
+  assert.match(html, /Checking the route first/);
+  assert.match(html, /data-tool-state="pending"/);
+  assert.match(html, /Generating parameters\.\.\./);
 });
 
 test("multiple streamed thoughts keep their order and ignore blank blocks and interleaved text", () => {

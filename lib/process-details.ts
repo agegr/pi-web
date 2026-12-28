@@ -7,9 +7,12 @@ import { collapsesProcessDetails, isAssistantAborted } from "./message-display";
 import type { AgentMessage, AssistantMessage, AssistantContentBlock, ToolCallContent } from "./types";
 
 /** Stopping a run is intentional. Keep its work in Steps, even without an
- * answer. Errors and truncation without an answer stay visible inline (#906). */
-export function opensInSteps(answer: AssistantMessage | null): boolean {
-  return collapsesProcessDetails(answer) || Boolean(answer && isAssistantAborted(answer));
+ * answer. Errors and truncation without an answer stay visible inline (#906).
+ * A tool-use segment cut off by a user steer has no final answer object but
+ * belongs to the same run; its steps stay in Steps too. */
+export function opensInSteps(answer: AssistantMessage | null, finalMessage: AssistantMessage | null = answer): boolean {
+  return collapsesProcessDetails(answer)
+    || Boolean(finalMessage && (isAssistantAborted(finalMessage) || finalMessage.stopReason === "toolUse"));
 }
 
 /** What a turn's process details summarize, folded in the transcript and in the side panel. */

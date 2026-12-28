@@ -37,13 +37,17 @@ export function ProcessStepsPane({ feed, selectedTurnId, onSelectTurn }: Props) 
   return <ProcessStepsPaneView turns={turns} selectedTurnId={selectedTurnId} onSelectTurn={onSelectTurn} />;
 }
 
-/** The chat preview yields to the answer, but Steps keeps the thought cards
- * through text deltas. At message_end the committed rows replace this stream. */
-function LiveThought({ store, waiting }: { store: StreamingStore; waiting: string | null }) {
+/** While a reply streams, Steps shows its thoughts and, once a tool call starts,
+ * every block of that process reply (including its text); a reply without a tool
+ * call stays in the chat as the answer. At message_end the committed rows replace it. */
+function LiveProcess({ store, waiting }: { store: StreamingStore; waiting: string | null }) {
   const message = useStreamingSelector(store, selectStreamingMessage);
   if (!message) return waiting;
   const blocks = message.content ?? [];
-  const content = blocks.filter((block) => block.type === "thinking" && block.thinking.trim().length > 0);
+  const processReply = blocks.some((block) => block.type === "toolCall");
+  const content = processReply
+    ? blocks
+    : blocks.filter((block) => block.type === "thinking" && block.thinking.trim().length > 0);
   if (content.length === 0) {
     return blocks.some((block) => block.type === "text" && block.text.trim().length > 0) ? null : waiting;
   }
@@ -185,9 +189,11 @@ export function ProcessStepsPaneView({ turns, selectedTurnId, onSelectTurn }: {
       </div>
       {/* Keyed by the turn's place, not its id: a live turn keeps its position and scroll when its entry id arrives. */}
       <div key={index} ref={scrollRef} data-steps-content="" style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", padding: 12 }}>
-        <div ref={contentRef} className="steps-transcript" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto", "--stuck-top": "0px", "--card-stuck-top": "0px" } as CSSProperties}>
+        {/* The scroll box's 12px padding would leave a strip above a sticky card header;
+            the negative tops undo it so the header sticks flush at the top edge. */}
+        <div ref={contentRef} className="steps-transcript" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto", "--stuck-top": "-12px", "--card-stuck-top": "-12px" } as CSSProperties}>
           {turn.content}
-          {turn.streamingStore ? <LiveThought store={turn.streamingStore} waiting={waiting} /> : waiting}
+          {turn.streamingStore ? <LiveProcess store={turn.streamingStore} waiting={waiting} /> : waiting}
         </div>
       </div>
     </div>
