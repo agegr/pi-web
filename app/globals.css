@@ -1079,6 +1079,13 @@ html[data-keyboard-open] .terminal-extra-keys {
   height: 100%;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* xterm's cursor blink (class set by cursorBlink or DECSET 12). */
+  .terminal-xterm .xterm .xterm-cursor-blink {
+    animation: none !important;
+  }
+}
+
 .terminal-xterm .xterm-viewport {
   background-color: var(--terminal-bg);
 }
