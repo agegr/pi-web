@@ -60,6 +60,8 @@ export async function checkQuoteSelection({ browser, base, session }) {
     const target = releases["over the composer"];
     await page.mouse.move(start.x + 30, start.y);
     await page.mouse.down();
+    // macOS starts a drag of selected text only after a short press.
+    await page.waitForTimeout(500);
     await page.mouse.move(target.x, target.y, { steps: 12 });
     await page.mouse.up();
     assert.equal(await composer.inputValue(), selected, "Dropping selected text inserts it without quoting it");
