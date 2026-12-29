@@ -1,4 +1,5 @@
 import type { AgentMessage, AgentUsage, SessionContext, SessionEntry, SessionMessageEntry } from "./types";
+import { foldSessionEntries, type FoldableSession } from "./session-entry-fold";
 
 export interface SessionFileStats {
   userMessages: number;
@@ -130,15 +131,26 @@ export function mergeSessionStats(
  */
 export function computeSessionStats(entries: readonly SessionEntry[]): SessionFileStats {
   const stats = emptyStats();
-
-  for (const entry of entries) {
-    if (entry.type === "compaction" || entry.type === "branch_summary" || entry.type === "usage") {
-      addUsage(stats, entry.usage);
-      continue;
-    }
-    if (entry.type !== "message") continue;
-    addMessage(stats, entry.message);
-  }
-
+  for (const entry of entries) addEntry(stats, entry);
   return finishStats(stats);
+}
+
+function addEntry(stats: SessionFileStats, entry: SessionEntry): void {
+  if (entry.type === "compaction" || entry.type === "branch_summary" || entry.type === "usage") {
+    addUsage(stats, entry.usage);
+    return;
+  }
+  if (entry.type === "message") addMessage(stats, entry.message);
+}
+
+const statsBySession = new WeakMap<object, { count: number; last: SessionEntry | undefined; state: SessionFileStats }>();
+
+/**
+ * `computeSessionStats()` over every entry of a live session manager, carried
+ * on over the entries appended since the last read (`foldSessionEntries()`).
+ * A copy: the running totals are the cache's.
+ */
+export function computeLiveSessionStats(manager: FoldableSession<SessionEntry>): SessionFileStats {
+  const stats = foldSessionEntries(manager, statsBySession, emptyStats, addEntry);
+  return finishStats({ ...stats, tokens: { ...stats.tokens } });
 }

@@ -46,6 +46,9 @@ const GIT_TIMEOUT_MS = 5_000;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 // Stays well inside Windows' 32K command line when names go to ls-files.
 const MAX_PATHSPEC_CHARS = 16_000;
+// check-ignore tries every ignore pattern on every name: a second for the 5,000
+// files of nodejs/node's test/parallel, where listing the tracked ones takes 0.1 s.
+const LARGE_FOLDER_NAMES = 300;
 
 /** The name-based rule for directories no Git work tree covers. */
 export function isHiddenOutsideGit(name: string): boolean {
@@ -129,6 +132,9 @@ async function readTrackedNames(directory: string, names: readonly string[]): Pr
  * file. Only bare names cross the process boundary, so git's POSIX-style
  * paths never need converting back.
  *
+ * A large folder is asked in the other order: what Git tracks in it first,
+ * then check-ignore for the names left, usually none.
+ *
  * Resolves null when Git has no view of `directory`: outside a work tree
  * (including inside `.git`), when git is missing, fails or times out, and when
  * `directory` is itself ignored with nothing tracked below it. That last case
@@ -139,9 +145,13 @@ export async function readGitIgnoredNames(
   directory: string,
   names: readonly string[],
 ): Promise<Set<string> | null> {
+  const allTracked = names.length > LARGE_FOLDER_NAMES ? await readTrackedNames(directory, ["."]) : null;
+  const asked = allTracked ? names.filter((name) => !allTracked.has(name)) : names;
+  if (asked.length === 0) return new Set();
+
   // `./` keeps a name such as `:(glob)x` from parsing as pathspec magic, which
   // check-ignore rejects for the whole batch. `.` asks about `directory`.
-  const input = [".", ...names.map((name) => `./${name}`)]
+  const input = [".", ...asked.map((name) => `./${name}`)]
     .map((entry) => `${entry}\0`)
     .join("");
   // Exit status 1 means nothing is ignored: an answer, not a failure.
@@ -154,9 +164,9 @@ export async function readGitIgnoredNames(
     if (record === ".") directoryIgnored = true;
     else if (record.startsWith("./")) matched.push(record.slice(2));
   }
-  if (matched.length === 0) return directoryIgnored ? null : new Set();
+  if (matched.length === 0) return directoryIgnored && !allTracked?.size ? null : new Set();
 
-  const tracked = await readTrackedNames(directory, matched);
+  const tracked = allTracked ?? await readTrackedNames(directory, matched);
   if (tracked === null || (directoryIgnored && tracked.size === 0)) return null;
   return new Set(matched.filter((name) => !tracked.has(name)));
 }

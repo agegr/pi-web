@@ -361,7 +361,8 @@ export function replaceUserMessageText(message: UserMessage, text: string): User
   return { ...message, content };
 }
 
-function haveSameRelevantToolEntries<T>(
+/** Whether a message's tool calls read the same in both maps: a tool event changes the map, not every card. */
+export function haveSameRelevantToolEntries<T>(
   message: AgentMessage,
   previous: ReadonlyMap<string, T> | undefined,
   next: ReadonlyMap<string, T> | undefined,
