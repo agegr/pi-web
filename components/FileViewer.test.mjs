@@ -22,6 +22,15 @@ const { HTML_PREVIEW_MAX_BYTES } = await jiti.import("@/lib/file-types");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 
 const source = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
+const css = (await readFile(new URL("../app/globals.css", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+
+/** The declarations of one rule in globals.css. */
+function cssRule(selector) {
+  const start = css.indexOf(`\n${selector} {\n`);
+  assert.notEqual(start, -1, selector);
+  const body = css.slice(css.indexOf("{", start), css.indexOf("}", start));
+  return Object.fromEntries([...body.matchAll(/^\s*([\w-]+): (.*);$/gm)].map(([, name, value]) => [name, value]));
+}
 
 /**
  * TextFileViewer's source views for a loaded file, without mounting the
@@ -32,7 +41,7 @@ function render(data, displayMode, hasGitDiff = false, isDeletedDiff = false, wr
   const sourceLines = data.content.split("\n");
   const { language, useLightweightSource } = fileSourceView({ data, filePath, displayMode, hasGitDiff, isDeletedDiff, lineCount: sourceLines.length });
   return {
-    lightweightSourceLines: useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
+    lightweightSourceLines: useLightweightSource ? lightweightSourceRows(sourceLines, targetLines) : null,
     highlightedSource: highlightedSourceView({ content: data.content, language, prismReady: true, isDark: false, wrapLines, targetLines }),
   };
 }
@@ -73,7 +82,11 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
     assert.equal(modeRows[0].props["data-line-number"], 1);
     assert.equal(modeRows[0].props.children[1].props.children, "line");
   }
-  assert.equal(rows(large, "source", false, false, true)[0].props.children[1].props.style.whiteSpace, "pre-wrap");
+  // Thousands of rows: their styles are classes, wrapping too.
+  assert.doesNotMatch(renderToStaticMarkup(rows(large, "source")[0]), / style=/);
+  assert.match(source, /className=\{\["file-source-view is-lightweight", wrapLines && "is-wrapped", sourceLines\.length <= SOURCE_HIGHLIGHT_MAX_LINES && "is-pinned"\]/);
+  assert.equal(cssRule(".is-lightweight > .file-source-line > .file-source-line-content")["white-space"], "pre");
+  assert.equal(cssRule(".is-lightweight.is-wrapped > .file-source-line > .file-source-line-content")["white-space"], "pre-wrap");
 
   // A link's lines are marked, and only those.
   const marked = rows({ ...large, content: "line\n".repeat(1_200) }, "source", false, false, false, "/tmp/file.txt", { start: 10, end: 12 })
@@ -87,8 +100,12 @@ test("a file past SOURCE_HIGHLIGHT_MAX_CHARS characters takes the plain rows, it
   // One minified line: Prism's cost follows the characters, whatever the line count.
   assert.equal(view("1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS)).useLightweightSource, false);
   assert.equal(view("1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS + 1)).useLightweightSource, true);
-  const rows = lightweightSourceRows(["1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS + 1), "2"], undefined, false);
-  assert.equal(rows[0].props.children[0].props.style, FILE_PINNED_LINE_NUMBER_STYLE);
+  // Its view takes `is-pinned`, whose rule adds FILE_PINNED_LINE_NUMBER_STYLE's own properties.
+  assert.deepEqual(cssRule(".is-lightweight.is-pinned > .file-source-line > :first-child"), {
+    position: FILE_PINNED_LINE_NUMBER_STYLE.position,
+    left: `${FILE_PINNED_LINE_NUMBER_STYLE.left}`,
+    "z-index": `${FILE_PINNED_LINE_NUMBER_STYLE.zIndex}`,
+  });
 });
 
 /** The rows the Source view's renderer draws from the token rows the highlighter hands it. */
@@ -196,8 +213,7 @@ test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT
 
   // Build the source views without mounting the file-fetching component, with
   // the real gutter styles in place.
-  const { lightweightSourceLines: rows, highlightedSource } = render({ content: "line\n".repeat(1_000), language: "text" }, "source");
-  const numberStyle = rows[0].props.children[0].props.style;
+  const { highlightedSource } = render({ content: "line\n".repeat(1_000), language: "text" }, "source");
   // The Diff view's first row number, with every row an added line.
   const diffNumberStyle = (rowCount) => {
     const patch = [
@@ -222,12 +238,20 @@ test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT
   assert.equal(diffNumberStyle(maxRows + 1), gutterStyle);
   // The plain fallback has more rows than that by definition, and the browser
   // repositions every sticky cell on each scroll: its numbers stay unpinned.
-  assert.equal(numberStyle, gutterStyle);
-  assert.equal(numberStyle.position, undefined);
+  // Their class draws the same gutter as the inline style.
+  const unitless = new Set(["fontWeight", "lineHeight", "flexShrink"]);
+  assert.deepEqual(
+    cssRule(".is-lightweight > .file-source-line > :first-child"),
+    Object.fromEntries(Object.entries(gutterStyle).map(([key, value]) => [
+      key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),
+      typeof value === "number" && !unitless.has(key) ? `${value}px` : String(value),
+    ])),
+  );
+  assert.equal(gutterStyle.position, undefined);
 
   // The gutter repeats the code line's height in px, so a code-font change
   // without it puts the numbers off the line boxes they belong to.
-  assert.equal(parseFloat(numberStyle.lineHeight), Number((codeStyle.fontSize * codeStyle.lineHeight).toFixed(1)));
+  assert.equal(parseFloat(gutterStyle.lineHeight), Number((codeStyle.fontSize * codeStyle.lineHeight).toFixed(1)));
 });
 
 test("the split diff sets each old line beside the line that replaced it", () => {
