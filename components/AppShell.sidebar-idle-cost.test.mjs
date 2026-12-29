@@ -48,14 +48,17 @@ test("B: the tree's clock runs only while the tree is on screen", () => {
   assert.match(sidebar, /const treeProps = \{\n    layout: treeLayout,\n    loading: treeLoading,\n    error,\n[^}]*visible,/);
 });
 
-test("C: the file tree does not refresh while the sidebar is closed, and reads once on reopen", () => {
+test("C: the file tree does not refresh while the sidebar is closed or the page hidden, and reads once on the way back", () => {
   // The key still moves on every run: the file viewer's git refresh reads it too.
   const agentEnd = between(shell, "const handleAgentEnd = useCallback", "\n  // The badge is for an unseen tab");
   assert.match(agentEnd, /\n    setExplorerRefreshKey\(\(k\) => k \+ 1\);/);
   assert.match(shell, /gitRefreshKey=\{explorerRefreshKey\}/);
-  // The sidebar holds a refresh back while closed and reads once on the open.
-  const deferred = between(sidebar, "const explorerKeySeenRef = useRef<number | undefined>(undefined);", "}, [explorerRefreshKey, visible]);");
-  assert.match(deferred, /if \(explorerRefreshKey === undefined \|\| !visible\) return;/);
+  // The sidebar holds a refresh back while closed or while the page is hidden
+  // (a background tab still gets every tool end), and reads once on the way back.
+  assert.match(sidebar, /const explorerOnScreen = visible && !pageHidden;/);
+  assert.match(sidebar, /const pageHidden = usePageHidden\(\);/);
+  const deferred = between(sidebar, "const explorerKeySeenRef = useRef<number | undefined>(undefined);", "}, [explorerRefreshKey, explorerOnScreen]);");
+  assert.match(deferred, /if \(explorerRefreshKey === undefined \|\| !explorerOnScreen\) return;/);
   assert.match(deferred, /if \(explorerKeySeenRef\.current === explorerRefreshKey\) return;/);
 });
 

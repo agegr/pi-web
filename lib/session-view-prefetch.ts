@@ -147,6 +147,15 @@ export function prefetchSessionView(sessionId: string): Promise<void> {
   return flight;
 }
 
+/** How long a chat waits for a prefetch before it reads the session itself: a dead connection may never answer. */
+const FLIGHT_WAIT_MS = 5_000;
+
+/** The prefetch of a session still under way, for a chat that opened before it landed. */
+export function sessionViewFlight(sessionId: string): Promise<void> | undefined {
+  const flight = flights.get(sessionId);
+  return flight && Promise.race([flight, new Promise<void>((resolve) => { setTimeout(resolve, FLIGHT_WAIT_MS); })]);
+}
+
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** A row the pointer rests on is read ahead after HOVER_PREFETCH_MS. */

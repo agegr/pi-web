@@ -12,12 +12,14 @@ const {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
   FILE_PINNED_LINE_NUMBER_STYLE,
+  SOURCE_HIGHLIGHT_MAX_CHARS,
   SOURCE_HIGHLIGHT_MAX_LINES,
   SPLIT_DIFF_MIN_WIDTH,
   fileHasPreview,
   fileSourceView,
 } = await jiti.import("@/lib/file-viewer-source");
 const { HTML_PREVIEW_MAX_BYTES } = await jiti.import("@/lib/file-types");
+const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 
 const source = await readFile(new URL("./FileViewer.tsx", import.meta.url), "utf8");
 
@@ -78,6 +80,57 @@ test("lightweight source rows are skipped for highlighted, diff, and preview vie
     .filter((row) => row.props.className.includes("is-link-target"))
     .map((row) => row.props["data-line-number"]);
   assert.deepEqual(marked, [10, 11, 12]);
+});
+
+test("a file past SOURCE_HIGHLIGHT_MAX_CHARS characters takes the plain rows, its gutter still pinned", () => {
+  const view = (content) => fileSourceView({ data: { content, language: "json" }, filePath: "/tmp/data.json", displayMode: "source", hasGitDiff: false, isDeletedDiff: false, lineCount: content.split("\n").length });
+  // One minified line: Prism's cost follows the characters, whatever the line count.
+  assert.equal(view("1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS)).useLightweightSource, false);
+  assert.equal(view("1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS + 1)).useLightweightSource, true);
+  const rows = lightweightSourceRows(["1".repeat(SOURCE_HIGHLIGHT_MAX_CHARS + 1), "2"], undefined, false);
+  assert.equal(rows[0].props.children[0].props.style, FILE_PINNED_LINE_NUMBER_STYLE);
+});
+
+/** The rows the Source view's renderer draws from the token rows the highlighter hands it. */
+function rendererRows(element) {
+  let rows;
+  renderToStaticMarkup(React.cloneElement(element, {
+    renderer: (props) => {
+      const rendered = element.props.renderer(props);
+      rows = rendered.type(rendered.props);
+      return null;
+    },
+  }));
+  return rows;
+}
+
+test("a source row whose tokens change in number is a new row, so React never inserts them one by one", async () => {
+  await loadPrismLanguage("json");
+  const content = '{"a": [1, 2, {"b": "c"}]}\nplain';
+  const view = (prismReady) => highlightedSourceView({ content, language: "json", prismReady, isDark: false, wrapLines: false, targetLines: undefined });
+  const plain = rendererRows(view(false));
+  const highlighted = rendererRows(view(true));
+  // The language arriving after the plain text turns the first line's one text into many
+  // tokens: updated in place, each new token scanned past the other new ones for its place,
+  // which held the page for 16-24 s on one 256 KB line.
+  assert.notEqual(highlighted[0].key, plain[0].key);
+  // A line whose tokens stay as they were keeps its row (and a selection in it).
+  assert.equal(highlighted[1].key, plain[1].key);
+  assert.deepEqual(highlighted.map((row) => row.props["data-line-number"]), [1, 2]);
+});
+
+test("a diff past SOURCE_HIGHLIGHT_MAX_CHARS shown characters stays plain, as the Source view does", () => {
+  const patch = (line) => ["--- a/m.min.js", "+++ b/m.min.js", "@@ -1 +1 @@", `-${line}`, `+${line};`].join("\n");
+  const props = (line) => ({ patch: patch(line), language: "javascript", prismReady: true, isDark: false, wrapLines: false });
+  // A changed minified line: its old and new text are both shown and both count.
+  const fits = "x".repeat(SOURCE_HIGHLIGHT_MAX_CHARS / 2 - 1);
+  const over = "x".repeat(SOURCE_HIGHLIGHT_MAX_CHARS / 2);
+  const stackedText = (line) => elementOf(DiffView, props(line)).props.children[0].props.children[0].props.children[2].props.children;
+  const splitText = (line) => elementOf(SplitDiffView, props(line)).props.children[0].props.children[2].props.children;
+  assert.equal(typeof stackedText(fits), "object");
+  assert.equal(stackedText(over), over);
+  assert.equal(typeof splitText(fits), "object");
+  assert.equal(splitText(over), over);
 });
 
 test("the diff view wraps when the viewer wraps, and the key reaches the diff", () => {
