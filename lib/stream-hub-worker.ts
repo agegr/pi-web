@@ -30,7 +30,10 @@ function serve(port: MessagePort): void {
   const say = (message: StreamHubWorkerMessage) => port.postMessage(message);
   // What was posted and not read yet: a port holds any amount, and nothing here slows the server down.
   let owed = 0;
+  let sweep: ReturnType<typeof setInterval> | undefined;
   const letGo = () => {
+    clearInterval(sweep);
+    sweep = undefined;
     for (const close of streams.values()) close();
     streams.clear();
   };
@@ -39,18 +42,18 @@ function serve(port: MessagePort): void {
     for (const stream of streams.keys()) say({ stream, kind: "close" });
     letGo();
   };
-  const sweep = setInterval(() => {
+  const checkPage = () => {
     if (Date.now() - heardAt > PAGE_SILENCE_MS) cutOff();
-  }, PAGE_ALIVE_MS);
+  };
   port.onmessage = ({ data }: MessageEvent<StreamHubPageMessage>) => {
     heardAt = Date.now();
     if (data === "alive") {
       say("alive");
     } else if (data === "bye") {
-      clearInterval(sweep);
       letGo();
       port.close();
     } else if ("url" in data) {
+      sweep ??= setInterval(checkPage, PAGE_ALIVE_MS);
       const stream = data.open;
       streams.set(stream, hub.open(data.url, (message) => {
         if (message.kind === "close") streams.delete(stream);
