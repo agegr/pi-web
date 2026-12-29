@@ -159,3 +159,55 @@ the card its new props.
   that command's extension folder, as a tool's card is.
 
 [`examples/pi-tic-tac-toe`](../examples/pi-tic-tac-toe) is a complete one.
+
+### A command card's binary channel
+
+`props` and `send(message)` are JSON, for state and actions. For bytes that keep
+coming, such as video, audio or pointer moves, a command's claim can take
+`onConnect` as well:
+
+```js
+pi.events.emit("pi-web/v1/claim-ui", {
+  entry: "./web/screen.js",
+  placement: "panel",
+  // Called for each page whose card connects.
+  onConnect: (connection) => {
+    const capture = startCapture((frame) => connection.send(frame)); // a Uint8Array
+    return {
+      onMessage: (bytes) => capture.input(bytes),
+      onClose: () => capture.stop(),
+    };
+  },
+});
+```
+
+The card opens it while its request is open:
+
+```js
+const channel = card.connect?.({
+  onOpen() { /* the extension's end is there */ },
+  onMessage(bytes) { draw(bytes); },   // a Uint8Array of its own
+  onClose() { /* show that it is gone; connect again if it makes sense */ },
+});
+channel?.send(new Uint8Array([1, 2, 3]));
+channel?.close();
+```
+
+- **Messages** arrive whole and in order, up to 1 MiB each. A longer one throws in
+  the extension and closes the channel from the card. What the card sends before
+  `onOpen` waits for it. `send()` returns `false` once the channel is closed.
+- **It closes for good.** Pi Web never resends and never reconnects: a lost request,
+  a connection that went silent, a reload, or a page more than 8 MiB behind ends the
+  channel, and `onClose` runs on the side that did not close it. In the extension,
+  `onClose` always runs: stop what you started for this page there. A connection that
+  dies without a word can take minutes to be noticed, so nothing should stay pressed
+  or moving because no message came: have the card repeat that it still holds it.
+- **The last message** a card sends right before its own `close()` may not arrive.
+- **Several pages** may show the same session: `onConnect` runs once for each, and
+  the extension decides who gets what. One card has one channel; opening another
+  closes the first.
+- `card.connect` is missing in older versions of Pi Web, and returns `null` once the
+  request is over. For a tool's card, or a claim without `onConnect`, the channel
+  closes at once.
+- The frame still has no network of its own, and how the bytes travel may change in
+  any release.
