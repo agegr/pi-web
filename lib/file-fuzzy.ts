@@ -186,14 +186,14 @@ const lowerPaths = new WeakMap<readonly FileIndexEntry[], string[]>();
 /**
  * The best matches of an index from `buildEntriesFromFiles()`. Its order, shallow first and then
  * alphabetical, is the order of equal matches, so the first ones found of each score are the ones
- * shown and nothing is sorted.
+ * shown and nothing is sorted. A `\` in the query separates, as in the TUI: the index has `/` only.
  */
 export function filterFileEntries(
   entries: FileIndexEntry[],
   query: string,
   limit: number = AT_RESULT_LIMIT,
 ): FileIndexEntry[] {
-  const lowerQuery = query.toLowerCase();
+  const lowerQuery = query.toLowerCase().replaceAll("\\", "/");
   if (!lowerQuery) return entries.slice(0, limit);
 
   let lower = lowerPaths.get(entries);
