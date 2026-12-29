@@ -125,48 +125,6 @@ test("a state's statuses and widgets replace what is shown; an absent field leav
   assert.deepEqual(ui().extensionStatuses, []);
 });
 
-test("connected display sync merges live status and widget updates without touching footer or header", () => {
-  const { ui, request } = setup();
-  ui().applyExtensionDisplays({ extensionFooter: ["44-col footer"], extensionHeader: ["header"] });
-  const seq = ui().beginConnectedExtensionDisplays();
-  request({ id: "s1", method: "setStatus", statusKey: "live", statusText: "fresh" });
-  request({ id: "s2", method: "setStatus", statusKey: "cleared", statusText: undefined });
-  request({ id: "w1", method: "setWidget", widgetKey: "w1", widgetLines: ["live widget"] });
-  ui().syncConnectedExtensionDisplays({
-    extensionStatuses: [
-      { key: "remembered", text: "80% left" },
-      { key: "cleared", text: "stale" },
-      { key: "live", text: "older" },
-    ],
-    extensionWidgets: [
-      { key: "w1", lines: ["older widget"], placement: "aboveEditor" },
-      { key: "w2", lines: ["kept widget"], placement: "belowEditor" },
-    ],
-  }, seq);
-  ui().endConnectedExtensionDisplays(seq);
-
-  assert.deepEqual(ui().extensionStatuses, [
-    { key: "remembered", text: "80% left" },
-    { key: "live", text: "fresh" },
-  ]);
-  assert.deepEqual(ui().extensionWidgets, [
-    { key: "w1", lines: ["live widget"], placement: "aboveEditor" },
-    { key: "w2", lines: ["kept widget"], placement: "belowEditor" },
-  ]);
-  assert.deepEqual(ui().extensionFooter, ["44-col footer"]);
-  assert.deepEqual(ui().extensionHeader, ["header"]);
-
-  // A new connection or runtime drop invalidates an earlier seq.
-  const stale = ui().beginConnectedExtensionDisplays();
-  ui().extensionUiConnected([]);
-  ui().syncConnectedExtensionDisplays({ extensionStatuses: [{ key: "quota", text: "stale" }] }, stale);
-  ui().endConnectedExtensionDisplays(stale);
-  assert.deepEqual(ui().extensionStatuses, [
-    { key: "remembered", text: "80% left" },
-    { key: "live", text: "fresh" },
-  ]);
-});
-
 test("a reconnect sends the footer's columns again, for a runtime that started over at 92", async () => {
   const sent = [];
   const realFetch = globalThis.fetch;

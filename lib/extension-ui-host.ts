@@ -384,18 +384,22 @@ export class ExtensionUiHost {
   }
 
   /**
-   * The footer and header as a page that just opened its stream must show them. Both, always,
-   * `null` for none: the page may hold one this wrapper never had, from the wrapper this one
-   * replaced (another page switched the session to Chat only), or one removed while it was away.
+   * The footer, header, status items and widgets as a page that just opened its stream must show
+   * them. All, always, `null` or empty for none: the page may hold one this wrapper never had,
+   * from the wrapper this one replaced (another page switched the session to Chat only), or one
+   * removed while it was away. And opening the stream is what starts a closed session's runtime,
+   * so the state the page read first knew of none.
    */
-  extensionFrameEvents(): [
+  extensionDisplayEvents(): [
     Extract<PiWebAgentEvent, { type: "extension_footer" }>,
     Extract<PiWebAgentEvent, { type: "extension_header" }>,
+    Extract<PiWebAgentEvent, { type: "extension_displays" }>,
   ] {
     this.renderStaleExtensionFrames();
     return [
       { type: "extension_footer", lines: this.footerSlot.getLines() },
       { type: "extension_header", lines: this.headerSlot.getLines() },
+      { type: "extension_displays", extensionStatuses: this.getExtensionStatuses(), extensionWidgets: this.getExtensionWidgets() },
     ];
   }
 

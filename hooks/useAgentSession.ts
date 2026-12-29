@@ -418,7 +418,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     openExtensionUiCount, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,
     extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, webCardWaits, webCardFallbacks, webCardsRevision,
     handleExtensionUiRequest, removeExtensionDialog, extensionUiConnected, dropExtensionUiRequests, applyExtensionDisplays,
-    beginConnectedExtensionDisplays, endConnectedExtensionDisplays, syncConnectedExtensionDisplays,
     sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, answerWebCard, messageWebCard, fallBackWebCard,
   } = useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, chatInputRef: opts.chatInputRef });
   // The id commands go to, as state: a fresh composer's session has one before the page's
@@ -703,22 +702,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const runId = promptRunIdRef.current;
     const requestId = ++contextUsageRequestIdRef.current;
     const picks = modelPicksRef.current;
-    const displaySeq = options?.model ? beginConnectedExtensionDisplays() : null;
     try {
       const res = await fetch(agentStatusUrl(sid));
       if (!res.ok) return;
       const data = await res.json() as { state?: AgentStateResponse };
-      // The newest usage read only; a reply without a runtime knows no model or displays and must not blank them.
-      if (applyLiveUsage(data.state, sid, runId, requestId) && options?.model && data.state) {
-        syncLiveModel(data.state, picks);
-        if (displaySeq !== null) syncConnectedExtensionDisplays(data.state, displaySeq);
-      }
+      // The newest usage read only; a reply without a runtime knows no model and must not blank it.
+      if (applyLiveUsage(data.state, sid, runId, requestId) && options?.model && data.state) syncLiveModel(data.state, picks);
     } catch {
       // A later message or the running-state poll retries the usage read.
-    } finally {
-      if (displaySeq !== null) endConnectedExtensionDisplays(displaySeq);
     }
-  }, [applyLiveUsage, beginConnectedExtensionDisplays, endConnectedExtensionDisplays, modelPicksRef, syncConnectedExtensionDisplays, syncLiveModel]);
+  }, [applyLiveUsage, modelPicksRef, syncLiveModel]);
 
   const rereadAfterRunEnd = (sid: string, showLoading: boolean, includeState: boolean) => (
     loadSessionRef.current(sid, showLoading, includeState) as Promise<SessionLoad>
@@ -1573,9 +1566,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           setAgentPhase({ kind: "waiting_model" });
         }
         // Opening the stream is what resumes an idle-reaped session, so the
-        // mount's state read may have found no runtime: no usage, remembered or
-        // startup statuses and widgets, and not the model pi fell back to or a
-        // saved level the file shows as auto.
+        // mount's state read may have found no runtime: no usage to show, and
+        // not the model pi fell back to or a saved level the file shows as auto.
         if (sessionIdRef.current) void refreshContextUsage(sessionIdRef.current, { model: true });
         break;
       }
@@ -1940,6 +1932,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       case "extension_footer":
         applyExtensionDisplays({ extensionFooter: event.lines });
+        break;
+      case "extension_displays":
+        applyExtensionDisplays(event);
         break;
       case "extension_header":
         applyExtensionDisplays({ extensionHeader: event.lines });
@@ -2641,7 +2636,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
       }
       clearSlashCommands();
-      contextUsageAppliedIdRef.current = ++contextUsageRequestIdRef.current;
       applyExtensionDisplays({ extensionStatuses: [], extensionWidgets: [], extensionFooter: null, extensionHeader: null });
       const [state] = await Promise.all([
         sendAgentCommand<AgentStateResponse>(activeSessionId, { type: "get_state" }),
