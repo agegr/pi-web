@@ -175,6 +175,24 @@ test("a folder outside git is listed breadth first, without synchronous reads", 
   assert.ok(!files.some((file) => file.includes("too-deep") || file.includes("node_modules")));
 });
 
+test("a link outside git is listed by its own name, as in a repository", async () => {
+  const outside = fs.mkdtempSync(path.join(base, "linked-"));
+  fs.writeFileSync(path.join(outside, "inside.txt"), "");
+  const fill = (root) => {
+    fs.writeFileSync(path.join(root, "a.txt"), "");
+    // A junction on Windows, where a symbolic link needs a privilege.
+    fs.symlinkSync(outside, path.join(root, "shared"), "junction");
+    allowFileRoot(root);
+    return root;
+  };
+  const repository = fill(fs.mkdtempSync(path.join(base, "repo-")));
+  git(repository, "init", "--quiet", "-b", "main");
+  const plain = fill(fs.mkdtempSync(path.join(base, "plain-")));
+
+  assert.deepEqual((await list(plain)).sort(), ["a.txt", "shared"]);
+  if (process.platform !== "win32") assert.deepEqual((await list(repository)).sort(), ["a.txt", "shared"]);
+});
+
 test("requests made while a folder is being walked share that walk", async (t) => {
   const root = createPlainFolder();
   const readdir = t.mock.method(fs.promises, "readdir");
