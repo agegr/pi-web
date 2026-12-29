@@ -136,12 +136,13 @@ export function buildEntriesFromFiles(files: string[]): FileIndexEntry[] {
 }
 
 function isSubsequence(needle: string, haystack: string): boolean {
-  if (!needle) return true;
-  let i = 0;
-  for (let j = 0; j < haystack.length && i < needle.length; j++) {
-    if (haystack[j] === needle[i]) i++;
+  let start = 0;
+  for (const character of needle) {
+    const match = haystack.indexOf(character, start);
+    if (match === -1) return false;
+    start = match + character.length;
   }
-  return i === needle.length;
+  return true;
 }
 
 /**
