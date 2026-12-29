@@ -864,7 +864,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
       messagesLoaded = true;
       if (afterRun && readSeq > deferredBashReadSeqRef.current) setPendingBash((pending) => (pending?.result ? null : pending));
-      if (showLoading) setLoading(false);
+      // A reconnect can supply the first usable history while the mount is still waiting.
+      setLoading(false);
       if (!includeState) return { status: "loaded", agentState: null };
 
       try {

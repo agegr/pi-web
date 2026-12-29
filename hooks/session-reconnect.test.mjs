@@ -34,6 +34,16 @@ for (const status of [200, 404, 500]) {
   });
 }
 
+test("a reconnect shows the recovered history without waiting for a stalled mount", async (t) => {
+  const mount = deferred();
+  const env = await renderSession(t, { server: { read: () => mount.promise } });
+  assert.equal(env.hook.result.loading, true);
+  env.server.read = () => history("new");
+  await reconnect(env);
+  assert.deepEqual(env.hook.result.entryIds, ["new"]);
+  assert.equal(env.hook.result.loading, false);
+});
+
 test("a failed reconnect read still lets the mount supply the history", async (t) => {
   const mount = deferred();
   const env = await renderSession(t, { server: { read: () => mount.promise } });
