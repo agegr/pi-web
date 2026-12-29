@@ -130,3 +130,35 @@ test("until the details land, the # picker asks for the whole list itself", asyn
   assert.equal(listed.messageCount, 2);
   assert.ok(asked.includes("/api/sessions"));
 });
+
+test("a reload names the list it holds, and an unchanged answer keeps every row and the list", async (t) => {
+  const a = { ...row, id: "a" };
+  const b = { ...row, id: "b", path: "/s/b.jsonl", modified: "2026-12-22T10:00:00.000Z" };
+  const answers = [
+    { sessions: [a, b], listToken: "p.1", sessionListVersion: 1 },
+    { sessions: [], removedSessionIds: [], afterSessionIds: [], listToken: "p.1", sessionListVersion: 1 },
+    { sessions: [{ ...b, messageCount: 3 }], removedSessionIds: [], afterSessionIds: ["a"], listToken: "p.2", sessionListVersion: 2 },
+  ];
+  const asked = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const json = (body) => new Response(JSON.stringify(body));
+    if (url === "/api/agent/running") return json({ sessionListVersion: 1 });
+    asked.push(String(url));
+    // The first summary has nothing pending, so no details load follows it.
+    if (url === "/api/sessions?summary=1") return json({ sessions: [a, b], sessionListVersion: 1 });
+    return json(answers.shift());
+  };
+  t.after(() => { globalThis.fetch = original; });
+  const page = await mount(t, true);
+  await React.act(() => sleep(50));
+  await React.act(() => page.catalog.loadSessions());
+  const loaded = page.catalog.allSessions;
+  await React.act(() => page.catalog.loadSessions());
+  assert.equal(page.catalog.allSessions, loaded, "nothing changed: the same list");
+  await React.act(() => page.catalog.loadSessions());
+  assert.deepEqual(asked, ["/api/sessions?summary=1", "/api/sessions", "/api/sessions?since=p.1", "/api/sessions?since=p.1"]);
+  const [first, second] = page.catalog.allSessions;
+  assert.equal(first, loaded[0], "the row that did not change is the same object");
+  assert.equal(second.messageCount, 3);
+});
