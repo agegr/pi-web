@@ -1,7 +1,15 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const PI_WEB_AUTH_USERNAME = "pi";
+/** The session cookie of an https page. */
 export const PI_WEB_SESSION_COOKIE = "pi_web_session";
+/**
+ * That of a plain-http page. A host's ports and schemes share one cookie jar,
+ * and a browser refuses to let an http answer replace a Secure cookie: under
+ * one name, a sign-in at https://host:30143 left http://host:30141 answering
+ * the right password with 200 and its page with the login page again.
+ */
+export const PI_WEB_HTTP_SESSION_COOKIE = "pi_web_session_http";
 export const PI_WEB_SESSION_MAX_AGE = 60 * 60 * 24 * 30;
 
 function hashSecret(value: string): Buffer {
@@ -79,4 +87,17 @@ export function isValidWebSessionToken(
   const expiresAt = Number(match[2]);
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(now / 1000)) return false;
   return secretsEqual(match[3], sessionSignature(match[1], password));
+}
+
+/**
+ * Whether either session cookie signs this request in. Both count whatever the
+ * scheme: an https page is sent both, one possibly from another Pi Web on the
+ * host, and http sign-ins from before the names differed are under the other.
+ */
+export function hasValidWebSession(
+  cookies: { get(name: string): { value: string } | undefined },
+  password = process.env.PI_WEB_PASSWORD,
+): boolean {
+  return [PI_WEB_SESSION_COOKIE, PI_WEB_HTTP_SESSION_COOKIE]
+    .some((name) => isValidWebSessionToken(cookies.get(name)?.value, password));
 }
