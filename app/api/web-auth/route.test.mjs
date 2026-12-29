@@ -44,7 +44,8 @@ test("logs in with one password and reports the signed session", async () => {
   response = await POST(request("POST", { password: "correct horse battery staple" }));
   assert.equal(response.status, 200);
   const cookie = response.headers.get("set-cookie");
-  assert.match(cookie, /^pi_web_session=v1\./);
+  assert.match(cookie, /^pi_web_session_http=v1\./);
+  assert.doesNotMatch(cookie, /Secure/i);
   assert.match(cookie, /HttpOnly/i);
   assert.match(cookie, /SameSite=Lax/i);
   assert.match(cookie, /Path=\//i);
@@ -83,11 +84,20 @@ test("attempts sent together get one password check, not one each", async () => 
   assert.ok(responses.every((response) => !response.headers.has("set-cookie")));
 });
 
-test("logout clears the session cookie", async () => {
+test("an https sign-in has a cookie of its own, which an http one need not replace", async () => {
+  const response = await POST(request("POST", { password: "correct horse battery staple" }, { "X-Forwarded-Proto": "https" }));
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get("set-cookie");
+  assert.match(cookie, /^pi_web_session=v1\./);
+  assert.match(cookie, /Secure/i);
+});
+
+test("logout clears the session cookies of both schemes", async () => {
   const response = await DELETE(request("DELETE"));
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("set-cookie"), /pi_web_session=;/);
-  assert.match(response.headers.get("set-cookie"), /Max-Age=0/i);
+  const cookies = response.headers.getSetCookie();
+  assert.deepEqual(cookies.map((cookie) => cookie.split(";", 1)[0]), ["pi_web_session=", "pi_web_session_http="]);
+  for (const cookie of cookies) assert.match(cookie, /Max-Age=0/i);
 });
 
 test("rejects cross-origin login attempts", async () => {

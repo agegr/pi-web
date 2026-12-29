@@ -8,10 +8,11 @@ import {
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import {
   createWebSessionToken,
+  hasValidWebSession,
   isValidBasicAuthorization,
   isValidWebPassword,
-  isValidWebSessionToken,
   isWebPasswordEnabled,
+  PI_WEB_HTTP_SESSION_COOKIE,
   PI_WEB_SESSION_COOKIE,
   PI_WEB_SESSION_MAX_AGE,
 } from "@/lib/web-auth";
@@ -36,16 +37,19 @@ function tooManyAttempts(retryAfterMs: number): NextResponse {
   );
 }
 
-function clearSessionCookie(response: NextResponse, request: Request): void {
-  response.cookies.set({
-    name: PI_WEB_SESSION_COOKIE,
-    value: "",
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isSecureRequest(request),
-    path: "/",
-    maxAge: 0,
-  });
+/** Both, as either signs in. */
+function clearSessionCookies(response: NextResponse, request: Request): void {
+  for (const name of [PI_WEB_SESSION_COOKIE, PI_WEB_HTTP_SESSION_COOKIE]) {
+    response.cookies.set({
+      name,
+      value: "",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isSecureRequest(request),
+      path: "/",
+      maxAge: 0,
+    });
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -57,7 +61,7 @@ export async function GET(request: NextRequest) {
   const enabled = isWebPasswordEnabled(password);
   const authenticated = !enabled
     || isValidBasicAuthorization(request.headers.get("authorization"), password)
-    || isValidWebSessionToken(request.cookies.get(PI_WEB_SESSION_COOKIE)?.value, password);
+    || hasValidWebSession(request.cookies, password);
   return NextResponse.json(
     { enabled, authenticated },
     { headers: { "Cache-Control": "no-store" } },
@@ -96,12 +100,13 @@ export async function POST(request: NextRequest) {
 
   recordAuthSuccess();
   const response = NextResponse.json({ ok: true });
+  const secure = isSecureRequest(request);
   response.cookies.set({
-    name: PI_WEB_SESSION_COOKIE,
+    name: secure ? PI_WEB_SESSION_COOKIE : PI_WEB_HTTP_SESSION_COOKIE,
     value: createWebSessionToken(password),
     httpOnly: true,
     sameSite: "lax",
-    secure: isSecureRequest(request),
+    secure,
     path: "/",
     maxAge: PI_WEB_SESSION_MAX_AGE,
   });
@@ -114,6 +119,6 @@ export async function DELETE(request: NextRequest) {
   }
 
   const response = NextResponse.json({ ok: true });
-  clearSessionCookie(response, request);
+  clearSessionCookies(response, request);
   return response;
 }

@@ -12,10 +12,9 @@ import {
 import { pageFramingHeaders } from "@/lib/frame-ancestors";
 import { SIGNED_OUT_CODE } from "@/lib/login-destination";
 import {
-  isValidWebSessionToken,
+  hasValidWebSession,
   isValidBasicAuthorization,
   isWebPasswordEnabled,
-  PI_WEB_SESSION_COOKIE,
 } from "@/lib/web-auth";
 
 function tooManyAttempts(retryAfterMs: number): NextResponse {
@@ -93,7 +92,7 @@ function routeRequest(request: NextRequest): NextResponse {
     return NextResponse.next();
   }
 
-  let authenticated = isValidWebSessionToken(request.cookies.get(PI_WEB_SESSION_COOKIE)?.value, password);
+  let authenticated = hasValidWebSession(request.cookies, password);
   const authorization = isApiRequest ? request.headers.get("authorization") : null;
   if (!authenticated && authorization && /^Basic\s/i.test(authorization)) {
     // Every Basic header is a password guess, so it shares the login form's
