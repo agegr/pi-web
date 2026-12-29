@@ -183,13 +183,22 @@ test("CodeBlock owns the pre background without a competing shorthand", () => {
 });
 
 test("a code block shows its code open, its language the button that folds it (#2244)", () => {
-  const html = renderCode({ code: "const x = 1;", lang: "javascript" });
+  const code = "const x = 1;\n".repeat(4);
+  const html = renderCode({ code, lang: "javascript" });
   assert.match(html, /<button type="button" class="markdown-code-lang markdown-code-fold" aria-expanded="true" title="Collapse"><svg[\s\S]*?<\/svg>javascript<\/button>/);
   assert.match(html, /const/);
   // The block mounts anew when its reply ends, which would open a folded one again.
-  const streaming = renderCode({ code: "const x = 1;", lang: "javascript", isStreaming: true });
+  const streaming = renderCode({ code, lang: "javascript", isStreaming: true });
   assert.match(streaming, /<span class="markdown-code-lang">javascript<\/span>/);
   assert.doesNotMatch(streaming, /markdown-code-fold/);
+});
+
+test("a code block that would show whole when folded has no fold button (#2244)", () => {
+  const short = renderCode({ code: "npm install\nnpm run build\nnpm start", lang: "bash" });
+  assert.doesNotMatch(short, /markdown-code-fold/);
+  assert.match(short, /<span class="markdown-code-lang">bash<\/span>/);
+  // One long line (minified JSON) wraps to more rows than a folded block shows.
+  assert.match(renderCode({ code: "x".repeat(500), lang: "json" }), /markdown-code-fold/);
 });
 
 test("CodeBlock renders plain text without tokenization while streaming", () => {

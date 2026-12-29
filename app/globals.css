@@ -1957,9 +1957,6 @@ pre, code {
   align-items: center;
   gap: 8px;
 }
-.markdown-code-header.is-folded {
-  border-bottom: 0;
-}
 /* In the transcript a long block's header stays at the top while its code scrolls,
    so Copy and the fold are in reach. `clip`, unlike `hidden`, makes no scroll container
    the header would stick in instead; `flow-root` keeps the text's margins inside, as
