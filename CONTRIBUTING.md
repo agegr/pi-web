@@ -42,9 +42,9 @@ These are declined however well they are implemented:
 - **For a feature, open an issue first** that describes the use case. A quick answer on whether it fits can save you from building it.
 - **Keep it to one change per pull request.** Split unrelated fixes into separate ones.
 - **For a bug fix, explain how to reproduce it** on `main` and why the change fixes the cause.
-- **Run the checks:** `npm test`, `node_modules/.bin/tsc --noEmit`, and `npm run lint`. Do not run `next build` during development (see [AGENTS.md](./AGENTS.md)).
+- **Run the checks:** `npm test`, `node_modules/.bin/tsc --noEmit`, and `npm run lint`.
 - **Translate new UI text.** Add each key to [every built-in language package](./docs/i18n.md#adding-or-changing-ui-text) with the same placeholders as in English.
-- **Read the relevant topic notes.** [AGENTS.md](./AGENTS.md) maps each area of the code to a note in `docs/agents/`. Read the notes for every file you change.
+- **Read the relevant topic notes.** [AGENTS.md](./AGENTS.md) says how to find what the notes in `docs/agents/` say about a file. Read those sections for every file you change.
 - **Avoid new runtime dependencies.** If one is needed, say why.
 
 A declined pull request does not always mean the idea is rejected. When part of it fits, the closing comment says which part, and that part often comes back later in a narrower form.

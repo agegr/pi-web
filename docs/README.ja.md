@@ -155,7 +155,7 @@ node_modules/.bin/tsc --noEmit
 npm run lint
 ```
 
-通常の開発中は `next build` または `npm run build` を実行しないでください。`.next/` に書き込まれ、開発サーバーに影響する可能性があります。ビルドはリリース作業時にのみ実行してください。
+`npm run build` は `.next/` の本番ビルドを置き換えます。`npm start` のサーバーが動作中のチェックアウトでは実行しないでください。
 
 新機能に取りかかる前に、[Contributing](../CONTRIBUTING.md) で対象範囲とプルリクエスト前のチェック項目を確認してください。
 

@@ -1,5 +1,7 @@
 # Sessions, branching and live events
 
+Files: `lib/rpc-manager.ts`, `lib/agent-event-stream.ts`, `lib/session-list-scanner.ts`, `lib/agent-session-wrapper.ts`, `lib/extension-ui-host.ts`, `lib/extension-frame.ts`, `lib/rpc-session-lifecycle.ts`, `lib/startup-issues.ts`, `lib/session-reader.ts`, `lib/session-fork*.ts`, `lib/session-file-write.ts`, `lib/session-delete.ts`, `lib/normalize.ts`, `lib/types.ts`, `lib/image-content.ts`, `lib/history-image-response.ts`, `lib/idle-message-read.ts`, `lib/session-view-cache.ts`, `lib/session-view-prefetch.ts`, `lib/session-entry-fold.ts`, `lib/highlight-queue.ts`, `hooks/useAgentSession.ts`, `hooks/useExtensionUi.ts`, `lib/custom-ui-input.ts`, `hooks/useSessionEventStream.ts`, `lib/agent-event-connection.ts`, `app/api/agent/**`, `app/api/sessions/**`, `components/BranchNavigator.tsx`, `lib/entry-labels.ts`, `components/EntryLabel.tsx`, `lib/debug-*.ts`, `lib/chat-toolbar-feed.ts`, `lib/agent-events.ts`, `app/debug-panel.css`, `app/session-info.css`, `lib/stream-client.ts`, `lib/page-stream-registry.ts`, `lib/page-debug.ts`, `lib/file-watch-registry.ts`, `components/DebugPanel.tsx`, `components/debug-panel-state.ts`.
+
 The chat transcript and composer are in [chat-transcript.md](chat-transcript.md); the session sidebar, search and the new-session bar in [session-sidebar.md](session-sidebar.md).
 
 ## AgentSession lifecycle (`lib/rpc-manager.ts`, `lib/agent-session-wrapper.ts`)

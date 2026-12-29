@@ -72,6 +72,16 @@ test("a prompt sent during the run offers New session from the entry the wrapper
   assert.equal(MessageView.compare({ message, onFork: props.onFork }, { message, ...props, onEditContent: undefined }), false);
 });
 
+test("markdown media in messages carries the session id for local files outside the allowed roots", () => {
+  const sessionId = "01a2c0cd-bc59-7230-88b7-dd75a3f59e93";
+  const markdown = "![ide](/tmp/abm-78022-76006-ide/ide-01.png)";
+  const expected = `/api/files/tmp/abm-78022-76006-ide/ide-01.png?type=read&amp;sessionId=${sessionId}`;
+  const assistant = renderMessage({ role: "assistant", content: [{ type: "text", text: markdown }] }, { sessionId, cwd: "/work/project" });
+  assert.ok(assistant.includes(`src="${expected}"`));
+  const user = renderMessage({ role: "user", content: markdown }, { sessionId, cwd: "/work/project" });
+  assert.ok(user.includes(`src="${expected}"`));
+});
+
 test("streaming headers preserve counts and speed without showing empty metrics", () => {
   const renderHeader = (props) => renderToStaticMarkup(React.createElement(
     I18nProvider, null, React.createElement(AssistantMessageHeader, { modelName: "Test Model", ...props }),
