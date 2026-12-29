@@ -67,6 +67,40 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.getByRole("listbox").waitFor({ state: "detached" });
     console.log(`PASS: ${page.viewportSize().width}px model picker filter stays visible${mobile ? " above the keyboard" : ""}`);
 
+    // A provider's heading folds its models (#2407): kept across a reload, not while filtering,
+    // and never over the current model.
+    await page.unroute(modelRoute);
+    const twoProviders = [...models.slice(0, 6), ...Array.from({ length: 6 }, (_, i) => ({ provider: "other", id: `x-${i}`, name: `Other ${i}` }))];
+    await page.route(modelRoute, (route) => route.fulfill({ json: body(twoProviders) }));
+    const heading = (name) => page.getByRole("listbox").getByRole("button", { name, exact: true });
+    const rows = () => page.getByRole("option").count();
+    const openPicker = async () => {
+      await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+      await trigger.filter({ hasText: "Model 0" }).waitFor();
+      await trigger.click();
+      await heading("e2e").waitFor();
+    };
+    await openPicker();
+    assert.equal(await rows(), 12);
+    await heading("other").click();
+    await heading("e2e").click();
+    assert.equal(await heading("other 6").getAttribute("aria-expanded"), "false");
+    assert.equal(await rows(), 0);
+    await filter.fill("other 3");
+    assert.equal(await rows(), 1);
+    await filter.fill("");
+    assert.equal(await rows(), 0);
+    await openPicker();
+    assert.equal(await rows(), 6);
+    assert.equal(await heading("e2e").getAttribute("aria-expanded"), "true");
+    // The opening motion's first frame is transparent.
+    if (artifacts) await page.waitForTimeout(400);
+    if (artifacts) await page.screenshot({ path: join(artifacts, `model-selector-folded-${page.viewportSize().width}.png`) });
+    await heading("other 6").click();
+    assert.equal(await rows(), 12);
+    await page.evaluate(() => localStorage.removeItem("pi-web:model-selector-folded"));
+    console.log(`PASS: ${page.viewportSize().width}px model picker folds a provider`);
+
     // An active enabledModels scope: pi's /model "scoped | all" row, the full list fetched on demand,
     // no default star outside the scope.
     await page.unroute(modelRoute);

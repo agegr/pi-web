@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { loadFoldedProviders, saveProviderFolded } from "@/lib/model-selector-folds";
 import { SelectorRow } from "./SelectorRow";
+import { ChevronIcon } from "./SidebarIcons";
 
 export interface ModelSelectorOption {
   provider: string;
@@ -125,6 +127,7 @@ export function ModelSelector({
   const [filter, setFilter] = useState("");
   // pi's /model starts on the scope; Tab on the filter or a tap switches.
   const [showAll, setShowAll] = useState(false);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const locked = disabled || busy;
   const listed = showAll ? allOptions : options;
   // Options arrive in pi's /model order (orderSelectorModels()); never re-sort
@@ -139,6 +142,15 @@ export function ModelSelector({
     setShowAll(!showAll);
   };
   const modelsByProvider = groupModelOptions(filteredOptions);
+  // The filter looks inside folded providers too, and a lone provider has no heading to unfold it with.
+  const foldable = modelsByProvider.length > 1 && !filter.trim();
+  const isFolded = (provider: string) => foldable && folded.has(provider);
+  const toggleProvider = (provider: string) => {
+    const next = new Set(folded);
+    if (!next.delete(provider)) next.add(provider);
+    setFolded(next);
+    saveProviderFolded(provider, next.has(provider));
+  };
 
   const currentName = selectedLabel ?? (value
     ? (isListed(options, value) ?? isListed(allOptions, value))?.name ?? value.modelId
@@ -262,6 +274,12 @@ export function ModelSelector({
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           setAnchorRect({ top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width });
+          if (!open) {
+            // The current model shows, whatever is folded.
+            const next = loadFoldedProviders();
+            if (value) next.delete(value.provider);
+            setFolded(next);
+          }
           setOpen((current) => {
             if (current) setFilter("");
             else setShowAll(false);
@@ -426,14 +444,22 @@ export function ModelSelector({
               ) : modelsByProvider.map((group, index) => (
                 <div key={group.provider}>
                   {modelsByProvider.length > 1 && (
-                    <div
+                    <button
+                      type="button"
+                      className="model-selector-provider"
+                      aria-expanded={!isFolded(group.provider)}
+                      disabled={!foldable}
                       title={group.providerName === group.provider ? undefined : group.provider}
-                      style={{ padding: "6px 12px 4px", borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none", color: "var(--text-dim)", fontSize: 10, fontWeight: 600, letterSpacing: 0, textTransform: group.providerName === group.provider ? "uppercase" : "none" }}
+                      onClick={() => toggleProvider(group.provider)}
+                      style={{ borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none", textTransform: group.providerName === group.provider ? "uppercase" : "none" }}
                     >
-                      {group.providerName}
-                    </div>
+                      {/* In the column of the rows' check mark. */}
+                      <ChevronIcon size={10} strokeWidth={3} className={`session-tree-chevron${isFolded(group.provider) ? "" : " is-open"}`} />
+                      <span className="model-selector-provider-name">{group.providerName}</span>
+                      {isFolded(group.provider) && <span className="model-selector-provider-count">{group.options.length}</span>}
+                    </button>
                   )}
-                  {group.options.map((option) => {
+                  {!isFolded(group.provider) && group.options.map((option) => {
                     return (
                       <SelectorRow
                         key={`${option.provider}:${option.modelId}`}

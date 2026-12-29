@@ -3905,6 +3905,49 @@ span.token.table {
   }
 }
 
+/* A provider's heading in the model selector folds its models. The chevron sits in
+   the column of the rows' check mark; while the filter has text nothing folds. */
+.model-selector-provider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 12px 5px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.model-selector-provider:disabled {
+  cursor: default;
+}
+.model-selector-provider:disabled .session-tree-chevron {
+  visibility: hidden;
+}
+.model-selector-provider:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+.model-selector-provider-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-selector-provider-count {
+  margin-left: auto;
+  font-weight: 400;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .model-selector-provider {
+    min-height: 32px;
+  }
+}
+
 /* While the software keyboard is up (set by useViewportHeight), only a few
    hundred pixels remain above it. Hand them to the conversation: collapse the
    model/controls row, the extension status shelf and a fresh composer's
