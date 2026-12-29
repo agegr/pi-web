@@ -1621,10 +1621,16 @@ export function AppShell() {
     hold();
     const transitions = panel.getAnimations();
     if (!transitions.length || typeof ResizeObserver === "undefined") return;
+    // Chromium's own scroll anchoring moves the chat too, which hold() would take for the reader.
+    chat.style.overflowAnchor = "none";
     const observer = new ResizeObserver(hold);
     observer.observe(chat);
-    void Promise.allSettled(transitions.map((t) => t.finished)).then(() => observer.disconnect());
-    return () => observer.disconnect();
+    const stop = () => {
+      observer.disconnect();
+      chat.style.overflowAnchor = "";
+    };
+    void Promise.allSettled(transitions.map((t) => t.finished)).then(stop);
+    return stop;
   }, [panelRef, rightPanelOpen]);
 
   // A side chat's tab belongs to its parent's panel: opened here while the main
