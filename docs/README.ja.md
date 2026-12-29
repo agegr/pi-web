@@ -96,7 +96,7 @@ PI_WEB_PASSWORD='十分に長いランダムなパスワード' pi-web --hostnam
 
 パスワードは接続を暗号化しません。インターネット経由で使う場合は、リバースプロキシによる HTTPS か VPN を使い、プロキシのホスト名を `PI_WEB_ALLOWED_HOSTS` に追加してください。
 
-平文 HTTP ではブラウザーの接続は 6 本までなので、チャット、ターミナル、プレビューを多数開くとリクエストが待たされます。[Serving Pi Web over HTTP/2](./http2.md) を参照してください。
+Shared Worker に対応していないブラウザー（一部の Android ブラウザー）では、平文 HTTP でチャット、ターミナル、プレビューを多数開くとリクエストが待たされます。[Serving Pi Web over HTTP/2](./http2.md) を参照してください。
 
 ### Docker
 

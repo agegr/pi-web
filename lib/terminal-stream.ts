@@ -1,4 +1,5 @@
 import { pageId, trackEventSource } from "./page-debug";
+import { openEventStream, type EventStream } from "./shared-event-source";
 import type { TerminalEvent } from "./terminal-manager";
 
 export interface TerminalStreamListener {
@@ -13,7 +14,7 @@ export interface TerminalStreamListener {
 
 interface Entry { listener: TerminalStreamListener; attached: boolean }
 
-type SourceLike = Pick<EventSource, "onopen" | "onmessage" | "onerror" | "close">;
+type SourceLike = Pick<EventStream, "onopen" | "onmessage" | "onerror" | "close">;
 
 const RETRY_MS = 2_000;
 
@@ -24,7 +25,7 @@ const RETRY_MS = 2_000;
  * output is lost or drawn twice, and a terminal already attached is not told it reconnected.
  */
 export function createTerminalStream(
-  openSource: (url: string) => SourceLike = (url) => trackEventSource("terminal", new EventSource(url), "terminals"),
+  openSource: (url: string) => SourceLike = (url) => trackEventSource("terminal", openEventStream(url), "terminals"),
   online: () => boolean = () => navigator.onLine,
 ) {
   const entries = new Map<string, Entry>();

@@ -1,8 +1,8 @@
 # Serving Pi Web over HTTP/2
 
-Over plain HTTP a browser opens at most six connections to one origin, shared by all of its tabs. Pi Web holds one long-lived event stream per open chat, terminal and watched file. With many of them active at once, other requests (sending a message, opening Settings) wait in the browser until a stream closes.
+Over plain HTTP a browser opens at most six connections to one origin, shared by all of its tabs. Pi Web holds one long-lived event stream per open chat, terminal and watched file, and all of a browser's tabs share one connection for them, so most people need nothing more.
 
-Pi Web already lets go of a hidden tab's idle streams after 30 seconds, which is enough for most people. If you keep many active pages open at the same time, serve Pi Web over HTTP/2: one connection then carries all the streams. Browsers use HTTP/2 only over HTTPS, so this takes a reverse proxy that terminates TLS. Pi Web itself needs no change.
+This takes a browser with shared workers. In one without them (some browsers on Android) each stream has a connection of its own: Pi Web lets go of a hidden tab's idle streams after 30 seconds, but with many active at once, other requests (sending a message, opening Settings) wait in the browser until a stream closes. If you meet that, serve Pi Web over HTTP/2: one connection then carries everything. Browsers use HTTP/2 only over HTTPS, so this takes a reverse proxy that terminates TLS. Pi Web itself needs no change.
 
 ## Locally, with Caddy
 

@@ -203,7 +203,7 @@ export interface DebugServerGlobal {
     /** Every open agent event stream, from all pages and browsers. */
     total: number;
   };
-  /** Every open SSE response, each a connection of its browser's pool: agent, terminal, file watch. */
+  /** Every open event stream: agent, terminal, file watch. A browser's streams mostly share one connection (lib/stream-hub.ts). */
   sseTotal: number;
   /** The pages holding them (opened with `?holder=`; null: without one), by kind. */
   pages: DebugServerPage[];

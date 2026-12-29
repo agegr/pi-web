@@ -14,6 +14,7 @@ import type {
   DebugWrapperSnapshot,
 } from "@/lib/debug-types";
 import { listTrackedEventSources, readHttpProtocol, readPageVisibility, readRunningPoll } from "@/lib/page-debug";
+import { eventStreamsAreShared } from "@/lib/shared-event-source";
 import { projectNameOf } from "@/lib/session-tree";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
@@ -309,6 +310,11 @@ export function readClientSession(reader: (() => DebugClientSession) | null): { 
   }
 }
 
+/** Streams that share one connection are not counted against HTTP/1.1's six: "http/1.1 ×1". */
+export function pageProtocol(protocol: string | null, shared: boolean): string | null {
+  return protocol === "http/1.1" && shared ? `${protocol} ×1` : protocol;
+}
+
 /** Reads the page: each source on its own, so one that throws costs only its own rows. */
 export function readDebugPage(
   reader: (() => DebugClientSession) | null,
@@ -322,7 +328,7 @@ export function readDebugPage(
     clientFailed: failed,
     sources: attempt(listTrackedEventSources, []),
     visibility: attempt<DebugPageVisibility | null>(readPageVisibility, null),
-    protocol: attempt(readHttpProtocol, null),
+    protocol: attempt(() => pageProtocol(readHttpProtocol(), eventStreamsAreShared()), null),
     runningPoll: attempt<DebugRunningPoll | null>(readRunningPoll, null),
     pollInFlightSince,
   };

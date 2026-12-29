@@ -10,6 +10,7 @@ import {
 import { AGENT_EVENT_HEARTBEAT_MS } from "@/lib/agent-event-wire";
 import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
 import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
+import { openEventStream } from "@/lib/shared-event-source";
 import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
 
 // A session's event stream in the page, and the lease that keeps the session
@@ -117,7 +118,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
     eventConnectionRef.current = new AgentEventConnection({
       createSource: (sid) => trackEventSource(
         "agent",
-        new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}&outputDeltas=1&deferImages=1`),
+        openEventStream(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}&outputDeltas=1&deferImages=1`),
         sid,
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.

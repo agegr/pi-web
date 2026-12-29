@@ -42,6 +42,7 @@ import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
+import { checkManyTabs } from "./many-tabs.mjs";
 import { checkBackButton } from "./back-button.mjs";
 import { checkPublishedPreviewId } from "./proxy-bypass.mjs";
 import { checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
@@ -923,6 +924,7 @@ try {
   await checkPanelSizes({ browser, base, project });
   await checkRowButtonFocus({ browser, base, session: BRANCH });
   await checkSavedLayout({ browser, base, project, session: { id: BRANCH, text: "Active branch answer" } });
+  await checkManyTabs({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkThemes({ browser, base, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
