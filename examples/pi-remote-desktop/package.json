@@ -1,0 +1,19 @@
+{
+  "name": "@agegr/pi-remote-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "This Mac's screen in a Pi Web tab, to see and control it from another computer or a phone",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package", "pi-web"],
+  "pi": { "extensions": ["./extension.ts"] },
+  "scripts": {
+    "bundle": "node bundle.mjs",
+    "driver": "sh build-driver.sh",
+    "test": "node --test test/desktop.test.mjs",
+    "test:browser": "npm run bundle && node test/browser.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.4"
+  }
+}

@@ -362,6 +362,9 @@ video down and an input record for every pointer move up, both useless once late
   would have to let it through.
 - **What it costs.** An open channel holds one of the six connections a browser opens
   to a host over HTTP/1.1, so a card has one at a time.
+- **The example: `pi-remote-desktop`.** `/desktop` shows a Mac's screen in the panel,
+  to see and control it from a phone. It is a prototype: not published to npm, and
+  its driver is built from source on the Mac it runs on.
 
 ## Consequences
 
