@@ -211,7 +211,10 @@ export interface HistorySentinelState {
 /** The sentinel's IntersectionObserver report: load the next page of older messages. */
 export function onHistorySentinel(entries: readonly { isIntersecting: boolean }[], state: HistorySentinelState): void {
   const { loadingOlderRef } = state;
-  if (!entries[0]?.isIntersecting) return;
+  // One callback can carry several reports, oldest first: a landed page pushed the
+  // sentinel out of view and the reader was back at the top before it ran. The
+  // last is where the sentinel is now, and no other report comes while it stays.
+  if (!entries[entries.length - 1]?.isIntersecting) return;
   // Skip while a page is already loading.
   if (loadingOlderRef.current || !state.hasEarlierMessages) return;
   // Fetch the previous page from the server and prepend it (loadContext

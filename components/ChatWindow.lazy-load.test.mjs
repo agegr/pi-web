@@ -33,8 +33,9 @@ function mount({ hasEarlierMessages, landed = true }) {
   return {
     calls,
     context,
-    reachTop: async () => {
-      observed([{ isIntersecting: true }]);
+    // `reports`: what one callback carries, oldest first.
+    reachTop: async (reports = [true]) => {
+      observed(reports.map((isIntersecting) => ({ isIntersecting })));
       await new Promise((resolve) => setImmediate(resolve));
     },
     render: (cursor) => {
@@ -61,6 +62,17 @@ test("with older history on the server, reaching the top fetches the previous pa
   const { loads, anchors } = await reachTop({ hasEarlierMessages: true });
   assert.equal(anchors, 1);
   assert.deepEqual(loads.map((args) => [...args]), [["a", "leaf", "older", undefined]]);
+});
+
+test("a callback with several reports acts on the last, where the sentinel is now", async () => {
+  // A page landed and pushed the sentinel out, and the reader went back to the top at once.
+  const back = mount({ hasEarlierMessages: true });
+  await back.reachTop([false, true]);
+  assert.deepEqual(cursors(back.calls), ["older"]);
+
+  const gone = mount({ hasEarlierMessages: true });
+  await gone.reachTop([true, false]);
+  assert.deepEqual(cursors(gone.calls), []);
 });
 
 test("a report before the next cursor renders does not fetch the landed page again", async () => {
