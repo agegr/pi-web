@@ -7,6 +7,7 @@
 import { Decoder, encode, encodeJson, KIND, type Message, parseJson } from "../frames";
 import { letGo, type Spot, typeText } from "./input";
 import { type Codec, decodableCodecs, ScreenPlayer } from "./player";
+import type { Sound } from "./sound";
 
 type Fields = Record<string, unknown>;
 export type Size = { readonly width: number; readonly height: number };
@@ -20,7 +21,7 @@ export type Connect = (handlers: { onOpen(): void; onMessage(bytes: Uint8Array<A
 export type Problem = { readonly code: string; readonly message: string; readonly permission?: string; readonly holder?: string };
 
 /** Something the person did that did not happen, said for a moment. */
-export type Passing = "inUse" | "tooSlow" | "tooLong" | "released";
+export type Passing = "inUse" | "tooSlow" | "tooLong" | "released" | "noSound";
 
 export type State = {
   readonly link: "connecting" | "open" | "lost";
@@ -87,6 +88,9 @@ export class ScreenSession {
   readonly #shown: () => Size;
   readonly #onChange: (state: State) => void;
   readonly #onPointer: (at: Spot, shape: string) => void;
+  readonly #sound: Sound;
+  /** The sound is asked for, of this view and of each one after it. */
+  #listens = false;
   #state: State = { link: "connecting", controls: false, taking: false, used: false, locked: false, displays: [], holds: false, tries: 0 };
   #channel: Channel | null = null;
   #decoder = new Decoder((message) => this.#message(message));
@@ -111,12 +115,14 @@ export class ScreenSession {
     onChange: (state: State) => void,
     /** The Mac's own pointer is there now, and looks like that. */
     onPointer: (at: Spot, shape: string) => void,
+    sound: Sound,
   ) {
     this.#connect = connect;
     this.#canvas = canvas;
     this.#shown = shown;
     this.#onChange = onChange;
     this.#onPointer = onPointer;
+    this.#sound = sound;
   }
 
   get state(): State {
@@ -188,6 +194,10 @@ export class ScreenSession {
       }
       case KIND.video: return this.#picture({ view: id, kind: "video", body });
       case KIND.still: return this.#picture({ view: id, kind: "still", body });
+      case KIND.sound: {
+        if (this.#view.kind === "shown" && id === this.#view.number) this.#sound.play(body as Uint8Array<ArrayBuffer>);
+        return;
+      }
       case KIND.event: return this.#event(id, parseJson(body));
     }
   }
@@ -200,6 +210,7 @@ export class ScreenSession {
       this.#change({ controls: false, problem: { code: "elsewhere", message: "" } });
       return;
     }
+    if (event.silent !== undefined) this.#silent();
     if (event.released === true) {
       this.#hold(letGo());
       this.#pass("released");
@@ -269,6 +280,27 @@ export class ScreenSession {
     this.#decoder.forgetBefore(number);
     this.resized();
     for (const picture of early) this.#picture(picture);
+    if (this.#listens) this.#askSound();
+  }
+
+  /** The sound can be heard here now, or not any more: the Mac records it only meanwhile. */
+  listen(on: boolean): void {
+    if (on === this.#listens) return;
+    this.#listens = on;
+    if (this.#view.kind === "shown") this.#askSound();
+  }
+
+  #askSound(): void {
+    this.#ask({ do: "sound", on: this.#listens }).catch((error: unknown) => {
+      // Of a view that is over: the next one asks again.
+      if (error instanceof Refused && error.problem.code !== "gone") this.#silent();
+    });
+  }
+
+  /** The Mac gives no sound. The picture goes on, and the button asks again. */
+  #silent(): void {
+    this.#sound.mute(true);
+    this.#pass("noSound");
   }
 
   #picture(picture: Coming): void {
@@ -310,6 +342,7 @@ export class ScreenSession {
     this.#turn += 1;
     clearTimeout(this.#timers.again);
     if (this.#view.kind === "shown") this.#view.player.close();
+    this.#sound.forget();
     this.#view = { kind: "none" };
   }
 

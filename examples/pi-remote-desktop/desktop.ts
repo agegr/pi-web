@@ -3,7 +3,8 @@
 // process's sessions, and ends soon after the last card is gone.
 
 import { Driver, Refusal } from "./driver";
-import { Decoder, encode, encodeJson, KIND, type Message, parseJson } from "./frames";
+import { Decoder, encode, encodeJson, frameBody, frameHead, KIND, type Message, parseJson } from "./frames";
+import { Sound } from "./sound";
 
 type Fields = Record<string, unknown>;
 
@@ -74,6 +75,8 @@ export class Viewer {
   /** Rises with each view asked for or ended: an answer to one before it counts no more. */
   #turn = 0;
   #held: ReturnType<typeof setTimeout> | undefined;
+  /** The sound that goes with the view, while the card listens. */
+  #sound: Sound | null = null;
 
   constructor(connection: Connection) {
     this.#connection = connection;
@@ -136,6 +139,9 @@ export class Viewer {
           throw this.#refused(error);
         }
       }
+      case "sound":
+        this.#listen(request.on === true);
+        return {};
       // Brings up macOS's own prompt and the right page of its settings, on that Mac's screen.
       case "permissions": return (await this.#desktop.driver()).ask({ do: "permissions", settings: true });
       case "ping": return this.#view ? this.#view.driver.ask({ do: "ping" }) : {};
@@ -153,7 +159,10 @@ export class Viewer {
       if (turn !== this.#turn) throw over();
       const { id, answer } = driver.stream(
         { do: "view", codecs, width, height, ...(typeof display === "number" ? { display } : {}) },
-        (frame) => this.#connection.send(frame),
+        (frame) => {
+          this.#connection.send(frame);
+          if (frameHead(frame).kind === KIND.event) this.#heard(parseJson(frameBody(frame)));
+        },
       );
       this.#view = { id, driver };
       const fields = await answer;
@@ -163,6 +172,31 @@ export class Viewer {
       if (turn === this.#turn) this.#endView();
       throw this.#refused(error);
     }
+  }
+
+  /** The picture ends for a locked screen, or because someone at the Mac stopped it: so does the sound. */
+  #heard(event: Fields): void {
+    if (event.locked === true || event.stopped !== undefined) this.#listen(false);
+  }
+
+  #listen(on: boolean): void {
+    if (!on) {
+      this.#sound?.close();
+      this.#sound = null;
+      return;
+    }
+    if (!this.#view) throw new Refusal({ code: "gone", message: "this view has ended" });
+    if (this.#sound) return;
+    const { id } = this.#view;
+    const sound = new Sound(
+      (packet) => this.#connection.send(encode(KIND.sound, id, packet)),
+      (why) => {
+        if (this.#sound !== sound) return;
+        this.#sound = null;
+        this.#news({ silent: why });
+      },
+    );
+    this.#sound = sound;
   }
 
   #refused(error: unknown): unknown {
@@ -186,6 +220,7 @@ export class Viewer {
   #endView(): void {
     this.#turn += 1;
     clearTimeout(this.#held);
+    this.#listen(false);
     this.#view?.driver.endStream(this.#view.id);
     this.#view = null;
   }

@@ -20,10 +20,13 @@ const en = {
   tooSlow: "That took too long and was left out. Do it again.",
   tooLong: "That text is too long to type at once.",
   released: "What you held was let go: the connection was away for a moment.",
+  noSound: "The Mac gives no sound right now.",
   keyboard: "Keyboard",
   hold: "Hold the mouse button",
   fit: "Fill the height",
   display: "Next display",
+  soundOn: "Turn the sound on",
+  soundOff: "Turn the sound off",
   screen: "Screen",
 };
 
@@ -46,10 +49,13 @@ const zh: typeof en = {
   tooSlow: "等太久了，刚才的操作没有执行，请再试一次。",
   tooLong: "文字太长，不能一次输入。",
   released: "连接中断了一下，按住的键已松开。",
+  noSound: "Mac 那边现在没有声音传来。",
   keyboard: "键盘",
   hold: "按住鼠标键",
   fit: "填满高度",
   display: "下一个屏幕",
+  soundOn: "打开声音",
+  soundOff: "关闭声音",
   screen: "屏幕",
 };
 

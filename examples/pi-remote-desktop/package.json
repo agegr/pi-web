@@ -10,7 +10,7 @@
   "scripts": {
     "bundle": "node bundle.mjs",
     "driver": "sh build-driver.sh",
-    "test": "node --test test/desktop.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "test:browser": "npm run bundle && node test/browser.mjs"
   },
   "devDependencies": {

@@ -27,6 +27,7 @@ function need(file, how) {
   if (!existsSync(file)) fail(`${file} is missing: ${how}`);
 }
 need(join(here, "bin/computer-use-driver"), "run npm run driver here");
+need(join(here, "bin/sound"), "run npm run driver here");
 need(join(here, "dist/desktop.mjs"), "run npm install and npm run bundle here");
 if (withPhone) need(core, "install Pi Web.app, or name an easytier-core in PI_WEB_PHONE_CORE");
 

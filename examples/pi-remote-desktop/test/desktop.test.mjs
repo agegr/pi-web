@@ -14,6 +14,7 @@ const { Decoder, encode, encodeJson, KIND, parseJson } = await jiti.import("../f
 const folder = mkdtempSync(join(tmpdir(), "pi-remote-desktop-"));
 process.env.FAKE_DRIVER = folder;
 process.env.PI_REMOTE_DESKTOP_DRIVER = join(import.meta.dirname, "fake-driver.mjs");
+process.env.PI_REMOTE_DESKTOP_SOUND = join(import.meta.dirname, "fake-sound.mjs");
 test.after(() => rmSync(folder, { recursive: true, force: true }));
 const log = () => readFileSync(join(folder, "log"), "utf8").trim().split("\n");
 
@@ -85,6 +86,53 @@ test("what is held comes up once nothing is heard of it", async () => {
   assert.ok(!got.some((event) => event.released), "it is said again and again");
   await waitFor(() => got.some((event) => event.released));
   await waitFor(() => log().at(-1) === "input 07");
+  viewer.onClose();
+});
+
+test("the sound comes while the card listens, and ends with the view, a locked screen and the sharing", async () => {
+  const { viewer, ask, got } = card();
+  const heard = (view) => got.filter(({ kind, id }) => kind === KIND.sound && id === view).length;
+  const count = (line) => log().filter((one) => one === line).length;
+  await assert.rejects(ask({ do: "sound", on: true }), { code: "gone" }, "no sound without the picture");
+
+  const { view } = await ask(VIEW);
+  await delay(100);
+  assert.equal(heard(view), 0, "none unasked");
+  await ask({ do: "sound", on: true });
+  await ask({ do: "sound", on: true });
+  await waitFor(() => heard(view) > 3);
+  assert.equal(count("sound start"), 1);
+  await ask({ do: "sound", on: false });
+  await waitFor(() => count("sound end") === 1);
+  const before = heard(view);
+  await delay(100);
+  assert.equal(heard(view), before);
+
+  for (const [n, event] of [{ locked: true }, { stopped: "stopped there", byPerson: true }].entries()) {
+    const next = await ask(VIEW);
+    await ask({ do: "sound", on: true });
+    await waitFor(() => heard(next.view) > 0);
+    writeFileSync(join(folder, "event"), JSON.stringify(event));
+    await ask({ do: "ping" });
+    rmSync(join(folder, "event"));
+    await waitFor(() => count("sound end") === n + 2);
+  }
+
+  const last = await ask(VIEW);
+  await ask({ do: "sound", on: true });
+  await waitFor(() => heard(last.view) > 0);
+  viewer.onClose();
+  await waitFor(() => count("sound end") === 4);
+});
+
+test("a Mac that gives no sound says so, and the picture goes on", async () => {
+  const { viewer, ask, got } = card();
+  await ask(VIEW);
+  writeFileSync(join(folder, "soundless"), "");
+  await ask({ do: "sound", on: true });
+  await waitFor(() => got.some((event) => event.silent === "macOS gives no sound"));
+  rmSync(join(folder, "soundless"));
+  assert.deepEqual(await ask({ do: "control", on: true }), { controls: true });
   viewer.onClose();
 });
 

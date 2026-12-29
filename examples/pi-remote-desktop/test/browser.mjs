@@ -23,6 +23,8 @@ assert.ok(only === undefined || only === "phone" || only === "computer", `phone 
 
 /** The width of the recorded picture. */
 const WIDTH = 640;
+/** What sound.fixture plays, in Hz. */
+const TONES = "440 660";
 const folder = mkdtempSync(join(tmpdir(), "pi-remote-desktop-browser-"));
 const fake = join(folder, "fake");
 const home = join(folder, "home");
@@ -56,8 +58,30 @@ const pages = new Set();
 /** What is taken down at the end, after a failure has been pictured. */
 const closing = [];
 
+/** Runs in every frame: `heard()` tells the two loudest tones of what goes to the speakers, or nothing. */
+function listenAlong() {
+  const { connect } = AudioNode.prototype;
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (to instanceof AudioDestinationNode) {
+      const analyser = new AnalyserNode(this.context, { fftSize: 8192, smoothingTimeConstant: 0 });
+      connect.call(this, analyser);
+      window.heard = () => {
+        // A suspended one keeps what it had last.
+        if (this.context.state !== "running") return "";
+        const levels = new Float32Array(analyser.frequencyBinCount);
+        analyser.getFloatFrequencyData(levels);
+        const isPeak = (level, bin) => level > -40 && level >= Math.max(...levels.slice(Math.max(0, bin - 5), bin + 6));
+        return [...levels.entries()].filter(([bin, level]) => isPeak(level, bin))
+          .map(([bin]) => Math.round((bin * this.context.sampleRate) / 8192 / 10) * 10).join(" ");
+      };
+    }
+    return connect.call(this, to, ...rest);
+  };
+}
+
 async function open(url, options) {
   const context = await browser.newContext(options);
+  await context.addInitScript(listenAlong);
   const page = await context.newPage();
   pages.add(page);
   page.setDefaultTimeout(12_000);
@@ -77,6 +101,7 @@ async function card(page) {
       const note = document.querySelector(".note");
       return !note || note.hidden ? "" : note.innerText;
     }),
+    heard: () => frame.evaluate(() => window.heard?.() ?? ""),
     /** The frame's middle, once the panel it is in has slid open. */
     middle: async () => {
       let before;
@@ -97,7 +122,7 @@ async function phone(url) {
   let page = await open(url, options);
   await page.locator("textarea").first().fill("/desktop");
   await page.getByRole("button", { name: "发送" }).first().tap();
-  let { frame, width, middle } = await card(page);
+  let { frame, width, middle, heard } = await card(page);
   await until(async () => (await width()) === WIDTH, "the picture");
   await until(() => news().some((line) => /^drawn [1-9]/.test(line)), "word that it is drawn");
   const colours = await frame.evaluate(() => {
@@ -109,6 +134,9 @@ async function phone(url) {
   });
   assert.ok(colours > 1, "the picture is blank");
   step("/desktop shows the picture");
+
+  assert.ok(!log().includes("sound start"), "nothing is recorded that nobody can hear");
+  assert.ok(await frame.getByRole("button", { name: "打开声音" }).isVisible());
 
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -130,6 +158,15 @@ async function phone(url) {
   await until(() => asked('"do":"control"') && asked('"on":true'), "the control");
   await until(() => inputs("01").length >= 5, "the pointer's moves");
   step("one finger takes the control and moves the pointer");
+  await until(async () => (await heard()) === TONES, "the sound");
+  await frame.getByRole("button", { name: "关闭声音" }).tap();
+  await until(() => news().includes("sound end"), "the end of the sound");
+  await until(async () => (await heard()) === "", "silence");
+  await gesture([[x, y]]);
+  assert.ok(!news().includes("sound start"), "a touch does not turn on what the person turned off");
+  await frame.getByRole("button", { name: "打开声音" }).tap();
+  await until(async () => (await heard()) === TONES, "the sound again");
+  step("the first touch turns the sound on, its button off and on");
   await gesture([[x, y]]);
   await until(() => inputs("0200").length === 2, "a click");
   step("a tap clicks");
@@ -228,6 +265,7 @@ async function computer(url, port) {
   await page.mouse.click(x, y);
   await until(() => inputs("0200").length === 2, "the first click");
   step("the first click takes the control and counts");
+  await until(async () => (await here.heard()) === TONES, "the sound");
   fresh();
   await page.mouse.move(x - 40, y);
   await page.mouse.down();
@@ -257,11 +295,22 @@ async function computer(url, port) {
   assert.notEqual(await here.width(), WIDTH, "the picture is gone");
   assert.ok(await here.frame.locator(".picture").isHidden(), "and so is its black canvas, behind the note");
   await until(() => asked("unview"), "the end of the view, which lets go of the button", 40_000);
-  step("a cut connection takes the picture away and lets go of what was held");
+  await until(async () => (await here.heard()) === "", "silence");
+  step("a cut connection takes the picture and the sound away and lets go of what was held");
   line.mend();
   await page.mouse.up();
   await until(async () => (await here.width()) === WIDTH, "the picture again", 20_000);
-  step("it comes back by itself");
+  await until(async () => (await here.heard()) === TONES, "the sound again");
+  step("both come back by themselves");
+  writeFileSync(join(fake, "soundless"), "");
+  await here.frame.getByRole("button", { name: "Turn the sound off" }).click();
+  await here.frame.getByRole("button", { name: "Turn the sound on" }).click();
+  await here.frame.getByText("The Mac gives no sound right now.").waitFor();
+  assert.equal(await here.width(), WIDTH, "the picture goes on");
+  rmSync(join(fake, "soundless"));
+  await here.frame.getByRole("button", { name: "Turn the sound on" }).click();
+  await until(async () => (await here.heard()) === TONES, "the sound at the next try");
+  step("a Mac that gives no sound is said to, and asked again by the button");
 
   const other = await open(url, { viewport, locale: "zh-CN" });
   const there = await card(other);
@@ -298,7 +347,7 @@ const server = start({
   folder,
   port,
   stderr: openSync(join(folder, "server.log"), "a"),
-  env: { HOME: home, FAKE_DRIVER: fake, PI_REMOTE_DESKTOP_DRIVER: join(import.meta.dirname, "fake-driver.mjs") },
+  env: { HOME: home, FAKE_DRIVER: fake, PI_REMOTE_DESKTOP_DRIVER: join(import.meta.dirname, "fake-driver.mjs"), PI_REMOTE_DESKTOP_SOUND: join(import.meta.dirname, "fake-sound.mjs") },
 });
 try {
   await server.ready;

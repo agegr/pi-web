@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A driver for tests, on any system: it speaks the real protocol and operates nothing. Files in
 // FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`. What it is asked goes to `log`
-// there, a line each. With `fixture`, a recording of the Mac's driver, it shows that.
+// there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
+// event in `event`, of the last view.
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +34,7 @@ function recorded() {
 }
 
 const did = new Map();
+let shown = 0;
 
 function answer(id, request) {
   note(JSON.stringify(request));
@@ -44,6 +46,7 @@ function answer(id, request) {
       }
       if (has("locked")) return say(4, id, { code: "locked", message: "The screen is locked." });
       const displays = [{ display: 1, name: "Built-in", main: true }, { display: 2, name: "Studio", main: false }];
+      shown = id;
       say(3, id, { codec: "h264", width: 640, height: 360, displays });
       for (const { kind, body } of recorded()) send(kind, id, body);
       return;
@@ -52,6 +55,7 @@ function answer(id, request) {
       if (request.on) say(6, request.stream, { used: false });
       return say(3, id, { controls: request.on });
     default:
+      if (request.do === "ping" && has("event")) say(6, shown, JSON.parse(readFileSync(join(folder, "event"), "utf8")));
       return say(3, id, {});
   }
 }

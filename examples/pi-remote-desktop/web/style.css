@@ -23,7 +23,8 @@
 .float[hidden], .keys[hidden], .note[hidden], .passing[hidden] { display: none; }
 .float svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .fit { top: 10px; right: 10px; }
-.display { top: 10px; right: 58px; }
+.sound { top: 10px; right: 58px; }
+.display { top: 10px; right: 106px; }
 .hold { left: 10px; bottom: 10px; }
 .keyboard { right: 10px; bottom: 10px; }
 .keys { display: flex; flex: none; gap: 2px; padding: 2px 4px; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--border); background: var(--bg-panel); touch-action: pan-x; }

@@ -3,6 +3,7 @@
 
 import { ALT, CMD, CTRL, SHIFT } from "./input";
 import { type Connect, type Problem, ScreenSession, type State } from "./session";
+import { Sound } from "./sound";
 import { Stage } from "./stage";
 import style from "./style.css";
 import { permissionName, type Words, wordsFor } from "./words";
@@ -16,6 +17,8 @@ const ICONS = {
   fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   display: "M4 5h16v11H4zM9 20h6M12 16v4",
   hold: "M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1-12 0V9a6 6 0 0 1 6-6zM12 3v7M6 10h12",
+  sound: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11",
+  muted: "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.7l4.6 4.6M20.6 9.7L16 14.3",
   keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10",
 };
 
@@ -29,12 +32,17 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return made;
 }
 
-function float(icon: keyof typeof ICONS, label: string, act: () => void): HTMLButtonElement {
-  const button = element("button", `float ${icon}`);
-  button.type = "button";
+function face(button: HTMLButtonElement, icon: keyof typeof ICONS, label: string): void {
+  if (button.title === label) return;
   button.title = label;
   button.setAttribute("aria-label", label);
   button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon]}"/></svg>`;
+}
+
+function float(icon: keyof typeof ICONS, label: string, act: () => void): HTMLButtonElement {
+  const button = element("button", `float ${icon}`);
+  button.type = "button";
+  face(button, icon, label);
   // A press must not take the focus from the field: the phone's keyboard would go.
   button.addEventListener("pointerdown", (event) => event.preventDefault());
   button.addEventListener("click", act);
@@ -49,12 +57,17 @@ export default function desktopCard(card: Card) {
   styles.textContent = style;
 
   const stage: Stage = new Stage(() => session, words.screen, () => drawKeys());
+  const sound: Sound = new Sound(() => {
+    session.listen(sound.isOn);
+    draw(session.state);
+  });
   const session: ScreenSession = new ScreenSession(
     card.connect ?? (() => null),
     stage.canvas,
     () => stage.shown(),
     (state) => draw(state),
     (at, shape) => stage.moved(at, shape),
+    sound,
   );
 
   // ---- over the picture
@@ -64,6 +77,7 @@ export default function desktopCard(card: Card) {
     const now = displays.findIndex((one) => (shown === undefined ? one.main : one.display === shown));
     void session.view(displays[(now + 1) % displays.length].display);
   });
+  const speaker = float("sound", words.soundOff, () => sound.mute(sound.isOn));
   const hold = float("hold", words.hold, () => {
     navigator.vibrate?.(15);
     stage.hold(!session.state.holds);
@@ -76,7 +90,7 @@ export default function desktopCard(card: Card) {
   const note = element("div", "note");
   const pane = element("div", "stage-pane");
   pane.style.cssText = "position: relative; display: flex; flex: 1; min-height: 0";
-  pane.append(stage.element, fit, display, hold, keyboard, passing, note);
+  pane.append(stage.element, fit, speaker, display, hold, keyboard, passing, note);
 
   // ---- the keys a phone's keyboard lacks
   const keys = element("div", "keys");
@@ -115,6 +129,9 @@ export default function desktopCard(card: Card) {
     const isShown = state.size !== undefined;
     fit.hidden = !isShown;
     display.hidden = !isShown || state.displays.length < 2;
+    speaker.hidden = !isShown || !sound.isPossible;
+    if (sound.isOn) face(speaker, "sound", words.soundOff);
+    else face(speaker, "muted", words.soundOn);
     hold.hidden = !isShown || !isTouch;
     hold.setAttribute("aria-pressed", String(state.holds));
     keyboard.hidden = !isShown || !isTouch || isTyping;
@@ -146,6 +163,10 @@ export default function desktopCard(card: Card) {
     if (buttons.childElementCount > 0) note.append(buttons);
   }
 
+  // Its own button says itself what it is to do.
+  const touched = (event: Event) => { if (!speaker.contains(event.target as Node)) sound.wake(); };
+  for (const type of ["pointerup", "keydown"]) root.addEventListener(type, touched, true);
+
   root.append(pane, keys);
   card.el.replaceChildren(styles, root);
   window.addEventListener("resize", measured);
@@ -158,6 +179,7 @@ export default function desktopCard(card: Card) {
   return {
     dispose() {
       session.stop();
+      sound.close();
       stage.close();
       window.removeEventListener("resize", measured);
       window.removeEventListener("blur", away);
