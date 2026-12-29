@@ -11,10 +11,12 @@
 //   active leaf, pagination cursor, summary tree, and display stats. Never
 //   streaming state, queued messages, run state, or SSE objects.
 
-import type { AgentMessage } from "./types";
+import type { AgentMessage, SessionInfo } from "./types";
 
 export interface SessionViewSnapshot {
 	sessionId: string;
+	/** A panel opened by id can use the row that came with the read. */
+	info?: SessionInfo;
 	/** Opaque server revision the snapshot was validated against. */
 	revision: string;
 	messages: AgentMessage[];
