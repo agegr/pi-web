@@ -204,8 +204,12 @@ async function setStandaloneExtensionEnabled(
   // overrides (as the TUI's user-scope toggle does) would drop the extension
   // itself, leaving nothing to switch back on. Only overrides go, as in pi's
   // project-scope override (`setProjectTopLevelOverride()`).
+  // pi reads `/` and `\` alike on Windows: an entry left for its other spelling
+  // would still count, and a `-` wins over the `+` added here.
+  const toSlashes = (target: string) => target.split(sep).join("/");
   const next = (settings.extensions ?? []).filter((entry) => (
-    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || entry.slice(1) !== pattern
+    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-"))
+    || toSlashes(entry.slice(1)) !== toSlashes(pattern)
   ));
   next.push(`${enabled ? "+" : "-"}${pattern}`);
   if (scope === "project") settingsManager.setProjectExtensionPaths(next);
