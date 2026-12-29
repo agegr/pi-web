@@ -117,6 +117,7 @@ import {
 import { isPageAttended, subscribePageAttention } from "@/lib/user-attention";
 import { useFilesPlacement } from "@/hooks/useFilesPlacement";
 import { useI18n } from "@/hooks/useI18n";
+import { usePageHidden } from "@/hooks/usePageHidden";
 import { useIsMobile, useTouchRows } from "@/hooks/useIsMobile";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
@@ -1073,17 +1074,19 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     });
   }, [selectedSessionId, readIfSeen]);
 
-  // A closed sidebar's file tree is not on screen: a refresh asked for meanwhile
-  // waits for the open, which reads once. The key also drives the file viewer's
-  // git refresh in AppShell (a commit changes the diff, not the file), so it is
-  // deferred here, not at the source.
+  // A closed sidebar's file tree is not on screen, nor is a hidden page's: a
+  // refresh asked for meanwhile waits for the open or the return, which reads
+  // once. The key also drives the file viewer's git refresh in AppShell (a
+  // commit changes the diff, not the file), so it is deferred here, not at the source.
+  const pageHidden = usePageHidden();
+  const explorerOnScreen = visible && !pageHidden;
   const explorerKeySeenRef = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (explorerRefreshKey === undefined || !visible) return;
+    if (explorerRefreshKey === undefined || !explorerOnScreen) return;
     if (explorerKeySeenRef.current === explorerRefreshKey) return;
     explorerKeySeenRef.current = explorerRefreshKey;
     setExplorerKey((k) => k + 1);
-  }, [explorerRefreshKey, visible]);
+  }, [explorerRefreshKey, explorerOnScreen]);
 
   useEffect(() => {
     fetch("/api/home").then((r) => r.json()).then((d: { home?: string }) => {

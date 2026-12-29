@@ -42,9 +42,39 @@ declare global {
   var __piProjectCache: Map<string, { info: ProjectInfo; expiresAt: number }> | undefined;
   var __piProjectRefresh: Map<string, Promise<ProjectInfo>> | undefined;
   var __piProjectCacheGeneration: number | undefined;
+  var __piProjectResolveSlots: ProjectResolveSlots | undefined;
 }
 
 const PROJECT_CACHE_TTL_MS = 60_000;
+
+/**
+ * At most this many cwds resolve (run git) at once. A session list fans out
+ * over every project cwd and they all expire in the same minute: 59 cwds
+ * spawning git in one tick held the event loop over 100 ms (about 2 ms of
+ * synchronous spawn each). A lookup someone awaits (a cold cwd) takes the next
+ * free slot before the stale refreshes nobody waits for.
+ */
+const MAX_CONCURRENT_PROJECT_RESOLVES = 6;
+
+interface ProjectResolveSlots {
+  active: number;
+  awaited: Array<() => void>;
+  background: Array<() => void>;
+}
+
+async function withProjectResolveSlot<T>(awaited: boolean, run: () => Promise<T>): Promise<T> {
+  const slots = (globalThis.__piProjectResolveSlots ??= { active: 0, awaited: [], background: [] });
+  if (slots.active < MAX_CONCURRENT_PROJECT_RESOLVES) slots.active += 1;
+  else await new Promise<void>((start) => (awaited ? slots.awaited : slots.background).push(start));
+  try {
+    return await run();
+  } finally {
+    // The slot passes straight to the next waiter, so `active` counts it throughout.
+    const next = slots.awaited.shift() ?? slots.background.shift();
+    if (next) next();
+    else slots.active -= 1;
+  }
+}
 
 function getProjectCache(): Map<string, { info: ProjectInfo; expiresAt: number }> {
   if (!globalThis.__piProjectCache) globalThis.__piProjectCache = new Map();
@@ -210,7 +240,8 @@ export function inferRemovedWorktree(cwd: string): ProjectInfo | null {
  * that the stale value is still returned immediately while a background
  * refresh re-runs git; callers (chiefly the session list, which fans out over
  * every project cwd) therefore never wait on git subprocesses once a cwd has
- * been resolved once. Concurrent lookups for the same cwd, cold or stale, share one promise.
+ * been resolved once. Concurrent lookups for the same cwd, cold or stale, share one promise,
+ * and at most MAX_CONCURRENT_PROJECT_RESOLVES cwds run git at once.
  * add/removeWorktree invalidate eagerly via invalidateProjectCache().
  *
  * Transient git failures are the exception: the caller gets a cwd-only
@@ -223,7 +254,7 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
   const now = Date.now();
   if (cached && cached.expiresAt > now) return cached.info;
 
-  const task = refreshProject(cwd);
+  const task = refreshProject(cwd, !cached);
   if (cached) {
     void task.catch(() => undefined);
     return cached.info;
@@ -238,12 +269,12 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
   }
 }
 
-function refreshProject(cwd: string): Promise<ProjectInfo> {
+function refreshProject(cwd: string, awaited: boolean): Promise<ProjectInfo> {
   const inflight = (globalThis.__piProjectRefresh ??= new Map<string, Promise<ProjectInfo>>());
   const current = inflight.get(cwd);
   if (current) return current;
   const generation = globalThis.__piProjectCacheGeneration ?? 0;
-  const task = resolveProjectUncached(cwd)
+  const task = withProjectResolveSlot(awaited, () => resolveProjectUncached(cwd))
     .then((info) => {
       if ((globalThis.__piProjectCacheGeneration ?? 0) === generation) {
         getProjectCache().set(cwd, { info, expiresAt: Date.now() + PROJECT_CACHE_TTL_MS });
