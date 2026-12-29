@@ -53,16 +53,40 @@ function getIndexCache(): Map<string, CacheEntry> {
   return globalThis.__piFileIndexCache;
 }
 
+async function gitOutput(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
+    timeout: 10_000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: readOnlyGitEnvironment(),
+  });
+  return stdout;
+}
+
+/**
+ * The untracked files, then the tracked ones, as one `ls-files` prints them. Git for Windows
+ * caches directory reads for `status` but not for `ls-files --others`, which takes 3 to 4 times
+ * as long there (2.2 s in a checkout of Node.js).
+ */
+async function listGitPaths(cwd: string): Promise<string[]> {
+  if (process.platform !== "win32") {
+    return (await gitOutput(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0");
+  }
+  const [tracked, status, prefix] = await Promise.all([
+    gitOutput(cwd, ["ls-files", "--cached", "-z"]),
+    gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--no-renames", "--", "."]),
+    gitOutput(cwd, ["rev-parse", "--show-prefix"]),
+  ]);
+  // status names paths from the repository's root.
+  const start = "?? ".length + prefix.replace(/\n$/, "").length;
+  const untracked = status.split("\0").filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(start));
+  return [...untracked, ...tracked.split("\0")];
+}
+
 async function listWithGit(cwd: string): Promise<FileListing | null> {
   try {
-    const { stdout } = await execFileAsync(
-      "git",
-      ["-C", cwd, "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { timeout: 10_000, maxBuffer: 64 * 1024 * 1024, env: readOnlyGitEnvironment() },
-    );
     // --cached lists a path once per index stage, so a file in a merge conflict
     // would show two or three times.
-    const all = [...new Set(stdout.split("\0").filter(Boolean))];
+    const all = [...new Set((await listGitPaths(cwd)).filter(Boolean))];
     if (all.length > GIT_HARD_CAP) {
       return { files: all.slice(0, GIT_HARD_CAP), hardTruncated: true };
     }

@@ -60,6 +60,31 @@ test("the @ index lists a file in a merge conflict once", async () => {
   assert.deepEqual((await list(root)).sort(), ["keep.txt", "new file.txt", "other.txt"]);
 });
 
+test("the @ index lists tracked and untracked files as git ls-files does, in a repository and a folder of one", async () => {
+  const root = fs.mkdtempSync(path.join(base, "repo-"));
+  git(root, "init", "--quiet", "-b", "main");
+  allowFileRoot(root);
+  const write = (name) => {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), `${name}\n`);
+  };
+  for (const name of ["changed.txt", "deleted.txt", "renamed.txt", "sub dir/tracked.txt", "outside/tracked.txt"]) write(name);
+  fs.writeFileSync(path.join(root, ".gitignore"), "*.log\n");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "base");
+  for (const name of ["changed.txt", "new.txt", "debug.log", "sub dir/new/a \u00fc.txt", "sub dir/debug.log", "outside/new.txt"]) write(name);
+  fs.rmSync(path.join(root, "deleted.txt"));
+  git(root, "mv", "renamed.txt", "moved.txt");
+  write("added.txt");
+  git(root, "add", "added.txt");
+
+  for (const cwd of [root, path.join(root, "sub dir")]) {
+    const expected = git(cwd, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
+    assert.ok(expected.length >= 2);
+    assert.deepEqual(await list(cwd), expected);
+  }
+});
+
 const LAST_FILE = "d1/d2/d3/d4/d5/d6/d7/d8/last.txt";
 
 /** A folder outside git: five levels of three folders with two files each, and what the walk leaves out. */
