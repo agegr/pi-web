@@ -3,7 +3,7 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
-const { mergeCatalogRow, checkUnlistedRunningSessions } = await jiti.import("./session-catalog-helpers.ts");
+const { applyCatalogAnswer, mergeCatalogRow, checkUnlistedRunningSessions } = await jiti.import("./session-catalog-helpers.ts");
 
 function row(overrides = {}) {
   return {
@@ -119,4 +119,31 @@ test("checkUnlistedRunningSessions waits for initial summary load before checkin
     listedSessionIds: new Set(["A", "B"]),
   });
   assert.deepEqual(steadyListed, { shouldReload: false, nextCheckedAfterInitialLoad: true });
+});
+
+test("an unchanged row keeps the session on screen, so the open chat does not re-render", () => {
+  const current = row({ relation: { kind: "fork", originSessionId: "o" }, projectRoot: "/p" });
+  const refreshed = row({ relation: { kind: "fork", originSessionId: "o" }, projectRoot: "/p" });
+  assert.equal(mergeCatalogRow(current, refreshed), current);
+  assert.notEqual(mergeCatalogRow(current, row({ projectRoot: "/p", relation: { kind: "fork" } })), current);
+});
+
+test("a list answer keeps every unchanged row, and an unchanged list, as they were", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => row({ id: `s${i}`, modified: `2026-01-02T00:00:${String(59 - (i % 60)).padStart(2, "0")}.000Z` }));
+  const previous = applyCatalogAnswer([], rows);
+  // The whole list again, as new objects (an old page, a restarted server).
+  assert.equal(applyCatalogAnswer(previous, rows.map((session) => ({ ...session, relation: undefined }))), previous);
+  // A `since` answer with nothing in it.
+  assert.equal(applyCatalogAnswer(previous, [], { removedIds: [], afterIds: [] }), previous);
+  // One row changed, one added, one removed: only those are new, in the list's order.
+  const changed = { ...previous[3], messageCount: 9 };
+  const added = row({ id: "new", modified: "2026-01-03T00:00:00.000Z" });
+  const next = applyCatalogAnswer(previous, [added, changed], { removedIds: [previous[5].id], afterIds: [null, previous[2].id] });
+  assert.deepEqual(
+    next.map((session) => session.id),
+    ["new", ...previous.filter((_, index) => index !== 5).map((session) => session.id)],
+  );
+  assert.equal(next[0], added);
+  assert.equal(next[4], changed);
+  assert.equal(next.filter((session) => previous.includes(session)).length, 998);
 });

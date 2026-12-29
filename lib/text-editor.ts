@@ -47,6 +47,11 @@ export interface TextareaEdit {
   selectionEnd: number;
 }
 
+/** HTML that parses back to exactly `text`. */
+export function plainTextHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
 function outdentLine(line: string, unit: string): string {
   if (line.startsWith(unit)) return line.slice(unit.length);
   if (line.startsWith("\t")) return line.slice(1);

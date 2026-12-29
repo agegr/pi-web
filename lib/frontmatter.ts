@@ -1,4 +1,12 @@
-import { load as parseYaml } from "js-yaml";
+import {
+  CORE_SCHEMA,
+  NOT_RESOLVED,
+  defineScalarTag,
+  floatCoreTag,
+  intCoreTag,
+  load as parseYaml,
+  type ScalarTagDefinition,
+} from "js-yaml";
 
 const FRONTMATTER_OPEN_RE = /^(?:\uFEFF)?---[ \t]*(?:\r\n|\n|\r)/;
 
@@ -31,12 +39,12 @@ function extractFrontmatter(markdown: string): FrontmatterBlock | null {
   };
 }
 
-export function parseFrontmatter(markdown: string): FrontmatterResult {
+export function parseFrontmatter(markdown: string, schema = CORE_SCHEMA): FrontmatterResult {
   const block = extractFrontmatter(markdown);
   if (!block) return { data: null, rest: markdown };
 
   try {
-    const parsed = parseYaml(block.yaml);
+    const parsed = parseYaml(block.yaml, { schema });
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return { data: parsed as Record<string, unknown>, rest: block.rest };
     }
@@ -47,6 +55,21 @@ export function parseFrontmatter(markdown: string): FrontmatterResult {
 
   return { data: null, rest: block.rest };
 }
+
+/** A number tag that keeps the file's text where the number would read differently. */
+function numberAsWritten(tag: ScalarTagDefinition<number>): ScalarTagDefinition<number | string> {
+  return defineScalarTag<number | string>(tag.tagName, {
+    ...tag,
+    resolve: (source, isExplicit, tagName) => {
+      const value = tag.resolve(source, isExplicit, tagName);
+      return value === NOT_RESOLVED || String(value) === source ? value : source;
+    },
+  });
+}
+
+// The metadata card shows values and computes nothing: `version: 1.10` is not
+// 1.1, `issue: 0042` not 42, and a long id loses its last digits as a number.
+const DISPLAY_SCHEMA = CORE_SCHEMA.withTags(numberAsWritten(intCoreTag), numberAsWritten(floatCoreTag));
 
 export interface MarkdownMetadataSplit {
   data: Record<string, unknown> | null;
@@ -64,7 +87,7 @@ export function splitMarkdownMetadata(markdown: string): MarkdownMetadataSplit {
   const block = extractFrontmatter(markdown);
   if (!block) return { data: null, body: markdown };
   if (block.yaml.trim() === "") return { data: null, body: block.rest };
-  const { data } = parseFrontmatter(markdown);
+  const { data } = parseFrontmatter(markdown, DISPLAY_SCHEMA);
   return data ? { data, body: block.rest } : { data: null, body: markdown };
 }
 

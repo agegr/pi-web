@@ -219,6 +219,12 @@ export type ExtensionUiRequest =
        */
       besideRun?: true;
       /**
+       * pi-web's own: the extension asked for the whole terminal (an overlay `"100%"` wide and
+       * `"100%"` tall at most), so the page gives the panel the whole chat area and reports its
+       * rows as well as its columns (`extension_ui_resize`).
+       */
+      fullscreen?: true;
+      /**
        * pi-web's own: a web card answers this request (ADR 0008), and `lines` are its fallback.
        * A tool call's card, or the card a command's `custom()` named: its placement and the
        * JSON its `props()` returned at this render.
