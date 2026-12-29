@@ -332,6 +332,14 @@ test("opens markdown images in the shared image preview", () => {
   assert.match(remoteHtml, /<img[^>]+src="https:\/\/example\.com\/logo\.png"/);
 });
 
+test("local media carries the session id so files outside the allowed roots authorize", () => {
+  const sessionId = "01a2c0cd-bc59-7230-88b7-dd75a3f59e93";
+  const html = renderMarkdown("![ide](/tmp/abm-78022-76006-ide/ide-01.png)\n\n![clip](/tmp/abm-78022-76006-ide/clip.mp4)", { sessionId });
+  const sources = [...html.matchAll(/<img[^>]+src="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(sources, [`/api/files/tmp/abm-78022-76006-ide/ide-01.png?type=read&amp;sessionId=${sessionId}`]);
+  assert.match(html, new RegExp(`<video (?=[^>]*controls="")(?=[^>]*src="/api/files/tmp/abm-78022-76006-ide/clip\\.mp4\\?type=read&amp;sessionId=${sessionId}")[^>]*>`));
+});
+
 test("shows an image at a Windows drive path through the file API (#2159)", () => {
   for (const props of [{ cwd: "D:/repro" }, { cwd: "D:/repro", onOpenFile: undefined }]) {
     const html = renderMarkdown("![rel](image.png)\n\n![abs](<D:/repro/image.png>)", props);

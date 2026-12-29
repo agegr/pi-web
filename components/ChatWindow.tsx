@@ -1196,7 +1196,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           <NoticeShelf notices={notices} floating onPauseChange={setNoticePaused} onClose={dismissNotice} closeLabel={t("chat.close")} />
         </div>
         {extensionDialog && (
-          <ExtensionDialog key={extensionDialog.id} request={extensionDialog} waitingCount={waitingExtensionDialogCount} onRespond={respondToExtensionUi} />
+          <ExtensionDialog key={extensionDialog.id} request={extensionDialog} waitingCount={waitingExtensionDialogCount} sessionId={session?.id ?? sessionIdRef.current ?? undefined} onRespond={respondToExtensionUi} />
         )}
         {extensionCustomUi && (
           <ExtensionCustomPanel
@@ -1670,11 +1670,13 @@ function ExtensionSizeIcon({ expanded }: { expanded: boolean }) {
 function ExtensionDialog({
   request,
   waitingCount,
+  sessionId,
   onRespond,
 }: {
   request: ExtensionDialogRequest;
   /** Further dialogs queued behind this one; each opens after this one is answered. */
   waitingCount: number;
+  sessionId?: string;
   onRespond: (request: ExtensionDialogRequest, response: { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
 }) {
   const { t } = useI18n();
@@ -1838,7 +1840,7 @@ function ExtensionDialog({
                 multi-line text, tables and fences here. Markdown like the confirm message
                 and the options, with every line break and indent kept as pi's TUI shows them. */}
             <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
-              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+              <MarkdownBody className="extension-dialog-title" keepTextLayout sessionId={sessionId}>{stripAnsi(request.title)}</MarkdownBody>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
@@ -1899,7 +1901,7 @@ function ExtensionDialog({
           }}
         >
           {request.method === "confirm" && (
-            <MarkdownBody>{stripAnsi(request.message)}</MarkdownBody>
+            <MarkdownBody sessionId={sessionId}>{stripAnsi(request.message)}</MarkdownBody>
           )}
           {request.method === "select" && (
             <div
@@ -1949,7 +1951,7 @@ function ExtensionDialog({
                   }}
                 >
                   <div inert>
-                    <MarkdownBody>{stripAnsi(option)}</MarkdownBody>
+                    <MarkdownBody sessionId={sessionId}>{stripAnsi(option)}</MarkdownBody>
                   </div>
                 </div>
               ))}
