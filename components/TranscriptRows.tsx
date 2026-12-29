@@ -60,8 +60,8 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
   if (durationMs !== undefined) parts.push(t("chat.turnDuration", { time: formatTurnDuration(durationMs) }));
-  // Folded, the turn's cost is added up here (#1768), the answer's too: the count and the time
-  // are the whole turn's (#2454). Open, each step shows its own.
+  // Folded, the turn's cost is added up here (#1768), the answer's too, as the time is the
+  // whole turn's (#2454). Open, each step shows its own.
   if (cost !== undefined && !(expanded || reveal)) parts.push(`$${cost.toFixed(4)}`);
   // Folded, the cache misses inside are added up here (#1265); open, each shows under its step.
   const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
