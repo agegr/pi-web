@@ -9,6 +9,10 @@ import type { FileViewerDisplayMode } from "./file-viewer-state";
 // rules are testable without mounting the file-fetching component.
 
 export const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
+// Prism's cost follows the characters, not the lines: 100 KB of minified JS or
+// JSON on one line held the page for 265-330 ms on a desktop, a 256 KB chunk
+// for 0.65-1.3 s. A 1,000-line source file is usually 30-50 KB.
+export const SOURCE_HIGHLIGHT_MAX_CHARS = 100_000;
 
 export const FILE_CODE_STYLE: CSSProperties = {
   fontFamily: "var(--font-mono)",
@@ -45,10 +49,10 @@ export const FILE_LINE_NUMBER_STYLE: CSSProperties = {
 // (the <pre> or wrapper is `width: max-content` and a row is `min-width:
 // 100%`), so no line's number scrolls away behind its text.
 // The browser repositions every sticky number on each scroll, vertical too, so
-// only views of at most SOURCE_HIGHLIGHT_MAX_LINES rows pin it: the highlighted
-// Source view and a diff that short. Pinned, a 24,000-line log in the plain
-// fallback scrolled with 50-67 ms frames; it and longer diffs keep the plain
-// gutter.
+// only views of at most SOURCE_HIGHLIGHT_MAX_LINES rows pin it: the Source view
+// (plain past SOURCE_HIGHLIGHT_MAX_CHARS) and a diff that short. Pinned, a
+// 24,000-line log in the plain fallback scrolled with 50-67 ms frames; it and
+// longer diffs keep the plain gutter.
 export const FILE_PINNED_LINE_NUMBER_STYLE: CSSProperties = {
   ...FILE_LINE_NUMBER_STYLE,
   position: "sticky",
@@ -96,8 +100,9 @@ export function fileHasPreview(
 /**
  * The file's kind and the view it is shown in. A binary file has no Preview,
  * whatever its extension (#1401); a deleted file shows its diff. Past
- * SOURCE_HIGHLIGHT_MAX_LINES lines the source view is plain rows
- * (`useLightweightSource`), unless the diff or a preview is on screen instead.
+ * SOURCE_HIGHLIGHT_MAX_LINES lines or SOURCE_HIGHLIGHT_MAX_CHARS characters the
+ * source view is plain rows (`useLightweightSource`), unless the diff or a
+ * preview is on screen instead.
  */
 export function fileSourceView({ data, filePath, displayMode, hasGitDiff, isDeletedDiff, lineCount }: {
   data: SourceFileData | null | undefined;
@@ -114,7 +119,7 @@ export function fileSourceView({ data, filePath, displayMode, hasGitDiff, isDele
   const isMarkdown = !isBinary && language === "markdown";
   const hasPreview = fileHasPreview(data, isHtml, isMarkdown, isDelimitedTable);
   const effectiveDisplayMode = isDeletedDiff ? "diff" : displayMode;
-  const useLightweightSource = lineCount > SOURCE_HIGHLIGHT_MAX_LINES
+  const useLightweightSource = (lineCount > SOURCE_HIGHLIGHT_MAX_LINES || (data?.content.length ?? 0) > SOURCE_HIGHLIGHT_MAX_CHARS)
     && !(effectiveDisplayMode === "diff" && hasGitDiff)
     && !(effectiveDisplayMode === "preview" && hasPreview);
   return { isBinary, isDelimitedTable, language, isHtml, isMarkdown, hasPreview, effectiveDisplayMode, useLightweightSource };
