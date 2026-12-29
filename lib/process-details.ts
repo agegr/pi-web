@@ -3,16 +3,15 @@ import { formatTurnDuration } from "./turn-duration";
 import type { CacheMissSummary } from "./transcript-notices";
 import { toolInputPreview } from "./tool-fields";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "./tool-names";
-import { collapsesProcessDetails, isAssistantAborted } from "./message-display";
+import { collapsesProcessDetails } from "./message-display";
+import { isInterruptedReply } from "./turn-views";
 import type { AgentMessage, AssistantMessage, AssistantContentBlock, ToolCallContent } from "./types";
 
-/** Stopping a run is intentional. Keep its work in Steps, even without an
- * answer. Errors and truncation without an answer stay visible inline (#906).
- * A tool-use segment cut off by a user steer has no final answer object but
- * belongs to the same run; its steps stay in Steps too. */
+/** Interrupted replies show their notice in chat. Keep their steps in the
+ * panel, as for a tool-use segment cut off by a user steer. */
 export function opensInSteps(answer: AssistantMessage | null, finalMessage: AssistantMessage | null = answer): boolean {
   return collapsesProcessDetails(answer)
-    || Boolean(finalMessage && (isAssistantAborted(finalMessage) || finalMessage.stopReason === "toolUse"));
+    || Boolean(finalMessage && (isInterruptedReply(finalMessage) || finalMessage.stopReason === "toolUse"));
 }
 
 /** What a turn's process details summarize, folded in the transcript and in the side panel. */

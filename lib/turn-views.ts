@@ -26,6 +26,11 @@ function withAssistantBlocks(
   return next;
 }
 
+/** A finished reply with its own notice in chat, even if it has no answer text. */
+export function isInterruptedReply(message: AssistantMessage): boolean {
+  return isAssistantAborted(message) || isAssistantTruncated(message) || getAssistantErrorMessage(message) !== null;
+}
+
 /**
  * Splits a turn's final assistant message into its answer and its process part.
  * MessageView is memoized, and copies built afresh on each render defeat it: every
@@ -41,10 +46,7 @@ export function getFinalAnswerViews(
   if (cached) return cached;
 
   const { answerBlocks } = splitFinalAssistantBlocks(message);
-  const answer = answerBlocks.length > 0
-    || getAssistantErrorMessage(message)
-    || isAssistantTruncated(message)
-    || isAssistantAborted(message)
+  const answer = answerBlocks.length > 0 || isInterruptedReply(message)
     ? withAssistantBlocks(message, answerBlocks)
     : null;
   const processEnd = message.content.indexOf(answerBlocks[0]);

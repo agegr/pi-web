@@ -22,7 +22,6 @@ import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/exte
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import {
   collapsesProcessDetails,
-  isAssistantAborted,
   countToolCallBlocks,
   getDisplayableAssistantBlocks,
   getTurnAnchors,
@@ -36,7 +35,7 @@ import {
   sumCost,
 } from "@/lib/message-display";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
-import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
+import { getFinalAnswerViews, isInterruptedReply, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { getTurnDurationMs, recordedMs } from "@/lib/turn-duration";
 import { shortenText } from "@/lib/text-cut";
 import type { DroppedItem } from "@/lib/file-upload-client";
@@ -256,9 +255,9 @@ function findFinalAssistantIndex(messages: AgentMessage[], userIdx: number, endI
     if (message.role !== "assistant") continue;
     if (lastAssistantIdx === -1) {
       lastAssistantIdx = candidateIdx;
-      // In Steps mode the stopped message owns the marker, even if an earlier
-      // intermediate message had text. Its process must not spill below the fold.
-      if (stepsInPanel && isAssistantAborted(message as AssistantMessage)) return candidateIdx;
+      // The interruption notice belongs below the Steps summary. Picking an
+      // earlier text reply would leave later tool calls outside the group.
+      if (stepsInPanel && isInterruptedReply(message as AssistantMessage)) return candidateIdx;
     }
     if (hasFinalAssistantAnswer(message)) return candidateIdx;
   }
