@@ -155,7 +155,7 @@ node_modules/.bin/tsc --noEmit
 npm run lint
 ```
 
-一般開發時請勿執行 `next build` 或 `npm run build`。它們會寫入 `.next/`，可能干擾開發伺服器；建置留到發布作業時再做。
+`npm run build` 會取代 `.next/` 裡的正式建置。如果這個目錄裡正執行著 `npm start` 的伺服器，請勿執行它。
 
 開始開發功能前，請先閱讀[貢獻指南](../CONTRIBUTING.md)，了解哪些內容在範圍內以及 pull request 檢查清單。
 
