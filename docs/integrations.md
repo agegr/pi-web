@@ -202,6 +202,9 @@ channel?.close();
   `onClose` always runs: stop what you started for this page there. A connection that
   dies without a word can take minutes to be noticed, so nothing should stay pressed
   or moving because no message came: have the card repeat that it still holds it.
+- **Pace a steady stream yourself.** The 8 MiB limit sees a slow network, not a card that
+  is busy: what its frame has not read yet waits in the page. An extension that sends at a
+  fixed rate should wait for the card to say it kept up.
 - **The last message** a card sends right before its own `close()` may not arrive.
 - **Several pages** may show the same session: `onConnect` runs once for each, and
   the extension decides who gets what. One card has one channel; opening another
