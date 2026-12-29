@@ -733,6 +733,8 @@ export function SplitDiffView({
 // sidebar toggled, a watch reconnecting), which must not tokenize up to
 // SOURCE_HIGHLIGHT_MAX_LINES lines again.
 const MemoizedDiffView = memo(DiffView);
+// Parsing a document takes a few hundred ms, and the viewer renders with every update of the shell.
+const MemoizedMarkdown = memo(ReactMarkdown);
 
 function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
@@ -2196,14 +2198,14 @@ function TextFileViewer({
             style={{ padding: "24px 32px" }}
           >
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
-            <ReactMarkdown
+            <MemoizedMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
               rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={markdownComponents}
             >
               {markdownPreview}
-            </ReactMarkdown>
+            </MemoizedMarkdown>
           </div>
           {quoteActions && (
             <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
