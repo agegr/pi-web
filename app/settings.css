@@ -256,9 +256,20 @@
   padding-left: 26px;
 }
 
+/* An open provider's + Model row stays in view at the end of a long list; the list's bottom
+   padding is taken back, or a strip of the rows below would show under it. */
 .models-sidebar-model-footer {
+  position: sticky;
+  bottom: -8px;
+  z-index: 2;
   display: flex;
   align-items: center;
+  background: var(--bg-panel);
+}
+
+/* A row reached with Tab scrolls clear of that footer. */
+.config-sidebar-list:has(.models-sidebar-model-footer) {
+  scroll-padding-bottom: 44px;
 }
 
 .models-sidebar-model-footer > .config-sidebar-item {

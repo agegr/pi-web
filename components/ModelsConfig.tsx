@@ -3,6 +3,7 @@
 import type { MessageKey } from "@/lib/i18n/types";
 import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useState, useEffect, useLayoutEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
@@ -2860,7 +2861,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       <div key="footer" className="models-sidebar-model-footer">
                         <ConfigSidebarItem
                           className="models-sidebar-indented-item models-sidebar-add-item"
-                          onClick={(e) => { e.stopPropagation(); addModel(pName); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const footer = e.currentTarget.parentElement;
+                            flushSync(() => addModel(pName));
+                            // The footer stays in view over a long list: bring the new last row above it.
+                            footer?.previousElementSibling?.scrollIntoView({ block: "nearest" });
+                          }}
                         >
                           <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
                         </ConfigSidebarItem>
