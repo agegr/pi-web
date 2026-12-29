@@ -27,6 +27,14 @@ Typecheck: `node_modules/.bin/tsc --noEmit` · Lint: `npm run lint` · Tests: `n
 - **Product scope**: a light web wrapper around pi, not an IDE or a platform of its own. Before adding a feature, check the out-of-scope list in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Extension compatibility**: extensions written for the pi CLI must behave the same here. Fix display problems in the web client; never add pi-web-only options or fields to the extension API (`ctx.ui.*` options, `extension_ui_request`). The one exception is a web card's two `pi-web/v1/*` messages on pi's event bus, which the CLI ignores ([ADR 0008](docs/adr/0008-web-plugins.md)); a field the server sets on an event for its own page, which no extension sets or reads (`webCard`), is display, not extension API. pi's TUI (`node_modules/@earendil-works/pi-tui`) is the reference for what an extension asking for something means.
 - **Bug fixes**: fix a bug at its cause, reasoning from first principles and established best practice. Do not patch over the symptom.
+- **Performance**: cost follows what changed, not how much there is. Sessions reach thousands of steps, with dozens of projects and runs at once. Before adding work to an event, a poll or a render, ask:
+  - Does one more message or row recompute or re-render the old ones?
+  - Does one change send the whole list or text again?
+  - Does it run while the page is hidden, the panel is closed or nobody listens, without needing to?
+  - Is the same file or response read twice?
+  - What stops it at 100 times the size: a cap, a page, an expiry?
+
+  Measure before and after, on a production build with long sessions. Where data is small or the action rare, just recompute: a cache or a delta can disagree with its source.
 - **UI copy**: avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
 Held by checks rather than prose: old Safari (`app/build-targets.test.mjs`, the lookbehind rule in `eslint.config.mjs`), pinned pi packages (`lib/pi-packages.test.mjs`), status colors (`app/status-color-contrast.test.mjs`), and the paths these notes name (`lib/agent-docs.test.mjs`).

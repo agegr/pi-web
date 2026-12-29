@@ -79,7 +79,7 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
-import { useTerminalColumns } from "@/hooks/useTerminalColumns";
+import { useTerminalColumns, useTerminalRows } from "@/hooks/useTerminalColumns";
 
 interface Props {
   session: SessionInfo | null;
@@ -230,7 +230,9 @@ function getUserInputText(message: AgentMessage): string | null {
 let composerFocusedOnPageLoad = false;
 const noop = () => {};
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+// memo(): the page re-renders for its sidebar and toolbar, which leave the chat's props alone.
+export const ChatWindow = memo(ChatWindowView);
+function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -2008,8 +2010,11 @@ function ExtensionCustomPanel({
   /** Further custom panels queued behind this one; each opens after this one closes. */
   waitingCount: number;
   onInput: (request: ExtensionCustomRequest, data: string) => void;
-  /** The panel holds this many terminal columns: the component renders again to fit them. */
-  onResize: (requestId: string, columns: number) => void;
+  /**
+   * The panel holds this many terminal columns, and rows when it fills the chat area
+   * (`request.fullscreen`): the component renders again to fit them.
+   */
+  onResize: (requestId: string, columns: number, rows?: number) => void;
   /** The command's web card draws the request instead of its TUI lines (ADR 0008). */
   card: {
     sessionId: string;
@@ -2027,13 +2032,21 @@ function ExtensionCustomPanel({
   // pi renders a component to its terminal's width; here the panel is the terminal, so a
   // phone gets lines it can show whole instead of 92 columns cut off at the edge.
   const columns = useTerminalColumns(linesElement, frameElement);
+  // An extension that asked for the whole terminal (`overlayOptions` 100% wide and tall) gets the
+  // whole chat area, as pi's TUI gives it the screen: the panel is as tall as the area, so its rows
+  // are what the area holds. A card lays itself out.
+  const fullscreen = request.fullscreen === true && !card;
+  const rows = useTerminalRows(fullscreen ? linesElement : null);
   const requestId = request.id;
   useEffect(() => {
     if (columns === null) return;
     // A window dragged narrower reports once it settles, not on every column it passes.
-    const timer = setTimeout(() => onResize(requestId, columns), CUSTOM_UI_RESIZE_DELAY_MS);
+    const timer = setTimeout(
+      () => onResize(requestId, columns, fullscreen && rows !== null ? rows : undefined),
+      CUSTOM_UI_RESIZE_DELAY_MS,
+    );
     return () => clearTimeout(timer);
-  }, [requestId, columns, onResize]);
+  }, [requestId, columns, rows, fullscreen, onResize]);
   const summary = displayLines.map(stripAnsi).find((line) => line.trim())?.trim();
   // A phone's soft keyboard has no arrows or Esc, which most panels navigate with.
   // The panel is keyed by its request, so a pending CTRL or ALT ends with it.
@@ -2060,7 +2073,7 @@ function ExtensionCustomPanel({
         display: "flex",
         alignItems: collapsed ? "flex-start" : "center",
         justifyContent: "center",
-        padding: 20,
+        padding: fullscreen && !collapsed ? 0 : 20,
         pointerEvents: "none",
       }}
     >
@@ -2115,16 +2128,16 @@ function ExtensionCustomPanel({
           // The extension already wrapped its lines to the width it asked for; show them
           // whole when that is wider than the usual 920px instead of scrolling sideways.
           // A card lays itself out in the usual width.
-          width: card ? "min(920px, 100%)" : "max-content",
-          minWidth: "min(920px, 100%)",
+          width: fullscreen ? "100%" : card ? "min(920px, 100%)" : "max-content",
+          minWidth: fullscreen ? 0 : "min(920px, 100%)",
           maxWidth: "100%",
-          maxHeight: "min(760px, 100%)",
+          ...(fullscreen ? { height: "100%" } : { maxHeight: "min(760px, 100%)" }),
           display: "flex",
           flexDirection: "column",
           border: "1px solid var(--border)",
-          borderRadius: 8,
+          borderRadius: fullscreen ? 0 : 8,
           background: "var(--bg)",
-          boxShadow: "0 20px 60px rgba(0,0,0,0.28)",
+          boxShadow: fullscreen ? "none" : "0 20px 60px rgba(0,0,0,0.28)",
           overflow: "hidden",
           outline: "none",
         }}
@@ -2201,6 +2214,8 @@ function ExtensionCustomPanel({
               margin: 0,
               padding: 14,
               minHeight: 0,
+              // A fullscreen panel is as tall as the area: its lines are drawn to fill it.
+              ...(fullscreen ? { flex: 1 } : {}),
               overflow: "auto",
               background: "var(--bg-panel)",
               color: "var(--text)",

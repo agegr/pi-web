@@ -124,6 +124,33 @@ test("CodeBlock pairs each number with its line's text, so a long line wraps und
   assert.match(html, /flex-shrink:0/);
 });
 
+test("CodeBlock's line whose tokens change in number is a new row, as the Source view's", async () => {
+  await loadPrismLanguage("javascript");
+  const code = "const x = [1, 2];\n\nlast";
+  let tree;
+  function Capture() {
+    tree = CodeBlock.type({ code, lang: "javascript" });
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Capture)));
+  const highlighter = tree.props.children[1];
+  const rowsOf = (element) => {
+    let rows;
+    renderToStaticMarkup(React.cloneElement(element, {
+      renderer: (props) => {
+        rows = element.props.renderer(props);
+        return null;
+      },
+    }));
+    return rows;
+  };
+  // Until its turn the block renders through the same highlighter as `text`.
+  const plain = rowsOf(React.cloneElement(highlighter, { language: "text" }));
+  const highlighted = rowsOf(highlighter);
+  assert.notEqual(highlighted[0].key, plain[0].key);
+  assert.equal(highlighted[1].key, plain[1].key);
+});
+
 test("CodeBlock keeps a block comment's color on every line it spans", () => {
   const html = renderCode({ code: "/* one\n   two\n   three */\nlet x;", lang: "javascript" });
 
@@ -156,13 +183,22 @@ test("CodeBlock owns the pre background without a competing shorthand", () => {
 });
 
 test("a code block shows its code open, its language the button that folds it (#2244)", () => {
-  const html = renderCode({ code: "const x = 1;", lang: "javascript" });
+  const code = "const x = 1;\n".repeat(4);
+  const html = renderCode({ code, lang: "javascript" });
   assert.match(html, /<button type="button" class="markdown-code-lang markdown-code-fold" aria-expanded="true" title="Collapse"><svg[\s\S]*?<\/svg>javascript<\/button>/);
   assert.match(html, /const/);
   // The block mounts anew when its reply ends, which would open a folded one again.
-  const streaming = renderCode({ code: "const x = 1;", lang: "javascript", isStreaming: true });
+  const streaming = renderCode({ code, lang: "javascript", isStreaming: true });
   assert.match(streaming, /<span class="markdown-code-lang">javascript<\/span>/);
   assert.doesNotMatch(streaming, /markdown-code-fold/);
+});
+
+test("a code block that would show whole when folded has no fold button (#2244)", () => {
+  const short = renderCode({ code: "npm install\nnpm run build\nnpm start", lang: "bash" });
+  assert.doesNotMatch(short, /markdown-code-fold/);
+  assert.match(short, /<span class="markdown-code-lang">bash<\/span>/);
+  // One long line (minified JSON) wraps to more rows than a folded block shows.
+  assert.match(renderCode({ code: "x".repeat(500), lang: "json" }), /markdown-code-fold/);
 });
 
 test("CodeBlock renders plain text without tokenization while streaming", () => {
