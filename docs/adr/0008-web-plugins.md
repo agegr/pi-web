@@ -13,6 +13,9 @@ Amended 2026-12-01: a command's `custom()` can claim a card too, and choose to
 float like the extension panel or stay in a right-panel tab (see "A command's
 card", implemented).
 
+Amended 2026-12-29: a command's card can open a binary channel to its extension
+(see "A card's binary channel", implemented).
+
 ## Context
 
 - **Forks carry their changes in the core files.** On 2026-11-28, 58 of the 150
@@ -87,8 +90,9 @@ card", implemented).
    extension.**
    - `pi-web/v1/tool-card` `{ tool, entry }` registers a card for a tool.
    - `pi-web/v1/claim-ui` `{ toolCallId }` hands one `ctx.ui.custom` request to
-     that card (point 7). From a command, `{ entry, placement, props, onMessage }`
-     names the card itself (see "A command's card").
+     that card (point 7). From a command,
+     `{ entry, placement, props, onMessage, onConnect }` names the card itself (see
+     "A command's card" and "A card's binary channel").
 
    Both use pi's public `pi.events`, which the CLI ignores. No `ctx.ui` option, no
    `extension_ui_request` field and no tool-definition field is added. The version
@@ -325,6 +329,39 @@ several rounds through one `custom()`.
 - **What it changes in this ADR.** Point 8's "panels or tabs" becomes one tab,
   opened only by an extension's own `custom()`. CONTRIBUTING's out-of-scope line
   names UI slots beyond an extension's web card.
+
+## A card's binary channel
+
+`props` and `send(message)` are JSON of at most 64 KiB, and share the session's event
+stream and commands with the agent. That is enough for a board or a form. It is not
+for a live picture with a pointer in it, such as this computer's screen: megabits of
+video down and an input record for every pointer move up, both useless once late.
+
+- **What the extension writes.** A command's claim may carry one more function,
+  `onConnect(connection)`. pi-web calls it for each page whose card asks for a
+  channel, with `{ send(bytes), close() }`, and it returns
+  `{ onMessage(bytes), onClose() }`. The card's side is `card.connect({ onOpen,
+  onMessage, onClose })`, which returns the same `{ send, close }`. It is a field of
+  the claim message of point 2, so there is still no third message and nothing on
+  `ctx.ui`, and the CLI never calls it.
+- **What it promises.** Whole messages of up to 1 MiB, in the order they were sent,
+  while the channel is open. Nothing is sent twice or skipped, and nothing reopens by
+  itself: a lost request, a connection that went silent, or a page more than 8 MiB
+  behind closes the channel, and both sides hear so. Only the two ends know how to go
+  on. A video starts again at a key frame, and a key held down there must come up.
+- **The frame still has no network** (point 5). The card asks its page through a
+  `MessagePort`, and the page opens the channel with its own cookie. The route answers
+  only for an open request of a live session whose extension gave `onConnect`, and the
+  channel closes with that request. An extension gets no address, no request and no
+  headers, so point 8's server routes stay out.
+- **How the bytes travel** is pi-web's own and may change in any release: one streamed
+  GET down, and numbered POSTs up, a few side by side, as the terminal's keys go
+  (#2383). A WebSocket would be the usual choice, but a Next.js route handler takes no
+  upgrade. It would need a server of its own in front of Next or on a second port,
+  with a second password check, and every reverse proxy, container and phone tunnel
+  would have to let it through.
+- **What it costs.** An open channel holds one of the six connections a browser opens
+  to a host over HTTP/1.1, so a card has one at a time.
 
 ## Consequences
 

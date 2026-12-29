@@ -106,13 +106,14 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
 
   // `alongside` runs in the same render as the new list, when it lands: the
   // running poll's answer, so the two never show one state each.
-  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false, alongside?: () => void): Promise<boolean> => {
+  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false, alongside?: () => void, signal?: AbortSignal): Promise<boolean> => {
     const loadId = ++sessionLoadIdRef.current;
     const answered = answeredListRef.current;
     try {
       if (showLoading) setLoading(true);
       const res = await fetch(sessionListUrl(summary, force, answered.token), {
         cache: "no-store",
+        signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json() as {
@@ -156,7 +157,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       setError(null);
       return needsDetails;
     } catch (e) {
-      if (loadId === sessionLoadIdRef.current) setError(String(e));
+      if (!signal?.aborted && loadId === sessionLoadIdRef.current) setError(String(e));
       return false;
     } finally {
       if (loadId === sessionLoadIdRef.current) setLoading(false);
@@ -286,7 +287,10 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
         const summaryInFlight = summaryStartedAt !== null && Date.now() - summaryStartedAt < INITIAL_SUMMARY_WAIT_MS;
         if (!summaryInFlight && data.sessionListVersion !== sessionListVersionRef.current) {
           // Reuse the invalidated cache; forcing a scan would change the version again.
-          await loadSessions(false, false, false, applyRunning);
+          // A stalled list must not hold up this answer and every poll after it.
+          const refresh = new AbortController();
+          const deadline = setTimeout(() => refresh.abort(), 15_000);
+          await loadSessions(false, false, false, applyRunning, refresh.signal).finally(() => clearTimeout(deadline));
         }
         // No list to wait for, or its load failed or was overtaken.
         applyRunning();

@@ -72,6 +72,36 @@ async function mount(t, detailsAtOnce) {
   return { get catalog() { return catalog; } };
 }
 
+// #2419: the connection stalls after the running poll reports completion.
+test("a stalled list refresh cannot keep a finished session spinning or block the next poll", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let polls = 0;
+  let refreshes = 0;
+  t.mock.method(globalThis, "fetch", async (url, { signal }) => {
+    if (url === "/api/sessions?summary=1") return Response.json({ sessions: [row], sessionListVersion: 1 });
+    if (url === "/api/agent/running") {
+      polls++;
+      return Response.json({ sessionListVersion: polls === 1 ? 1 : 2, runningSessionIds: polls === 1 ? [row.id] : [] });
+    }
+    if (++refreshes === 1) {
+      return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    }
+    return Response.json({ sessions: [{ ...row, messageCount: 2 }], sessionListVersion: 2 });
+  });
+  const page = await mount(t, false);
+  const listed = page.catalog.allSessions;
+  assert.equal(page.catalog.runningSessionIds.has(row.id), true);
+  await React.act(async () => t.mock.timers.tick(2500));
+  assert.equal(refreshes, 1);
+  await React.act(async () => t.mock.timers.tick(15_000));
+  assert.equal(page.catalog.runningSessionIds.has(row.id), false);
+  assert.equal(page.catalog.error, null);
+  assert.equal(page.catalog.allSessions, listed);
+  await React.act(async () => t.mock.timers.tick(2500));
+  assert.equal(polls, 3);
+  assert.equal(page.catalog.allSessions[0].messageCount, 2);
+});
+
 test("with no session to open, the details follow the summary at once", async (t) => {
   const asked = serve(t);
   const page = await mount(t, true);

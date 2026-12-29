@@ -35,6 +35,7 @@ import {
   type WebCardModuleRef,
   type WebCardPlacement,
 } from "./web-plugins";
+import { WebCardChannels, type WebCardConnect } from "./web-card-channel";
 import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell";
 import { type McpCommandCandidate } from "./mcp-command";
 
@@ -110,6 +111,7 @@ type CustomUiClaim =
     placement: WebCardPlacement;
     props?: () => unknown;
     onMessage?: (message: unknown) => void;
+    onConnect?: WebCardConnect;
     /** The last props sent, as JSON: a render whose props failed keeps showing these. */
     propsJson?: string;
   };
@@ -190,6 +192,13 @@ export class ExtensionUiHost {
   private claimingCustomUiId: string | null = null;
   /** Custom requests a web card answers (ADR 0008), by request id. */
   private claimedCustomUis = new Map<string, CustomUiClaim>();
+  /** The binary channels the pages' cards have open to their extensions. */
+  private readonly cardChannels = new WebCardChannels((id, error) => this.options.emit({
+    type: "extension_error",
+    extensionPath: `custom-ui:${id}`,
+    event: "web_card_channel",
+    error: error instanceof Error ? error.message : String(error),
+  }));
   private extensionUiAbortController = new AbortController();
   readonly extensionStatuses = new Map<string, string>();
   private extensionWidgets = new Map<string, ExtensionWidgetItem>();
@@ -742,6 +751,7 @@ export class ExtensionUiHost {
       placement: claim.placement,
       ...(claim.props ? { props: claim.props } : {}),
       ...(claim.onMessage ? { onMessage: claim.onMessage } : {}),
+      ...(claim.onConnect ? { onConnect: claim.onConnect } : {}),
     });
   }
 
@@ -749,6 +759,21 @@ export class ExtensionUiHost {
   getCustomUiCardModule(id: string): WebCardModuleRef | null {
     const claim = this.claimedCustomUis.get(id);
     return claim && "card" in claim && this.activeCustomUis.has(id) ? claim.card : null;
+  }
+
+  /**
+   * Opens a page's binary channel to the extension whose card asks for one: the bytes that go
+   * down, or null when the request is over or its extension takes none.
+   */
+  connectCardChannel(id: string, channelId: string, signal: AbortSignal): ReadableStream<Uint8Array> | null {
+    const claim = this.claimedCustomUis.get(id);
+    if (!claim || !("card" in claim) || !claim.onConnect || !this.activeCustomUis.has(id)) return null;
+    return this.cardChannels.connect(id, channelId, claim.onConnect, signal);
+  }
+
+  /** One POST of a page's channel (`WebCardChannels.receive`). */
+  takeCardChannelInput(id: string, channelId: string, seq: number, body: Uint8Array): Promise<"taken" | "lost" | "gone"> {
+    return this.cardChannels.receive(id, channelId, seq, body);
   }
 
   /** What the page hands a custom UI, one at a time and in its order (`lib/custom-ui-input.ts`). */
@@ -802,6 +827,7 @@ export class ExtensionUiHost {
     this.activeCustomUis.delete(id);
     this.pendingUiRequests.delete(id);
     this.claimedCustomUis.delete(id);
+    this.cardChannels.closeRequest(id);
     try {
       custom.component.dispose?.();
     } catch {
