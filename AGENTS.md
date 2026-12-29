@@ -44,7 +44,7 @@ Design decisions and traps live in `docs/agents/`, one note per area; the reason
 grep -n "session-reader" docs/agents/*.md | cut -c1-200
 ```
 
-No hit does not mean no rule: some lists use globs, and some files are in none. Then pick the note by topic below and read its headings. Read a whole note when you rework its area. Add new notes to the area's file, not here.
+No section does not mean no rule. When only a note's `Files:` line names the file, read that note's headings; with no hit at all (some lists use globs, and some files are in none), pick the note by topic below and read its headings. Read a whole note when you rework its area. Add new notes to the area's file, not here.
 
 - [sessions.md](docs/agents/sessions.md): AgentSession lifecycle, `!` commands, fork and branching, session file reads and rewrites, SSE reconnect and running state, history caches, the Debug panel.
 - [chat-transcript.md](docs/agents/chat-transcript.md): the chat transcript's rendering (messages, tool cards and their SSE events, Markdown, code, math, diagrams, notices, streaming, turn grouping, row performance) and the composer's focus and auto-grow.
