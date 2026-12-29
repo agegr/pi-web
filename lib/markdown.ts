@@ -184,7 +184,17 @@ function leavesListItem(line: string, indent: number): boolean {
   return line.trim() !== "" && !/^ *\t/.test(line) && line.search(/[^ ]/) < indent;
 }
 
+// Every rewrite in normalizeDisplayMath() is keyed by `$$`, a backslash (`\(`, `\[`,
+// drive paths) or a backtick (escaped inline code). Text without one normalizes to
+// itself, so plain prose skips the line-by-line pass.
+const mathNormalizationPattern = /\\|`|\$\$/;
+
 export function normalizeDisplayMath(markdown: string): string {
+  if (!mathNormalizationPattern.test(markdown)) {
+    // Mixed line endings are the only thing left to normalize (split and join).
+    const mixedLineEndings = markdown.includes("\r\n") && /(^|[^\r])\n/.test(markdown);
+    if (!mixedLineEndings) return markdown;
+  }
   const lineBreak = markdown.includes("\r\n") ? "\r\n" : "\n";
   const lines = markdown.split(/\r?\n/);
   const normalized: string[] = [];
@@ -533,6 +543,8 @@ function inlineMathProtectedRanges(line: string): Array<[number, number]> {
 }
 
 function normalizeInlineLatexMath(line: string): string {
+  // Every rewrite here starts at `\(`; a line without one stays as written.
+  if (!line.includes("\\(")) return line;
   if (/^\s{0,3}\[[^\]]+\]:/.test(line)) return line;
 
   if (/\b[A-Za-z]:\\/.test(line)) {
