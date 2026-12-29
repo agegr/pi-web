@@ -113,7 +113,7 @@ function transcript() {
 
 test("rows are skipped past the far band and laid out inside the near one; in between nothing flips", () => {
   const { first, near, far, report, cleanup } = transcript();
-  assert.ok(near.observed.has(first) && far.observed.has(first));
+  assert.ok(far.observed.has(first) && !near.observed.has(first), "one observer per row: a laid-out one waits to be skipped");
 
   report(near, [first], false);
   assert.equal(first.style.contentVisibility, undefined, "leaving the near band alone does not skip a row");
@@ -121,12 +121,14 @@ test("rows are skipped past the far band and laid out inside the near one; in be
   assert.equal(first.style.contentVisibility, "auto");
   assert.equal(first.style.containIntrinsicBlockSize, "82.796875px", "the size alone, no `auto` and no containment");
   assert.equal(first.style.contain, undefined);
+  assert.ok(near.observed.has(first) && !far.observed.has(first), "a skipped one waits to come near");
 
   report(far, [first], true);
   assert.equal(first.style.contentVisibility, "auto", "entering the far band alone does not lay a row out");
   report(near, [first], true);
   assert.equal(first.style.contentVisibility, undefined);
   assert.equal(first.style.containIntrinsicBlockSize, undefined);
+  assert.ok(far.observed.has(first) && !near.observed.has(first));
 
   cleanup();
   assert.equal(fontListeners.size, 0);
@@ -160,6 +162,7 @@ test("a row laid out again that comes near meanwhile is not skipped", () => {
   assert.ok(!observer.observed.has(first));
   layoutFrame();
   assert.equal(first.style.contentVisibility, undefined);
+  assert.ok(far.observed.has(first) && !near.observed.has(first));
 });
 
 test("a font change, and a font that finished loading, re-measure every skipped row the same way", () => {
@@ -187,7 +190,7 @@ test("rows added later are observed, and removed ones forgotten", () => {
   const added = new FakeElement({ height: 10 });
   rows.append(added);
   rowsMutation.callback([{ type: "childList", target: rows, addedNodes: [added], removedNodes: [] }]);
-  assert.ok(near.observed.has(added) && far.observed.has(added));
+  assert.ok(far.observed.has(added));
 
   report(far, [first], false);
   rows.childNodes = rows.childNodes.filter((node) => node !== first);
@@ -199,7 +202,9 @@ test("rows added later are observed, and removed ones forgotten", () => {
 
 test("the rows' container makes its rows flow-root without outranking their own display", () => {
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /@layer components \{\s*:where\(\.transcript-rows\) > :where\(\*\) \{\s*display: flow-root;/);
+  assert.match(css, /@layer components \{\s*:where\(\.transcript-rows\) > :where\(\*\),\s*:where\(\.transcript-steps\) > :where\(\*\) \{\s*display: flow-root;/);
   const chat = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
-  assert.match(chat, /ref=\{attachTranscriptRows\} className="transcript-rows"/);
+  assert.match(chat, /attachRows=\{attachTranscriptRows\}/);
+  const transcriptRows = readFileSync(new URL("../components/TranscriptRows.tsx", import.meta.url), "utf8");
+  assert.match(transcriptRows, /ref=\{attachRows\} className="transcript-rows"/);
 });

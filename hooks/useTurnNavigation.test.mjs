@@ -25,6 +25,11 @@ const scrollContainer = {
   },
 };
 
+// Each message's key and its row on the page.
+const rowsOf = (messages) => {
+  const messageKeys = messages.map((_, index) => `m${index}`);
+  return { messageKeys, rowElements: new Map(messageKeys.map((key, index) => [key, box(index * 100)])) };
+};
 const user = (text) => ({ role: "user", content: text });
 const call = (id) => ({ role: "assistant", content: [{ type: "toolCall", toolCallId: id, toolName: "bash", input: {} }] });
 const result = (id) => ({ role: "toolResult", toolCallId: id, toolName: "bash", content: [], isError: false });
@@ -38,10 +43,9 @@ test("a turn gathers the entry labels of all its messages, its tool results' too
     messages,
     turnAnchors,
     messageLabels,
-    messageRefs: { current: messages.map((_, index) => box(index * 100)) },
+    ...rowsOf(messages),
     scrollContainer,
     getStreamingMessage: () => null,
-    onRevealHistory() {},
   });
   assert.deepEqual(hook.result.allNodes.map((node) => node.targetTurn.labels), [["prompt", "tool result", "answer"], []]);
   hook.unmount();
@@ -52,10 +56,9 @@ test("without labels every turn has none", () => {
   const hook = renderHook((props) => useTurnNavigation(props), {
     messages,
     turnAnchors: [true, false],
-    messageRefs: { current: messages.map((_, index) => box(index * 100)) },
+    ...rowsOf(messages),
     scrollContainer,
     getStreamingMessage: () => null,
-    onRevealHistory() {},
   });
   assert.deepEqual(hook.result.allNodes.map((node) => node.targetTurn.labels), [[]]);
   hook.unmount();
