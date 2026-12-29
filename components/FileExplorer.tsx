@@ -2,6 +2,7 @@
 
 import { createContext, forwardRef, useContext, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
+import { FileTreeRows } from "./FileTreeRows";
 import { CopyIcon, DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem, type SidebarMenuSelectEvent } from "./SidebarMenu";
 import {
@@ -144,6 +145,11 @@ interface FileManageApi {
 }
 
 const FileManageContext = createContext<FileManageApi | null>(null);
+
+/** The row being renamed or dragged, or the one whose menu is open. */
+function isRowInUse({ renamingPath, draggingPath, menuPath }: FileManageApi, path: string): boolean {
+  return path === renamingPath || path === draggingPath || path === menuPath;
+}
 
 export interface BuildFileMenuItemsOptions {
   node: Pick<FileNode, "name" | "fullPath" | "isDir">;
@@ -860,28 +866,32 @@ export function TreeNode({
       {node.isDir && open && !pendingLinkTarget && (
         <div>
           <NewFolderRow directory={node.fullPath} depth={depth + 1} />
-          {children.map((child) => (
-            <TreeNode
-              key={child.fullPath}
-              node={child}
-              depth={depth + 1}
-              cwd={cwd}
-              onOpenFile={onOpenFile}
-              onAtMention={onAtMention}
-              expandedPaths={expandedPaths}
-              onToggleExpanded={onToggleExpanded}
-              refreshToken={refreshToken}
-              highlightedPaths={highlightedPaths}
-              gitStatusByPath={gitStatusByPath}
-              changedDirectoryPaths={changedDirectoryPaths}
-              showHidden={showHidden}
-              parentHidden={hidden}
-              dropTargetPath={dropTargetPath}
-              onDropFiles={onDropFiles}
-              onDropTargetChange={onDropTargetChange}
-              t={t}
-            />
-          ))}
+          <FileTreeRows
+            nodes={children}
+            isPinned={(child) => expandedPaths.has(child.fullPath) || (manage !== null && isRowInUse(manage, child.fullPath))}
+            renderRow={(child) => (
+              <TreeNode
+                key={child.fullPath}
+                node={child}
+                depth={depth + 1}
+                cwd={cwd}
+                onOpenFile={onOpenFile}
+                onAtMention={onAtMention}
+                expandedPaths={expandedPaths}
+                onToggleExpanded={onToggleExpanded}
+                refreshToken={refreshToken}
+                highlightedPaths={highlightedPaths}
+                gitStatusByPath={gitStatusByPath}
+                changedDirectoryPaths={changedDirectoryPaths}
+                showHidden={showHidden}
+                parentHidden={hidden}
+                dropTargetPath={dropTargetPath}
+                onDropFiles={onDropFiles}
+                onDropTargetChange={onDropTargetChange}
+                t={t}
+              />
+            )}
+          />
           {children.length === 0 && loaded && !loadError && (
             <div style={{ paddingLeft: 8 + (depth + 1) * 14, fontSize: 11, color: "var(--text-dim)", height: "var(--row-height-compact)", display: "flex", alignItems: "center" }}>
               empty
@@ -1097,9 +1107,12 @@ function ChangesTreeRows({
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   t: Translate;
 }) {
+  const menuPath = useContext(FileManageContext)?.menuPath;
   return (
-    <>
-      {nodes.map((node) => {
+    <FileTreeRows
+      nodes={nodes}
+      isPinned={(node) => node.isDir || (menuPath != null && node.path === getRelativeFilePath(menuPath, cwd))}
+      renderRow={(node) => {
         if (node.isDir) {
           const open = !collapsedPaths.has(node.path);
           return (
@@ -1140,8 +1153,8 @@ function ChangesTreeRows({
             treeMode
           />
         );
-      })}
-    </>
+      }}
+    />
   );
 }
 
@@ -2005,16 +2018,20 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
               t={t}
             />
           ) : (
-            gitFiles.map((status) => (
-              <ChangeRow
-                key={status.filePath}
-                status={status}
-                cwd={cwd}
-                onOpenFile={onOpenFile}
-                onAtMention={onAtMention}
-                t={t}
-              />
-            ))
+            <FileTreeRows
+              nodes={gitFiles}
+              isPinned={(status) => normalizeFilePathSlashes(status.filePath) === menuPath}
+              renderRow={(status) => (
+                <ChangeRow
+                  key={status.filePath}
+                  status={status}
+                  cwd={cwd}
+                  onOpenFile={onOpenFile}
+                  onAtMention={onAtMention}
+                  t={t}
+                />
+              )}
+            />
           )}
         </div>
       )}
@@ -2029,27 +2046,31 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             <NewFolderRow directory={cwd} depth={0} />
           )}
           {!loading && !error && (
-            roots.map((node) => (
-              <TreeNode
-                key={node.fullPath}
-                node={node}
-                depth={0}
-                cwd={cwd}
-                onOpenFile={onOpenFile}
-                onAtMention={onAtMention}
-                expandedPaths={expandedPaths}
-                onToggleExpanded={handleToggleExpanded}
-                refreshToken={refreshToken}
-                highlightedPaths={highlightedPaths}
-                gitStatusByPath={gitStatusByPath}
-                changedDirectoryPaths={changedDirectoryPaths}
-                showHidden={showHidden}
-                dropTargetPath={dropTargetPath}
-                onDropFiles={handleDropFiles}
-                onDropTargetChange={handleDropTargetChange}
-                t={t}
-              />
-            ))
+            <FileTreeRows
+              nodes={roots}
+              isPinned={(node) => expandedPaths.has(node.fullPath) || isRowInUse(manageApi, node.fullPath)}
+              renderRow={(node) => (
+                <TreeNode
+                  key={node.fullPath}
+                  node={node}
+                  depth={0}
+                  cwd={cwd}
+                  onOpenFile={onOpenFile}
+                  onAtMention={onAtMention}
+                  expandedPaths={expandedPaths}
+                  onToggleExpanded={handleToggleExpanded}
+                  refreshToken={refreshToken}
+                  highlightedPaths={highlightedPaths}
+                  gitStatusByPath={gitStatusByPath}
+                  changedDirectoryPaths={changedDirectoryPaths}
+                  showHidden={showHidden}
+                  dropTargetPath={dropTargetPath}
+                  onDropFiles={handleDropFiles}
+                  onDropTargetChange={handleDropTargetChange}
+                  t={t}
+                />
+              )}
+            />
           )}
           {!loading && !error && roots.length === 0 && (
             <div style={{ padding: "8px 12px", fontSize: 11, color: "var(--text-dim)" }}>
