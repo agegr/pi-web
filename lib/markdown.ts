@@ -117,9 +117,14 @@ export function jumpToMarkdownFragment(event: MarkdownFragmentClick): void {
   // its fragment link still passed through rehypeMatchClobberedIds.
   const heading = id.startsWith(markdownClobberPrefix) ? id.slice(markdownClobberPrefix.length) : "";
   const headingSelector = heading ? `, [data-heading-anchor="${CSS.escape(heading)}"]` : "";
-  event.currentTarget.closest(".markdown-body")
-    ?.querySelector(`[id="${name}"], a[name="${name}"]${headingSelector}`)
-    ?.scrollIntoView({ block: "start" });
+  const root = event.currentTarget.closest(".markdown-body");
+  const target = root?.querySelector(`[id="${name}"], a[name="${name}"]${headingSelector}`);
+  if (!target) return;
+  // A target inside closed details has no layout box to scroll to.
+  for (let parent = target.parentElement; parent && parent !== root; parent = parent.parentElement) {
+    if (parent.tagName === "DETAILS") (parent as HTMLDetailsElement).open = true;
+  }
+  target.scrollIntoView({ block: "start" });
 }
 
 /**
