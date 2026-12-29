@@ -13,7 +13,7 @@ import {
 import { cwdAccessRefusal, getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";
-import { isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
+import { gitSourceRef, isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
 import { invalidateModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import type {
   PluginDiagnostic,
@@ -317,13 +317,7 @@ function getConfiguredVersion(source: string): string | undefined {
     return undefined;
   }
 
-  if (source.startsWith("git:") || /^[a-z]+:\/\//.test(source)) {
-    const lastAt = source.lastIndexOf("@");
-    const lastSlash = source.lastIndexOf("/");
-    const lastColon = source.lastIndexOf(":");
-    if (lastAt > Math.max(lastSlash, lastColon)) return source.slice(lastAt + 1) || undefined;
-  }
-  return undefined;
+  return source.startsWith("git:") || /^[a-z]+:\/\//.test(source) ? gitSourceRef(source) : undefined;
 }
 
 function readPackageMetadata(installedPath?: string): { packageName?: string; version?: string; description?: string } {
