@@ -273,6 +273,17 @@ test("the diff takes two columns only where the viewer's own box has room for th
   assert.ok(minWidth <= 0.42 * 1280 && minWidth > 390);
 });
 
+test("a Markdown preview is parsed again only for its own changes", () => {
+  // The viewer renders with every update of the shell (a session switched, Settings opened),
+  // and parsing a 64 KB document takes 150 ms or more each time.
+  assert.match(source, /const MemoizedMarkdown = memo\(ReactMarkdown\);/);
+  assert.doesNotMatch(source, /<ReactMarkdown\b/);
+  // Its props keep their identity across those renders: no inline arrays, objects or functions.
+  const props = source.match(/<MemoizedMarkdown\s([\s\S]*?)>\s*\{markdownPreview\}/)?.[1];
+  assert.ok(props, "the preview is found");
+  assert.doesNotMatch(props, /=>|=\{[[{]/);
+});
+
 test("a link's chunks stop loading by themselves once one fails", () => {
   // Each failed chunk ends `loadingMore`, which re-runs the effect at the same
   // offset: without the error guard it asked hundreds of times a second.
