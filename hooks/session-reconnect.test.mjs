@@ -64,3 +64,44 @@ test("a late mount state cannot restart a run the reconnect found idle", async (
   await env.step();
   assert.equal(env.hook.result.agentRunning, false);
 });
+
+const running = { running: true, state: { isStreaming: true, systemPrompt: "prompt", queuedMessages: { steering: ["later"], followUp: [] } } };
+
+for (const late of ["history", "state"]) {
+  test(`a newer read of the history alone does not cost the chat the mount's state (late ${late})`, async (t) => {
+    const reply = deferred();
+    const env = await renderSession(t, {
+      connect: false,
+      server: late === "state"
+        ? { read: () => history("old"), state: () => reply.promise }
+        : { read: () => reply.promise, state: () => running },
+    });
+    env.server.read = () => history("new");
+    // A compaction's end reads the history without the state.
+    await env.emit(
+      { type: "connected", sessionId: "s1", isStreaming: true },
+      { type: "compaction_end", reason: "threshold", result: { summary: "s", tokensBefore: 10, tokensAfter: 1, firstKeptEntryId: "x" } },
+    );
+    assert.deepEqual(env.hook.result.entryIds, ["new"]);
+
+    reply.resolve(late === "state" ? running : history("old"));
+    await env.step();
+    assert.deepEqual(env.hook.result.entryIds, ["new"]);
+    assert.equal(env.hook.result.agentRunning, true);
+    assert.equal(env.hook.result.systemPrompt, "prompt");
+    assert.deepEqual(env.hook.result.queuedMessages.steering, ["later"]);
+  });
+}
+
+test("a late mount response that rebuilt the session still moves the stream to it", async (t) => {
+  const mount = deferred();
+  const env = await renderSession(t, { server: { read: () => mount.promise } });
+  env.server.read = () => history("new");
+  await reconnect(env);
+  const [stream] = env.open();
+  mount.resolve({ ...history("old"), wrapperRebuilt: true });
+  await env.step();
+  assert.equal(stream.readyState, 2);
+  assert.equal(env.open().length, 1);
+  assert.deepEqual(env.hook.result.entryIds, ["new"]);
+});

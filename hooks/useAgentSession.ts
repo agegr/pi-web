@@ -347,7 +347,8 @@ type LoadedAgentState = { running: boolean; state?: AgentStateResponse };
 /**
  * What a session read came to: its history `loaded` (with the state read, when asked for and
  * answered), the session `missing` (404), `stale` (the hook moved to another session while it
- * ran), or an `error`. A caller that acts on a read having happened checks `loaded`.
+ * ran, or a newer read landed first), or an `error`. A caller that acts on a read having happened
+ * checks `loaded`.
  */
 type SessionLoad =
   | { status: "loaded"; agentState: LoadedAgentState | null }
@@ -466,6 +467,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // Reads started up to this one predate a run's end (invalidateSessionReads()).
   const readsBeforeRunEndRef = useRef(0);
   const lastReadContextRef = useRef<{ sid: string; seq: number; messages: AgentMessage[]; entryIds: string[] } | null>(null);
+  const lastReadStateRef = useRef<{ sid: string; seq: number } | null>(null);
   const markPromptLanded = useCallback(() => {
     landedPromptRunIdRef.current = promptRunIdRef.current;
     if (unconfirmedSendRef.current?.runId === promptRunIdRef.current) unconfirmedSendRef.current = null;
@@ -734,15 +736,45 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     let messagesLoaded = false;
     let answered = false;
     const readSeq = ++sessionReadSeqRef.current;
-    // The forced mount read can finish after a reconnect. Only a newer history
-    // that actually arrived supersedes it, not one still pending or failed.
-    const superseded = () => {
-      const latest = lastReadContextRef.current;
-      return latest?.sid === sid && latest.seq > readSeq;
-    };
+    // The forced mount read can finish after a reconnect's. Only a newer read that landed
+    // supersedes it, not one pending or failed. History and state apart: most reads ask for no
+    // state, and one of those landing first must not cost the chat the state only this one reads.
+    const superseded = (landed: { sid: string; seq: number } | null) => landed?.sid === sid && landed.seq > readSeq;
     // pi writes a `!` result held during a run before the run settles: a read
     // started once the run is over has it, and the card that showed it goes.
     const afterRun = !agentRunningRef.current;
+    const readState = async (): Promise<SessionLoad> => {
+      if (!includeState) return { status: "loaded", agentState: null };
+
+      try {
+        const runId = promptRunIdRef.current;
+        const usageRequestId = ++contextUsageRequestIdRef.current;
+        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
+        if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
+        const agentState = await stateRes.json() as LoadedAgentState;
+        if (sessionIdRef.current !== sid) return { status: "stale" };
+        // Taken before the run's end, it would show that run as still going.
+        if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, false, includeState);
+        if (superseded(lastReadStateRef.current)) return { status: "stale" };
+        lastReadStateRef.current = { sid, seq: readSeq };
+
+        const liveState = agentState.state;
+        syncLiveModel(liveState);
+        if (liveState) {
+          applyLiveUsage(liveState, sid, runId, usageRequestId);
+          if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
+          applyExtensionDisplays(liveState);
+          if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
+          if (liveState.autoCompactionEnabled !== undefined) setAutoCompactionEnabled(liveState.autoCompactionEnabled ?? true);
+        } else if (!agentState.running) {
+          setQueuedMessages({ steering: [], followUp: [] });
+        }
+        return { status: "loaded", agentState };
+      } catch (e) {
+        console.error("Failed to load agent state:", e);
+        return { status: "loaded", agentState: null };
+      }
+    };
     try {
       if (showLoading) setLoading(true);
       // For a reader up in the history the read goes below what is loaded (fromLoadedStart()), so it
@@ -753,7 +785,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         : 0;
       const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? HISTORY_PAGE_SIZE + added : undefined));
       if (res.status === 404) {
-        if (superseded()) return { status: "stale" };
+        if (superseded(lastReadContextRef.current)) return { status: "stale" };
         if (showLoading) {
           setData(null);
           setActiveLeafId(null);
@@ -779,7 +811,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // A run ended while this read was out: its snapshot lacks the run's last
       // messages, so read again rather than show it.
       if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, showLoading, includeState);
-      if (superseded()) return { status: "stale" };
+      if (d.wrapperRebuilt) {
+        closeEvents("rebuilt");
+        maintainEventsConnected(sid);
+      }
+      if (superseded(lastReadContextRef.current)) return await readState();
       lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       // Freshness check: when the window on screen has the disk's revision,
       // keep any history the user already paged in instead of collapsing back
@@ -857,46 +893,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setError(null);
       const readSnapshot = preserveLoaded ? null : snapshotOfSessionRead(sid, view);
       if (readSnapshot) setSessionViewSnapshot(readSnapshot);
-      if (d.wrapperRebuilt) {
-        closeEvents("rebuilt");
-        maintainEventsConnected(sid);
-      }
-
       messagesLoaded = true;
       if (afterRun && readSeq > deferredBashReadSeqRef.current) setPendingBash((pending) => (pending?.result ? null : pending));
       // A reconnect can supply the first usable history while the mount is still waiting.
       setLoading(false);
-      if (!includeState) return { status: "loaded", agentState: null };
-
-      try {
-        const runId = promptRunIdRef.current;
-        const usageRequestId = ++contextUsageRequestIdRef.current;
-        const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
-        if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
-        const agentState = await stateRes.json() as LoadedAgentState;
-        if (sessionIdRef.current !== sid) return { status: "stale" };
-        // Taken before the run's end, it would show that run as still going.
-        if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, false, includeState);
-        if (superseded()) return { status: "stale" };
-
-        const liveState = agentState.state;
-        syncLiveModel(liveState);
-        if (liveState) {
-          applyLiveUsage(liveState, sid, runId, usageRequestId);
-          if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
-          applyExtensionDisplays(liveState);
-          if (liveState.queuedMessages !== undefined) setQueuedMessages(normalizeQueuedMessages(liveState.queuedMessages));
-          if (liveState.autoCompactionEnabled !== undefined) setAutoCompactionEnabled(liveState.autoCompactionEnabled ?? true);
-        } else if (!agentState.running) {
-          setQueuedMessages({ steering: [], followUp: [] });
-        }
-        return { status: "loaded", agentState };
-      } catch (e) {
-        console.error("Failed to load agent state:", e);
-        return { status: "loaded", agentState: null };
-      }
+      return await readState();
     } catch (e) {
-      if (superseded()) return { status: "stale" };
+      if (superseded(lastReadContextRef.current)) return { status: "stale" };
       // No answer (a page back before the network, a server restarting) says nothing about the
       // session: the chat on screen stays, and is read again once the server can be reached. The
       // error takes the chat's place only if Pi Web did answer, or while nothing is shown yet.
