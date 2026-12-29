@@ -17,8 +17,9 @@ interface Props {
   /** The reply being streamed, read when the turns are measured. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
-  messageRefs: RefObject<(HTMLDivElement | null)[]>;
-  onRevealHistory: () => void;
+  /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
+  messageKeys: readonly string[];
+  rowElements: ReadonlyMap<string, HTMLDivElement>;
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
   turnAnchors: readonly boolean[];
@@ -35,8 +36,8 @@ export const MobileMinimap = memo(function MobileMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
-  messageRefs,
-  onRevealHistory,
+  messageKeys,
+  rowElements,
   turnsBefore,
   turnAnchors,
   messageLabels,
@@ -54,10 +55,10 @@ export const MobileMinimap = memo(function MobileMinimap({
   } = useTurnNavigation({
     messages,
     turnAnchors,
-    messageRefs,
+    messageKeys,
+    rowElements,
     scrollContainer,
     getStreamingMessage,
-    onRevealHistory,
     active: open,
     messageLabels,
   });

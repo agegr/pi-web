@@ -199,9 +199,8 @@ export function getTurnAnchors(
 }
 
 /**
- * Whether the chat gives the message a scroll ref, which the minimap reads in
- * the same order: assistant replies and the anchors that show. A hidden anchor
- * renders nothing.
+ * Whether the message has a row of its own, one the minimap can scroll to:
+ * assistant replies and the anchors that show. A hidden anchor renders nothing.
  */
 export function hasTurnRef(message: TurnAnchorMessage, isAnchor: boolean): boolean {
   return message.role === "assistant" || (isAnchor && !isHiddenMessage(message));
