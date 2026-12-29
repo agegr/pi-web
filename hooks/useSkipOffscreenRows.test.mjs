@@ -85,7 +85,8 @@ globalThis.MutationObserver = class {
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const { skipOffscreenRows } = await jiti.import("./useSkipOffscreenRows.ts");
-const { setFontWeight } = await jiti.import("./useFontPreferences.ts");
+// As the hook imports it: on Windows jiti loads the relative path as a second copy, with its own listeners.
+const { setFontWeight } = await jiti.import("@/hooks/useFontPreferences");
 
 function transcript() {
   observers.intersection.clear();
