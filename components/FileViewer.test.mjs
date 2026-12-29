@@ -7,7 +7,7 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { DiffView, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
+const { DiffView, PreviewHeader, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
 const {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
@@ -295,6 +295,23 @@ test("the diff takes two columns only where the viewer's own box has room for th
   // 538px at 1280) splits; a phone's 390px panel does not.
   const minWidth = SPLIT_DIFF_MIN_WIDTH;
   assert.ok(minWidth <= 0.42 * 1280 && minWidth > 390);
+});
+
+test("a media preview's long path gives way to its Download button, as the text viewer's does", () => {
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(PreviewHeader, {
+    filePath: "/work/docs/screenshots/settings.png",
+    cwd: "/work",
+    watching: true,
+    metadata: ["png", null, "1.2 MB"],
+  })));
+  assert.match(html, /<span class="file-viewer-path"[^>]*>docs\/screenshots\/settings\.png<\/span>/);
+  assert.match(html, /<span class="file-viewer-meta"[^>]*>png \u00b7 1\.2 MB<\/span>/);
+  assert.match(html, /download="settings\.png"/);
+  const path = cssRule(".file-viewer-path");
+  assert.equal(path["white-space"], "nowrap");
+  assert.equal(path["text-overflow"], "ellipsis");
+  // The image, audio, video and document viewers all use it.
+  assert.equal(source.match(/<PreviewHeader\s/g)?.length, 4);
 });
 
 test("a Markdown preview is parsed again only for its own changes", () => {
