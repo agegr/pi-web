@@ -3,9 +3,9 @@ import { createElement } from "react";
 // MessageView's stand-in: notes the entry id of every reply it is asked to render again.
 export const rendered = [];
 
-export function MessageView({ message, entryId }) {
+export function MessageView({ message, entryId, onRetry }) {
   rendered.push(entryId ?? message.role);
-  return createElement("article", { id: entryId });
+  return createElement("article", { id: entryId, "data-retry": onRetry ? "" : undefined });
 }
 
 export function haveSameRelevantToolEntries(message, before, after) {

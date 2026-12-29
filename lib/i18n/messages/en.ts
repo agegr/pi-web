@@ -959,6 +959,7 @@ export const enMessages = {
   "chat.changeToolPreset": "Change tool preset",
   "chat.stopCompaction": "Stop compaction",
   "chat.compactContext": "Compact context",
+  "chat.retryPrompt": "Retry",
   "chat.compacting": "Compacting…",
   "chat.compactingQueued": "Compacting… · {count} queued",
   "chat.compactingPlaceholder": "Compacting… messages queue until it finishes",

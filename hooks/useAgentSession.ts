@@ -34,6 +34,8 @@ import {
 import { sessionViewFlight, sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
 import { fromLoadedStart, HISTORY_PAGE_SIZE } from "@/lib/chat-lazy-load";
 import type { EntryLabels } from "@/lib/entry-labels";
+import { getUserMessageDraftImages, getUserMessageText, restoreHistoryUploads } from "@/lib/composer-images";
+import { skillExpansionToCommand } from "@/lib/slash-display";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
@@ -311,6 +313,8 @@ export interface AttachedImage {
   previewUrl: string;
 }
 
+type SubmittedImage = Pick<AttachedImage, "data" | "mimeType">;
+
 /**
  * A normal send whose prompt request failed without the server's refusal (#1432):
  * what to give back should the server turn out never to have got it.
@@ -319,7 +323,7 @@ type UnconfirmedSend = {
   runId: number;
   sid: string;
   message: string;
-  images?: AttachedImage[];
+  images?: SubmittedImage[];
   draftKey: string | undefined;
   /** A fresh composer's: the cwd's parked draft, which the next fresh composer there takes back. */
   parkedDraftKey: string | null;
@@ -1946,7 +1950,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
-  const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
+  /** `branchFrom`: the user entry this prompt replaces, on a branch of its own. */
+  const handleSend = useCallback(async (message: string, images?: SubmittedImage[], branchFrom = editEntryId) => {
     const trimmedMessage = message.trim();
     if (!trimmedMessage && !images?.length) return;
     const isBashCommand = !images?.length && trimmedMessage.startsWith("!");
@@ -1957,13 +1962,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       restoreSubmission(message, images, composerDraftKey);
       return;
     }
-    if (editEntryId) {
+    if (branchFrom) {
       // Navigate and prompt are two RPCs: a prompt rejected after navigating
       // keeps the new leaf until the server can apply both atomically.
-      const entryId = editEntryId;
       setEdit(null);
-      if (!(await handleNavigateRef.current?.(entryId))) {
-        setEdit(entryId);
+      if (!(await handleNavigateRef.current?.(branchFrom))) {
+        setEdit(branchFrom);
         restoreSubmission(message, images, composerDraftKey);
         return;
       }
@@ -2129,6 +2133,31 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       dispatch({ type: "end" });
     }
   }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent]);
+
+  const retryingRef = useRef(false);
+  /** Sends the last user message again as it was: "Edit from here" and Send in one step (#2466). */
+  const handleRetry = useCallback(async () => {
+    const index = messagesRef.current.findLastIndex((message) => message.role === "user");
+    const message = messagesRef.current[index];
+    const entryId = entryIdsRef.current[index];
+    if (message?.role !== "user" || !entryId || retryingRef.current) return;
+    retryingRef.current = true;
+    try {
+      let restored: UserMessage;
+      try {
+        restored = await restoreHistoryUploads(message, new AbortController().signal);
+      } catch {
+        addNotice({ type: "error", message: translate("files.imageLoadFailed") });
+        return;
+      }
+      // Another session, a run or a newer message took the place meanwhile.
+      if (!sessionHookMountedRef.current || agentRunningRef.current || entryIdsRef.current[index] !== entryId) return;
+      const text = getUserMessageText(restored);
+      await handleSend(skillExpansionToCommand(text) ?? text, getUserMessageDraftImages(restored), entryId);
+    } finally {
+      retryingRef.current = false;
+    }
+  }, [addNotice, handleSend, translate]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
@@ -2878,7 +2907,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // Refs
     sessionIdRef, agentRunningRef,
     // Actions
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
+    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
