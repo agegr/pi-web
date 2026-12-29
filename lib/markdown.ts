@@ -177,23 +177,90 @@ function rewriteEscapedInlineCodeBackticks(line: string): string {
 const inlineCodeSpanPattern = /(^|[^`])(`+)(?!`)[^\n]*?[^`\n]\2(?!`)/g;
 
 // A line that opens a code fence, or closes one. A backtick fence has no backtick
-// after its marker: "```npm test``` runs it" starts with a code span. The second
-// one opens on a list marker's own line ("- ```js"), where the item's text starts.
+// after its marker: "```npm test``` runs it" starts with a code span.
 const codeFencePattern = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
-// Only the first marker may be indented: a nested marker follows the spaces after
-// the one before it, so a line of spaced markers ("*   *   *") backtracks linearly.
-const listItemFencePattern = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})+)(`{3,}(?!.*`)|~{3,})/;
+// One container step on a fence opening line: a blockquote marker (`> `) or a
+// list marker (`- `, `1. `). Consuming one step at a time keeps a line of spaced
+// markers ("*   *   *") linear and supports interleaved containers like `- > ~~~`.
+const blockquoteStepPattern = /^ {0,3}>[ \t]?/;
+const listMarkerStepPattern = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))( +)/;
+
+type FenceContainer = "quote" | number;
 
 /** Whether a line is indented less than a list item's text, which ends the item and a fence in it. */
 function leavesListItem(line: string, indent: number): boolean {
   return line.trim() !== "" && !/^ *\t/.test(line) && line.search(/[^ ]/) < indent;
 }
 
+/** Strip `indent` leading columns of a list-item continuation line (expanding tabs to 4-column stops). */
+function stripListItemIndent(line: string, indent: number): string {
+  let cursor = 0;
+  let columns = 0;
+  while (cursor < line.length && columns < indent) {
+    const char = line[cursor];
+    if (char === " ") {
+      columns++;
+      cursor++;
+    } else if (char === "\t") {
+      columns += 4 - (columns % 4);
+      cursor++;
+    } else {
+      break;
+    }
+  }
+  return `${" ".repeat(Math.max(0, columns - indent))}${line.slice(cursor)}`;
+}
+
+/** Parse a fenced code opener, recording any enclosing blockquote and list containers in order. */
+function parseFenceOpener(line: string): { marker: string; size: number; containers: FenceContainer[] } | null {
+  let rest = line;
+  const containers: FenceContainer[] = [];
+
+  for (;;) {
+    const quoteMatch = rest.match(blockquoteStepPattern);
+    if (quoteMatch) {
+      containers.push("quote");
+      rest = rest.slice(quoteMatch[0].length);
+      continue;
+    }
+    const listMatch = rest.match(listMarkerStepPattern);
+    if (listMatch && listMatch[2].length <= 4) {
+      containers.push(listMatch[0].length);
+      rest = rest.slice(listMatch[0].length);
+      continue;
+    }
+    break;
+  }
+
+  const fenceMatch = rest.match(codeFencePattern);
+  if (!fenceMatch) return null;
+  return { marker: fenceMatch[1][0], size: fenceMatch[1].length, containers };
+}
+
+/**
+ * Strip the active fence's exact container prefixes from a continuation line.
+ * Returns `null` when the line leaves an enclosing blockquote or list item.
+ */
+function stripFenceContainers(line: string, containers: FenceContainer[]): string | null {
+  let rest = line;
+  for (const container of containers) {
+    if (container === "quote") {
+      const quoteMatch = rest.match(blockquoteStepPattern);
+      if (!quoteMatch) return null;
+      rest = rest.slice(quoteMatch[0].length);
+    } else if (rest.trim() !== "") {
+      if (leavesListItem(rest, container)) return null;
+      rest = stripListItemIndent(rest, container);
+    }
+  }
+  return rest;
+}
+
 export function normalizeDisplayMath(markdown: string): string {
   const lineBreak = markdown.includes("\r\n") ? "\r\n" : "\n";
   const lines = markdown.split(/\r?\n/);
   const normalized: string[] = [];
-  let fence: { marker: string; size: number; indent: number; quoteDepth: number } | null = null;
+  let fence: { marker: string; size: number; containers: FenceContainer[] } | null = null;
   let inlineCodeMarkerSize = 0;
   let rawCodeTag: string | null = null;
   const unmatchedDisplayMathUntil = new Map<string, number>();
@@ -207,29 +274,38 @@ export function normalizeDisplayMath(markdown: string): string {
       continue;
     }
 
-    // Leaving a quote ends its fence. Extra `>` markers inside it are literal
-    // code, not another level at which a closing fence can match.
-    const bracketLine = splitBlockquote(line);
-    const quoteDepth = countBlockquoteDepth(bracketLine.prefix);
-    if (fence && quoteDepth < fence.quoteDepth) fence = null;
-    if (fence && leavesListItem(fence.quoteDepth ? bracketLine.content : line, fence.indent)) fence = null;
-    const listItemFence: RegExpMatchArray | null = fence ? null : bracketLine.content.match(listItemFencePattern);
-    const fenceLine: string = bracketLine.content.slice(listItemFence?.[1].length ?? fence?.indent ?? 0);
-    const fenceMatch = fenceLine.match(codeFencePattern);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      const size = fenceMatch[1].length;
-      if (!fence) fence = { marker, size, indent: listItemFence?.[1].length ?? 0, quoteDepth };
-      else if (quoteDepth === fence.quoteDepth && marker === fence.marker && size >= fence.size && /^[ \t]*$/.test(fenceLine.slice(fenceMatch[0].length))) fence = null;
+    // Leaving any enclosing quote or list item ends its fence. Extra `>` markers
+    // inside it are literal code, not another level at which a closing fence can match.
+    if (fence) {
+      const innerLine = stripFenceContainers(line, fence.containers);
+      if (innerLine === null) {
+        fence = null;
+      } else {
+        const closeMatch = innerLine.match(codeFencePattern);
+        if (
+          closeMatch &&
+          closeMatch[1][0] === fence.marker &&
+          closeMatch[1].length >= fence.size &&
+          /^[ \t]*$/.test(innerLine.slice(closeMatch[0].length))
+        ) {
+          fence = null;
+        }
+        inlineCodeMarkerSize = 0;
+        normalized.push(line);
+        continue;
+      }
+    }
+
+    const openedFence = parseFenceOpener(line);
+    if (openedFence) {
+      fence = openedFence;
       inlineCodeMarkerSize = 0;
       normalized.push(line);
       continue;
     }
 
-    if (fence) {
-      normalized.push(line);
-      continue;
-    }
+    const bracketLine = splitBlockquote(line);
+    const quoteDepth = countBlockquoteDepth(bracketLine.prefix);
 
     // A tag named in inline code (`<pre>`) is text, not raw HTML: only a tag
     // outside a code span opens a raw block, as in splitMarkdownBlocks(). The
