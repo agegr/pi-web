@@ -46,9 +46,10 @@ export async function GET(
   return new Response(stream, { headers: SSE_HEADERS });
 }
 
+// No `no-transform`: Next gzips the stream and flushes after every event (docs/agents/sessions.md).
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
-  "Cache-Control": "no-cache, no-transform",
+  "Cache-Control": "no-cache",
   Connection: "keep-alive",
   "X-Accel-Buffering": "no",
 };
