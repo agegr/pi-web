@@ -496,11 +496,6 @@
   white-space: nowrap;
 }
 
-/* Native scrollbars keep WebKit from laying out model rows under the vertical scrollbar. */
-.config-detail:has(.enabled-models-list) {
-  scrollbar-color: color-mix(in srgb, var(--text-dim) 45%, transparent) transparent;
-}
-
 .enabled-models-section {
   display: flex;
   flex-grow: 1;
@@ -573,8 +568,8 @@
 }
 
 .enabled-models-list {
-  /* Leave room for one row in short dialogs and stop growing at the last row. */
-  flex: 1 1 4rem;
+  /* Four rows at least, the panel scrolling in a short dialog, and no taller than the last row. */
+  flex: 1 1 180px;
   max-height: max-content;
   border: 1px solid var(--border);
   border-radius: 6px;
