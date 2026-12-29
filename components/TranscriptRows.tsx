@@ -58,7 +58,8 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
   if (durationMs !== undefined) parts.push(t("chat.turnDuration", { time: formatTurnDuration(durationMs) }));
-  // Folded, the cost of the steps inside is added up here (#1768); open, each shows under its step.
+  // Folded, the turn's cost is added up here (#1768), the answer's too: the count and the time
+  // are the whole turn's (#2454). Open, each step shows its own.
   if (cost !== undefined && !(expanded || reveal)) parts.push(`$${cost.toFixed(4)}`);
   // Folded, the cache misses inside are added up here (#1265); open, each shows under its step.
   const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
@@ -489,7 +490,7 @@ function renderFinishedTurn(
     rendered.push(...processViews);
   } else if (processViews.length > 0) {
     const answered = collapsesProcessDetails(finalAnswerMessage);
-    // The steps inside the fold: the final message's own notices and usage go under its answer.
+    // The steps inside the fold: the final message's own notices go under its answer.
     const foldedMessages = messages.slice(firstStepIdx, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
     rendered.push(
       <div
@@ -502,7 +503,7 @@ function renderFinishedTurn(
             would otherwise stay open once its answer shows up, e.g. when
             switching between an answered and an unanswered leaf of the same
             turn. Manual toggles survive every other re-render. */}
-        <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
+        <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(messages.slice(firstStepIdx, finalAssistantIdx + 1))} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
           {processViews}
         </ProcessDetailsGroup>
       </div>,
