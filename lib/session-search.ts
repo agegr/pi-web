@@ -125,8 +125,8 @@ function newScan(side: boolean): SessionScan {
 
 /**
  * Where to go on with a session: what is cached while its file still holds the bytes that were
- * read, else from the start. An unchanged file is known by its size and mtime. A larger one was
- * appended to when it is the same file (`ino`, 0 where a filesystem has none) with the same bytes
+ * read, else from the start. A replacement can keep the old size and mtime, so check the inode
+ * before reusing any scan. A larger file needs a known inode and the same bytes
  * before the offset. The listing must also ask for it the same way: a session listed once without
  * its side relation (a failed relation read) kept its inherited history, which the side chat must
  * not match.
@@ -135,10 +135,10 @@ async function resumeScan(path: string, stamp: FileStamp | undefined, side: bool
   const entry = cache.sessions.get(path);
   if (!entry) return newScan(side);
   const { scan } = entry;
-  if (stamp && entry.side === side) {
+  if (stamp && entry.side === side && stamp.ino === entry.stamp.ino) {
     if (stamp.mtimeMs === entry.stamp.mtimeMs && stamp.size === entry.stamp.size) return scan;
     if (stamp.size > entry.stamp.size && stamp.size >= scan.offset && scan.offset > 0
-      && stamp.ino > 0 && stamp.ino === entry.stamp.ino && await holdsSample(path, scan)) {
+      && stamp.ino > 0 && await holdsSample(path, scan)) {
       // Past the cap nothing is read, however much is appended.
       return scan.capped ? scan : { ...scan, unterminated: undefined, complete: false };
     }
