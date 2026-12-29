@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyCatalogAnswer } from "@/components/session-catalog-helpers";
 import { keepListedSessions } from "@/lib/listed-sessions";
+import { fetchWithEarlyRead, SESSION_SUMMARIES_URL } from "@/lib/early-reads";
 import { isSignedOutResponse, loginUrlFor } from "@/lib/login-destination";
 import { noteRunningPoll } from "@/lib/page-debug";
 import { createServerClock } from "@/lib/unread-markers";
@@ -20,7 +21,7 @@ const FIRST_DETAILS_WAIT_MS = 1_000;
 const INITIAL_SUMMARY_WAIT_MS = 15_000;
 
 function sessionListUrl(summary: boolean, force: boolean, since: string | null): string {
-  if (summary) return "/api/sessions?summary=1";
+  if (summary) return SESSION_SUMMARIES_URL;
   const params = new URLSearchParams();
   if (force) params.set("force", "1");
   // The server answers only what changed since the list this page holds, when it still has it.
@@ -111,7 +112,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
     const answered = answeredListRef.current;
     try {
       if (showLoading) setLoading(true);
-      const res = await fetch(sessionListUrl(summary, force, answered.token), {
+      const res = await fetchWithEarlyRead(sessionListUrl(summary, force, answered.token), {
         cache: "no-store",
         signal,
       });

@@ -38,6 +38,8 @@ function setup() {
       ["b2", assistant("branch-two")],
     ],
     leafChange: null,
+    /** The revision each read of the session said is on screen. */
+    reads: [],
   };
 
   const context = (slice, hasMore, turnsBefore) => ({
@@ -65,6 +67,9 @@ function setup() {
     if (url.pathname === "/api/sessions/A") {
       const start = Math.max(0, server.entries.length - 2);
       const ids = server.entries.map(([id]) => id).join(",");
+      const known = url.searchParams.get("known");
+      server.reads.push(known);
+      if (known === `r:${ids}`) return json({ sessionId: "A", unchanged: true, filePath: "/A.jsonl", leafId: server.entries.at(-1)[0], snapshotRevision: known, toolNames: ["read"] });
       return json({
         sessionId: "A",
         filePath: "/A.jsonl",
@@ -292,6 +297,35 @@ test("a snapshot cached while the first read is in flight does not blank the cha
     assert.deepEqual(getSessionViewSnapshot("A")?.entryIds, ["e3", "e4"]);
   } finally {
     mounted?.hook.unmount();
+    env.cleanup();
+  }
+});
+
+test("coming back to a session names what is on screen, and is not sent it again", async () => {
+  const env = setup();
+  let first;
+  let second;
+  let third;
+  try {
+    first = await env.mount();
+    await first.hook.result.loadContext("A", null, "e3");
+    await first.flush();
+    first.hook.unmount();
+
+    second = await env.mount();
+    assert.deepEqual(env.server.reads, [null, "r:e1,e2,e3,e4"]);
+    assert.deepEqual(env.texts(second.hook), ["one", "two", "three", "four"]);
+    assert.deepEqual(second.hook.result.entryIds, ["e1", "e2", "e3", "e4"]);
+    assert.equal(second.hook.result.sessionStats?.sessionFile, "/A.jsonl", "what the cache does not hold comes with the short answer");
+    second.hook.unmount();
+
+    // A run went on elsewhere: the answer is whole again.
+    env.server.entries.push(["e5", user("five")]);
+    third = await env.mount();
+    assert.deepEqual(env.server.reads.slice(2), ["r:e1,e2,e3,e4"]);
+    assert.deepEqual(env.texts(third.hook), ["four", "five"]);
+  } finally {
+    third?.hook.unmount();
     env.cleanup();
   }
 });
