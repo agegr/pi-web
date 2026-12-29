@@ -14,9 +14,6 @@ import { isHiddenCustomMessage } from "./message-display";
 import { oneShotCacheRetention } from "./one-shot-request";
 
 const TITLE_TIMEOUT_MS = 90_000;
-// The title's own text. Only a request without thinking is capped: see
-// buildTitleRequest.
-const TITLE_MAX_TOKENS = 256;
 const MAX_TITLE_LENGTH = 80;
 
 // Per-message caps. A title needs what the user asked for (every user turn,
@@ -90,10 +87,11 @@ export function resolveTitleThinkingLevel(model: Model<Api>): ThinkingLevel {
  * too small and too unique to reuse the live session's prefix or write a cache
  * nobody will read.
  *
- * A request with thinking leaves maxTokens to the model, as pi's summarization
- * does: most providers (OpenAI-compatible, OpenAI Responses, Google) send it as
- * one ceiling for thinking and text together, so a small cap is spent on
- * thinking and no title comes back (#2145).
+ * It sets no maxTokens, as pi's summarization does not either: most providers
+ * (OpenAI-compatible, OpenAI Responses, Google) send it as one ceiling for
+ * thinking and text together, so a small cap is spent on thinking and no title
+ * comes back (#2145). That holds without a thinking level too: some models think
+ * whatever the request or models.json says, Muse Glimmer among them (#2455).
  */
 export function buildTitleRequest(source: Agent, transcript: string): TitleRequest {
   const model = source.state.model;
@@ -109,7 +107,6 @@ export function buildTitleRequest(source: Agent, transcript: string): TitleReque
       }],
     },
     options: {
-      ...(thinkingLevel === "off" ? { maxTokens: TITLE_MAX_TOKENS } : {}),
       cacheRetention: oneShotCacheRetention(model),
       sessionId: randomUUID(),
       transport: source.transport,
