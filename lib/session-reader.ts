@@ -502,12 +502,14 @@ function getPathToIdCache(): Map<string, string> {
 // live runtime wrapper exists, so a fingerprint-validated cache turns repeat
 // opens into ~1ms map hits.
 //
-// Budget: a count cap alone is not enough. Parsed entries retain roughly the
-// file's own size in heap (measured: an 82MB session holds ~94MB), so twelve
-// large sessions would pin ~1.1GB. Entries are therefore also capped by the
+// Budget: a count cap alone is not enough. Parsed entries retain 1.1 to
+// 1.5 times the file's size in heap (measured: 94MB for 82MB, 22MB for 15MB),
+// so twelve large sessions would pin over 1GB. Entries are therefore also capped by the
 // summed on-disk size of the cached files, and a single session larger than
 // SM_CACHE_LIMITS.maxFileBytes is served fresh instead of being cached — one
-// oversize session must not evict every useful entry.
+// oversize session must not evict every useful entry. What nobody read for
+// SM_CACHE_LIMITS.idleMs is dropped too: a glance at a few long sessions held
+// up to ~370MB until the server stopped, and slowed every full GC.
 //
 // Safety: cached managers are READ-ONLY views. Any write path must go through
 // a live wrapper or SessionManager.open directly — call openSessionManager
@@ -525,11 +527,13 @@ interface SmCacheEntry {
   fingerprint: string;
   /** On-disk size, the proxy for this entry's retained heap. */
   bytes: number;
+  usedAt: number;
 }
 
 declare global {
   var __piSmCache: Map<string, SmCacheEntry> | undefined;
-  var __piSmHandoff: (SmCacheEntry & { pathKey: string; timer: ReturnType<typeof setTimeout> }) | undefined;
+  var __piSmCacheTimer: ReturnType<typeof setTimeout> | undefined;
+  var __piSmHandoff: (Omit<SmCacheEntry, "usedAt"> & { pathKey: string; timer: ReturnType<typeof setTimeout> }) | undefined;
 }
 
 /** How long an oversize read keeps its manager for the start that usually follows it. */
@@ -546,6 +550,8 @@ export const SM_CACHE_LIMITS = {
   maxTotalBytes: 256 * 1024 * 1024,
   /** A session larger than this is never cached — it would evict everything else. */
   maxFileBytes: 64 * 1024 * 1024,
+  /** An entry nobody read for this long is dropped. */
+  idleMs: 10 * 60_000,
 };
 
 function getSmCache(): Map<string, SmCacheEntry> {
@@ -560,6 +566,23 @@ function sessionFileStats(filePath: string): { fingerprint: string; bytes: numbe
   } catch {
     return null;
   }
+}
+
+/** Drops what nobody read for SM_CACHE_LIMITS.idleMs, and looks again while anything is held. */
+function scheduleSmCacheExpiry(cache: Map<string, SmCacheEntry>): void {
+  if (globalThis.__piSmCacheTimer !== undefined) return;
+  // Least recently used first (see the touch in openSessionManager()).
+  const oldest = cache.values().next().value;
+  if (!oldest) return;
+  globalThis.__piSmCacheTimer = setTimeout(() => {
+    globalThis.__piSmCacheTimer = undefined;
+    for (const [pathKey, entry] of cache) {
+      if (Date.now() - entry.usedAt < SM_CACHE_LIMITS.idleMs) break;
+      cache.delete(pathKey);
+    }
+    scheduleSmCacheExpiry(cache);
+  }, Math.max(1, oldest.usedAt + SM_CACHE_LIMITS.idleMs - Date.now()));
+  globalThis.__piSmCacheTimer.unref?.();
 }
 
 /** Evict least-recently-used entries until both the count and byte caps hold. */
@@ -647,6 +670,7 @@ export function openSessionManager(
   if (cached && cached.fingerprint === stats.fingerprint) {
     // LRU touch.
     cache.delete(pathKey);
+    cached.usedAt = Date.now();
     cache.set(pathKey, cached);
     return cached.sm as SessionManager;
   }
@@ -658,8 +682,9 @@ export function openSessionManager(
     stashSmHandoff(pathKey, sm, stats);
     return sm;
   }
-  cache.set(pathKey, { sm, fingerprint: stats.fingerprint, bytes: stats.bytes });
+  cache.set(pathKey, { sm, fingerprint: stats.fingerprint, bytes: stats.bytes, usedAt: Date.now() });
   evictSmCache(cache);
+  scheduleSmCacheExpiry(cache);
   return sm;
 }
 
