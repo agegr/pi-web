@@ -140,6 +140,25 @@ export function snapshotCoversLoadedEntries(
 	return loadedEntryIds.every((id) => known.has(id));
 }
 
+/**
+ * A running session's window grows by every step the chat watched, and on
+ * return a read replaces it (the run moved the revision) unless the reader is
+ * further up. Past three reads' worth (50 user/assistant messages each) it is
+ * not cached: restoring it rendered thousands of steps only to swap them for
+ * the read's last page.
+ */
+const RUNNING_WINDOW_MAX_MESSAGES = 150;
+
+/** Whether a running session's window is too wide to cache: user/assistant messages, as a read's `tail` counts them. */
+export function runningWindowTooWide(messages: AgentMessage[]): boolean {
+	let counted = 0;
+	for (const message of messages) {
+		if (message.role !== "user" && message.role !== "assistant") continue;
+		if (++counted > RUNNING_WINDOW_MAX_MESSAGES) return true;
+	}
+	return false;
+}
+
 /** Test seam: drop all module state. */
 export function resetSessionViewCacheForTests(): void {
 	globalThis.__piSessionViewCache = undefined;
