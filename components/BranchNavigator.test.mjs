@@ -280,3 +280,35 @@ test("a branch row shows the labels of the entries it stands for, as /tree does"
 
   assert.doesNotMatch(render(undefined), /data-branch-entry-labels/);
 });
+
+test("a summary tree that keeps only the leaf's and the labeled folded ids draws the same panel", async () => {
+  const { projectTreeForResponse, toSummaryTree } = await jiti.import("@/lib/project-tree.ts");
+  const { SessionManager } = await jiti.import("@earendil-works/pi-coding-agent");
+  const manager = SessionManager.inMemory("/tmp");
+  const say = (role, text) => manager.appendMessage(role === "user"
+    ? { role, content: text, timestamp: 1 }
+    : { role, content: [{ type: "text", text }], stopReason: "stop", timestamp: 1 });
+  for (let i = 0; i < 300; i++) say(i % 2 ? "assistant" : "user", `trunk ${i}`);
+  const fork = manager.getLeafId();
+  for (let i = 0; i < 300; i++) say(i % 2 ? "user" : "assistant", `first arm ${i}`);
+  const firstArm = manager.getEntries().slice(-300).map((entry) => entry.id);
+  manager.branch(fork);
+  for (let i = 0; i < 200; i++) say(i % 2 ? "user" : "assistant", `second arm ${i}`);
+  const projected = projectTreeForResponse(manager.getTree());
+  const whole = toSummaryTree(projected);
+
+  const render = (tree, activeLeafId, labels) => renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchNavigator, { tree, activeLeafId, onLeafChange() {}, open: true, hasSession: true, labels }),
+  ));
+  const labelSets = [undefined, { [firstArm[10]]: "mid arm", [firstArm[0]]: "arm start" }];
+  for (const labels of labelSets) {
+    for (const leafId of [manager.getLeafId(), firstArm.at(-1), firstArm[120], fork, null]) {
+      const kept = toSummaryTree(projected, { keepEntryId: (id) => id === leafId || Boolean(labels?.[id]) });
+      assert.equal(render(kept, leafId, labels), render(whole, leafId, labels));
+    }
+  }
+  const kept = toSummaryTree(projected, { keepEntryId: () => false });
+  assert.ok(JSON.stringify(kept).length * 3 < JSON.stringify(whole).length);
+});

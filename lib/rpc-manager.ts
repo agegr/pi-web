@@ -13,7 +13,7 @@ import {
   preferUserPowerShellExtension,
   preferUserProjectCommandExtensions,
 } from "./project-command-env";
-import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, resolveSessionPath } from "./session-reader";
+import { cacheSessionPath, catalogFirstMessage, getLatestModelChange, invalidateSessionListCache, invalidateSessionManagerCache, invalidateSessionPathCache, readLatestSessionEntryId, resolveSessionPath, takeSessionManager } from "./session-reader";
 import { isBlankUserMessage } from "./message-display";
 import { sessionNotificationTitle } from "./session-fork-name";
 import { realPathOrResolved } from "./paths";
@@ -99,6 +99,8 @@ declare global {
   /** Debug panel: the id a `__new__…`/`__recreate__…` start registered its wrapper under, while its lock is held. */
   var __piStartRegisteredIds: Map<string, string> | undefined;
   var __piStartingSessionCwds: Map<string, number> | undefined;
+  /** The manager each start of a saved session builds on, until its wrapper registers. */
+  var __piStartingManagers: Map<string, SessionManager> | undefined;
 }
 
 function getRegistry(): Map<string, AgentSessionWrapper> {
@@ -265,6 +267,25 @@ export function getRpcSession(sessionId: string): AgentSessionWrapper | undefine
 export function getLiveRpcSession(sessionId: string): AgentSessionWrapper | undefined {
   const rpc = getRpcSession(sessionId);
   return rpc?.isAlive() ? rpc : undefined;
+}
+
+function getStartingManagers(): Map<string, SessionManager> {
+  if (!globalThis.__piStartingManagers) globalThis.__piStartingManagers = new Map();
+  return globalThis.__piStartingManagers;
+}
+
+/**
+ * The manager a start of this session is building its wrapper on. The page opens a session's
+ * event stream (which starts it) before its forced read, so the read lands inside the start:
+ * reading here spares a second parse of the file, which registration would only drop. Readers
+ * take what they need synchronously, as from a live wrapper. Left out once the file has moved
+ * past it, as `evictIfDiskAhead()` would drop the wrapper.
+ */
+export function getStartingSessionManager(sessionId: string): SessionManager | undefined {
+  const sm = getStartingManagers().get(sessionId);
+  if (!sm) return undefined;
+  const diskLatestId = readLatestSessionEntryId(sm.getSessionFile());
+  return !diskLatestId || sm.getEntry(diskLatestId) ? sm : undefined;
 }
 
 /**
@@ -763,10 +784,9 @@ export async function startRpcSession(
       invalidateSessionListCache();
       throw refusal("Session not found", 404);
     }
-    // Release the read-only preview before parsing a separate writable copy.
-    // Existing readers keep their snapshot until they finish.
-    invalidateSessionManagerCache(sessionFile);
-    sessionManager = SessionManager.open(sessionFile, undefined);
+    // The page's read of the session usually parsed the file just now: write through that
+    // manager rather than parse it again. The read cache gives it up either way.
+    sessionManager = takeSessionManager(sessionFile) ?? SessionManager.open(sessionFile, undefined);
   } else {
     if (!cwd) throw new Error("cwd is required for a new session");
     sessionManager = SessionManager.create(cwd, undefined);
@@ -810,6 +830,11 @@ export async function startRpcSession(
     ? sideRequestToolNames(pinnedToolNames, sideSystemMessages)
     : pinnedToolNames;
   const finishStartingSession = trackStartingSession(sessionCwd);
+  const startingManagers = getStartingManagers();
+  const forgetStartingManager = () => {
+    if (startingManagers.get(sessionId) === sessionManager) startingManagers.delete(sessionId);
+  };
+  if (sessionFile) startingManagers.set(sessionId, sessionManager);
   const starting = (async () => {
     // Some extensions access the SDK's global theme even outside the terminal UI.
     if (!chatOnly) initTheme();
@@ -1163,6 +1188,7 @@ export async function startRpcSession(
         : {}),
     });
     const realSessionId = inner.sessionId as string;
+    forgetStartingManager();
     registerRpcWrapper(wrapper);
     recordStartRegisteredId(sessionId, realSessionId);
 
@@ -1179,6 +1205,7 @@ export async function startRpcSession(
 
     return { session: wrapper, realSessionId };
   })().finally(() => {
+    forgetStartingManager();
     locks.delete(sessionId);
     forgetStartRegisteredId(sessionId);
     finishStartingSession();

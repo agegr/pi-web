@@ -277,6 +277,8 @@ export interface SessionTreeNode {
   children: SessionTreeNode[];
   label?: string;
   compressedEntryIds?: string[];
+  /** A summary tree's count of folded entries, when `compressedEntryIds` keeps only those a reader needs. */
+  compressedCount?: number;
   branchPreview?: BranchPreview;
 }
 

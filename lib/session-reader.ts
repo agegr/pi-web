@@ -10,7 +10,7 @@ import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionCon
 import { normalizeToolCalls } from "./normalize";
 import { withoutMessageSignatures } from "./message-signatures";
 import { withoutRepeatedToolDetails } from "./tool-result-display";
-import { getBlankExchanges, getThinkingPreview, getTurnAnchors, isEmptyReply, type TurnAnchorMessage } from "./message-display";
+import { getBlankExchanges, getThinkingPreview, getTurnAnchors, isBlankUserMessage, isEmptyReply, type TurnAnchorMessage } from "./message-display";
 import { projectIdentityKey } from "./project-identity";
 import { sessionPathKey } from "./session-path";
 import { skillExpansionToCommand } from "./slash-display";
@@ -512,8 +512,12 @@ function getPathToIdCache(): Map<string, string> {
 // Safety: cached managers are READ-ONLY views. Any write path must go through
 // a live wrapper or SessionManager.open directly — call openSessionManager
 // with { mutable: true } (bypasses the cache) for those. The fingerprint
-// (size + mtimeMs) invalidates on external appends (TUI writes), and
-// invalidateSessionManagerCache(filePath) is called on delete/rename.
+// (size + mtimeMs + inode) invalidates on external appends (TUI writes) and
+// replacements, and invalidateSessionManagerCache(filePath) is called on
+// delete/rename.
+//
+// A session's start takes the manager a read just parsed (takeSessionManager()),
+// a file over maxFileBytes included, which waits for it in a one-slot handoff.
 // ---------------------------------------------------------------------------
 
 interface SmCacheEntry {
@@ -525,7 +529,11 @@ interface SmCacheEntry {
 
 declare global {
   var __piSmCache: Map<string, SmCacheEntry> | undefined;
+  var __piSmHandoff: (SmCacheEntry & { pathKey: string; timer: ReturnType<typeof setTimeout> }) | undefined;
 }
+
+/** How long an oversize read keeps its manager for the start that usually follows it. */
+const SM_HANDOFF_MS = 10_000;
 
 /**
  * Cache budget. Exported so tests can shrink it to values they can actually
@@ -548,7 +556,7 @@ function getSmCache(): Map<string, SmCacheEntry> {
 function sessionFileStats(filePath: string): { fingerprint: string; bytes: number } | null {
   try {
     const stats = statSync(filePath);
-    return { fingerprint: `${stats.size}:${stats.mtimeMs}`, bytes: stats.size };
+    return { fingerprint: `${stats.size}:${stats.mtimeMs}:${stats.ino}`, bytes: stats.size };
   } catch {
     return null;
   }
@@ -566,13 +574,54 @@ function evictSmCache(cache: Map<string, SmCacheEntry>): void {
   }
 }
 
+function clearSmHandoff(pathKey?: string): void {
+  const handoff = globalThis.__piSmHandoff;
+  if (!handoff || (pathKey !== undefined && handoff.pathKey !== pathKey)) return;
+  clearTimeout(handoff.timer);
+  globalThis.__piSmHandoff = undefined;
+}
+
+/** Holds one oversize manager briefly: the page's read of a session comes just before its start. */
+function stashSmHandoff(pathKey: string, sm: SessionManager, stats: { fingerprint: string; bytes: number }): void {
+  clearSmHandoff();
+  const timer = setTimeout(() => clearSmHandoff(pathKey), SM_HANDOFF_MS);
+  timer.unref?.();
+  globalThis.__piSmHandoff = { pathKey, sm, ...stats, timer };
+}
+
 export function invalidateSessionManagerCache(filePath?: string): void {
   const cache = getSmCache();
   if (filePath === undefined) {
     cache.clear();
+    clearSmHandoff();
     return;
   }
-  cache.delete(sessionPathKey(filePath));
+  const pathKey = sessionPathKey(filePath);
+  cache.delete(pathKey);
+  clearSmHandoff(pathKey);
+}
+
+/**
+ * The manager a read parsed, for the session's start to write through instead of parsing the
+ * file again: only while the file is unchanged since that parse, and for the same path, since
+ * `SessionManager.open(path, undefined)` is how both open it. It leaves the cache whether taken
+ * or not, as the wrapper appends to it. Handing it over is safe because every reader takes what
+ * it needs synchronously (`getEntries()` copies) and keeps no manager across an await.
+ */
+export function takeSessionManager(filePath: string): SessionManager | undefined {
+  const pathKey = sessionPathKey(filePath);
+  const cache = getSmCache();
+  const cached = cache.get(pathKey);
+  cache.delete(pathKey);
+  const handoff = globalThis.__piSmHandoff?.pathKey === pathKey ? globalThis.__piSmHandoff : undefined;
+  clearSmHandoff(pathKey);
+  const stats = sessionFileStats(filePath);
+  const resolved = resolvePath(filePath);
+  for (const candidate of [cached, handoff]) {
+    const sm = candidate?.sm as SessionManager | undefined;
+    if (sm && candidate?.fingerprint === stats?.fingerprint && sm.getSessionFile() === resolved) return sm;
+  }
+  return undefined;
 }
 
 /**
@@ -606,11 +655,28 @@ export function openSessionManager(
   if (stats.bytes > SM_CACHE_LIMITS.maxFileBytes) {
     // Too large to hold: drop any stale entry for this path and serve fresh.
     cache.delete(pathKey);
+    stashSmHandoff(pathKey, sm, stats);
     return sm;
   }
   cache.set(pathKey, { sm, fingerprint: stats.fingerprint, bytes: stats.bytes });
   evictSmCache(cache);
   return sm;
+}
+
+/** The read cache's fingerprint of a session file (size, mtime, inode); null when it is gone. */
+export function sessionFileFingerprint(filePath: string): string | null {
+  return sessionFileStats(filePath)?.fingerprint ?? null;
+}
+
+/**
+ * A read that leaves the cache as it was: its manager when current, else a parse nobody keeps.
+ * For a poll over many settled sessions, which would otherwise evict every session being read.
+ */
+export function peekSessionManager(filePath: string): SessionManager {
+  const cached = getSmCache().get(sessionPathKey(filePath));
+  return cached && cached.fingerprint === sessionFileFingerprint(filePath)
+    ? cached.sm as SessionManager
+    : SessionManager.open(filePath, undefined);
 }
 
 export async function resolveSessionPath(sessionId: string): Promise<string | null> {
@@ -774,30 +840,75 @@ export function getLatestModelChange(entries: readonly SessionEntry[]): SessionC
   return null;
 }
 
-export function getSessionSettings(entries: readonly SessionEntry[], leafId?: string | null): Pick<SessionContext, "thinkingLevel" | "model"> {
-  if (leafId === null) return { thinkingLevel: "off", model: null };
-  const branch = sliceActiveBranch(entries, leafId ?? null, entries.length);
-  let thinkingLevel: string | undefined;
-  let responseModel: SessionContext["model"] | undefined;
+/** An entry by id: a live `SessionManager`'s `getEntry()`, which needs no index of every entry. */
+export type EntryLookup = (id: string) => SessionEntry | undefined;
 
-  for (let i = branch.length - 1; i >= 0 && (thinkingLevel === undefined || responseModel === undefined); i--) {
-    const entry = branch[i];
-    if (thinkingLevel === undefined && entry.type === "thinking_level_change") {
-      thinkingLevel = entry.thinkingLevel;
+function entryLookup(entries: readonly SessionEntry[], getEntry: EntryLookup | undefined): EntryLookup {
+  if (getEntry) return getEntry;
+  const byId = new Map<string, SessionEntry>();
+  for (const e of entries) byId.set(e.id, e);
+  return (id) => byId.get(id);
+}
+
+/** The nearest of each on the path from the root down to an entry. */
+interface BranchSettings {
+  thinkingLevel?: string;
+  modelChange?: NonNullable<SessionContext["model"]>;
+  responseModel?: NonNullable<SessionContext["model"]>;
+}
+
+// Keyed by the entry object, which pi never changes: a reloaded file gets new ones.
+const settingsAtEntry = new WeakMap<SessionEntry, BranchSettings>();
+
+/**
+ * The settings on the branch down to `leaf`, from the leaf up: it stops once it
+ * has a thinking level and a model change, or at an entry read before (the
+ * previous read's leaf, a few entries up while a run appends). The model change
+ * is usually the session's first entry, so a walk without that would cover the
+ * whole branch on every read.
+ */
+function branchSettings(leaf: SessionEntry, getEntry: EntryLookup): BranchSettings {
+  const cached = settingsAtEntry.get(leaf);
+  if (cached) return cached;
+  const found: BranchSettings = {};
+  for (let current: SessionEntry | undefined = leaf; current; current = current.parentId ? getEntry(current.parentId) : undefined) {
+    const above = current === leaf ? undefined : settingsAtEntry.get(current);
+    if (above) {
+      found.thinkingLevel ??= above.thinkingLevel;
+      found.modelChange ??= above.modelChange;
+      found.responseModel ??= above.responseModel;
+      break;
     }
-    if (responseModel === undefined && entry.type === "message" && entry.message.role === "assistant") {
-      const message = entry.message as { provider?: unknown; model?: unknown };
+    if (current.type === "thinking_level_change") found.thinkingLevel ??= current.thinkingLevel;
+    if (current.type === "model_change") found.modelChange ??= { provider: current.provider, modelId: current.modelId };
+    if (!found.responseModel && current.type === "message" && current.message.role === "assistant") {
+      const message = current.message as { provider?: unknown; model?: unknown };
       if (typeof message.provider === "string" && typeof message.model === "string") {
-        responseModel = { provider: message.provider, modelId: message.model };
+        found.responseModel = { provider: message.provider, modelId: message.model };
       }
     }
+    if (found.thinkingLevel !== undefined && found.modelChange) break;
   }
+  settingsAtEntry.set(leaf, found);
+  return found;
+}
 
+export function getSessionSettings(
+  entries: readonly SessionEntry[],
+  leafId?: string | null,
+  getEntry?: EntryLookup,
+): Pick<SessionContext, "thinkingLevel" | "model"> {
+  if (leafId === null) return { thinkingLevel: "off", model: null };
+  const byId = entryLookup(entries, getEntry);
+  const leaf = leafId === undefined ? entries[entries.length - 1] : byId(leafId);
+  if (!leaf) return { thinkingLevel: "off", model: null };
+  const found = branchSettings(leaf, byId);
   return {
-    thinkingLevel: thinkingLevel ?? "off",
-    model: getLatestModelChange(branch) ?? responseModel ?? null,
+    thinkingLevel: found.thinkingLevel ?? "off",
+    model: found.modelChange ?? found.responseModel ?? null,
   };
 }
+
 
 export interface BuildSessionContextOptions {
   deferThinking?: boolean;
@@ -809,6 +920,8 @@ export interface BuildSessionContextOptions {
   through?: string;
   /** Session id used to build lazy URLs for historical images. */
   sessionId?: string;
+  /** The live manager's `getEntry()`: the page walks only its own part of the branch. */
+  getEntry?: EntryLookup;
 }
 
 export function buildSessionContext(
@@ -819,11 +932,12 @@ export function buildSessionContext(
   const { tail, excludeLeaf, through } = options;
   // History pages retain the original branch order, including compacted messages.
   // SDK context filtering can drop a page's messages when firstKeptEntryId is outside it.
+  const getEntry = entryLookup(entries, options.getEntry);
   const sliced = leafId === null ? [] : sliceActiveBranch(
-    entries, leafId ?? null, tail && tail > 0 ? tail : entries.length, excludeLeaf, through,
+    entries, leafId ?? null, tail && tail > 0 ? tail : entries.length, excludeLeaf, through, getEntry,
   );
   const hasMore = Boolean(tail && tail > 0 && sliced[0]?.parentId);
-  const turnsBefore = hasMore ? countTurnsBefore(entries, sliced) : 0;
+  const turnsBefore = hasMore ? countTurnsBefore(sliced, getEntry) : 0;
 
   // Convert messages and their IDs together to keep fork/navigation targets aligned.
   const converted: { message: AgentMessage; entryId: string }[] = [];
@@ -840,7 +954,7 @@ export function buildSessionContext(
     oldestEntryId: sliced[0]?.id ?? null,
     hasMore,
     turnsBefore,
-    ...getSessionSettings(entries, leafId),
+    ...getSessionSettings(entries, leafId, getEntry),
   };
 }
 
@@ -872,30 +986,55 @@ function turnAnchorShape(entry: SessionEntry): TurnAnchorMessage | null {
  * the chat has no reply above its first message, so it shows that turn as the
  * page's leading segment, like a turn whose anchor is on the page above.
  */
-function countTurnsBefore(entries: readonly SessionEntry[], page: readonly SessionEntry[]): number {
-  const byId = new Map<string, SessionEntry>();
-  for (const e of entries) byId.set(e.id, e);
-  const above: TurnAnchorMessage[] = [];
-  let current = page[0]?.parentId ? byId.get(page[0].parentId) : undefined;
+function countTurnsBefore(page: readonly SessionEntry[], getEntry: EntryLookup): number {
+  // Up to the nearest user message counted before, or the root: see turnsBeforeUser.
+  const aboveEntries: SessionEntry[] = [];
+  let base = 0;
+  let current = page[0]?.parentId ? getEntry(page[0].parentId) : undefined;
   while (current) {
-    const shape = turnAnchorShape(current);
-    if (shape) above.push(shape);
-    current = current.parentId ? byId.get(current.parentId) : undefined;
+    aboveEntries.push(current);
+    const known = turnsBeforeUser.get(current);
+    if (known !== undefined) {
+      base = known;
+      break;
+    }
+    current = current.parentId ? getEntry(current.parentId) : undefined;
   }
-  above.reverse();
-  const shown = page.map(turnAnchorShape).filter((shape): shape is TurnAnchorMessage => shape !== null);
+  aboveEntries.reverse();
+  const shaped = (list: readonly SessionEntry[]) => list.flatMap((entry) => {
+    const shape = turnAnchorShape(entry);
+    return shape ? [{ entry, shape }] : [];
+  });
+  const above = shaped(aboveEntries);
+  const shown = shaped(page);
   // Left out as buildSessionContext() leaves them out of the pages.
-  const blank = getBlankExchanges([...above, ...shown]);
+  const blank = getBlankExchanges([...above, ...shown].map(({ shape }) => shape));
   const aboveShown = above.filter((_, idx) => !blank[idx]);
   const pageShown = shown.filter((_, idx) => !blank[above.length + idx]);
-  const onBranch = getTurnAnchors([...aboveShown, ...pageShown]);
-  const onPage = getTurnAnchors(pageShown);
+  const branchShown = [...aboveShown, ...pageShown];
+  const onBranch = getTurnAnchors(branchShown.map(({ shape }) => shape));
+  const onPage = getTurnAnchors(pageShown.map(({ shape }) => shape));
   let turns = 0;
+  let anchors = 0;
   for (let idx = 0; idx < onBranch.length; idx++) {
+    const { entry, shape } = branchShown[idx];
+    if (shape.role === "user" && !isBlankUserMessage(shape)) turnsBeforeUser.set(entry, base + anchors);
+    if (onBranch[idx]) anchors++;
     if (onBranch[idx] && (idx < aboveShown.length || !onPage[idx - aboveShown.length])) turns++;
   }
-  return turns;
+  return base + turns;
 }
+
+/**
+ * The turns on the branch before a user message with words (`role: "user"`,
+ * not blank), by its entry object. Such a message never belongs to a blank
+ * exchange and closes every stretch getTurnAnchors() weighs before it, so
+ * nothing below it changes the anchors above it: the count holds for good, and
+ * a later page counts on from it instead of from the root. Opening a long
+ * session read its whole branch for every page and every read at a run's end
+ * (11 ms at 33k entries).
+ */
+const turnsBeforeUser = new WeakMap<SessionEntry, number>();
 
 /**
  * Entry that renders as a standalone visible message in the chat window:
@@ -933,15 +1072,15 @@ export function sliceActiveBranch(
   tail: number,
   excludeLeaf = false,
   through?: string,
+  getEntry?: EntryLookup,
 ): readonly SessionEntry[] {
   if (tail <= 0) return entries;
-  const byId = new Map<string, SessionEntry>();
-  for (const e of entries) byId.set(e.id, e);
+  const byId = entryLookup(entries, getEntry);
 
-  let leaf = leafId ? byId.get(leafId) : entries[entries.length - 1];
+  let leaf = leafId ? byId(leafId) : entries[entries.length - 1];
   // Pagination: `before` is the oldest entry already loaded, so the next page
   // must start at its parent to avoid duplicating `before` when prepended.
-  if (excludeLeaf) leaf = leaf?.parentId ? byId.get(leaf.parentId) : undefined;
+  if (excludeLeaf) leaf = leaf?.parentId ? byId(leaf.parentId) : undefined;
   if (!leaf) return [];
   const chain: SessionEntry[] = [];
   let current: SessionEntry | undefined = leaf;
@@ -961,16 +1100,20 @@ export function sliceActiveBranch(
     // Never between an empty reply and what it answers: getBlankExchanges() reads the two together.
     const splitsExchange = current.type === "message" && isEmptyReply(current.message as AgentMessage);
     if (reached && (visible >= tail || chain.length - windowStart >= rawCap) && !splitsExchange) break;
-    current = current.parentId ? byId.get(current.parentId) : undefined;
+    current = current.parentId ? byId(current.parentId) : undefined;
   }
   chain.reverse();
   return chain;
 }
 /** Whether `entryId` is `fromId` or one of its ancestors. */
-export function branchHolds(entries: readonly SessionEntry[], fromId: string | null, entryId: string): boolean {
-  const parents = new Map<string, string | null>();
-  for (const e of entries) parents.set(e.id, e.parentId);
-  for (let id = fromId; id; id = parents.get(id) ?? null) {
+export function branchHolds(
+  entries: readonly SessionEntry[],
+  fromId: string | null,
+  entryId: string,
+  getEntry?: EntryLookup,
+): boolean {
+  const byId = entryLookup(entries, getEntry);
+  for (let id = fromId; id; id = byId(id)?.parentId ?? null) {
     if (id === entryId) return true;
   }
   return false;

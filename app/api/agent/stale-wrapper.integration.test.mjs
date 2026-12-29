@@ -22,8 +22,10 @@ const jiti = createJiti(import.meta.url, {
   interopDefault: true,
   moduleCache: false,
 });
-const { getRpcSession, startRpcSession } = await jiti.import("./../../../lib/rpc-manager.ts");
+const { getRpcSession, startRpcSession, getStartingSessionManager } = await jiti.import("./../../../lib/rpc-manager.ts");
 const { POST } = await jiti.import("./[id]/route.ts");
+const { GET: GET_SESSION } = await jiti.import("./../sessions/[id]/route.ts");
+const { openSessionManager, invalidateSessionManagerCache } = await jiti.import("./../../../lib/session-reader.ts");
 
 after(async () => {
   if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -118,4 +120,71 @@ test("a read-only command keeps the wrapper it has", async (t) => {
   // Nothing was written, so nothing can be orphaned: tearing the wrapper down would drop an
   // extension's overlay for a status read.
   assert.equal(getRpcSession(sessionId), session, "a read keeps the wrapper");
+});
+
+/** A session on disk with no wrapper yet, as the page finds one it opens. */
+async function closedSession(t) {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-web-stale-wrapper-cwd-"));
+  const created = SessionManager.create(cwd);
+  created.appendMessage({ role: "user", content: "an earlier turn", timestamp: Date.now() });
+  const sessionId = created.getSessionId();
+  const sessionFile = created.getSessionFile();
+  t.after(async () => {
+    await getRpcSession(sessionId)?.shutdown();
+    invalidateSessionManagerCache(sessionFile);
+    await rm(cwd, { recursive: true, force: true });
+  });
+  return { sessionId, sessionFile };
+}
+
+test("a start writes through the manager the page's read just parsed", async (t) => {
+  const { sessionId, sessionFile } = await closedSession(t);
+  const read = openSessionManager(sessionFile);
+
+  const { session } = await startRpcSession(sessionId, sessionFile, undefined, { toolNames: [] });
+  assert.strictEqual(session.inner.sessionManager, read, "the file was parsed once");
+  assert.notStrictEqual(openSessionManager(sessionFile), read, "reads no longer share the wrapper's manager");
+});
+
+test("a start never adopts a read the file has moved past", async (t) => {
+  const { sessionId, sessionFile } = await closedSession(t);
+  const read = openSessionManager(sessionFile);
+  const cliLeaf = appendFromCli(sessionFile);
+
+  const { session } = await startRpcSession(sessionId, sessionFile, undefined, { toolNames: [] });
+  assert.notStrictEqual(session.inner.sessionManager, read);
+  assert.ok(session.inner.sessionManager.getEntry(cliLeaf), "the start opened the file to its end");
+});
+
+function readSession(sessionId) {
+  return GET_SESSION(
+    new Request(`http://localhost/api/sessions/${sessionId}?force=1`),
+    { params: Promise.resolve({ id: sessionId }) },
+  ).then((res) => res.json());
+}
+
+// The page opens a session's event stream, which starts it, before its forced read.
+for (const prefetched of [false, true]) {
+  test(`the page's read during a start reads the start's manager${prefetched ? " after a prefetch" : ""}`, async (t) => {
+    const { sessionId, sessionFile } = await closedSession(t);
+    const opens = t.mock.method(SessionManager, "open");
+    if (prefetched) openSessionManager(sessionFile);
+
+    const starting = startRpcSession(sessionId, sessionFile, undefined, { toolNames: [] });
+    const read = await readSession(sessionId);
+    await starting;
+    assert.match(JSON.stringify(read.context), /an earlier turn/);
+    assert.equal(opens.mock.callCount(), 1, "the file was parsed once");
+  });
+}
+
+test("a read during a start leaves its manager once the CLI moved past it", async (t) => {
+  const { sessionId, sessionFile } = await closedSession(t);
+  const starting = startRpcSession(sessionId, sessionFile, undefined, { toolNames: [] });
+  assert.ok(getStartingSessionManager(sessionId), "precondition: the start holds its manager");
+  appendFromCli(sessionFile);
+  assert.equal(getStartingSessionManager(sessionId), undefined, "a read parses the file instead");
+  const { session } = await starting;
+  assert.equal(getStartingSessionManager(sessionId), undefined, "a registered start holds none");
+  assert.ok(session);
 });
