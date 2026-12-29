@@ -439,7 +439,8 @@ function renderCodeLines({ rows, stylesheet, useInlineStyles }: CodeLinesProps) 
       children: number ? children.slice(1) : children,
     };
     return (
-      <span key={index} className="markdown-code-line">
+      // New when its tokens change in number, as the Source view's rows (FileViewer.tsx).
+      <span key={`${index}-${text.children.length}`} className="markdown-code-line">
         {number && (
           <span
             className="markdown-code-line-number"
