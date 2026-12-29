@@ -119,6 +119,15 @@ function append(props, ...added) {
   return { messages, entryIds, messageKeys: entryIds, toolResults, turnAnchors: messages.map((message) => message.role === "user") };
 }
 
+test("the folded header adds up the whole turn's cost, the answer's included (#2454)", () => {
+  const costing = (message, total) => ({ ...message, usage: { cost: { total } } });
+  const answer = costing({ ...reply("done"), content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "done" }] }, 0.1167);
+  const props = propsFor({ messages: [user("go"), costing(call("t"), 0.1346), result("t"), answer], entryIds: ["q", "c", "r", "a"] });
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(TranscriptRows, props)));
+  const header = html.match(/data-process-header.*?<\/button>/s)[0].replace(/<[^>]+>/g, "");
+  assert.match(header, /2 messages · 1 tool call · \$0\.2513/);
+});
+
 test("in a long run a new step, a tool's result and its clock render the last group of steps alone", async (t) => {
   rendered.length = 0;
   const chat = await mount(t, { ...history(50, 400), live: true });
