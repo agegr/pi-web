@@ -184,6 +184,16 @@ export interface ExtensionUiHostOptions {
 /** A footer or header is drawn again this long after the session last moved, at most once. */
 const EXTENSION_FRAME_RENDER_DELAY_MS = 100;
 
+declare global {
+  var __piWebExtensionStatusesBySession: Map<string, Map<string, string>> | undefined;
+}
+
+/** A session's last status items, kept in this process across its runtime being re-created. */
+function rememberedStatuses(): Map<string, Map<string, string>> {
+  globalThis.__piWebExtensionStatusesBySession ??= new Map();
+  return globalThis.__piWebExtensionStatusesBySession;
+}
+
 export class ExtensionUiHost {
   readonly pendingUiResponses = new Map<string, PendingUiResponse>();
   readonly pendingUiRequests = new Map<string, ExtensionUiRequest>();
@@ -219,6 +229,9 @@ export class ExtensionUiHost {
 
   constructor(private readonly options: ExtensionUiHostOptions) {
     options.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
+    for (const [key, text] of rememberedStatuses().get(options.sessionId()) ?? []) {
+      this.extensionStatuses.set(key, text);
+    }
   }
 
   /** Every open extension dialog and custom overlay gets the answer a closed one gets. */
@@ -1083,6 +1096,13 @@ export class ExtensionUiHost {
       setStatus: (key, text) => {
         if (text === undefined) this.extensionStatuses.delete(key);
         else this.extensionStatuses.set(key, text);
+        const remembered = rememberedStatuses();
+        if (this.extensionStatuses.size === 0) remembered.delete(this.options.sessionId());
+        else {
+          remembered.delete(this.options.sessionId());
+          remembered.set(this.options.sessionId(), new Map(this.extensionStatuses));
+          while (remembered.size > 500) remembered.delete(remembered.keys().next().value as string);
+        }
         this.options.emit({
           type: "extension_ui_request",
           id: randomUUID(),
