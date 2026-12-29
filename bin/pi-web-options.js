@@ -1,6 +1,8 @@
 "use strict";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const { isIPv6 } = require("node:net");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { parseArgs } = require("util");
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -14,6 +16,13 @@ const CLI_OPTIONS = {
 
 function isEnabled(value) {
   return typeof value === "string" && TRUE_VALUES.has(value.trim().toLowerCase());
+}
+
+// URL brackets aren't part of the address passed to server.listen().
+function normalizeHostname(hostname) {
+  if (!hostname.startsWith("[") || !hostname.endsWith("]")) return hostname;
+  const address = hostname.slice(1, -1);
+  return isIPv6(address) ? address : hostname;
 }
 
 function normalizePort(value) {
@@ -134,7 +143,7 @@ function parseLaunchOptions(args = process.argv.slice(2), env = process.env) {
   return {
     help: false,
     port: normalizePort(values.port ?? env.PORT ?? "30141"),
-    hostname: values.hostname ?? env.PI_WEB_HOSTNAME ?? "127.0.0.1",
+    hostname: normalizeHostname(values.hostname ?? env.PI_WEB_HOSTNAME ?? "127.0.0.1"),
     openBrowser: !values["no-open"] && !isEnabled(env.PI_WEB_NO_OPEN),
   };
 }
