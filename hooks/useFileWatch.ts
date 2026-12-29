@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { encodeFilePathForApi } from "@/lib/file-paths";
 import { FILE_WATCH_HEARTBEAT_MS, fileVersion, fileVersionChanged } from "@/lib/file-version";
 import { pageId, trackEventSource } from "@/lib/page-debug";
+import { openEventStream, type EventStream } from "@/lib/shared-event-source";
 
 // A file preview's watch (docs/agents/files-and-access.md, "File viewer watches"): one
 // `?type=watch` stream per shown file, a fresh read of its meta when the stream
@@ -31,10 +32,10 @@ export function getFileApiUrl(
  * Either way the viewer opens a new watch; its `connected` reads the file again
  * if it changed meanwhile.
  */
-export function useWatchRecovery(): [number, (es: EventSource) => () => void] {
+export function useWatchRecovery(): [number, (es: EventStream) => () => void] {
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
-  const supervise = useCallback((es: EventSource) => {
+  const supervise = useCallback((es: EventStream) => {
     let stale: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const reopen = () => {
@@ -79,7 +80,7 @@ export function useFileWatch({ filePath, sourceSessionId, enabled, onNewContent,
   const [bust, setBust] = useState(0);
   const [size, setSize] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const syncRequestRef = useRef(0);
   // The version on screen; a reconnect that finds it unchanged loads nothing.
   const shownVersionRef = useRef<string | null>(null);
@@ -157,7 +158,7 @@ export function useFileWatch({ filePath, sourceSessionId, enabled, onNewContent,
         });
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 

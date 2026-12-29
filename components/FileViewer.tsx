@@ -33,6 +33,7 @@ import {
 } from "@/lib/html-preview-pick-client";
 import { HIDDEN_PAGE_GRACE_MS, usePageHiddenFor } from "@/hooks/usePageHidden";
 import { trackEventSource } from "@/lib/page-debug";
+import { openEventStream, type EventStream } from "@/lib/shared-event-source";
 import { getFileApiUrl, useFileWatch, useWatchRecovery } from "@/hooks/useFileWatch";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLineRange, type FileLinkTarget } from "@/lib/file-links";
 import { splitMarkdownMetadata } from "@/lib/frontmatter";
@@ -1171,7 +1172,7 @@ function TextFileViewer({
   const [wrapLines, setWrapLines] = useState(initialWrapLines);
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
-  const esRef = useRef<EventSource | null>(null);
+  const esRef = useRef<EventStream | null>(null);
   const contentRequestRef = useRef(0);
   // The version of the content on screen; a reconnect that finds it unchanged
   // keeps what is loaded (Load more chunks, scroll, highlighting).
@@ -1463,7 +1464,7 @@ function TextFileViewer({
       void fetchGitDiff(filePath);
     };
 
-    const es = trackEventSource("file-watch", new EventSource(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
+    const es = trackEventSource("file-watch", openEventStream(getFileApiUrl(filePath, "watch", sourceSessionId)), filePath);
     esRef.current = es;
     const stopSupervising = superviseWatch(es);
 

@@ -98,7 +98,7 @@ PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
 
 密码不会加密连接。要通过互联网访问，可以用桌面版的**手机远程访问**（测试版，[Mac](./macos-app.zh-CN.md#手机远程访问)、[Windows](./windows-app.zh-CN.md#手机远程访问)），或者用反向代理提供 HTTPS，或者用 VPN；使用反向代理时把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。
 
-明文 HTTP 下浏览器最多只开六个连接，同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
+在不支持 Shared Worker 的浏览器里（部分 Android 浏览器），明文 HTTP 下同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
 
 ### Docker
 
