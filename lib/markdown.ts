@@ -210,7 +210,7 @@ export function normalizeDisplayMath(markdown: string): string {
     // Leaving a quote ends its fence. Extra `>` markers inside it are literal
     // code, not another level at which a closing fence can match.
     const bracketLine = splitBlockquote(line);
-    const quoteDepth = bracketLine.prefix.match(/>/g)?.length ?? 0;
+    const quoteDepth = countBlockquoteDepth(bracketLine.prefix);
     if (fence && quoteDepth < fence.quoteDepth) fence = null;
     if (fence && leavesListItem(fence.quoteDepth ? bracketLine.content : line, fence.indent)) fence = null;
     const listItemFence: RegExpMatchArray | null = fence ? null : bracketLine.content.match(listItemFencePattern);
@@ -309,7 +309,7 @@ export function normalizeDisplayMath(markdown: string): string {
       }
     }
 
-    const displayMathMatch = line.match(/^([ \t]{0,3})\$\$(.+)\$\$[ \t]*$/);
+    const displayMathMatch = bracketLine.content.match(/^([ ]{0,3})\$\$(.+)\$\$[ \t]*$/);
     if (displayMathMatch) {
       const math = displayMathMatch[2].trim();
       if (math) {
@@ -317,9 +317,9 @@ export function normalizeDisplayMath(markdown: string): string {
         // a formula nested in a GFM list item is mis-parsed by remark-math and the
         // text after the formula renders as a garbled KaTeX error block.
         normalized.push(
-          `${displayMathMatch[1]}$$`,
-          `${displayMathMatch[1]}${math}`,
-          `${displayMathMatch[1]}$$`,
+          `${bracketLine.prefix}${displayMathMatch[1]}$$`,
+          `${bracketLine.prefix}${displayMathMatch[1]}${math}`,
+          `${bracketLine.prefix}${displayMathMatch[1]}$$`,
         );
         continue;
       }
@@ -330,7 +330,7 @@ export function normalizeDisplayMath(markdown: string): string {
     // is glued to the first formula line and/or the closing `$$` is glued to the
     // end of the last one (`$$x = 1` + `y = 2$$`). Without normalization such a
     // block swallows the following text as math content and renders as garbage.
-    const displayMathMultiLine = line.match(/^([ \t]{0,3})\$\$(.+)$/);
+    const displayMathMultiLine = bracketLine.content.match(/^([ ]{0,3})\$\$(.+)$/);
     if (displayMathMultiLine) {
       const indent = displayMathMultiLine[1];
       const firstLine = displayMathMultiLine[2].trimEnd();
@@ -342,14 +342,18 @@ export function normalizeDisplayMath(markdown: string): string {
           index + 1,
           indent,
           unmatchedDisplayMathUntil,
+          quoteDepth,
         );
         if (closing) {
-          normalized.push(`${indent}$$`, `${indent}${firstLine}`);
+          normalized.push(
+            `${bracketLine.prefix}${indent}$$`,
+            `${bracketLine.prefix}${indent}${firstLine}`,
+          );
           for (let j = index + 1; j < closing.index; j++) {
-            normalized.push(indentDisplayMathContent(lines[j], indent));
+            normalized.push(formatDisplayMathContentLine(lines[j], bracketLine.prefix, indent));
           }
-          if (closing.content) normalized.push(`${indent}${closing.content}`);
-          normalized.push(`${indent}$$`);
+          if (closing.content) normalized.push(`${bracketLine.prefix}${indent}${closing.content}`);
+          normalized.push(`${bracketLine.prefix}${indent}$$`);
           index = closing.index;
           continue;
         }
@@ -364,7 +368,7 @@ export function normalizeDisplayMath(markdown: string): string {
     // the closing `$$` to its own line and re-indenting lazy content lines.
     // A column-0 block with a properly detached closing `$$` is left untouched
     // (remark-math already parses it correctly).
-    const displayMathBareOpen = line.match(/^([ \t]{0,3})\$\$\s*$/);
+    const displayMathBareOpen = bracketLine.content.match(/^([ ]{0,3})\$\$\s*$/);
     if (displayMathBareOpen) {
       const indent = displayMathBareOpen[1];
       const closing = findDisplayMathClose(
@@ -372,14 +376,15 @@ export function normalizeDisplayMath(markdown: string): string {
         index + 1,
         indent,
         unmatchedDisplayMathUntil,
+        quoteDepth,
       );
       if (closing && (closing.glued || indent !== "")) {
-        normalized.push(`${indent}$$`);
+        normalized.push(`${bracketLine.prefix}${indent}$$`);
         for (let j = index + 1; j < closing.index; j++) {
-          normalized.push(indentDisplayMathContent(lines[j], indent));
+          normalized.push(formatDisplayMathContentLine(lines[j], bracketLine.prefix, indent));
         }
-        if (closing.content) normalized.push(`${indent}${closing.content}`);
-        normalized.push(`${indent}$$`);
+        if (closing.content) normalized.push(`${bracketLine.prefix}${indent}${closing.content}`);
+        normalized.push(`${bracketLine.prefix}${indent}$$`);
         index = closing.index;
         continue;
       }
@@ -402,18 +407,26 @@ function findDisplayMathClose(
   startIndex: number,
   indent: string,
   unmatchedUntil: Map<string, number>,
+  quoteDepth = 0,
 ): DisplayMathClose | null {
-  const knownUnmatchedUntil = unmatchedUntil.get(indent);
+  const cacheKey = `${quoteDepth}:${indent}`;
+  const knownUnmatchedUntil = unmatchedUntil.get(cacheKey);
   if (knownUnmatchedUntil !== undefined && startIndex < knownUnmatchedUntil) return null;
 
   for (let index = startIndex; index < lines.length; index++) {
-    const line = lines[index];
+    const rawLine = lines[index];
+    const quoted = quoteDepth > 0 ? splitBlockquote(rawLine) : { prefix: "", content: rawLine };
+    if (quoteDepth > 0 && countBlockquoteDepth(quoted.prefix) !== quoteDepth) {
+      unmatchedUntil.set(cacheKey, index);
+      return null;
+    }
+    const line = quoted.content;
     if (isDisplayMathFence(line, indent)) return { index, content: "", glued: false };
 
     // A new Markdown block cannot belong to the preceding formula. In particular,
     // do not let a later sibling list item provide a closing `$$` for this block.
     if (isDisplayMathBlockBoundary(line) || isDisplayMathOpeningLine(line)) {
-      unmatchedUntil.set(indent, index);
+      unmatchedUntil.set(cacheKey, index);
       return null;
     }
 
@@ -423,7 +436,7 @@ function findDisplayMathClose(
 
   // Multiple unmatched glued openers with the same indentation previously each
   // scanned to EOF. Cache this range so the overall search remains linear.
-  unmatchedUntil.set(indent, lines.length);
+  unmatchedUntil.set(cacheKey, lines.length);
   return null;
 }
 
@@ -450,10 +463,18 @@ function isDisplayMathBlockBoundary(line: string): boolean {
   return (
     /^ {0,3}(`{3,}|~{3,})/.test(line) ||
     /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/.test(line) ||
+    /^ {0,3}(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})[ \t]*$/.test(line) ||
     /^ {0,3}#{1,6}(?:[ \t]+|$)/.test(line) ||
     /^ {0,3}>/.test(line) ||
     /<(code|pre|script|style)\b/i.test(line)
   );
+}
+
+function formatDisplayMathContentLine(line: string, quotePrefix: string, indent: string): string {
+  if (!quotePrefix) return indentDisplayMathContent(line, indent);
+  const quoted = splitBlockquote(line);
+  if (!quoted.content) return quoted.prefix;
+  return `${quotePrefix}${indentDisplayMathContent(quoted.content, indent)}`;
 }
 
 function indentDisplayMathContent(line: string, indent: string): string {
@@ -488,6 +509,10 @@ function findBracketDisplayClose(lines: string[], startIndex: number, blockquote
 function splitBlockquote(line: string): { prefix: string; content: string } {
   const match = line.match(/^((?: {0,3}>[ \t]?)+)(.*)$/);
   return match ? { prefix: match[1], content: match[2] } : { prefix: "", content: line };
+}
+
+function countBlockquoteDepth(prefix: string): number {
+  return prefix.match(/>/g)?.length ?? 0;
 }
 
 function withoutBlockquotePrefix(line: string, prefix: string): string {
