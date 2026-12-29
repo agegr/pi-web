@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isHiddenMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { userMessageLabel } from "@/lib/session-reference-block";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 
 export interface AssistantPreview {
@@ -26,10 +27,10 @@ export interface NodeInfo {
 }
 
 export function getUserPreview(message: UserMessage | CustomMessage): string {
-  if (typeof message.content === "string") return message.content.trim();
+  if (typeof message.content === "string") return userMessageLabel(message.content).trim();
   return message.content
     .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
+    .map((block) => userMessageLabel(block.text))
     .join("\n")
     .trim();
 }

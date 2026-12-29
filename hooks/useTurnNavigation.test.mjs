@@ -7,7 +7,7 @@ import { createJiti } from "jiti";
 const shimPath = fileURLToPath(new URL("./__fixtures__/react-hook-shim.mjs", import.meta.url));
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, alias: { react: shimPath } });
 const { renderHook } = await import(pathToFileURL(shimPath).href);
-const { useTurnNavigation } = await jiti.import("./useTurnNavigation.ts");
+const { getUserPreview, useTurnNavigation } = await jiti.import("./useTurnNavigation.ts");
 
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };
 
@@ -62,4 +62,12 @@ test("without labels every turn has none", () => {
   });
   assert.deepEqual(hook.result.allNodes.map((node) => node.targetTurn.labels), [[]]);
   hook.unmount();
+});
+
+test("a turn's preview names a skill and a quoted session as the sidebar does", () => {
+  const skill = '<skill name="docx" location="/skills/docx/SKILL.md">\nReferences are relative to /skills/docx.\n\nSkill body\n</skill>\n\nwrite a letter';
+  const quoted = 'compare with\n\n<session-reference title="Fix login" id="1" path="/s.jsonl" messages="2" omitted="0">\nUser: hi\n</session-reference>';
+  assert.equal(getUserPreview({ role: "user", content: skill }), "/skill:docx write a letter");
+  assert.equal(getUserPreview({ role: "user", content: [{ type: "text", text: quoted }] }), "compare with\n\n#Fix login");
+  assert.equal(getUserPreview({ role: "user", content: "a <skill> in words" }), "a <skill> in words");
 });
