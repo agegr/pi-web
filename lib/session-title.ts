@@ -12,6 +12,7 @@ import {
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { isHiddenCustomMessage } from "./message-display";
 import { oneShotCacheRetention } from "./one-shot-request";
+import { skillExpansionToCommand } from "./slash-display";
 
 const TITLE_TIMEOUT_MS = 90_000;
 const MAX_TITLE_LENGTH = 80;
@@ -192,7 +193,8 @@ function lineForMessage(message: AgentMessage, lastAssistant?: AgentMessage): st
   if (message.role !== "user" && message.role !== "assistant") return undefined;
   const text = textOf(message.content).trim();
   if (!text) return undefined;
-  if (message.role === "user") return `User: ${clip(text, USER_CHARS)}`;
+  // A skill's own text comes before what the user asked it for, and is longer than the cap.
+  if (message.role === "user") return `User: ${clip(skillExpansionToCommand(text) ?? text, USER_CHARS)}`;
   return `Assistant: ${clip(text, message === lastAssistant ? LAST_ASSISTANT_CHARS : ASSISTANT_CHARS)}`;
 }
 
