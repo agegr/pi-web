@@ -61,9 +61,13 @@ export function useDragDrop(onDrop: (items: DroppedItem[], session?: SessionRefe
   }, []);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
     counterRef.current = 0;
     setIsDragOver(false);
+    // Let the textarea insert text at the drop point and handle undo. A file
+    // can also carry text/plain or appear only in the file list.
+    const { files, types } = e.dataTransfer;
+    if (e.target instanceof HTMLTextAreaElement && types.includes("text/plain") && !files.length && !draggedKind(e)) return;
+    e.preventDefault();
     // A dragged session row quotes that session, an explorer row mentions its
     // file; anything else is files.
     const session = readSessionDrag(e.dataTransfer);

@@ -23,6 +23,8 @@ export interface SummaryTreeNode {
   };
   children: SummaryTreeNode[];
   compressedEntryIds?: string[];
+  /** How many entries the node folds, when `compressedEntryIds` keeps only some of them. */
+  compressedCount?: number;
   branchPreview?: BranchPreview;
 }
 
@@ -40,12 +42,20 @@ interface SummaryInputNode {
  * bounded preview. Responses with base64 images, tool outputs, or long
  * thinking blocks never leak through the summary path.
  *
+ * `keepEntryId` names the folded ids a reader needs (the branch panel looks
+ * up the leaf and the labeled entries in them); the others go, their number
+ * kept as `compressedCount`. A linear session's every id went out on every
+ * read: 11 bytes an entry, 178 KB at 16.5k entries.
+ *
  * Iterative with an explicit stack: a linear session's projected tree can be
  * thousands of levels deep (see MAX_PROJECTED_TREE_DEPTH), and recursion
  * would overflow the call stack exactly like the TUI bug this module guards
  * against elsewhere.
  */
-export function toSummaryTree(nodes: readonly SummaryInputNode[]): SummaryTreeNode[] {
+export function toSummaryTree(
+  nodes: readonly SummaryInputNode[],
+  options: { keepEntryId?: (entryId: string) => boolean } = {},
+): SummaryTreeNode[] {
   const summaryRoots: SummaryTreeNode[] = [];
   // Frames pair each input node with the summary node under construction.
   const stack: Array<{ input: SummaryInputNode; into: SummaryTreeNode[] } | { input: SummaryInputNode; summary: SummaryTreeNode }> = [];
@@ -54,6 +64,8 @@ export function toSummaryTree(nodes: readonly SummaryInputNode[]): SummaryTreeNo
   while (stack.length > 0) {
     const frame = stack.pop()!;
     const { input } = frame;
+    const compressed = input.compressedEntryIds ?? [];
+    const kept = options.keepEntryId ? compressed.filter(options.keepEntryId) : compressed;
     const summary: SummaryTreeNode = {
       entry: {
         id: input.entry.id,
@@ -62,7 +74,8 @@ export function toSummaryTree(nodes: readonly SummaryInputNode[]): SummaryTreeNo
         timestamp: input.entry.timestamp ?? "",
       },
       children: [],
-      ...(input.compressedEntryIds?.length ? { compressedEntryIds: input.compressedEntryIds } : {}),
+      ...(kept.length ? { compressedEntryIds: kept } : {}),
+      ...(kept.length < compressed.length ? { compressedCount: compressed.length } : {}),
       ...(input.branchPreview ? { branchPreview: input.branchPreview } : {}),
     };
     (frame as { into?: SummaryTreeNode[] }).into!.push(summary);

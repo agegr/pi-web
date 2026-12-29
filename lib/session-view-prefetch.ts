@@ -4,7 +4,7 @@
 // session stays on screen while the read runs, at most SELECT_WAIT_MS.
 
 import { peekSessionViewSnapshot, setSessionViewSnapshot, type SessionViewSnapshot } from "./session-view-cache";
-import type { AgentMessage } from "./types";
+import type { AgentMessage, SessionInfo } from "./types";
 
 /** Longest a pick keeps the old session on screen while its view is read. */
 export const SELECT_WAIT_MS = 200;
@@ -13,6 +13,7 @@ export const HOVER_PREFETCH_MS = 100;
 
 /** The fields of a `GET /api/sessions/[id]` reply a view snapshot keeps. */
 export interface SessionViewRead {
+  info?: SessionInfo | null;
   snapshotRevision?: string | null;
   treeFormat?: "summary";
   tree: unknown;
@@ -45,6 +46,7 @@ export function snapshotOfSessionRead(sessionId: string, read: SessionViewRead):
   const entryIds = read.context.entryIds ?? [];
   return {
     sessionId,
+    ...(read.info?.id === sessionId ? { info: read.info } : {}),
     revision: read.snapshotRevision,
     messages: read.context.messages,
     entryIds,
@@ -64,6 +66,14 @@ export function snapshotOfSessionRead(sessionId: string, read: SessionViewRead):
 
 const flights = new Map<string, Promise<void>>();
 const revalidations = new Map<string, Promise<void>>();
+
+/** A tab needs a session row too. A read that missed (e.g. a new child's 404)
+ * must still reach the panel's retry path even if the list has an older row. */
+export function sessionForTab(sessionId: string, sessions: readonly SessionInfo[]): SessionInfo | null {
+  const view = peekSessionViewSnapshot(sessionId);
+  if (!view && !flights.has(sessionId)) return null;
+  return view?.info ?? sessions.find((s) => s.id === sessionId && !s.transient) ?? null;
+}
 
 /** Newest user/assistant message time in a snapshot's window, the clock the sidebar's `modified` uses. */
 function lastActivityOf(snapshot: SessionViewSnapshot): number | null {
@@ -137,6 +147,15 @@ export function prefetchSessionView(sessionId: string): Promise<void> {
   return flight;
 }
 
+/** How long a chat waits for a prefetch before it reads the session itself: a dead connection may never answer. */
+const FLIGHT_WAIT_MS = 5_000;
+
+/** The prefetch of a session still under way, for a chat that opened before it landed. */
+export function sessionViewFlight(sessionId: string): Promise<void> | undefined {
+  const flight = flights.get(sessionId);
+  return flight && Promise.race([flight, new Promise<void>((resolve) => { setTimeout(resolve, FLIGHT_WAIT_MS); })]);
+}
+
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** A row the pointer rests on is read ahead after HOVER_PREFETCH_MS. */
@@ -170,9 +189,21 @@ export function selectWhenSessionViewReady(
   lastActivityMs?: number,
 ): void {
   const epoch = ++navigationEpoch;
+  whenSessionViewReady(sessionId, () => {
+    if (epoch === navigationEpoch) select();
+  }, maxWaitMs, lastActivityMs);
+}
+
+/** A panel can wait for the same view without cancelling a pending main-chat pick. */
+export function whenSessionViewReady(
+  sessionId: string,
+  open: () => void,
+  maxWaitMs = SELECT_WAIT_MS,
+  lastActivityMs?: number,
+): void {
   const cached = peekSessionViewSnapshot(sessionId);
   if (cached && !snapshotMayBeStale(cached, lastActivityMs)) {
-    select();
+    open();
     return;
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -180,7 +211,7 @@ export function selectWhenSessionViewReady(
   const read = cached ? revalidateSessionView(sessionId) : prefetchSessionView(sessionId);
   void Promise.race([read, timeout]).then(() => {
     clearTimeout(timer);
-    if (epoch === navigationEpoch) select();
+    open();
   });
 }
 

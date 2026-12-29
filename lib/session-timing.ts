@@ -1,12 +1,11 @@
+import { foldSessionEntries, type FoldableSession } from "./session-entry-fold";
+
 interface TimingEntry {
   type: string;
-  id?: string;
+  id: string;
+  parentId: string | null;
   timestamp: string;
   message?: { role?: string };
-}
-
-interface TimingEntriesSource {
-  getEntries(): readonly TimingEntry[];
 }
 
 /**
@@ -18,28 +17,28 @@ interface TimingEntriesSource {
  * time, so counting the incoming gap could include arbitrary human idle.
  */
 export function computeSessionTotalActiveMs(entries: readonly TimingEntry[]): number {
-  let totalActiveMs = 0;
-  let previousTimestamp: number | undefined;
+  const timing: TimingState = { totalActiveMs: 0, previousTimestamp: undefined };
+  for (const entry of entries) addTimingEntry(timing, entry);
+  return timing.totalActiveMs;
+}
 
-  for (const entry of entries) {
-    if (!isTimingEntry(entry.type)) continue;
+interface TimingState {
+  totalActiveMs: number;
+  previousTimestamp: number | undefined;
+}
 
-    const timestamp = Date.parse(entry.timestamp);
-    if (!Number.isFinite(timestamp)) continue;
+function addTimingEntry(timing: TimingState, entry: TimingEntry): void {
+  if (!isTimingEntry(entry.type)) return;
 
-    const role = entry.type === "message" ? entry.message?.role : undefined;
-    if (role === "user" || role === "bashExecution") {
-      previousTimestamp = timestamp;
-      continue;
-    }
+  const timestamp = Date.parse(entry.timestamp);
+  if (!Number.isFinite(timestamp)) return;
 
-    if (previousTimestamp !== undefined && timestamp > previousTimestamp) {
-      totalActiveMs += timestamp - previousTimestamp;
-    }
-    previousTimestamp = timestamp;
+  const role = entry.type === "message" ? entry.message?.role : undefined;
+  if (role !== "user" && role !== "bashExecution"
+    && timing.previousTimestamp !== undefined && timestamp > timing.previousTimestamp) {
+    timing.totalActiveMs += timestamp - timing.previousTimestamp;
   }
-
-  return totalActiveMs;
+  timing.previousTimestamp = timestamp;
 }
 
 function isTimingEntry(type: string): boolean {
@@ -49,29 +48,24 @@ function isTimingEntry(type: string): boolean {
     || type === "custom_message";
 }
 
-const activeMsBySession = new WeakMap<TimingEntriesSource, { entryCount: number; lastEntryId: string | undefined; totalActiveMs: number }>();
+const activeMsBySession = new WeakMap<object, { count: number; last: TimingEntry | undefined; state: TimingState }>();
 
 /**
- * `computeSessionTotalActiveMs()` over a live session manager, reused until the
- * session gains an entry.
+ * `computeSessionTotalActiveMs()` over a live session manager, carried on over
+ * the entries appended since the last read.
  *
  * The status reads that carry the value to the Session Info panel poll every
- * 600 ms while a prompt settles and every 15 s while a run is active, so
- * walking and parsing the whole entry list on each of them would block the
- * server's event loop on a long transcript (#1334). `POST /api/sessions/stats`
- * caches its summaries the same way. Entries are only appended and a rewritten
- * file keeps the session's manager, so the count and the last id identify a
- * state; a rewrite that shortens the list recomputes on the next read.
+ * 600 ms while a prompt settles and every 15 s while a run is active, and each
+ * model step's usage read asks too, so parsing every timestamp on each of them
+ * grew with the transcript (#1334): 2.9 ms at 20k entries, 8.8 ms at 60k. Entries
+ * are only appended, so the fold reads just the new ones; a rewrite that changes
+ * the history recomputes (`foldSessionEntries()`).
  */
-export function computeLiveSessionTotalActiveMs(manager: TimingEntriesSource): number {
-  const entries = manager.getEntries();
-  const lastEntryId = entries[entries.length - 1]?.id;
-  const cached = activeMsBySession.get(manager);
-  if (cached && cached.entryCount === entries.length && cached.lastEntryId === lastEntryId) {
-    return cached.totalActiveMs;
-  }
-
-  const totalActiveMs = computeSessionTotalActiveMs(entries);
-  activeMsBySession.set(manager, { entryCount: entries.length, lastEntryId, totalActiveMs });
-  return totalActiveMs;
+export function computeLiveSessionTotalActiveMs(manager: FoldableSession<TimingEntry>): number {
+  return foldSessionEntries(
+    manager,
+    activeMsBySession,
+    (): TimingState => ({ totalActiveMs: 0, previousTimestamp: undefined }),
+    addTimingEntry,
+  ).totalActiveMs;
 }

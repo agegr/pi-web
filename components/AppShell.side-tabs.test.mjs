@@ -35,7 +35,7 @@ test("switching main sessions swaps their side tabs without removing subagent ta
     rightPanelOpen: true,
     catalogLoaded: true,
     initialSessionRestored: true,
-    fileTabs: [], terminalTabs: [], sessionCatalog: sessions,
+    fileTabs: [], terminalTabs: [], sessionCatalog: sessions, sessionCatalogRef: { current: sessions },
     restoreSideTabs, sideTabsKey,
     window: { sessionStorage: { getItem: (key) => store.get(key) ?? null } },
     rememberSideTabs(key) {
@@ -70,7 +70,7 @@ test("an empty panel stays open while the page gets its first session, not acros
       sideTabsSavedOnWorkspaceSwitchRef: { current: false },
       activeFileTabId: null, rightPanelOpen: true,
       catalogLoaded: false, initialSessionRestored: true,
-      fileTabs: [], terminalTabs: [], sessionCatalog: sessions,
+      fileTabs: [], terminalTabs: [], sessionCatalog: sessions, sessionCatalogRef: { current: sessions },
       restoreSideTabs, sideTabsKey,
       window: { sessionStorage: { getItem: (key) => key === sideTabsKey("main-a") ? saved : null } },
       rememberSideTabs() {}, setAgentTabs() {},

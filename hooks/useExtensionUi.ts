@@ -171,12 +171,18 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     sendCustomUiInput({ type: "extension_ui_input", id: request.id, data });
   }, [sendCustomUiInput]);
 
-  // The panel's width in terminal cells: the component renders again to fit it.
-  const resizeExtensionCustomUi = useCallback(async (requestId: string, columns: number) => {
+  // The panel's width in terminal cells, and its height for a fullscreen one: the component
+  // renders again to fit them.
+  const resizeExtensionCustomUi = useCallback(async (requestId: string, columns: number, rows?: number) => {
     const sid = sessionIdRef.current;
     if (!sid) return;
     try {
-      await sendAgentCommand(sid, { type: "extension_ui_resize", id: requestId, columns });
+      await sendAgentCommand(sid, {
+        type: "extension_ui_resize",
+        id: requestId,
+        columns,
+        ...(rows === undefined ? {} : { rows }),
+      });
     } catch (e) {
       console.error("Failed to send extension custom UI size:", e);
     }
