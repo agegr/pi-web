@@ -542,7 +542,7 @@ interface TranscriptRowsProps extends TranscriptData {
   turnAnchors: readonly boolean[];
   /** The side chat's boundary message, -1 for none. */
   boundaryIndex: number;
-  /** A run or a `!` command is under way, or a reply streams: the last turn shows message by message. */
+  /** A run is under way or a reply streams: the last turn shows message by message. */
   live: boolean;
   isStreaming: boolean;
   recovery: TranscriptRecovery;

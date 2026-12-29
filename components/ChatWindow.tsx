@@ -2,7 +2,7 @@
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation } from "@/lib/session-family";
 import Image from "next/image";
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type {
   AgentMessage,
   BashExecutionMessage,
@@ -210,6 +210,63 @@ function NewSessionUpdateLink({
       </a>
     </>
   );
+}
+
+interface TurnScrollProps {
+  scroll: TranscriptScroll;
+  live: boolean;
+  streaming: boolean;
+}
+
+// The last turn's reply: the streamed one, or its row in the transcript. Its text blocks are
+// matched from the end: thinking and earlier steps leave the front when the turn folds.
+function answerText({ scroll, streaming }: TurnScrollProps) {
+  const transcript = scroll.scrollContainerRef.current?.querySelector(".chat-transcript");
+  const reply = streaming
+    ? transcript?.querySelector(':scope > [data-message-role="assistant"]')
+    : Array.from(transcript?.querySelectorAll('.transcript-rows [data-message-role="assistant"]') ?? [])
+      .filter((row) => !row.closest("[data-process-details]")).at(-1);
+  return Array.from(reply?.querySelectorAll<HTMLElement>("[data-message-text]") ?? []).reverse();
+}
+
+// Keeps the line being read in place as a run ends and its steps fold away. A layout effect is
+// too late to measure the steps React just removed, and the streamed reply can move into the rows
+// one commit before the turn folds.
+class TurnScrollAnchor extends Component<TurnScrollProps> {
+  getSnapshotBeforeUpdate(prev: TurnScrollProps) {
+    const { scroll, live, streaming } = this.props;
+    if (!(prev.live && !live) && !(prev.streaming && !streaming)) return null;
+    if (!scroll.isReadingHistory()) return null;
+    const container = scroll.scrollContainerRef.current;
+    const prompt = scroll.lastUserMsgRef.current;
+    if (!container) return null;
+    const { top, bottom } = container.getBoundingClientRect();
+    if (prompt && prompt.getBoundingClientRect().bottom > top) return null;
+    return answerText(prev).map((block) => {
+      const rect = block.getBoundingClientRect();
+      return rect.top < bottom && rect.bottom > top ? rect.top - top : null;
+    });
+  }
+
+  componentDidUpdate(_: TurnScrollProps, _state: unknown, offsets: (number | null)[] | null) {
+    if (!offsets) return;
+    const { scroll } = this.props;
+    const prompt = scroll.lastUserMsgRef.current;
+    // The steps folded right after the prompt.
+    const folded = Boolean(prompt?.nextElementSibling?.querySelector(':scope > [data-process-details] [aria-expanded="false"]'));
+    // The fold can bring the prompt back into view. Lay it out before measuring
+    // the answer: an image may have loaded since its offscreen height was saved.
+    if (folded) prompt?.style.removeProperty("content-visibility");
+    const blocks = answerText(this.props);
+    for (let i = 0; i < blocks.length; i++) {
+      const offset = offsets[i];
+      if (offset != null) return scroll.scrollToMessage(blocks[i], offset);
+    }
+    // Only the steps were in view. Start at the prompt, as far up as the reply allows.
+    if (folded && prompt) scroll.scrollToMessage(prompt);
+  }
+
+  render() { return null; }
 }
 
 function getUserInputText(message: AgentMessage): string | null {
@@ -1184,12 +1241,13 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               from={sideHistory.displayOffset}
               turnAnchors={turnAnchors}
               boundaryIndex={sideHistory.boundaryIndex}
-              live={sessionBusy || isStreaming}
+              live={openTail}
               isStreaming={isStreaming}
               recovery={recovery}
               lastUserRowRef={lastUserMsgRef}
               attachRows={attachTranscriptRows}
             />
+            <TurnScrollAnchor scroll={transcriptScroll} live={openTail} streaming={isStreaming && hasStreamingContent} />
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
             )}
