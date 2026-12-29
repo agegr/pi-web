@@ -113,8 +113,7 @@ test("subagents fold into their main session row, which carries their running, u
 
 test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {
   const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
-  // As sidebar-actions.ts imports it: on Windows jiti loads "@/lib/draft-store" as a second copy.
-  const { clearDraft, getDraft, setDraft } = await jiti.import("../lib/draft-store.ts");
+  const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
   const ids = ["main", "side", "worker", "other"];
   for (const ok of [true, false]) {
     for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
