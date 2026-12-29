@@ -572,6 +572,42 @@ a.session-tree-main {
   color: var(--accent);
 }
 
+.session-activity {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+
+.session-activity > .sidebar-spin,
+.session-activity-icon {
+  grid-area: 1 / 1;
+}
+
+.session-activity > .sidebar-spin {
+  stroke-width: 1.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-activity-icon {
+    animation: session-activity-enter 180ms ease-out, session-activity-pulse 1.8s 180ms ease-in-out infinite;
+  }
+}
+
+@keyframes session-activity-enter {
+  from { opacity: 0; transform: scale(0.78); }
+}
+
+@keyframes session-activity-pulse {
+  50% { opacity: 0.72; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-activity > .sidebar-spin {
+    animation: none;
+  }
+}
+
 .session-tree-session:hover .session-tree-meta {
   display: none;
 }

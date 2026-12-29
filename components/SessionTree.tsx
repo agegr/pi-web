@@ -38,6 +38,7 @@ import { formatRelativeTime, formatShortRelativeTime } from "@/lib/i18n/format";
 import { useGroupDrag, type GroupDragHandlers } from "@/hooks/useGroupDrag";
 import { useI18n } from "@/hooks/useI18n";
 import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
+import { SessionActivityBadge } from "./SessionActivityBadge";
 import type { SidebarMenuAnchor } from "./SidebarMenu";
 import {
   ArchiveIcon,
@@ -661,7 +662,7 @@ const SessionRowView = memo(function SessionRowView({
     metaState = " is-awaiting";
     metaTitle = t("sidebar.agentAwaitingInput");
   } else if (status.running) {
-    meta = <SpinnerIcon size={12} label={t("sidebar.agentRunning")} />;
+    meta = <SessionActivityBadge family={family} />;
     metaState = " is-running";
     metaTitle = t("sidebar.agentRunning");
   } else if (status.unread) {

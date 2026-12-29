@@ -1,6 +1,7 @@
 "use client";
 
 import type { AgentWireEvent } from "@/lib/agent-events";
+import { createStreamActivity } from "@/lib/session-activity-store";
 import { useExtensionUi, type ExtensionUiDialogRequest } from "./useExtensionUi";
 import { useNoticeQueue } from "./useNoticeQueue";
 import { useSessionEventStream, type EventStreamGraceCheck } from "./useSessionEventStream";
@@ -378,6 +379,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [hasEarlierMessages, setHasEarlierMessages] = useState(false);
   const [earlierTurnCount, setEarlierTurnCount] = useState(0);
   // Outside React state: a streamed chunk must not re-render the whole chat (see StreamingStore).
+  const [activity] = useState(createStreamActivity);
   const [streamingStore] = useState(createStreamingStore);
   const dispatch = streamingStore.dispatch;
   const [agentRunning, setAgentRunning] = useState(false);
@@ -1260,6 +1262,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const settleUiStage = useCallback(() => {
     const wasRunning = agentRunningRef.current;
+    if (sessionHookMountedRef.current && wasRunning) activity.end(sessionIdRef.current);
     agentRunningRef.current = false;
     setAgentRunning(false);
     setAgentPhase(null);
@@ -1268,7 +1271,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setToolClocks(NO_TOOL_CLOCKS);
     dispatch({ type: "end" });
     return wasRunning;
-  }, [dispatch]);
+  }, [activity, dispatch]);
 
   const notifyPromptStage = useCallback((runId: number, end: AgentEndInfo = { aborted: false }) => {
     if (notifiedPromptRunIdRef.current === runId) return false;
@@ -1518,6 +1521,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         endedSessionRef.current = sid;
         cancelEventStreamGrace();
         closeEvents();
+        activity.end(sid);
         deleteSessionViewSnapshot(sid);
         onSessionEnded?.(sid);
         return;
@@ -1530,6 +1534,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         endedSessionRef.current = sid;
         cancelEventStreamGrace();
         closeEvents();
+        activity.end(sid);
         const input = opts.chatInputRef?.current;
         if (input) input.rekeyDraft(sid, event.newSessionId);
         else rekeyDraft(sid, event.newSessionId);
@@ -1542,6 +1547,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         // The replay that follows brings each running call's start with its elapsed time.
         setToolClocks(endedToolClocks);
         if (event.isStreaming === true) {
+          activity.start(sessionIdRef.current, displayModel);
           cancelEventStreamGrace();
           sdkAgentActiveRef.current = true;
           agentRunningRef.current = true;
@@ -1550,6 +1556,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           // event, so start from none: a call that ended while the stream was
           // down must not stay listed.
           setAgentPhase({ kind: "waiting_model" });
+        } else {
+          activity.end(sessionIdRef.current);
         }
         // Opening the stream is what resumes an idle-reaped session, so the
         // mount's state read may have found no runtime: no usage to show, and
@@ -1558,6 +1566,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       }
       case "agent_start":
+        activity.start(sessionIdRef.current, displayModel);
         markPromptLanded();
         cancelEventStreamGrace();
         sdkAgentActiveRef.current = true;
@@ -1571,6 +1580,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         dispatch({ type: "start" });
         break;
       case "agent_end":
+        activity.end(sessionIdRef.current);
         // One logical prompt can emit multiple agent_end events before retrying,
         // compacting, or continuing messages queued by extension handlers.
         // Keep the stream open until prompt_done/agent_settled and the idle grace.
@@ -1673,6 +1683,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const msg = event.message;
           if (msg.role === "user") break;
           if ("content" in msg && msg.role === "assistant") {
+            activity.message(sessionIdRef.current, msg, "start");
             dispatch({ type: "snapshot", message: msg });
             if (msg.content.length > 0) setAgentPhase(null);
           } else {
@@ -1680,6 +1691,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           }
         } else {
           const delta = event.assistantMessageEvent;
+          activity.delta(sessionIdRef.current, delta.type);
           dispatch({ type: "delta", event: delta });
           if (delta.type !== "toolcall_start" && delta.type !== "toolcall_delta") {
             setAgentPhase(null);
@@ -1761,7 +1773,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } else {
           // pi's notices.* (#1265): the wrapper sends them beside the message.
           const notices = event.transcriptNotices;
-          setMessages((prev) => [...prev, withTranscriptNotices(normalizeToolCalls(completed), notices)]);
+          const normalized = normalizeToolCalls(completed);
+          if (normalized.role === "assistant") activity.message(sessionIdRef.current, normalized, "end");
+          setMessages((prev) => [...prev, withTranscriptNotices(normalized, notices)]);
           if (completed.role === "toolResult") {
             const callId = (completed as ToolResultMessage).toolCallId;
             setToolClocks((prev) => withoutToolClock(prev, callId));
@@ -1788,6 +1802,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (isNestedToolExecutionEvent(event)) break;
         const id = event.toolCallId;
         const name = event.toolName;
+        activity.toolStart(sessionIdRef.current, event);
         const startedAt = performance.now();
         setToolClocks((prev) => applyToolClockEvent(prev, event, startedAt));
         setAgentPhase((prev) => {
@@ -1839,6 +1854,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "tool_execution_end": {
         if (isNestedToolExecutionEvent(event)) break;
         const id = event.toolCallId;
+        activity.toolEnd(sessionIdRef.current, id);
         onToolEnd?.(event.toolName);
         const endedAt = performance.now();
         setToolClocks((prev) => applyToolClockEvent(prev, event, endedAt));
@@ -1929,7 +1945,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         removeExtensionDialog(event.id);
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [activity, addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, displayModel, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {

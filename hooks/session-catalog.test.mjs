@@ -72,6 +72,29 @@ async function mount(t, detailsAtOnce) {
   return { get catalog() { return catalog; } };
 }
 
+test("a stalled list refresh cannot keep a completed session spinning or block the next poll", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let polls = 0;
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (url) => {
+    if (url === "/api/sessions?summary=1") return Response.json({ sessions: [row], sessionListVersion: 1 });
+    if (url === "/api/agent/running") {
+      polls++;
+      return Response.json({ sessionListVersion: polls, runningSessionIds: polls === 1 ? [row.id] : [] });
+    }
+    return new Promise(() => {});
+  };
+  const page = await mount(t, false);
+  assert.equal(page.catalog.runningSessionIds.has(row.id), true);
+  await React.act(async () => t.mock.timers.tick(2500));
+  assert.equal(polls, 2);
+  await React.act(async () => t.mock.timers.tick(2500));
+  assert.equal(page.catalog.runningSessionIds.has(row.id), false);
+  await React.act(async () => t.mock.timers.tick(2500));
+  assert.equal(polls, 3);
+});
+
 test("with no session to open, the details follow the summary at once", async (t) => {
   const asked = serve(t);
   const page = await mount(t, true);

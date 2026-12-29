@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { keepListedSessions } from "@/lib/listed-sessions";
 import { isSignedOutResponse, loginUrlFor } from "@/lib/login-destination";
 import { noteRunningPoll } from "@/lib/page-debug";
+import type { SessionActivity } from "@/lib/session-activity";
+import { beginActivityPoll } from "@/lib/session-activity-store";
 import { createServerClock } from "@/lib/unread-markers";
 import type { SessionInfo } from "@/lib/types";
 
@@ -98,11 +100,12 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
 
   // `alongside` runs in the same render as the new list, when it lands: the
   // running poll's answer, so the two never show one state each.
-  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false, alongside?: () => void): Promise<boolean> => {
+  const loadSessions = useCallback(async (showLoading = false, force = false, summary = false, alongside?: () => void, signal?: AbortSignal): Promise<boolean> => {
     const loadId = ++sessionLoadIdRef.current;
     try {
       if (showLoading) setLoading(true);
       const res = await fetch(sessionListUrl(summary, force), {
+        signal,
         cache: "no-store",
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -136,7 +139,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       setError(null);
       return needsDetails;
     } catch (e) {
-      if (loadId === sessionLoadIdRef.current) setError(String(e));
+      if (!signal?.aborted && loadId === sessionLoadIdRef.current) setError(String(e));
       return false;
     } finally {
       if (loadId === sessionLoadIdRef.current) setLoading(false);
@@ -188,6 +191,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let controller: AbortController | null = null;
+    let refresh: AbortController | null = null;
 
     const clearTimer = () => {
       if (timer) clearTimeout(timer);
@@ -208,6 +212,8 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
       // The debug panel's record of this poll (noteRunningPoll() in the finally): the request
       // alone, up to its answer, without the session-list reload that may follow.
       const startedAt = Date.now();
+      const deadline = setTimeout(() => current.abort(), 15_000);
+      const applyActivity = beginActivityPoll();
       let answeredAt: number | null = null;
       let outcome: "ok" | "error" | "aborted" = "error";
       let httpStatus: number | null = null;
@@ -233,6 +239,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
           runningSessionIds?: string[];
           awaitingInputSessionIds?: string[];
           completionNotificationSuppressedSessionIds?: string[];
+          sessionActivities?: Record<string, SessionActivity>;
           subagentsActiveSessionIds?: string[];
           sessionUiStateRevision?: number | null;
           serverNow?: number;
@@ -254,6 +261,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
         const applyRunning = () => {
           if (applied || stopped || controller !== current) return;
           applied = true;
+          applyActivity(data.runningSessionIds ?? [], data.sessionActivities);
           setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
           setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
           setSubagentsActiveSessionIds((previous) => sameIdsOr(previous, data.subagentsActiveSessionIds ?? []));
@@ -264,9 +272,22 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
         // unknown, not stale, so a full scan must not supersede it.
         const summaryStartedAt = initialSummaryStartedAtRef.current;
         const summaryInFlight = summaryStartedAt !== null && Date.now() - summaryStartedAt < INITIAL_SUMMARY_WAIT_MS;
-        if (!summaryInFlight && data.sessionListVersion !== sessionListVersionRef.current) {
-          // Reuse the invalidated cache; forcing a scan would change the version again.
-          await loadSessions(false, false, false, applyRunning);
+        if (!summaryInFlight && !refresh && data.sessionListVersion !== sessionListVersionRef.current) {
+          // A slow disk must not keep a finished session spinning. Give the list one
+          // poll interval to land alongside the status, then poll independently while
+          // that same refresh finishes. Never stack scans or starve a slow one.
+          const scan = new AbortController();
+          refresh = scan;
+          const scanDeadline = setTimeout(() => scan.abort(), 30_000);
+          const loaded = loadSessions(false, false, false, applyRunning, scan.signal).finally(() => {
+            clearTimeout(scanDeadline);
+            refresh = null;
+          });
+          let wait: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([loaded, new Promise<void>((resolve) => {
+            wait = setTimeout(resolve, RUNNING_SESSIONS_POLL_MS);
+          })]);
+          clearTimeout(wait);
         }
         // No list to wait for, or its load failed or was overtaken.
         applyRunning();
@@ -274,6 +295,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
         // Keep the last known state; the next visible-tab poll retries.
         outcome = current.signal.aborted ? "aborted" : "error";
       } finally {
+        clearTimeout(deadline);
         if (controller === current) controller = null;
         schedule();
         // Assignments only, after the next poll is scheduled: it cannot change how polling goes on.
@@ -295,6 +317,7 @@ export function useSessionCatalog({ refreshKey, noteUiRevision, onSessionsLoaded
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopped = true;
+      refresh?.abort();
       clearTimer();
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibilityChange);

@@ -3,8 +3,10 @@ import { getSessionListVersion } from "@/lib/session-reader";
 import {
   getAwaitingInputRpcSessionIds,
   getCompletionNotificationSuppressedRpcSessionIds,
+  getRpcSession,
   getRunningRpcSessionIds,
 } from "@/lib/rpc-manager";
+import { sessionActivity, type SessionActivity } from "@/lib/session-activity";
 import { getSessionUiStateRevision } from "@/lib/session-ui-state";
 import { getSessionIdsWithUnsettledSubagentRuns } from "@/lib/subagent-runtime";
 
@@ -18,10 +20,18 @@ export const dynamic = "force-dynamic";
 // serverNow: this server's clock, which stamps reads (`readAt`); a browser
 // dates its unread markers on it (lib/unread-markers.ts), never on its own.
 export async function GET() {
+  const runningSessionIds = getRunningRpcSessionIds();
+  const sessionActivities: Record<string, SessionActivity> = Object.create(null);
+  for (const id of runningSessionIds) {
+    const session = getRpcSession(id);
+    const activity = session && sessionActivity(session);
+    if (activity) sessionActivities[id] = activity;
+  }
   return NextResponse.json(
     {
       sessionListVersion: getSessionListVersion(),
-      runningSessionIds: getRunningRpcSessionIds(),
+      runningSessionIds,
+      sessionActivities,
       awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
       completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
       subagentsActiveSessionIds: getSessionIdsWithUnsettledSubagentRuns(),
