@@ -265,6 +265,26 @@ interface RowOptions {
   withLabels?: boolean;
 }
 
+const ownResults = new WeakMap<AgentMessage, Map<string, ToolResultMessage>>();
+
+/**
+ * The results of a reply's own calls, the same Map while they are the same. A memo'd reply keeps
+ * the props of its last render: with the transcript's whole Map, new on every result, a run of n
+ * steps held n Maps of up to n results (~130 MB at 2,500 steps).
+ */
+export function ownToolResults(message: AgentMessage, all: Map<string, ToolResultMessage>): Map<string, ToolResultMessage> | undefined {
+  if (message.role !== "assistant" || !Array.isArray(message.content)) return undefined;
+  const own = new Map<string, ToolResultMessage>();
+  for (const block of message.content) {
+    const result = block.type === "toolCall" ? all.get(block.toolCallId) : undefined;
+    if (result) own.set(result.toolCallId, result);
+  }
+  const held = ownResults.get(message);
+  if (held?.size === own.size && [...own].every(([callId, result]) => held.get(callId) === result)) return held;
+  ownResults.set(message, own);
+  return own;
+}
+
 function renderRow(rows: RowsProps, idx: number, options: RowOptions = {}): ReactNode {
   const { context, messages, entryIds, labels: messageLabels } = rows;
   const msg = options.messageOverride ?? messages[idx];
@@ -301,7 +321,7 @@ function renderRow(rows: RowsProps, idx: number, options: RowOptions = {}): Reac
     <MessageView
       key={`${keyPrefix}-view-${messageKey}`}
       message={msg}
-      toolResults={rows.toolResults}
+      toolResults={ownToolResults(msg, rows.toolResults)}
       toolClocks={rows.toolClocks}
       modelNames={context.modelNames}
       cwd={context.cwd}

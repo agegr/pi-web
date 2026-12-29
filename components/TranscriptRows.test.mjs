@@ -47,7 +47,7 @@ document.documentElement = document.createElement("html");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { TranscriptRows } = await jiti.import("./TranscriptRows.tsx");
+const { TranscriptRows, ownToolResults } = await jiti.import("./TranscriptRows.tsx");
 globalThis.document = document;
 globalThis.window = document.defaultView;
 const { createRoot } = await jiti.import("react-dom/client");
@@ -189,4 +189,15 @@ test("a message's labels sit above it, a turn's folded steps' labels above the f
 test("inside a running turn each step carries its own labels", () => {
   const html = markup({ ...propsFor(history(0, 2)), live: true, labels: [undefined, undefined, undefined, ["second"], undefined] });
   assert.ok(html.indexOf('<article id="s0"') < html.indexOf("Label: second") && html.indexOf("Label: second") < html.indexOf('<article id="s1"'));
+});
+
+test("a reply is handed its own results only, the same Map while they are the same", () => {
+  const first = call("t1");
+  const r1 = result("t1");
+  const own = ownToolResults(first, new Map([["t0", result("t0")], ["t1", r1]]));
+  assert.deepEqual([...own], [["t1", r1]]);
+  assert.equal(ownToolResults(first, new Map([["t1", r1], ["t2", result("t2")]])), own, "another call's result changes nothing");
+  const partial = result("t1");
+  assert.equal(ownToolResults(first, new Map([["t1", partial]])).get("t1"), partial);
+  assert.equal(ownToolResults(user("hi"), new Map([["t1", r1]])), undefined);
 });
