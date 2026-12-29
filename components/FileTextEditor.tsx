@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { setFileDraftText, type FileDraft } from "@/lib/file-drafts";
-import { detectIndentUnit, indentEdit, type TextareaEdit } from "@/lib/text-editor";
+import { detectIndentUnit, indentEdit, plainTextHtml, type TextareaEdit } from "@/lib/text-editor";
 
 interface Props {
   filePath: string;
@@ -17,13 +17,16 @@ interface Props {
 /**
  * Puts one replacement in through the browser's editing command, so the
  * textarea's own undo takes it back, and falls back to `setRangeText` where
- * the command is refused.
+ * the command is refused. Several lines go in as escaped HTML, which a textarea
+ * takes as plain text: Chrome's `insertText` types them one by one, 19 s for
+ * the 2,250 lines of a large source file.
  */
 function applyTextareaEdit(textarea: HTMLTextAreaElement, filePath: string, edit: TextareaEdit): void {
   textarea.setSelectionRange(edit.start, edit.end);
   const inserted = edit.text === ""
     ? document.execCommand("delete")
-    : document.execCommand("insertText", false, edit.text);
+    : (edit.text.includes("\n") && document.execCommand("insertHTML", false, plainTextHtml(edit.text)))
+      || document.execCommand("insertText", false, edit.text);
   if (!inserted) {
     textarea.setRangeText(edit.text, edit.start, edit.end, "end");
     setFileDraftText(filePath, textarea.value);

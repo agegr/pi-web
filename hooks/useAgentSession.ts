@@ -26,11 +26,13 @@ import { forkFailureMessage } from "@/lib/sidebar-actions";
 import {
   deleteSessionViewSnapshot,
   getSessionViewSnapshot,
+  runningWindowTooWide,
   setSessionViewSnapshot,
   snapshotCoversLoadedEntries,
+  type SessionViewSnapshot,
 } from "@/lib/session-view-cache";
-import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
-import { fromLoadedStart, VISIBLE_PAGE_SIZE } from "@/lib/chat-lazy-load";
+import { sessionViewFlight, sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
+import { fromLoadedStart, HISTORY_PAGE_SIZE } from "@/lib/chat-lazy-load";
 import type { EntryLabels } from "@/lib/entry-labels";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
@@ -743,7 +745,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const added = isReadingHistoryRef.current?.()
         ? messagesRef.current.slice(entryIdsRef.current.length).filter(({ role }) => role === "user" || role === "assistant").length
         : 0;
-      const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? VISIBLE_PAGE_SIZE + added : undefined));
+      const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? HISTORY_PAGE_SIZE + added : undefined));
       if (res.status === 404) {
         if (showLoading) {
           setData(null);
@@ -2688,11 +2690,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // settled history fields are restored — no streaming, queue, or run state —
   // and the background read below remains authoritative.
   const restoredFromCacheRef = useRef(false);
-  useLayoutEffect(() => {
+  const restoreCachedView = (cached: SessionViewSnapshot) => {
     if (!session) return;
-    sessionIdRef.current = session.id;
-    const cached = getSessionViewSnapshot(session.id);
-    if (!cached) return;
     restoredFromCacheRef.current = true;
     shownRevisionRef.current = { sid: session.id, revision: cached.revision };
     setData({
@@ -2727,21 +2726,43 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setEarlierTurnCount(cached.turnsBefore);
     setError(null);
     setLoading(false);
+  };
+  useLayoutEffect(() => {
+    if (!session) return;
+    sessionIdRef.current = session.id;
+    const cached = getSessionViewSnapshot(session.id);
+    if (cached) restoreCachedView(cached);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Load session on mount
   useEffect(() => {
     sessionHookMountedRef.current = true;
+    let mounted = true;
     // Usage reads started before a remount are stale.
     contextUsageAppliedIdRef.current = contextUsageRequestIdRef.current;
     if (session) {
-      sessionIdRef.current = session.id;
-      loadSession(session.id, !restoredFromCacheRef.current, true, { force: true }).then((load) => {
-        applyLoadedAgentState(session.id, load.status === "loaded" ? load.agentState : null);
+      const sid = session.id;
+      sessionIdRef.current = sid;
+      const read = () => loadSession(sid, !restoredFromCacheRef.current, true, { force: true }).then((load) => {
+        applyLoadedAgentState(sid, load.status === "loaded" ? load.agentState : null);
       });
+      // A pick that stopped waiting for its prefetch (SELECT_WAIT_MS) leaves that read under way:
+      // its window shows when it lands, instead of downloading it again behind the forced read.
+      const flight = restoredFromCacheRef.current ? undefined : sessionViewFlight(sid);
+      if (flight) {
+        void flight.then(() => {
+          if (!mounted || sessionIdRef.current !== sid) return;
+          const landed = !restoredFromCacheRef.current && messagesRef.current.length === 0 ? getSessionViewSnapshot(sid) : null;
+          if (landed) restoreCachedView(landed);
+          void read();
+        });
+      } else {
+        void read();
+      }
     }
     return () => {
+      mounted = false;
       sessionHookMountedRef.current = false;
       const abandonedDraftKey = isNew ? newSessionDraftKey : null;
       if (abandonedDraftKey) {
@@ -2760,7 +2781,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const existing = getSessionViewSnapshot(sid);
         const entryIds = entryIdsRef.current;
         const coverable = !existing || snapshotCoversLoadedEntries(existing, entryIds);
-        if (coverable) {
+        // Coming back to the end of a long run takes the prefetch of its last page instead
+        // (runningWindowTooWide()). A reader further up keeps the pages they were in.
+        const tooWide = agentRunningRef.current && !isReadingHistoryRef.current?.()
+          && runningWindowTooWide(messagesRef.current);
+        if (coverable && !tooWide) {
           setSessionViewSnapshot({
             sessionId: sid,
             revision: currentData.snapshotRevision,

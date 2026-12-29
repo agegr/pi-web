@@ -24,11 +24,12 @@ interface Props {
   /** The reply being streamed, read when the turns are measured: it never re-renders the minimap. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
-  messageRefs: RefObject<(HTMLDivElement | null)[]>;
-  onRevealHistory: () => void;
+  /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
+  messageKeys: readonly string[];
+  rowElements: ReadonlyMap<string, HTMLDivElement>;
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
-  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
+  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups as it renders. */
   turnAnchors: readonly boolean[];
   /** Each message's entry labels, index for index with `messages`. */
   messageLabels?: readonly (readonly string[] | undefined)[];
@@ -360,8 +361,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
-  messageRefs,
-  onRevealHistory,
+  messageKeys,
+  rowElements,
   turnsBefore,
   turnAnchors,
   messageLabels,
@@ -377,10 +378,10 @@ export const ChatMinimap = memo(function ChatMinimap({
   } = useTurnNavigation({
     messages,
     turnAnchors,
-    messageRefs,
+    messageKeys,
+    rowElements,
     scrollContainer,
     getStreamingMessage,
-    onRevealHistory,
     messageLabels,
   });
   const [minimapHeight, setMinimapHeight] = useState(600);
@@ -669,10 +670,3 @@ export const ChatMinimap = memo(function ChatMinimap({
     </div>
   );
 });
-
-// Hook to create a stable array of refs for messages
-export function useMessageRefs(count: number): RefObject<(HTMLDivElement | null)[]> {
-  const refs = useRef<(HTMLDivElement | null)[]>([]);
-  refs.current = Array(count).fill(null).map((_, i) => refs.current[i] ?? null);
-  return refs;
-}

@@ -14,7 +14,17 @@ import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, NestedToolCall, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
-import { createHeadlessCustomUiTui, DEFAULT_CUSTOM_UI_COLUMNS, MAX_CUSTOM_UI_COLUMNS, MIN_CUSTOM_UI_COLUMNS, type HeadlessCustomUiTui } from "./custom-ui-terminal";
+import {
+  createHeadlessCustomUiTui,
+  DEFAULT_CUSTOM_UI_COLUMNS,
+  DEFAULT_CUSTOM_UI_ROWS,
+  MAX_CUSTOM_UI_COLUMNS,
+  MAX_FULLSCREEN_CUSTOM_UI_COLUMNS,
+  MAX_FULLSCREEN_CUSTOM_UI_ROWS,
+  MIN_CUSTOM_UI_COLUMNS,
+  MIN_FULLSCREEN_CUSTOM_UI_ROWS,
+  type HeadlessCustomUiTui,
+} from "./custom-ui-terminal";
 import {
   rememberWebCards,
   resolveWebCardModule,
@@ -62,6 +72,10 @@ type ActiveCustomUi = {
   width: number;
   /** The columns the page's panel holds, once it said: the component renders to the narrower. */
   pageColumns?: number;
+  /** The rows the page's panel holds, once it said. Only a fullscreen custom UI is told them. */
+  pageRows?: number;
+  /** It asked for the whole terminal (`isFullscreenOverlay()`): the page gives it the whole chat area. */
+  fullscreen: boolean;
   resolve: (value: unknown) => void;
   settled: boolean;
   /** Its card stays in a right-panel tab: the session is idle beside it, and Stop leaves it. */
@@ -115,10 +129,23 @@ function firstLine(text: string): string {
 }
 
 /** The `overlayOptions` of pi's `custom()`: an object, or a function that returns one. */
-function overlayOptionsOf(options: unknown): { width?: unknown; nonCapturing?: unknown } {
+function overlayOptionsOf(options: unknown): { width?: unknown; maxHeight?: unknown; nonCapturing?: unknown } {
   const given = (options as { overlayOptions?: unknown } | null | undefined)?.overlayOptions;
   const resolved: unknown = typeof given === "function" ? given() : given;
   return resolved && typeof resolved === "object" ? resolved : {};
+}
+
+/**
+ * Whether a `custom()` asks for the whole terminal: an overlay that takes the keys, `"100%"` wide and
+ * `"100%"` tall at most. pi's TUI gives it the screen; the page gives it the whole chat area, where
+ * the panel's "terminal" is that area: its columns and rows are what the area holds. Any other size
+ * (a number, a smaller percentage) stays the usual panel, as before.
+ */
+function isFullscreenOverlay(options: unknown, overlay: { width?: unknown; maxHeight?: unknown; nonCapturing?: unknown }): boolean {
+  return Boolean((options as { overlay?: unknown } | null | undefined)?.overlay)
+    && overlay.nonCapturing !== true
+    && overlay.width === "100%"
+    && overlay.maxHeight === "100%";
 }
 
 /** An extension's dialog on a wrapper already disposed, which no page can answer. */
@@ -132,6 +159,8 @@ export interface ExtensionUiHostOptions {
   cwd(): string;
   /** Sends an event to the session's streams. */
   emit(event: PiWebAgentEvent): void;
+  /** Whether any stream listens: a footer or header nobody sees is drawn only when read. */
+  isWatched?(): boolean;
   /** False once the session is closed: a request then fails at once. */
   isAlive(): boolean;
   getAllTools(): ToolInfo[];
@@ -170,6 +199,8 @@ export class ExtensionUiHost {
   private readonly footerSlot = this.createFrameSlot("footer");
   private readonly headerSlot = this.createFrameSlot("header");
   private frameRenderTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The session moved while no stream listened: the footer and header are drawn when next read. */
+  private framesStale = false;
   /** The branch a footer reads; started with the first footer, gone with the session. */
   private gitBranchSource: GitBranchSource | null = null;
   private gitBranchSourceStarted = false;
@@ -214,10 +245,12 @@ export class ExtensionUiHost {
   }
 
   getExtensionFooter(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.footerSlot.getLines();
   }
 
   getExtensionHeader(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.headerSlot.getLines();
   }
 
@@ -300,10 +333,23 @@ export class ExtensionUiHost {
     Extract<PiWebAgentEvent, { type: "extension_footer" }>,
     Extract<PiWebAgentEvent, { type: "extension_header" }>,
   ] {
+    this.renderStaleExtensionFrames();
     return [
       { type: "extension_footer", lines: this.footerSlot.getLines() },
       { type: "extension_header", lines: this.headerSlot.getLines() },
     ];
+  }
+
+  /**
+   * Draws now what a session nobody watched skipped. Called before a stream subscribes, so the
+   * lines it reports reach no one twice, and before any read of them.
+   */
+  renderStaleExtensionFrames(): void {
+    if (!this.framesStale) return;
+    this.framesStale = false;
+    if (!this.options.isAlive() || this.framesDisposed) return;
+    this.footerSlot.render();
+    this.headerSlot.render();
   }
 
   /**
@@ -314,9 +360,20 @@ export class ExtensionUiHost {
   scheduleExtensionFrameRender(): void {
     if (this.frameRenderTimer || this.framesDisposed) return;
     if (!this.footerSlot.active && !this.headerSlot.active) return;
+    // A footer may walk the whole branch as it draws (pi's custom-footer example sums its usage),
+    // ten times a second in a run: a background run or subagent nobody watches skips it.
+    if (this.options.isWatched?.() === false) {
+      this.framesStale = true;
+      return;
+    }
     this.frameRenderTimer = setTimeout(() => {
       this.frameRenderTimer = null;
       if (!this.options.isAlive() || this.framesDisposed) return;
+      if (this.options.isWatched?.() === false) {
+        this.framesStale = true;
+        return;
+      }
+      this.framesStale = false;
       this.footerSlot.render();
       this.headerSlot.render();
     }, EXTENSION_FRAME_RENDER_DELAY_MS);
@@ -556,24 +613,41 @@ export class ExtensionUiHost {
       : DEFAULT_CUSTOM_UI_COLUMNS;
   }
 
-  /** As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. */
+  /**
+   * As pi's TUI clamps an overlay to its terminal: the asked width, at most what the page holds. A
+   * fullscreen one asked for all of it.
+   */
   private customUiRenderWidth(custom: ActiveCustomUi): number {
+    if (custom.fullscreen) return custom.pageColumns ?? custom.width;
     return custom.pageColumns === undefined ? custom.width : Math.min(custom.width, custom.pageColumns);
   }
 
+  /** The rows the component is told it has: the page's panel holds them for a fullscreen one, else the default. */
+  private customUiRows(custom: ActiveCustomUi): number {
+    return custom.fullscreen ? custom.pageRows ?? DEFAULT_CUSTOM_UI_ROWS : DEFAULT_CUSTOM_UI_ROWS;
+  }
+
   /**
-   * The page's panel holds `columns` terminal cells: an open custom UI renders again to fit, as
-   * pi's TUI renders again when its terminal is resized.
+   * The page's panel holds `columns` terminal cells, and `rows` of them when it is a fullscreen one
+   * (the rows of a panel that grows with its lines are no size): an open custom UI renders again to
+   * fit, as pi's TUI renders again when its terminal is resized.
    */
-  resizeCustomUi(id: unknown, columns: unknown): void {
+  resizeCustomUi(id: unknown, columns: unknown, rows?: unknown): void {
     if (typeof id !== "string" || typeof columns !== "number" || !Number.isFinite(columns)) return;
     const custom = this.activeCustomUis.get(id);
     if (!custom || custom.settled) return;
-    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(MAX_CUSTOM_UI_COLUMNS, Math.floor(columns)));
-    if (custom.pageColumns === pageColumns) return;
-    const before = this.customUiRenderWidth(custom);
+    const maxColumns = custom.fullscreen ? MAX_FULLSCREEN_CUSTOM_UI_COLUMNS : MAX_CUSTOM_UI_COLUMNS;
+    const pageColumns = Math.max(MIN_CUSTOM_UI_COLUMNS, Math.min(maxColumns, Math.floor(columns)));
+    const pageRows = custom.fullscreen && typeof rows === "number" && Number.isFinite(rows)
+      ? Math.max(MIN_FULLSCREEN_CUSTOM_UI_ROWS, Math.min(MAX_FULLSCREEN_CUSTOM_UI_ROWS, Math.floor(rows)))
+      : custom.pageRows;
+    if (custom.pageColumns === pageColumns && custom.pageRows === pageRows) return;
+    const before = [this.customUiRenderWidth(custom), this.customUiRows(custom)];
     custom.pageColumns = pageColumns;
-    if (this.customUiRenderWidth(custom) !== before) this.emitCustomUiRender(id, custom);
+    custom.pageRows = pageRows;
+    if (this.customUiRenderWidth(custom) !== before[0] || this.customUiRows(custom) !== before[1]) {
+      this.emitCustomUiRender(id, custom);
+    }
   }
 
   private emitCustomUiRender(id: string, custom: ActiveCustomUi): void {
@@ -591,6 +665,7 @@ export class ExtensionUiHost {
       method: "custom",
       lines,
       ...(custom.besideRun ? { besideRun: true } : {}),
+      ...(custom.fullscreen ? { fullscreen: true } : {}),
       ...(claim ? { webCard: this.webCardForRequest(id, claim) } : {}),
     };
     this.pendingUiRequests.set(id, event);
@@ -772,6 +847,7 @@ export class ExtensionUiHost {
     const id = randomUUID();
     const overlay = overlayOptionsOf(options);
     const width = this.getCustomUiWidth(overlay.width);
+    const fullscreen = isFullscreenOverlay(options, overlay);
     // pi's TUI leaves the keys to the editor beside a `nonCapturing` overlay.
     const besideRun = this.options.isCommandsOwnUi()
       || (Boolean((options as { overlay?: unknown } | null | undefined)?.overlay) && overlay.nonCapturing === true);
@@ -788,6 +864,10 @@ export class ExtensionUiHost {
         () => {
           const custom = this.activeCustomUis.get(id);
           return custom ? this.customUiRenderWidth(custom) : width;
+        },
+        () => {
+          const custom = this.activeCustomUis.get(id);
+          return custom ? this.customUiRows(custom) : DEFAULT_CUSTOM_UI_ROWS;
         },
       );
       const finish = (value: T) => {
@@ -844,6 +924,7 @@ export class ExtensionUiHost {
             inPanel,
             blockedMessage: customUiBlockedMessage(options),
             besideRun,
+            fullscreen,
           };
           this.activeCustomUis.set(id, custom);
           if (inPanel) {

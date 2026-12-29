@@ -17,7 +17,7 @@ import { skillExpansionToCommand } from "./slash-display";
 import { sessionReferencesAsMentions } from "./session-reference-block";
 import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-result-images";
 import { resolveProject, type ProjectInfo } from "./worktree";
-import { readSubagentParentSessionId, readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
+import { readSubagentParentSessionId, readSubagentRun, SUBAGENT_META_TYPE, SUBAGENT_RESULT_TYPE, SUBAGENT_STATUS_TYPE } from "./subagents";
 import { readSideRelation } from "./side-session";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
@@ -146,6 +146,15 @@ export function readLatestSessionEntryId(filePath: string | undefined): string |
   return undefined;
 }
 
+/**
+ * What readSubagentRun() takes from a subagent's tail is its last result or
+ * status entry. pi writes entries with JSON.stringify, so only a line holding
+ * one of these is parsed: parsing every line of the 256 KB tail was over a
+ * third of a cold list's ~400 ms on 1,195 subagent files.
+ */
+const SUBAGENT_LIFECYCLE_MARKERS = [SUBAGENT_RESULT_TYPE, SUBAGENT_STATUS_TYPE]
+  .map((type) => `"customType":${JSON.stringify(type)}`);
+
 function readSessionRelationEntries(filePath: string): SessionEntry[] {
   const prefixEntries = parseSessionEntries(
     readBoundedLines(filePath, SESSION_RELATION_MAX_BYTES, SESSION_RELATION_MAX_LINES).slice(1),
@@ -157,7 +166,8 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
 
   return [
     ...prefixEntries,
-    ...parseSessionEntries(readBoundedTailLines(filePath, SESSION_RESULT_MAX_BYTES)),
+    ...parseSessionEntries(readBoundedTailLines(filePath, SESSION_RESULT_MAX_BYTES)
+      .filter((line) => SUBAGENT_LIFECYCLE_MARKERS.some((marker) => line.includes(marker)))),
   ];
 }
 
@@ -209,6 +219,8 @@ export function mergeSessionLists(
 type ScannedSubagent = NonNullable<ReturnType<typeof readSubagentRun>>;
 type ScannedSide = NonNullable<ReturnType<typeof readSideRelation>>;
 
+type ScannedRelation = { subagent: ScannedSubagent | null; side: ScannedSide | null };
+
 /**
  * A subagent's run or a side chat's parent, read from its file, per scanned
  * row. The scanner hands back the same row object while the file's size and
@@ -216,7 +228,14 @@ type ScannedSide = NonNullable<ReturnType<typeof readSideRelation>>;
  * key: every list rebuild re-read ~140 subagent files synchronously (~36 ms of
  * blocked event loop) though only the session that just ran had changed.
  */
-const scannedSubagentRuns = new WeakMap<ScannedSessionInfo, { subagent: ScannedSubagent | null; side: ScannedSide | null }>();
+const scannedSubagentRuns = new WeakMap<ScannedSessionInfo, ScannedRelation>();
+
+/**
+ * The same, by path, size and mtime, for a row the scanner made anew over an
+ * unchanged file: the summary listing's header-only row and the full listing's
+ * row after it are two objects, and a cold start read every subagent file twice.
+ */
+const relationsByPath = new Map<string, ScannedRelation & { size: number; mtimeMs: number }>();
 
 function resolveScannedSessionRelation(
   scanned: ScannedSessionInfo,
@@ -230,15 +249,31 @@ function resolveScannedSessionRelation(
   const cached = scannedSubagentRuns.get(scanned);
   if (cached !== undefined) return { originSessionId, ...cached };
   try {
-    const relationEntries = readSessionRelationEntries(scanned.path);
-    const subagent = readSubagentRun(relationEntries, scanned.id, scanned.path);
-    const side = subagent ? null : readSideRelation(relationEntries);
-    const resolved = { subagent, side };
+    const { size, mtimeMs } = statSync(scanned.path);
+    const known = relationsByPath.get(scanned.path);
+    let resolved: ScannedRelation;
+    if (known && known.size === size && known.mtimeMs === mtimeMs) {
+      resolved = { subagent: known.subagent, side: known.side };
+    } else {
+      const relationEntries = readSessionRelationEntries(scanned.path);
+      const subagent = readSubagentRun(relationEntries, scanned.id, scanned.path);
+      resolved = { subagent, side: subagent ? null : readSideRelation(relationEntries) };
+      relationsByPath.set(scanned.path, { ...resolved, size, mtimeMs });
+    }
     scannedSubagentRuns.set(scanned, resolved);
     return { originSessionId, ...resolved };
   } catch {
     // Malformed or concurrently removed session: read it again next time.
     return { originSessionId, subagent: null, side: null };
+  }
+}
+
+/** Forget the relations of files a whole listing no longer holds. */
+function pruneRelationsByPath(scanned: readonly ScannedSessionInfo[]): void {
+  if (relationsByPath.size === 0) return;
+  const present = new Set(scanned.map((session) => session.path));
+  for (const path of relationsByPath.keys()) {
+    if (!present.has(path)) relationsByPath.delete(path);
   }
 }
 
@@ -310,7 +345,9 @@ export async function readSessionInfo(filePath: string): Promise<SessionInfo | n
 }
 
 async function loadAllSessions(): Promise<SessionInfo[]> {
-  return buildSessionList(await listSessionsIncremental());
+  const scanned = await listSessionsIncremental();
+  pruneRelationsByPath(scanned);
+  return buildSessionList(scanned);
 }
 
 /**

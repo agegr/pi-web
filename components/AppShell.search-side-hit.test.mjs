@@ -30,7 +30,7 @@ function run({ openParent, catalog = sessions, hit = sessions[2], saved, handler
   const calls = { opened: [], selected: [], refreshed: 0, catalog };
   const context = vm.createContext({
     useCallback: (callback) => callback,
-    sessionCatalog: catalog,
+    sessionCatalog: catalog, sessionCatalogRef: { current: catalog },
     sideTabOwnerRef: { current: openParent ?? null },
     translate: (key) => (key === "agentSwitcher.sideChat" ? "Side chat" : key),
     sideChatHit,

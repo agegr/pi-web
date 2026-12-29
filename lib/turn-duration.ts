@@ -29,7 +29,7 @@ function answersTurn(message: AgentMessage): boolean {
  * Undefined when the anchor has no time, or when the turn's last response predates `durationMs`:
  * its timestamp is when it started, so the turn's end is unknown.
  */
-export function getTurnDurationMs(messages: AgentMessage[], anchorIdx: number, endIdx: number): number | undefined {
+export function getTurnDurationMs(messages: readonly AgentMessage[], anchorIdx: number, endIdx: number): number | undefined {
   let start = recordedMs(messages[anchorIdx]?.timestamp);
   if (start === undefined) return undefined;
   for (let idx = anchorIdx + 1; idx < endIdx && messages[idx].role === "custom"; idx++) {

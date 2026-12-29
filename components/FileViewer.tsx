@@ -78,6 +78,7 @@ import {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
   FILE_PINNED_LINE_NUMBER_STYLE,
+  SOURCE_HIGHLIGHT_MAX_CHARS,
   SOURCE_HIGHLIGHT_MAX_LINES,
   SPLIT_DIFF_MIN_WIDTH,
   fileSourceView,
@@ -246,7 +247,11 @@ function SourceCodeRenderer({ rows, stylesheet, useInlineStyles, wrapLines, targ
       <span
         className={sourceLineClassName(lineIndex + 1, targetLines)}
         data-line-number={lineIndex + 1}
-        key={`source-line-${lineIndex}`}
+        // A row whose tokens change in number (the language arriving after plain text, a changed
+        // file read again) mounts anew: React builds its tokens off the page and inserts the row
+        // once. Updated in place, each new token looked past every other new one for its place,
+        // which on one 256 KB line held the page for 16-24 s.
+        key={`source-line-${lineIndex}-${contentNodes.length}`}
         style={{ display: "flex", minWidth: "100%" }}
       >
         {lineNumberNode && renderSyntaxNode({
@@ -276,7 +281,7 @@ function SourceCodeRenderer({ rows, stylesheet, useInlineStyles, wrapLines, targ
   });
 }
 
-/** The highlighted source view of a file of at most SOURCE_HIGHLIGHT_MAX_LINES lines. */
+/** The highlighted source view of a file of at most SOURCE_HIGHLIGHT_MAX_LINES lines and SOURCE_HIGHLIGHT_MAX_CHARS characters. */
 export function highlightedSourceView({ content, language, prismReady, isDark, wrapLines, targetLines }: {
   content: string;
   language: string;
@@ -322,29 +327,21 @@ export function highlightedSourceView({ content, language, prismReady, isDark, w
   );
 }
 
-/** The plain source rows of a file longer than SOURCE_HIGHLIGHT_MAX_LINES: numbered, never highlighted. */
-export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined, wrapLines: boolean) {
+/**
+ * The plain source rows of a file past SOURCE_HIGHLIGHT_MAX_LINES lines or SOURCE_HIGHLIGHT_MAX_CHARS
+ * characters: numbered, never highlighted. Styled by class (globals.css): inline styles, set
+ * property by property on each of thousands of rows, were nearly half the time such a file took
+ * to open. A short file of long lines keeps its pinned gutter (`is-pinned` on the view).
+ */
+export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined) {
   return sourceLines.map((line, lineIndex) => (
     <span
       className={sourceLineClassName(lineIndex + 1, targetLines)}
       data-line-number={lineIndex + 1}
       key={`source-line-${lineIndex}`}
-      style={{ display: "flex", minWidth: "100%" }}
     >
-      <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>
-        {lineIndex + 1}
-      </span>
-      <span
-        className="file-source-line-content"
-        style={{
-          flex: "1 1 auto",
-          minWidth: 0,
-          overflowWrap: wrapLines ? "anywhere" : "normal",
-          whiteSpace: wrapLines ? "pre-wrap" : "pre",
-        }}
-      >
-        {line}
-      </span>
+      <span aria-hidden="true">{lineIndex + 1}</span>
+      <span className="file-source-line-content">{line}</span>
     </span>
   ));
 }
@@ -478,6 +475,15 @@ function collapseDiff<T extends { type: string }>(
   return { segments, shown };
 }
 
+/** The characters of a diff's shown lines: Prism's cost follows them (SOURCE_HIGHLIGHT_MAX_CHARS). */
+function shownChars<T>(segments: DiffSegment<T>[], length: (item: T) => number): number {
+  let chars = 0;
+  for (const seg of segments) {
+    if (!seg.hidden) for (const item of seg.items) chars += length(item);
+  }
+  return chars;
+}
+
 const DIFF_ADDED_BACKGROUND = "var(--diff-added-bg)";
 const DIFF_REMOVED_BACKGROUND = "var(--diff-removed-bg)";
 
@@ -554,9 +560,11 @@ export function DiffView({
     ? FILE_PINNED_LINE_NUMBER_STYLE
     : FILE_LINE_NUMBER_STYLE;
   // Highlight code tokens on every visible line once Prism languages are loaded,
-  // but fall back to plain text for oversized diffs (same ceiling as the source
-  // view, where react-syntax-highlighter is replaced by a row renderer).
-  const highlight = language !== "text" && prismReady && shown <= SOURCE_HIGHLIGHT_MAX_LINES;
+  // but fall back to plain text for oversized diffs (same ceilings as the source
+  // view, where react-syntax-highlighter is replaced by a row renderer): a changed
+  // 210 KB minified line held the page for 2.1 s.
+  const highlight = language !== "text" && prismReady && shown <= SOURCE_HIGHLIGHT_MAX_LINES
+    && shownChars(segments, (line) => line.text.length) <= SOURCE_HIGHLIGHT_MAX_CHARS;
 
   return (
     <div
@@ -666,7 +674,8 @@ export function SplitDiffView({
 
   const { segments, shown } = collapseDiff(rows, isChange);
   // Each row is two highlighted lines: the same budget of lines as one column.
-  const highlight = language !== "text" && prismReady && shown * 2 <= SOURCE_HIGHLIGHT_MAX_LINES;
+  const highlight = language !== "text" && prismReady && shown * 2 <= SOURCE_HIGHLIGHT_MAX_LINES
+    && shownChars(segments, (row) => row.left.text.length + row.right.text.length) <= SOURCE_HIGHLIGHT_MAX_CHARS;
   const cell = (cell: SplitDiffCell, side: "left" | "right", key: string) => (
     <div
       key={key}
@@ -733,6 +742,8 @@ export function SplitDiffView({
 // sidebar toggled, a watch reconnecting), which must not tokenize up to
 // SOURCE_HIGHLIGHT_MAX_LINES lines again.
 const MemoizedDiffView = memo(DiffView);
+// Parsing a document takes a few hundred ms, and the viewer renders with every update of the shell.
+const MemoizedMarkdown = memo(ReactMarkdown);
 
 function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
@@ -1641,8 +1652,8 @@ function TextFileViewer({
     [isDark, language, prismReady, targetLines, viewerContent, wrapLines],
   );
   const lightweightSourceLines = useMemo(
-    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
-    [sourceLines, targetLines, useLightweightSource, wrapLines],
+    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines) : null,
+    [sourceLines, targetLines, useLightweightSource],
   );
 
   useEffect(() => {
@@ -2196,14 +2207,14 @@ function TextFileViewer({
             style={{ padding: "24px 32px" }}
           >
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
-            <ReactMarkdown
+            <MemoizedMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
               rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={markdownComponents}
             >
               {markdownPreview}
-            </ReactMarkdown>
+            </MemoizedMarkdown>
           </div>
           {quoteActions && (
             <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
@@ -2231,7 +2242,7 @@ function TextFileViewer({
           </div>
         ) : useLightweightSource ? (
           <div
-            className="file-source-view is-lightweight"
+            className={["file-source-view is-lightweight", wrapLines && "is-wrapped", sourceLines.length <= SOURCE_HIGHLIGHT_MAX_LINES && "is-pinned"].filter(Boolean).join(" ")}
             style={{
               width: wrapLines ? "100%" : "max-content",
               minWidth: "100%",

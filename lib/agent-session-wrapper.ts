@@ -506,6 +506,7 @@ export class AgentSessionWrapper {
         return new Set(models.map((model) => model.provider)).size;
       },
       emit: (event) => this.emitPiWeb(event),
+      isWatched: () => this.listeners.size > 0,
       isAlive: () => this._alive,
       getAllTools: () => this.inner.getAllTools(),
       toolNameOfCall: (toolCallId) => {
@@ -1553,6 +1554,8 @@ export class AgentSessionWrapper {
       listener({ type: "session_ended", sessionId: this.sessionId });
       return () => {};
     }
+    // Before the listener joins: lines a skipped draw reports now went to no one before.
+    this.ui.renderStaleExtensionFrames();
     this.listeners.add(listener);
     if (this.replacedBy) listener({ type: "session_replaced", sessionId: this.sessionId, newSessionId: this.replacedBy });
     for (const event of this.ui.pendingUiRequests.values()) listener(event);
@@ -1930,7 +1933,7 @@ export class AgentSessionWrapper {
       }
 
       case "extension_ui_resize": {
-        this.ui.resizeCustomUi(command.id, command.columns);
+        this.ui.resizeCustomUi(command.id, command.columns, command.rows);
         return null;
       }
 

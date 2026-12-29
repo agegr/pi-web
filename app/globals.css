@@ -1524,7 +1524,8 @@ pre, code {
    (#1808). In a layer under the utilities and with no specificity: a row's own
    display (inline `flex`, a `flex` or `hidden` class) wins. */
 @layer components {
-  :where(.transcript-rows) > :where(*) {
+  :where(.transcript-rows) > :where(*),
+  :where(.transcript-steps) > :where(*) {
     display: flow-root;
   }
 }
@@ -1571,6 +1572,11 @@ pre, code {
 .markdown-body h1 { font-size: 1.16em; }
 .markdown-body h2 { font-size: 1.08em; }
 .markdown-body h3 { font-size: 0.98em; color: color-mix(in srgb, var(--text) 88%, var(--text-muted)); }
+/* Give reply headings room to separate sections without changing file previews or extension output. */
+[data-message-text] :is(h1, h2, h3) { margin: 16px 0 8px; }
+[data-message-text] h1 { font-size: 1.4em; }
+[data-message-text] h2 { font-size: 1.25em; }
+[data-message-text] h3 { font-size: 1.1em; }
 .markdown-body ul, .markdown-body ol {
   padding-inline-start: 22px;
   margin: 5px 0 8px;
@@ -1951,9 +1957,6 @@ pre, code {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-}
-.markdown-code-header.is-folded {
-  border-bottom: 0;
 }
 /* In the transcript a long block's header stays at the top while its code scrolls,
    so Copy and the fold are in reach. `clip`, unlike `hidden`, makes no scroll container
@@ -2409,8 +2412,52 @@ pre, code {
   filter: brightness(1.08);
 }
 
-/* The lines a file link pointed at (`app.ts:42`, `:10-20`). The gutter's own
-   background is inline, so its mark is a bar, not a tint. */
+/* The plain source view's rows. The gutter is FILE_LINE_NUMBER_STYLE
+   (lib/file-viewer-source.ts), which the highlighted view and the diff set inline. */
+.is-lightweight > .file-source-line {
+  display: flex;
+  min-width: 100%;
+}
+
+.is-lightweight > .file-source-line > :first-child {
+  width: 48px;
+  min-width: 48px;
+  padding: 0 10px;
+  text-align: right;
+  color: var(--text-dim);
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-weight: var(--font-mono-weight);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 20.8px;
+  user-select: none;
+  flex-shrink: 0;
+  vertical-align: top;
+}
+
+.is-lightweight > .file-source-line > .file-source-line-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+
+/* FILE_PINNED_LINE_NUMBER_STYLE: a short file of long lines. */
+.is-lightweight.is-pinned > .file-source-line > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.is-lightweight.is-wrapped > .file-source-line > .file-source-line-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The lines a file link pointed at (`app.ts:42`, `:10-20`). The gutter has a
+   background of its own, so its mark is a bar, not a tint. */
 .file-source-line.is-link-target {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
