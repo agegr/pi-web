@@ -176,6 +176,20 @@ test("a run that ends folds its steps and keeps the prompt's and the answer's ro
 
 const markup = (props) => renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(TranscriptRows, props)));
 
+test("only a complete tool batch folds while running, and only when requested", async (t) => {
+  const parallel = call("a");
+  parallel.content.push(...call("b").content);
+  const chat = await mount(t, { messages: [user("go"), parallel, result("a")], entryIds: ["q", "batch", "r1"], live: true });
+  const folded = () => chat.rows().some((row) => row.firstChild?.attributes?.["data-process-details"] !== undefined);
+  await chat.update({ foldCompletedSteps: true, toolResults: new Map([["a", result("a")], ["b", result("b")]]) });
+  assert.equal(folded(), false, "partial output isn't a committed result");
+  await chat.update(append(chat.props, ["r2", result("b")], ["active", call("next")]));
+  assert.equal(folded(), true);
+  assert.equal(chat.props.context.rowElements.has("active"), true);
+  await chat.update({ foldCompletedSteps: false });
+  assert.equal(folded(), false);
+});
+
 test("a message's labels sit above it, a turn's folded steps' labels above the fold, the answer's above the answer", () => {
   const props = propsFor(history(1, 0));
   const html = markup({ ...props, labels: [["prompt"], ["step"], ["tool"], ["answer"]] });
@@ -184,6 +198,21 @@ test("a message's labels sit above it, a turn's folded steps' labels above the f
     return html.indexOf(part);
   });
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+});
+
+test("live folding leaves the reply outside and a search hit reveals the completed steps", () => {
+  const data = history(0, 2);
+  data.messages.push(reply("still visible"));
+  data.entryIds.push("answer");
+  const props = propsFor({ ...data, live: true, foldCompletedSteps: true });
+  const html = markup(props);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /2 messages · 2 tool calls/);
+  assert.doesNotMatch(html, /<article id="s0"/);
+  assert.match(html, /<article id="answer"/);
+  const hit = markup({ ...props, context: { ...props.context, searchEntryId: "s0" } });
+  assert.match(hit, /<article id="s0"/);
+  assert.equal(markup({ ...props, live: false }), markup({ ...props, live: false, foldCompletedSteps: false }));
 });
 
 test("inside a running turn each step carries its own labels", () => {

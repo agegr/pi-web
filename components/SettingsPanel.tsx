@@ -18,6 +18,7 @@ import {
 } from "@/hooks/useChatAppearance";
 import { useEnterSendMode, setEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useFilesPlacement, setFilesPlacement } from "@/hooks/useFilesPlacement";
+import { setFoldCompletedSteps, useFoldCompletedSteps } from "@/hooks/useFoldCompletedSteps";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { clearStoredDrafts } from "@/lib/draft-store";
 import type { ProjectTrustStatus, ToolSettingsResponse } from "@/lib/api-types";
@@ -89,6 +90,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
   const enterSendMode = useEnterSendMode();
   const filesPlacement = useFilesPlacement();
+  const foldCompletedSteps = useFoldCompletedSteps();
   const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
   const [shellError, setShellError] = useState<string | null>(null);
@@ -394,6 +396,14 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 setThinkingExpandedByDefault(enabled);
                 setThinkingExpanded(enabled);
               }}
+            />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.foldCompletedSteps")}</span>
+            <ConfigSwitch
+              checked={foldCompletedSteps}
+              label={t("settings.foldCompletedSteps")}
+              onChange={setFoldCompletedSteps}
             />
           </div>
           <div className="settings-chat-option settings-chat-switch-option">

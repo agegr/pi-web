@@ -50,6 +50,7 @@ export const arLocale: LocalePlugin = {
     "settings.themeZenburn": "Zenburn",
     "settings.themeSystem": "حسب النظام",
     "settings.thinkingExpandedDefault": "توسيع كتل التفكير افتراضيًا",
+    "settings.foldCompletedSteps": "طيّ الخطوات المكتملة أثناء التشغيل",
     "settings.chat": "المحادثة",
     "settings.enterSendMode": "مفتاح الإرسال",
     "settings.enterSendModeEnter": "Enter",

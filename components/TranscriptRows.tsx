@@ -369,9 +369,30 @@ const StepRows = memo(function StepRows(props: RowsProps) {
   return <div className={TRANSCRIPT_STEPS_CLASS}>{rows}</div>;
 }, sameRows);
 
+/** The prefix ending at the last fully settled batch. Partial output also goes in
+ * toolResults, so only count result messages committed to the transcript. */
+function completedStepsEnd(messages: readonly AgentMessage[], start: number, end: number): number {
+  const pending = new Set<string>();
+  let completed = start;
+  for (let i = start; i < end; i++) {
+    const message = messages[i];
+    if (message.role === "assistant") {
+      for (const block of message.content) {
+        if (block.type === "toolCall") pending.add(block.toolCallId);
+      }
+    } else if (message.role === "toolResult" && pending.delete(message.toolCallId) && !pending.size) {
+      completed = i + 1;
+    } else if (message.role !== "toolResult" && message.role !== "custom") {
+      break;
+    }
+  }
+  return completed;
+}
+
 interface TurnProps extends RowsProps {
   /** Shown message by message: a running turn, or messages outside any turn. */
   flat: boolean;
+  foldCompletedSteps: boolean;
   /** The transcript's last turn: what its cut-off answer offers. */
   recovery?: TranscriptRecovery;
   known: TranscriptKeys;
@@ -379,12 +400,17 @@ interface TurnProps extends RowsProps {
 
 /** One component for a running turn and a finished one, so the prompt and the answer stay mounted as the run ends. */
 const TurnRows = memo(function TurnRows(props: TurnProps) {
-  const { flat, known, recovery, ...rows } = props;
+  const { flat, foldCompletedSteps, known, recovery, ...rows } = props;
   const { t } = useI18n();
   // The copies a finished turn passes MessageView (see getFinalAnswerViews).
   const [views] = useState(() => new WeakMap<AssistantMessage, FinalAnswerViews>());
   const finalIdx = flat ? -1 : findFinalAssistantIndex(rows.messages, rows.anchored ? rows.start : rows.start - 1, rows.end);
-  if (finalIdx >= 0) return <>{renderFinishedTurn(rows, finalIdx, views, recovery, t)}</>;
+  if (finalIdx >= 0) return <>{renderGroupedTurn(rows, finalIdx, views, recovery, t)}</>;
+  if (foldCompletedSteps) {
+    const start = rows.anchored ? rows.start + 1 : rows.start;
+    const end = completedStepsEnd(rows.messages, start, rows.end);
+    if (end > start) return <>{renderGroupedTurn(rows, end - 1, undefined, undefined, t)}</>;
+  }
 
   const pieces = transcriptPieces(rows.messages, rows.messageKeys, rows.start, rows.end, known);
   // From the end up: whether a reply of this turn follows each piece.
@@ -408,13 +434,14 @@ const TurnRows = memo(function TurnRows(props: TurnProps) {
     return after;
   }, []);
   return <>{rendered.reverse()}</>;
-}, (prev, next) => prev.flat === next.flat && prev.recovery === next.recovery && prev.known === next.known && sameRows(prev, next));
+}, (prev, next) => prev.flat === next.flat && prev.foldCompletedSteps === next.foldCompletedSteps && prev.recovery === next.recovery && prev.known === next.known && sameRows(prev, next));
 
-/** A finished turn: its prompt, its steps folded away, its answer, and what came after. */
-function renderFinishedTurn(
+/** A finished turn ends the group at its final reply. A running one ends it at
+ * a committed tool result; the active calls and reply keep their own rows. */
+function renderGroupedTurn(
   rows: RowsProps,
-  finalAssistantIdx: number,
-  views: WeakMap<AssistantMessage, FinalAnswerViews>,
+  groupLast: number,
+  views: WeakMap<AssistantMessage, FinalAnswerViews> | undefined,
   recovery: TranscriptRecovery | undefined,
   t: Translate,
 ): ReactNode[] {
@@ -426,10 +453,10 @@ function renderFinishedTurn(
   // A leading segment without its anchor has no start time, and neither has the bubble a
   // send shows at once: it carries the browser's clock, not pi's, until the reload after
   // the run brings the session file's entry (the only kind with an entry id).
-  const turnDurationMs = rows.anchored && entryIds[start] ? getTurnDurationMs(messages, start, end) : undefined;
+  const turnDurationMs = views && rows.anchored && entryIds[start] ? getTurnDurationMs(messages, start, end) : undefined;
 
-  const finalViews = getFinalAnswerViews(views, messages[finalAssistantIdx] as AssistantMessage);
-  const finalAnswerMessage = finalViews.answer;
+  const finalViews = views && getFinalAnswerViews(views, messages[groupLast] as AssistantMessage);
+  const finalAnswerMessage = finalViews?.answer ?? null;
 
   const processViews: ReactNode[] = [];
   // processViews also holds the notice lines of steps that show nothing else.
@@ -440,7 +467,7 @@ function renderFinishedTurn(
   // The steps' labels show above the fold, folded or not; the final message's go above its answer.
   const processLabels: string[] = [];
 
-  for (let processIdx = firstStepIdx; processIdx <= finalAssistantIdx; processIdx++) {
+  for (let processIdx = firstStepIdx; processIdx <= groupLast; processIdx++) {
     const processMessage = messages[processIdx];
     if (processMessage.role === "custom") {
       // Not counted either: a turn whose only extra is a hidden message has no process details.
@@ -455,9 +482,9 @@ function renderFinishedTurn(
       processLabels.push(...(messageLabels?.[processIdx] ?? []));
       continue;
     }
-    const message = processIdx === finalAssistantIdx ? finalViews.process : processMessage;
+    const message = processIdx === groupLast && finalViews ? finalViews.process : processMessage;
     // The final message's notices go under its answer when it has one.
-    const withNotices = processIdx !== finalAssistantIdx || !finalAnswerMessage;
+    const withNotices = processIdx !== groupLast || !finalAnswerMessage;
     if (withNotices) processLabels.push(...(messageLabels?.[processIdx] ?? []));
     const blocks = getDisplayableAssistantBlocks(message);
     if (blocks.length === 0) {
@@ -489,8 +516,9 @@ function renderFinishedTurn(
     rendered.push(...processViews);
   } else if (processViews.length > 0) {
     const answered = collapsesProcessDetails(finalAnswerMessage);
+    const running = !finalViews;
     // The steps inside the fold: the final message's own notices and usage go under its answer.
-    const foldedMessages = messages.slice(firstStepIdx, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
+    const foldedMessages = messages.slice(firstStepIdx, finalAnswerMessage ? groupLast : groupLast + 1);
     rendered.push(
       <div
         key={`process-group-${messageKeys[start]}`}
@@ -502,27 +530,27 @@ function renderFinishedTurn(
             would otherwise stay open once its answer shows up, e.g. when
             switching between an answered and an unanswered leaf of the same
             turn. Manual toggles survive every other re-render. */}
-        <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
+        <ProcessDetailsGroup key={running ? "running" : answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!running && !answered} reveal={revealProcess} t={t}>
           {processViews}
         </ProcessDetailsGroup>
       </div>,
     );
   }
 
-  if (finalAnswerMessage) {
+  if (finalViews && finalAnswerMessage) {
     // Each tool call is stored as its own assistant entry, so the
     // final answer alone carries no record of what the turn wrote.
     // Gather the turn's assistant blocks and derive the file list
     // from the write/edit calls among them.
     const turnContent: AssistantContentBlock[] = [];
-    for (let i = firstStepIdx; i <= finalAssistantIdx; i++) {
+    for (let i = firstStepIdx; i <= groupLast; i++) {
       const m = messages[i];
       if (m?.role === "assistant") {
         for (const b of (m as AssistantMessage).content ?? []) turnContent.push(b);
       }
     }
     const writtenFiles = keepWrittenFiles(finalViews, extractTurnWrittenFiles(turnContent, toolResults, context.cwd));
-    rendered.push(renderRow(rows, finalAssistantIdx, {
+    rendered.push(renderRow(rows, groupLast, {
       messageOverride: finalAnswerMessage,
       writtenFiles,
       // Without process details the turn's time goes under the answer.
@@ -530,7 +558,7 @@ function renderFinishedTurn(
       recovery: hasAssistantAnswer(finalAnswerMessage) ? undefined : recovery,
     }));
   }
-  for (let renderIdx = finalAssistantIdx + 1; renderIdx < end; renderIdx++) rendered.push(renderRow(rows, renderIdx));
+  for (let renderIdx = groupLast + 1; renderIdx < end; renderIdx++) rendered.push(renderRow(rows, renderIdx));
   return rendered;
 }
 
@@ -542,8 +570,9 @@ interface TranscriptRowsProps extends TranscriptData {
   turnAnchors: readonly boolean[];
   /** The side chat's boundary message, -1 for none. */
   boundaryIndex: number;
-  /** A run is under way or a reply streams: the last turn shows message by message. */
+  /** A run is under way or a reply streams. */
   live: boolean;
+  foldCompletedSteps?: boolean;
   isStreaming: boolean;
   recovery: TranscriptRecovery;
   lastUserRowRef: RefObject<HTMLDivElement | null>;
@@ -556,7 +585,7 @@ interface TranscriptRowsProps extends TranscriptData {
  * its clock renders the turn, and in a running turn the group of steps, that holds it.
  */
 export const TranscriptRows = memo(function TranscriptRows({
-  context, from, turnAnchors, boundaryIndex, live, isStreaming, recovery, lastUserRowRef, attachRows, ...data
+  context, from, turnAnchors, boundaryIndex, live, foldCompletedSteps = false, isStreaming, recovery, lastUserRowRef, attachRows, ...data
 }: TranscriptRowsProps) {
   const { messages, messageKeys } = data;
   const [known] = useState(createTranscriptKeys);
@@ -588,6 +617,7 @@ export const TranscriptRows = memo(function TranscriptRows({
             replied={false}
             streamingBelow={last && isStreaming}
             flat={turn.loose || (last && live)}
+            foldCompletedSteps={foldCompletedSteps && last && live && !turn.loose}
             recovery={last && !isStreaming ? recovery : undefined}
           />
         );

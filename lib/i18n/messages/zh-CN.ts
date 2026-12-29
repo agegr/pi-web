@@ -50,6 +50,7 @@ export const zhCNLocale: LocalePlugin = {
     "settings.themeZenburn": "Zenburn",
     "settings.themeSystem": "跟随系统",
     "settings.thinkingExpandedDefault": "默认展开思考块",
+    "settings.foldCompletedSteps": "运行时收起已完成步骤",
     "settings.chat": "对话",
     "settings.enterSendMode": "发送按键",
     "settings.enterSendModeEnter": "Enter",

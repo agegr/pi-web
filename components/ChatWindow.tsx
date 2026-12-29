@@ -47,6 +47,7 @@ import { createChatToolbarFeed, type ChatToolbarFeed } from "@/lib/chat-toolbar-
 import { labelsByMessage, type EntryLabels } from "@/lib/entry-labels";
 import { PluginUiCard, showsPluginUiCard } from "./PluginUiCard";
 import { useI18n } from "@/hooks/useI18n";
+import { useFoldCompletedSteps } from "@/hooks/useFoldCompletedSteps";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices } from "@/hooks/useAgentSession";
 import { useTranscriptScroll, type TranscriptScroll } from "@/hooks/useTranscriptScroll";
@@ -828,6 +829,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
   );
   // While a run goes, an extension message that opened it anchors its turn before the reply lands.
   const openTail = agentRunning || isStreaming;
+  const foldCompletedSteps = useFoldCompletedSteps();
   const turnAnchors = useMemo(() => getTurnAnchors(displayMessages, { openTail }), [displayMessages, openTail]);
   // pi's entry labels on the messages they mark (lib/entry-labels.ts): a mark above each in the transcript, and on its turn in the minimap.
   const sessionLabels = sessionData?.labels;
@@ -1242,6 +1244,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               turnAnchors={turnAnchors}
               boundaryIndex={sideHistory.boundaryIndex}
               live={openTail}
+              foldCompletedSteps={foldCompletedSteps}
               isStreaming={isStreaming}
               recovery={recovery}
               lastUserRowRef={lastUserMsgRef}

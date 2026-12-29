@@ -50,6 +50,7 @@ export const frLocale: LocalePlugin = {
     "settings.themeZenburn": "Zenburn",
     "settings.themeSystem": "Système",
     "settings.thinkingExpandedDefault": "Développer les blocs de réflexion par défaut",
+    "settings.foldCompletedSteps": "Replier les étapes terminées pendant l’exécution",
     "settings.chat": "Discussion",
     "settings.enterSendMode": "Touche d'envoi",
     "settings.enterSendModeEnter": "Entrée",
