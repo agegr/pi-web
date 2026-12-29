@@ -19,16 +19,25 @@ interface Props {
  * textarea's own undo takes it back, and falls back to `setRangeText` where
  * the command is refused. Several lines go in as escaped HTML, which a textarea
  * takes as plain text: Chrome's `insertText` types them one by one, 19 s for
- * the 2,250 lines of a large source file.
+ * the 2,250 lines of a large source file. Safari drops a line break that ends
+ * the HTML and still reports success: empty lines at the end stay out of the
+ * edit, and text that ends in one all the same is typed.
  */
-function applyTextareaEdit(textarea: HTMLTextAreaElement, filePath: string, edit: TextareaEdit): void {
-  textarea.setSelectionRange(edit.start, edit.end);
-  const inserted = edit.text === ""
+export function applyTextareaEdit(textarea: HTMLTextAreaElement, filePath: string, edit: TextareaEdit): void {
+  const { start } = edit;
+  const { value } = textarea;
+  let { end, text } = edit;
+  while (text.endsWith("\n") && end > start && value[end - 1] === "\n") {
+    text = text.slice(0, -1);
+    end -= 1;
+  }
+  textarea.setSelectionRange(start, end);
+  const inserted = text === ""
     ? document.execCommand("delete")
-    : (edit.text.includes("\n") && document.execCommand("insertHTML", false, plainTextHtml(edit.text)))
-      || document.execCommand("insertText", false, edit.text);
+    : (text.includes("\n") && !text.endsWith("\n") && document.execCommand("insertHTML", false, plainTextHtml(text)))
+      || document.execCommand("insertText", false, text);
   if (!inserted) {
-    textarea.setRangeText(edit.text, edit.start, edit.end, "end");
+    textarea.setRangeText(text, start, end, "end");
     setFileDraftText(filePath, textarea.value);
   }
   textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd);
