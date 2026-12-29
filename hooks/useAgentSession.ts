@@ -734,6 +734,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     let messagesLoaded = false;
     let answered = false;
     const readSeq = ++sessionReadSeqRef.current;
+    // The forced mount read can finish after a reconnect. Only a newer history
+    // that actually arrived supersedes it, not one still pending or failed.
+    const superseded = () => {
+      const latest = lastReadContextRef.current;
+      return latest?.sid === sid && latest.seq > readSeq;
+    };
     // pi writes a `!` result held during a run before the run settles: a read
     // started once the run is over has it, and the card that showed it goes.
     const afterRun = !agentRunningRef.current;
@@ -747,6 +753,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         : 0;
       const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? HISTORY_PAGE_SIZE + added : undefined));
       if (res.status === 404) {
+        if (superseded()) return { status: "stale" };
         if (showLoading) {
           setData(null);
           setActiveLeafId(null);
@@ -772,9 +779,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // A run ended while this read was out: its snapshot lacks the run's last
       // messages, so read again rather than show it.
       if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, showLoading, includeState);
-      if ((lastReadContextRef.current?.seq ?? 0) < readSeq) {
-        lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
-      }
+      if (superseded()) return { status: "stale" };
+      lastReadContextRef.current = { sid, seq: readSeq, messages: d.context.messages, entryIds: d.context.entryIds ?? [] };
       // Freshness check: when the window on screen has the disk's revision,
       // keep any history the user already paged in instead of collapsing back
       // to the fresh 50-entry window. The state hooks then only need the
@@ -870,6 +876,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (sessionIdRef.current !== sid) return { status: "stale" };
         // Taken before the run's end, it would show that run as still going.
         if (readSeq <= readsBeforeRunEndRef.current) return await rereadAfterRunEnd(sid, false, includeState);
+        if (superseded()) return { status: "stale" };
 
         const liveState = agentState.state;
         syncLiveModel(liveState);
@@ -888,6 +895,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return { status: "loaded", agentState: null };
       }
     } catch (e) {
+      if (superseded()) return { status: "stale" };
       // No answer (a page back before the network, a server restarting) says nothing about the
       // session: the chat on screen stays, and is read again once the server can be reached. The
       // error takes the chat's place only if Pi Web did answer, or while nothing is shown yet.
