@@ -23,7 +23,7 @@ import { TRANSCRIPT_STEPS_CLASS } from "@/lib/chat-lazy-load";
 import { SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import type { ToolClocks } from "@/lib/tool-clock";
 import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
-import { createTranscriptKeys, transcriptPieces, transcriptTurns, type TranscriptKeys } from "@/lib/transcript-segments";
+import { createTranscriptKeys, transcriptPieces, transcriptTurns, type TranscriptKeys, type TranscriptTurn } from "@/lib/transcript-segments";
 import { formatTurnDuration, getTurnDurationMs } from "@/lib/turn-duration";
 import { getFinalAnswerViews, keepWrittenFiles, type FinalAnswerViews } from "@/lib/turn-views";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
@@ -47,12 +47,14 @@ function findFinalAssistantIndex(messages: readonly AgentMessage[], userIdx: num
 }
 
 function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, cacheMisses, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; durationMs?: number; cost?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: Translate }) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // A later turn can change the default, never a choice the reader made.
+  const [manual, setManual] = useState<boolean>();
+  const expanded = manual ?? defaultExpanded;
   // Open, the header sticks to the top of the transcript, so a long turn folds from
   // wherever the reading is (#2113).
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
   useLayoutEffect(() => {
-    if (reveal) setExpanded(true);
+    if (reveal) setManual(true);
   }, [reveal]);
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
@@ -78,7 +80,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
           aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
           onClick={() => {
             if (expanded) holdPlace();
-            setExpanded((v) => !v);
+            setManual(!expanded);
           }}
           style={{
             display: "flex",
@@ -369,9 +371,10 @@ const StepRows = memo(function StepRows(props: RowsProps) {
   return <div className={TRANSCRIPT_STEPS_CLASS}>{rows}</div>;
 }, sameRows);
 
+type TurnDisplay = "flat" | "normal" | "fold";
+
 interface TurnProps extends RowsProps {
-  /** Shown message by message: a running turn, or messages outside any turn. */
-  flat: boolean;
+  display: TurnDisplay;
   /** The transcript's last turn: what its cut-off answer offers. */
   recovery?: TranscriptRecovery;
   known: TranscriptKeys;
@@ -379,12 +382,12 @@ interface TurnProps extends RowsProps {
 
 /** One component for a running turn and a finished one, so the prompt and the answer stay mounted as the run ends. */
 const TurnRows = memo(function TurnRows(props: TurnProps) {
-  const { flat, known, recovery, ...rows } = props;
+  const { display, known, recovery, ...rows } = props;
   const { t } = useI18n();
   // The copies a finished turn passes MessageView (see getFinalAnswerViews).
   const [views] = useState(() => new WeakMap<AssistantMessage, FinalAnswerViews>());
-  const finalIdx = flat ? -1 : findFinalAssistantIndex(rows.messages, rows.anchored ? rows.start : rows.start - 1, rows.end);
-  if (finalIdx >= 0) return <>{renderFinishedTurn(rows, finalIdx, views, recovery, t)}</>;
+  const finalIdx = display === "flat" ? -1 : findFinalAssistantIndex(rows.messages, rows.anchored ? rows.start : rows.start - 1, rows.end);
+  if (finalIdx >= 0) return <>{renderFinishedTurn(rows, finalIdx, views, recovery, display === "fold", t)}</>;
 
   const pieces = transcriptPieces(rows.messages, rows.messageKeys, rows.start, rows.end, known);
   // From the end up: whether a reply of this turn follows each piece.
@@ -408,7 +411,7 @@ const TurnRows = memo(function TurnRows(props: TurnProps) {
     return after;
   }, []);
   return <>{rendered.reverse()}</>;
-}, (prev, next) => prev.flat === next.flat && prev.recovery === next.recovery && prev.known === next.known && sameRows(prev, next));
+}, (prev, next) => prev.display === next.display && prev.recovery === next.recovery && prev.known === next.known && sameRows(prev, next));
 
 /** A finished turn: its prompt, its steps folded away, its answer, and what came after. */
 function renderFinishedTurn(
@@ -416,6 +419,7 @@ function renderFinishedTurn(
   finalAssistantIdx: number,
   views: WeakMap<AssistantMessage, FinalAnswerViews>,
   recovery: TranscriptRecovery | undefined,
+  foldEarlier: boolean,
   t: Translate,
 ): ReactNode[] {
   const { context, messages, entryIds, messageKeys, labels: messageLabels, toolResults, start, end } = rows;
@@ -493,16 +497,13 @@ function renderFinishedTurn(
     const foldedMessages = messages.slice(firstStepIdx, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
     rendered.push(
       <div
-        key={`process-group-${messageKeys[start]}`}
+        key="process-group"
         ref={processKey === undefined ? undefined : rowRef(context, processKey)}
       >
         {processLabelMark}
-        {/* Re-key on answer availability: useState reads defaultExpanded only
-            on mount, so a turn first rendered without an answer (expanded)
-            would otherwise stay open once its answer shows up, e.g. when
-            switching between an answered and an unanswered leaf of the same
-            turn. Manual toggles survive every other re-render. */}
-        <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered} reveal={revealProcess} t={t}>
+        {/* Switching between answered and unanswered leaves resets the group.
+            A new prompt or a continuation after compaction only changes its default. */}
+        <ProcessDetailsGroup key={answered ? "answered" : "unanswered"} messageCount={processMessageCount} toolCallCount={processToolCount} durationMs={turnDurationMs} cost={sumCost(foldedMessages)} cacheMisses={summarizeCacheMisses(foldedMessages)} defaultExpanded={!answered && !foldEarlier} reveal={revealProcess} t={t}>
           {processViews}
         </ProcessDetailsGroup>
       </div>,
@@ -534,6 +535,42 @@ function renderFinishedTurn(
   return rendered;
 }
 
+/**
+ * A stopped turn stays open until the next prompt is delivered. A compaction
+ * starts a display turn, but its answer finishes the steps above it too. Walk
+ * backwards so one answer works across several compactions, not across prompts.
+ */
+function turnDisplays(
+  turns: readonly TranscriptTurn[], messages: readonly AgentMessage[], entryIds: readonly string[],
+  liveUserEntryIds: TranscriptContext["liveUserEntryIds"], live: boolean,
+): TurnDisplay[] {
+  const displays: TurnDisplay[] = [];
+  let foldPrevious = false;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const { start, end, loose } = turns[i];
+    const anchor = messages[start];
+    const next = messages[end];
+    let last = end - 1;
+    while (last >= start && messages[last].role !== "assistant") last--;
+    const reply = last >= start ? messages[last] : undefined;
+    const stopped = reply?.role === "assistant" && reply.stopReason === "aborted";
+    // Another tab can see agent_start before the new prompt. Keep the stopped
+    // group mounted, including anything the reader opened in it.
+    if (loose || (live && !next && !stopped)) {
+      displays[i] = "flat";
+      foldPrevious = false;
+      continue;
+    }
+    // An optimistic bubble can still be refused or moved into the queue.
+    const promptedAfterStop = stopped && next?.role === "user" && !isHiddenMessage(next)
+      && (entryIds[end] !== undefined || liveUserEntryIds.has(next));
+    displays[i] = foldPrevious || promptedAfterStop ? "fold" : "normal";
+    foldPrevious = anchor.role === "custom" && anchor.customType === "compaction"
+      && (displays[i] === "fold" || (!!reply && hasFinalAssistantAnswer(reply)));
+  }
+  return displays;
+}
+
 interface TranscriptRowsProps extends TranscriptData {
   context: TranscriptContext;
   /** The first message shown: a side chat's inherited history may be folded away. */
@@ -558,11 +595,16 @@ interface TranscriptRowsProps extends TranscriptData {
 export const TranscriptRows = memo(function TranscriptRows({
   context, from, turnAnchors, boundaryIndex, live, isStreaming, recovery, lastUserRowRef, attachRows, ...data
 }: TranscriptRowsProps) {
-  const { messages, messageKeys } = data;
+  const { messages, messageKeys, entryIds } = data;
   const [known] = useState(createTranscriptKeys);
   const turns = useMemo(
     () => transcriptTurns(messageKeys, from, (index) => Boolean(turnAnchors[index - from]), boundaryIndex, known),
     [messageKeys, from, turnAnchors, boundaryIndex, known],
+  );
+
+  const displays = useMemo(
+    () => turnDisplays(turns, messages, entryIds, context.liveUserEntryIds, live),
+    [turns, messages, entryIds, context.liveUserEntryIds, live],
   );
 
   // The prompt a send anchors at the top: read by the chat's own layout effects, which run after this one.
@@ -574,7 +616,7 @@ export const TranscriptRows = memo(function TranscriptRows({
 
   return (
     <div ref={attachRows} className="transcript-rows">
-      {turns.map((turn) => {
+      {turns.map((turn, index) => {
         const last = turn.end === messages.length;
         return (
           <TurnRows
@@ -587,7 +629,7 @@ export const TranscriptRows = memo(function TranscriptRows({
             anchored={turn.anchored}
             replied={false}
             streamingBelow={last && isStreaming}
-            flat={turn.loose || (last && live)}
+            display={displays[index]}
             recovery={last && !isStreaming ? recovery : undefined}
           />
         );
