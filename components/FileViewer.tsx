@@ -840,6 +840,11 @@ function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
   );
 }
 
+/** A file's lines in the header: at least the loaded ones, until its last chunk is in. */
+export function lineCountLabel(loadedLines: number, truncated: boolean): string {
+  return `${loadedLines}${truncated ? "+" : ""} lines`;
+}
+
 function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds)) return "";
   const totalSeconds = Math.round(seconds);
@@ -1914,7 +1919,7 @@ function TextFileViewer({
       ? language
       : isBinary
         ? `${t("files.binary")} · ${formatSize(data.size)}`
-        : `${language} · ${lines.length} lines · ${formatSize(data.size)}`;
+        : `${language} · ${lineCountLabel(lines.length, data.truncated)} · ${formatSize(data.size)}`;
   const draftDirty = isFileDraftDirty(draft);
 
   return (
