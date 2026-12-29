@@ -46,6 +46,15 @@ function frameLines(value: unknown): string[] | null {
   return Array.isArray(value) && value.every((line) => typeof line === "string") ? value : null;
 }
 
+function updateExtensionStatuses(
+  items: ExtensionStatusItem[],
+  key: string,
+  text: string | undefined,
+): ExtensionStatusItem[] {
+  const rest = items.filter((item) => item.key !== key);
+  return text !== undefined ? [...rest, { key, text }] : rest;
+}
+
 const isFirstNoticeShowing = createShownNotices();
 
 export interface UseExtensionUiOptions {
@@ -67,6 +76,15 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [extensionFooter, setExtensionFooter] = useState<string[] | null>(null);
   const [extensionHeader, setExtensionHeader] = useState<string[] | null>(null);
+  // Live `setStatus` / `setWidget` requests received while a `connected` status read is out:
+  // replayed over that read so an update emitted after the server snapshotted `get_state` is
+  // neither lost nor keeps the runtime's other statuses and widgets from showing.
+  const connectDisplaySeqRef = useRef(0);
+  const connectedDisplayUpdatesRef = useRef<{
+    seq: number;
+    statuses: Array<{ key: string; text: string | undefined }>;
+    widgets: Array<{ key: string; lines: string[] | undefined; placement: "aboveEditor" | "belowEditor" | undefined }>;
+  } | null>(null);
 
   const handleExtensionUiRequest = useCallback((request: ExtensionUiRequest) => {
     if (isBlockingExtensionUiRequest(request)) onAttentionNeeded?.(request);
@@ -88,14 +106,19 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
         break;
       }
       case "setStatus":
-        setExtensionStatuses((prev) => {
-          const rest = prev.filter((item) => item.key !== request.statusKey);
-          return request.statusText !== undefined
-            ? [...rest, { key: request.statusKey, text: request.statusText }]
-            : rest;
-        });
+        if (connectedDisplayUpdatesRef.current?.seq === connectDisplaySeqRef.current) {
+          connectedDisplayUpdatesRef.current.statuses.push({ key: request.statusKey, text: request.statusText });
+        }
+        setExtensionStatuses((prev) => updateExtensionStatuses(prev, request.statusKey, request.statusText));
         break;
       case "setWidget":
+        if (connectedDisplayUpdatesRef.current?.seq === connectDisplaySeqRef.current) {
+          connectedDisplayUpdatesRef.current.widgets.push({
+            key: request.widgetKey,
+            lines: request.widgetLines,
+            placement: request.widgetPlacement,
+          });
+        }
         setExtensionWidgets((prev) => updateExtensionWidgets(
           prev,
           request.widgetKey,
@@ -136,6 +159,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
 
   /** The event stream (re)connected; `pendingIds` are the requests the server still holds. */
   const extensionUiConnected = useCallback((pendingIds: readonly string[] | undefined) => {
+    connectDisplaySeqRef.current += 1;
+    connectedDisplayUpdatesRef.current = null;
     setWebCardsRevision((revision) => revision + 1);
     if (footerColumnsRef.current !== null) void sendFooterColumns(footerColumnsRef.current);
     if (pendingIds) {
@@ -148,6 +173,8 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
 
   /** The session's runtime was replaced: its requests will never close here. */
   const dropExtensionUiRequests = useCallback(() => {
+    connectDisplaySeqRef.current += 1;
+    connectedDisplayUpdatesRef.current = null;
     setExtensionDialogs([]);
     setExtensionCustomUis([]);
     setWebCardFallbacks(new Set());
@@ -159,6 +186,46 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     if (state?.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
     if (state?.extensionFooter !== undefined) setExtensionFooter(frameLines(state.extensionFooter));
     if (state?.extensionHeader !== undefined) setExtensionHeader(frameLines(state.extensionHeader));
+  }, []);
+
+  const beginConnectedExtensionDisplays = useCallback(() => {
+    const seq = ++connectDisplaySeqRef.current;
+    connectedDisplayUpdatesRef.current = { seq, statuses: [], widgets: [] };
+    return seq;
+  }, []);
+
+  const endConnectedExtensionDisplays = useCallback((seq: number) => {
+    if (connectedDisplayUpdatesRef.current?.seq === seq) connectedDisplayUpdatesRef.current = null;
+  }, []);
+
+  /**
+   * Shows the statuses and widgets a `connected` status read carries, keeping any live
+   * `setStatus` or `setWidget` that arrived while it was out. Footer and header come on the
+   * stream (`extensionFrameEvents()`) ahead of `extension_footer_resize`.
+   */
+  const syncConnectedExtensionDisplays = useCallback((
+    state: Pick<ExtensionDisplayState, "extensionStatuses" | "extensionWidgets"> | null | undefined,
+    seq: number,
+  ) => {
+    if (seq !== connectDisplaySeqRef.current) return;
+    const updates = connectedDisplayUpdatesRef.current?.seq === seq
+      ? connectedDisplayUpdatesRef.current
+      : null;
+    connectedDisplayUpdatesRef.current = null;
+    if (state?.extensionStatuses !== undefined) {
+      let statuses = state.extensionStatuses ?? [];
+      for (const update of updates?.statuses ?? []) {
+        statuses = updateExtensionStatuses(statuses, update.key, update.text);
+      }
+      setExtensionStatuses(statuses);
+    }
+    if (state?.extensionWidgets !== undefined) {
+      let widgets = state.extensionWidgets ?? [];
+      for (const update of updates?.widgets ?? []) {
+        widgets = updateExtensionWidgets(widgets, update.key, update.lines, update.placement);
+      }
+      setExtensionWidgets(widgets);
+    }
   }, []);
 
   const [queueCustomUiInput] = useState(createCustomUiInputQueue);
@@ -254,6 +321,9 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     extensionUiConnected,
     dropExtensionUiRequests,
     applyExtensionDisplays,
+    beginConnectedExtensionDisplays,
+    endConnectedExtensionDisplays,
+    syncConnectedExtensionDisplays,
     sendExtensionCustomInput,
     resizeExtensionCustomUi,
     resizeExtensionFooter,
