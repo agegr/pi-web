@@ -137,6 +137,11 @@ export function prefetchSessionView(sessionId: string): Promise<void> {
   return flight;
 }
 
+/** The prefetch of a session still under way, for a chat that opened before it landed. */
+export function sessionViewFlight(sessionId: string): Promise<void> | undefined {
+  return flights.get(sessionId);
+}
+
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** A row the pointer rests on is read ahead after HOVER_PREFETCH_MS. */
