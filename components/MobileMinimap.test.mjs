@@ -12,7 +12,7 @@ const panelCss = await readFile(new URL("./MobileMinimap.module.css", import.met
 test("the phone minimap toggle sits left of the file panel toggle and disables without turns", () => {
   assert.match(
     shell,
-    /\{renderSessionStatsButton\(true\)\}\s*\{renderMinimapToggle\(true\)\}\s*\{renderMainFileToggle\(true\)\}/,
+    /<ToolbarStateView feed=\{toolbarFeed\}>\{\(state\) => renderSessionStatsButton\(true, state\)\}<\/ToolbarStateView>\s*\{renderMinimapToggle\(true\)\}\s*\{renderMainFileToggle\(true\)\}/,
   );
   const start = shell.indexOf("const renderMinimapToggle = (mobile: boolean) => {");
   const end = shell.indexOf("  return (\n    <OpenSessionContext.Provider", start);
