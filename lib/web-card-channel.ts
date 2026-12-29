@@ -100,7 +100,10 @@ export class WebCardChannels {
     this.onError = onError;
   }
 
-  /** Opens channel `id` for a page of the request: what the extension sends it, as the response's body. */
+  /**
+   * Opens channel `id` for a page of the request: what the extension sends it, as the response's
+   * body. Null when the id is taken, or the extension failed to take the channel.
+   */
   connect(requestId: string, id: string, connect: WebCardConnect, signal: AbortSignal): ReadableStream<Uint8Array> | null {
     if (this.channels.has(id)) return null;
     let handlers: WebCardConnectionHandlers = {};
@@ -143,7 +146,10 @@ export class WebCardChannels {
       order,
       close,
       receive: (body) => {
-        const reader = new ChannelMessageReader((message) => run(() => handlers.onMessage?.(message)));
+        const reader = new ChannelMessageReader((message) => {
+          // The extension may have closed it at an earlier message of the same request.
+          if (this.channels.get(id) === channel) run(() => handlers.onMessage?.(message));
+        });
         reader.push(body);
         if (!reader.isWhole) throw new Error("A channel message was cut off");
       },
@@ -158,7 +164,7 @@ export class WebCardChannels {
     signal.addEventListener("abort", close, { once: true });
     if (signal.aborted) close();
     else {
-      run(() => {
+      try {
         handlers = connect({
           send: (message) => {
             if (message.byteLength > WEB_CARD_CHANNEL_MAX_MESSAGE) {
@@ -168,9 +174,14 @@ export class WebCardChannels {
           },
           close,
         }) ?? {};
-        // Closed while the extension was opening it: its handlers were not known yet.
-        if (this.channels.get(id) !== channel) handlers.onClose?.();
-      });
+      } catch (error) {
+        // Nobody would hear the page: it gets no channel, not one that looks open.
+        close();
+        this.onError(requestId, error);
+        return null;
+      }
+      // Closed while the extension was opening it: its handlers were not known yet.
+      if (this.channels.get(id) !== channel) run(() => handlers.onClose?.());
     }
     return stream;
   }
