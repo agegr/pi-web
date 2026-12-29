@@ -268,7 +268,7 @@ test("switches a global standalone extension as pi config does", async () => {
   const path = join(agentDir, "extensions", "rtk.ts");
   await writeFile(settingsPath, JSON.stringify({
     packages: [],
-    extensions: ["!extensions/rtk.ts", "+extensions/rtk.ts", "-extensions/other.ts"],
+    extensions: ["!extensions/rtk.ts", `+${join("extensions", "rtk.ts")}`, "-extensions/other.ts"],
   }));
 
   const disabled = await postPlugins({ action: "disable-extension", path, scope: "global" });
@@ -358,17 +358,18 @@ test("switching a settings-listed extension keeps the entry that lists it", asyn
   const path = join(outside, "listed.ts");
   await writeFile(path, "export default () => {};\n");
   const entry = relative(agentDir, path);
+  const pattern = "../listed-outside/listed.ts";
   await writeFile(settingsPath, JSON.stringify({ packages: [], extensions: [entry] }));
 
   const disabled = await postPlugins({ action: "disable-extension", path, scope: "global" });
   const disabledBody = await disabled.json();
   assert.equal(disabled.status, 200, disabledBody.error);
-  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, [entry, `-${entry}`]);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, [entry, `-${pattern}`]);
   assert.equal(listedExtension(disabledBody, path)?.enabled, false);
 
   const enabled = await postPlugins({ action: "enable-extension", path, scope: "global" });
   const enabledBody = await enabled.json();
   assert.equal(enabled.status, 200, enabledBody.error);
-  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, [entry, `+${entry}`]);
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, [entry, `+${pattern}`]);
   assert.equal(listedExtension(enabledBody, path)?.enabled, true);
 });

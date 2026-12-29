@@ -169,6 +169,10 @@ async function removePackage(
   return true;
 }
 
+function toPosixPath(path: string): string {
+  return path.split(sep).join("/");
+}
+
 /**
  * Switches one standalone extension the way pi's `pi config` does
  * (`toggleTopLevelResource()` in its config selector): the pattern is the
@@ -198,14 +202,14 @@ async function setStandaloneExtensionEnabled(
   ));
   if (!resource) return false;
   const baseDir = resource.metadata.baseDir ?? (scope === "project" ? join(cwd, CONFIG_DIR_NAME) : agentDir);
-  const pattern = resource.metadata.source === "builtin" ? resource.path : relative(baseDir, resource.path);
+  const pattern = toPosixPath(resource.metadata.source === "builtin" ? resource.path : relative(baseDir, resource.path));
   const settings = scope === "project" ? settingsManager.getProjectSettings() : settingsManager.getGlobalSettings();
   // A plain entry is what lists a settings path; dropping it with the
   // overrides (as the TUI's user-scope toggle does) would drop the extension
   // itself, leaving nothing to switch back on. Only overrides go, as in pi's
   // project-scope override (`setProjectTopLevelOverride()`).
   const next = (settings.extensions ?? []).filter((entry) => (
-    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || entry.slice(1) !== pattern
+    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || toPosixPath(entry.slice(1)) !== pattern
   ));
   next.push(`${enabled ? "+" : "-"}${pattern}`);
   if (scope === "project") settingsManager.setProjectExtensionPaths(next);
@@ -296,7 +300,7 @@ function getRelativePath(resource: ResolvedResource): string {
   const rel = relative(baseDir, resource.path);
   // Normalize to forward slashes so API output is stable across platforms
   // (Node's path.relative returns backslashes on Windows).
-  return rel && !rel.startsWith("..") ? rel.split(sep).join("/") : resource.path;
+  return rel && !rel.startsWith("..") ? toPosixPath(rel) : resource.path;
 }
 
 function toResourceInfo(resource: ResolvedResource, kind: PluginResourceKind): PluginResourceInfo {
