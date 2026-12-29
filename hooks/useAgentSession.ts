@@ -561,7 +561,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   };
   const readAfterReattachRef = useRef<(sid: string) => void>(() => {});
   const {
-    ensureEventsConnected, maintainEventsConnected, closeEvents,
+    ensureEventsConnected, maintainEventsConnected, closeEvents, showReconnectNotice,
     cancelEventStreamGrace, scheduleEventStreamClose, withSessionStartStream, readAgain,
   } = useSessionEventStream({
     selectedSessionId: session?.id,
@@ -2894,7 +2894,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,

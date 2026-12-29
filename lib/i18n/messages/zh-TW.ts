@@ -900,6 +900,8 @@ export const zhTWLocale: LocalePlugin = {
     "chat.followUpHint": "在 Agent 完成後排入此訊息",
     "chat.inputHistory": "輸入紀錄",
     "chat.modelError": "模型錯誤",
+    "chat.disconnected": "連線已中斷",
+    "chat.reconnecting": "正在重新連線…",
     "chat.cwdMissingTitle": "找不到專案資料夾",
     "chat.cwdMissingBody": "{cwd} 已不存在。如果專案已移動或重新命名，請在新位置建立新的工作階段。",
     "chat.cwdMissingFork": "分叉到其他資料夾…",

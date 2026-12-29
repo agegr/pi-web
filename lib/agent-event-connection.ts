@@ -64,6 +64,8 @@ export interface AgentEventConnectionOptions {
    * Called too for a session whose read got no answer (`readAgain()`).
    */
   onResumed?(sessionId: string): void;
+  /** One outage spans all retry attempts until the server says connected or we stop trying. */
+  onRetryingChange?(sessionId: string | null): void;
 }
 
 const EVENT_SOURCE_OPEN = 1;
@@ -73,6 +75,7 @@ export class AgentEventConnection {
   private current: Connection | null = null;
   private retry: { sessionId: string; timer: ReturnType<typeof setTimeout>; dueAt: number } | null = null;
   private retryGeneration = 0;
+  private retryingSessionId: string | null = null;
   private endedSessionId: string | null = null;
   /** The session whose live stream dropped, or whose read got no answer; its next `connected` resumes it (`onResumed`). */
   private lostSessionId: string | null = null;
@@ -182,6 +185,7 @@ export class AgentEventConnection {
   }
 
   private open(sessionId: string): Connection {
+    if (this.retryingSessionId !== sessionId) this.setRetryingSession(null);
     if (this.current) {
       this.lastClose = { reason: "replaced", at: Date.now() };
       this.discard(this.current, new AgentEventConnectionError("closed"));
@@ -324,11 +328,19 @@ export class AgentEventConnection {
       this.maintain(sessionId);
     }, this.options.reconnectDelayMs);
     this.retry = { sessionId, timer, dueAt: Date.now() + this.options.reconnectDelayMs };
+    this.setRetryingSession(sessionId);
+  }
+
+  private setRetryingSession(sessionId: string | null): void {
+    if (this.retryingSessionId === sessionId) return;
+    this.retryingSessionId = sessionId;
+    this.options.onRetryingChange?.(sessionId);
   }
 
   private stopRetrying(): void {
     this.retryGeneration += 1;
     this.clearRetry();
+    this.setRetryingSession(null);
   }
 
   private clearRetry(): void {
