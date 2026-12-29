@@ -512,6 +512,7 @@ export class AgentSessionWrapper {
       isWatched: () => this.listeners.size > 0,
       isAlive: () => this._alive,
       getAllTools: () => this.inner.getAllTools(),
+      extensionPaths: () => (this.inner.resourceLoader?.getExtensions?.()?.extensions ?? []).map(({ path }) => path),
       toolNameOfCall: (toolCallId) => {
         const toolName = (this.activeToolEvents.get(toolCallId)?.start as { toolName?: unknown } | undefined)?.toolName;
         return typeof toolName === "string" ? toolName : undefined;
@@ -2361,7 +2362,7 @@ export class AgentSessionWrapper {
     this.ui.renewExtensionUiStop();
     const activeToolNames = this.inner.getActiveToolNames();
     await this.waitForExtensionsBound();
-    this.ui.extensionStatuses.clear();
+    this.ui.resetExtensionStatusesForReload();
     this.ui.resetExtensionWidgetsForReload();
     this.ui.resetExtensionFrames();
     this.syncProjectTrust();
@@ -2715,7 +2716,7 @@ export class AgentSessionWrapper {
           });
           return;
         }
-        this.ui.extensionStatuses.clear();
+        this.ui.resetExtensionStatusesForReload();
         this.ui.resetExtensionWidgetsForReload();
         this.ui.resetExtensionFrames();
         this.syncProjectTrust();
