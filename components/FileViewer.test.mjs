@@ -7,7 +7,7 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { DiffView, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
+const { DiffView, SplitDiffView, formatDuration, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
 const {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
@@ -306,6 +306,14 @@ test("a Markdown preview is parsed again only for its own changes", () => {
   const props = source.match(/<MemoizedMarkdown\s([\s\S]*?)>\s*\{markdownPreview\}/)?.[1];
   assert.ok(props, "the preview is found");
   assert.doesNotMatch(props, /=>|=\{[[{]/);
+});
+
+test("a recording of an hour or more shows its hours, as the player under it does", () => {
+  assert.equal(formatDuration(7.4), "0:07");
+  assert.equal(formatDuration(3599.4), "59:59");
+  assert.equal(formatDuration(3599.6), "1:00:00");
+  assert.equal(formatDuration(5405), "1:30:05");
+  assert.equal(formatDuration(Infinity), "");
 });
 
 test("a link's chunks stop loading by themselves once one fails", () => {
