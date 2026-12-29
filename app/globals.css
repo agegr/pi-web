@@ -3691,20 +3691,31 @@ span.token.table {
   }
 }
 
+/* Animate only the open state. At 960px a closed panel goes from off screen
+   to zero width. Transitioning its transform or width would show it again. */
+@property --right-panel-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.right-panel-container.right-panel-open {
+  --right-panel-progress: 1;
+}
+@media (min-width: 641px) and (prefers-reduced-motion: no-preference) {
+  .right-panel-container {
+    transition: --right-panel-progress 0.2s ease;
+  }
+}
+
 /* Wide desktop file panel: participate in the split layout. */
 @media (min-width: 960px) {
   .right-panel-container {
     overflow: hidden;
-    transition: width 0.2s ease, min-width 0.2s ease;
     flex-shrink: 0;
-  }
-  .right-panel-container.right-panel-open {
-    width: var(--right-panel-width, clamp(360px, 42vw, 640px));
-    min-width: 300px;
+    width: calc(var(--right-panel-width, clamp(360px, 42vw, 640px)) * var(--right-panel-progress, 0));
+    min-width: calc(300px * var(--right-panel-progress, 0));
   }
   .right-panel-container.right-panel-closed {
-    width: 0;
-    min-width: 0;
     border-left: none !important;
   }
   /* keep inner content at fixed width so it doesn't reflow during animation */
@@ -3746,14 +3757,12 @@ span.token.table {
     width: min(560px, calc(100vw - 48px));
     min-width: 300px;
     overflow: hidden;
-    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
-    transition: transform 0.2s ease;
+    transform: translateX(calc(100% - 100% * var(--right-panel-progress, 0)));
   }
   .right-panel-container.right-panel-open {
-    transform: translateX(0);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
   }
   .right-panel-container.right-panel-closed {
-    transform: translateX(100%);
     pointer-events: none;
   }
   .right-panel-container > * {
