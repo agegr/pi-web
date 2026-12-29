@@ -61,8 +61,9 @@ test("a prefetch that fails leaves the chat to its forced read", async (t) => {
 
 const running = { running: true, state: { isStreaming: true } };
 
-async function leave(t, { count, state }) {
+async function leave(t, { count, state, reading = false }) {
   const session = await renderSession(t, {
+    props: { isReadingHistory: () => reading },
     server: { read: (sid) => windowRead(sid, count), state: () => state, status: () => state },
   });
   assert.equal(session.hook.result.messages.length, count);
@@ -72,6 +73,19 @@ async function leave(t, { count, state }) {
 
 test("leaving a running session whose window is far wider than a read caches nothing", async (t) => {
   assert.equal(await leave(t, { count: 200, state: running }), null);
+});
+
+test("a reader further up a long run keeps the pages they were in", async (t) => {
+  assert.equal((await leave(t, { count: 200, state: running, reading: true }))?.entryIds.length, 200);
+});
+
+test("a prefetch that never answers leaves the chat to its own read", async (t) => {
+  const prefetch = prefetchUnderWay();
+  t.after(() => prefetch.resolve(json({ error: "gone" }, 500)));
+  const { hook, requests, tick } = await renderSession(t, { server: { read: (sid) => windowRead(sid, 4) } });
+  await tick(5_000);
+  assert.equal(sessionReads(requests).length, 1);
+  assert.deepEqual(hook.result.entryIds, ["e1", "e2", "e3", "e4"]);
 });
 
 test("a running session's window a few reads wide stays cached", async (t) => {

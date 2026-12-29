@@ -141,11 +141,11 @@ export function snapshotCoversLoadedEntries(
 }
 
 /**
- * A running session's window grows by every step the chat watched, and a read
- * replaces it on return whatever it holds (the run moved the revision). Past
- * three reads' worth (50 user/assistant messages each) it is not cached:
- * restoring it rendered thousands of steps only to swap them for the read's
- * last page.
+ * A running session's window grows by every step the chat watched, and on
+ * return a read replaces it (the run moved the revision) unless the reader is
+ * further up. Past three reads' worth (50 user/assistant messages each) it is
+ * not cached: restoring it rendered thousands of steps only to swap them for
+ * the read's last page.
  */
 const RUNNING_WINDOW_MAX_MESSAGES = 150;
 

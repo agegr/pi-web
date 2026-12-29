@@ -2781,8 +2781,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const existing = getSessionViewSnapshot(sid);
         const entryIds = entryIdsRef.current;
         const coverable = !existing || snapshotCoversLoadedEntries(existing, entryIds);
-        // Coming back to a long run takes the prefetch of its last page instead (runningWindowTooWide()).
-        const tooWide = agentRunningRef.current && runningWindowTooWide(messagesRef.current);
+        // Coming back to the end of a long run takes the prefetch of its last page instead
+        // (runningWindowTooWide()). A reader further up keeps the pages they were in.
+        const tooWide = agentRunningRef.current && !isReadingHistoryRef.current?.()
+          && runningWindowTooWide(messagesRef.current);
         if (coverable && !tooWide) {
           setSessionViewSnapshot({
             sessionId: sid,
