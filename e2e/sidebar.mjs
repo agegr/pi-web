@@ -72,6 +72,15 @@ export async function checkPanelSizes({ browser, base, project }) {
     await handle(b, "sidebar-files").press("Enter");
     await load(a);
     assert.deepEqual(await sizes(a), resized, "a reset in another tab does not undo the resize");
+
+    // A closed panel stays off screen even on the first frame of a layout change.
+    const panel = a.locator("#file-panel");
+    await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
+    await panel.waitFor({ state: "hidden" });
+    for (const width of [959, 960]) {
+      await a.setViewportSize({ width, height: 800 });
+      assert.equal(await panel.evaluate(el => el.getBoundingClientRect().left), width, `closed panel at ${width}px`);
+    }
   } finally {
     await context.close();
   }
