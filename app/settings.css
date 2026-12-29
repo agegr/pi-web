@@ -496,8 +496,14 @@
   white-space: nowrap;
 }
 
+/* Native scrollbars keep WebKit from laying out model rows under the vertical scrollbar. */
+.config-detail:has(.enabled-models-list) {
+  scrollbar-color: color-mix(in srgb, var(--text-dim) 45%, transparent) transparent;
+}
+
 .enabled-models-section {
   display: flex;
+  flex-grow: 1;
   flex-direction: column;
   gap: 8px;
   padding-top: 10px;
@@ -567,7 +573,9 @@
 }
 
 .enabled-models-list {
-  max-height: 360px;
+  /* Leave room for one row in short dialogs and stop growing at the last row. */
+  flex: 1 1 4rem;
+  max-height: max-content;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-panel);
