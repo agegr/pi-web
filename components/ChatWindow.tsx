@@ -229,10 +229,22 @@ function answerText({ scroll, streaming }: TurnScrollProps) {
   return Array.from(reply?.querySelectorAll<HTMLElement>("[data-message-text]") ?? []).reverse();
 }
 
+// The process details of the last turn that has them.
+function lastProcessDetails({ scroll }: TurnScrollProps) {
+  return Array.from(scroll.scrollContainerRef.current?.querySelectorAll<HTMLElement>(".transcript-rows > * > [data-process-details]") ?? []).at(-1);
+}
+
+interface TurnScrollSnapshot {
+  /** Where each text block of the answer was in the view, null for one outside it. */
+  offsets: (number | null)[];
+  scrollTop: number;
+  details: HTMLElement | undefined;
+}
+
 // Keeps the line being read in place as a run ends and its steps fold away. A layout effect is
 // too late to measure the steps React just removed, and the streamed reply can move into the rows
 // one commit before the turn folds.
-class TurnScrollAnchor extends Component<TurnScrollProps> {
+export class TurnScrollAnchor extends Component<TurnScrollProps> {
   getSnapshotBeforeUpdate(prev: TurnScrollProps) {
     const { scroll, live, streaming } = this.props;
     if (!(prev.live && !live) && !(prev.streaming && !streaming)) return null;
@@ -242,28 +254,37 @@ class TurnScrollAnchor extends Component<TurnScrollProps> {
     if (!container) return null;
     const { top, bottom } = container.getBoundingClientRect();
     if (prompt && prompt.getBoundingClientRect().bottom > top) return null;
-    return answerText(prev).map((block) => {
+    const offsets = answerText(prev).map((block) => {
       const rect = block.getBoundingClientRect();
       return rect.top < bottom && rect.bottom > top ? rect.top - top : null;
     });
+    return { offsets, scrollTop: container.scrollTop, details: lastProcessDetails(prev) };
   }
 
-  componentDidUpdate(_: TurnScrollProps, _state: unknown, offsets: (number | null)[] | null) {
-    if (!offsets) return;
+  componentDidUpdate(_: TurnScrollProps, _state: unknown, before: TurnScrollSnapshot | null) {
     const { scroll } = this.props;
+    const container = scroll.scrollContainerRef.current;
+    if (!before || !container) return;
+    const { offsets } = before;
     const prompt = scroll.lastUserMsgRef.current;
-    // The steps folded right after the prompt.
-    const folded = Boolean(prompt?.nextElementSibling?.querySelector(':scope > [data-process-details] [aria-expanded="false"]'));
+    // The steps folded now. An earlier turn's were folded already: a notification, not a prompt, can
+    // start a turn, and then the last prompt is an earlier turn's.
+    const details = lastProcessDetails(this.props);
+    const steps = details !== before.details && details?.querySelector(':scope > [data-process-header] [aria-expanded="false"]')
+      ? details.parentElement : null;
+    const start = steps && prompt?.nextElementSibling === steps ? prompt : steps;
     // The fold can bring the prompt back into view. Lay it out before measuring
     // the answer: an image may have loaded since its offscreen height was saved.
-    if (folded) prompt?.style.removeProperty("content-visibility");
+    start?.style.removeProperty("content-visibility");
+    // All of it is below the top of what was read: an earlier reply, which stays where it is.
+    if (start && start.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop >= before.scrollTop) return;
     const blocks = answerText(this.props);
     for (let i = 0; i < blocks.length; i++) {
       const offset = offsets[i];
       if (offset != null) return scroll.scrollToMessage(blocks[i], offset);
     }
-    // Only the steps were in view. Start at the prompt, as far up as the reply allows.
-    if (folded && prompt) scroll.scrollToMessage(prompt);
+    // Only the steps were in view. Go to where they start, at the prompt when they follow one, as far up as the reply allows.
+    if (start) scroll.scrollToMessage(start);
   }
 
   render() { return null; }
