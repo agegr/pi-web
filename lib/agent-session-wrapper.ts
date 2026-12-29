@@ -29,6 +29,7 @@ import {
 } from "./session-reader";
 import { expandSessionReferences, resolveSessionReferenceForSend } from "./session-reference";
 import { computeLiveSessionTotalActiveMs } from "./session-timing";
+import { memoBySessionState } from "./session-entry-fold";
 import { getProjectTrustStatus } from "./project-trust";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
@@ -46,7 +47,7 @@ import type { DebugMcpHost, DebugWrapperSnapshot } from "./debug-types";
 import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command";
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues";
-import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSessionPrices } from "./transcript-notices-server";
+import { collectLiveSessionNotices, readNoticeSettings, shownNotices } from "./transcript-notices-server";
 import { readSessionToolSelection } from "./session-tool-selection";
 import { isThinkingLevel } from "./thinking-levels";
 import type { CustomUiInput } from "./custom-ui-input";
@@ -394,6 +395,8 @@ interface ActiveToolEvents {
   startedAt: number;
   update?: SdkEvent<"tool_execution_update">;
 }
+
+const contextUsageBySession = new WeakMap<object, { key: readonly unknown[]; value: ReturnType<AgentSessionLike["getContextUsage"]> }>();
 
 export class AgentSessionWrapper {
   // A Set, not an array: an SSE stream unsubscribes from inside emit() when it
@@ -846,9 +849,9 @@ export class AgentSessionWrapper {
       && Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "image");
     if (role !== "user" && !imageResult) return;
     queueMicrotask(() => {
-      const branch = this.inner.sessionManager.getBranch();
-      for (let i = branch.length - 1; i >= 0; i--) {
-        const entry = branch[i];
+      // From the leaf, where pi has just appended it: the whole branch is as long as the session.
+      const manager = this.inner.sessionManager;
+      for (let entry = manager.getLeafEntry(); entry; entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined) {
         if (entry.type !== "message" || (entry as SessionMessageEntry).message !== message) continue;
         this.emitPiWeb(imageResult
           ? { type: "tool_result_entry", entryId: entry.id, toolCallId }
@@ -871,13 +874,7 @@ export class AgentSessionWrapper {
       const settings = readNoticeSettings(manager.getCwd());
       // The only two kinds a reply carries.
       if (!settings.cacheMisses && !settings.reasoningDrops) return event;
-      const entries = manager.getEntries();
-      const notices = shownNotices(collectLiveAssistantNotices(
-        entries,
-        manager.getBranch(),
-        message,
-        withSessionPrices(entries, this.inner.modelRuntime),
-      ), settings);
+      const notices = shownNotices(collectLiveSessionNotices(manager, message, this.inner.modelRuntime), settings);
       return notices.length > 0 ? { ...event, transcriptNotices: notices } : event;
     } catch (error) {
       console.warn("[pi-web] transcript notices failed:", error instanceof Error ? error.message : error);
@@ -2179,7 +2176,16 @@ export class AgentSessionWrapper {
   /** `get_state`: the session's state for the page. */
   private async runGetState(): Promise<unknown> {
     const model = this.inner.model;
-    const contextUsage = this.inner.getContextUsage();
+    // pi projects and estimates the whole branch for it (4 ms at 20k entries, 19 ms at 60k), and
+    // this read runs on every poll and after every model step. It reads only the entries, the leaf
+    // and the model whose limits apply (pi's `_limitsModel()`: the routed one, else `model`).
+    const limitsModel = this.inner.routedModel?.model ?? model;
+    const contextUsage = memoBySessionState(
+      this.inner.sessionManager,
+      contextUsageBySession,
+      [limitsModel, limitsModel?.contextWindow],
+      () => this.inner.getContextUsage(),
+    );
     return {
       sessionId: this.inner.sessionId,
       sessionFile: this.inner.sessionFile ?? "",

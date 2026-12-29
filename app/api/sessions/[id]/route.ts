@@ -10,19 +10,22 @@ import {
   buildSessionContext,
   catalogFirstMessage,
 } from "@/lib/session-reader";
-import { getLiveRpcSession, renameRpcSession, subagentDisplayStatus } from "@/lib/rpc-manager";
+import { getLiveRpcSession, getStartingSessionManager, renameRpcSession, subagentDisplayStatus } from "@/lib/rpc-manager";
 import { isBlankUserMessage } from "@/lib/message-display";
 import { projectTreeForResponse, toSummaryTree } from "@/lib/project-tree";
 import { readEntryLabels } from "@/lib/entry-labels";
-import { computeSessionTotalActiveMs } from "@/lib/session-timing";
-import { computeSessionStats } from "@/lib/session-stats";
+import { computeLiveSessionTotalActiveMs, computeSessionTotalActiveMs } from "@/lib/session-timing";
+import { computeLiveSessionStats, computeSessionStats } from "@/lib/session-stats";
+import { memoBySessionState } from "@/lib/session-entry-fold";
 import { startServerPerf } from "@/lib/perf";
 import { computeSessionRevision } from "@/lib/session-revision";
 import { readSubagentRun, readSubagentSessionResources } from "@/lib/subagents";
 import { readSideRelation, sideOwnEntries } from "@/lib/side-session";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { deleteSessions } from "@/lib/session-delete";
-import { attachTranscriptNotices, readSessionTranscriptNotices } from "@/lib/transcript-notices-server";
+import { attachTranscriptNotices, readSessionTranscriptNoticesOf } from "@/lib/transcript-notices-server";
+
+const treeBySession = new WeakMap<object, { key: readonly unknown[]; value: { tree: unknown; labels: ReturnType<typeof readEntryLabels> } }>();
 
 export async function GET(
   req: Request,
@@ -47,48 +50,57 @@ export async function GET(
       liveWrapper = undefined;
     }
     const liveRpc = liveWrapper;
-    const resolvedPath = liveRpc ? null : await resolveSessionPath(id);
-    if (!liveRpc && !resolvedPath) {
+    // Taken before any await: the start may register its wrapper meanwhile.
+    const startingSm = liveRpc ? undefined : getStartingSessionManager(id);
+    const resolvedPath = liveRpc || startingSm ? null : await resolveSessionPath(id);
+    if (!liveRpc && !startingSm && !resolvedPath) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
-    const sm = liveRpc?.inner.sessionManager ?? openSessionManager(resolvedPath!);
+    const sm = liveRpc?.inner.sessionManager ?? startingSm ?? openSessionManager(resolvedPath!);
     perf?.span("open");
     const filePath = liveRpc?.sessionFile || sm.getSessionFile() || resolvedPath || "";
     const entries = sm.getEntries();
     const leafId = sm.getLeafId();
+    const getEntry = (entryId: string) => sm.getEntry(entryId);
     const summaryTree = searchParams.get("tree") === "summary";
-    const tree = summaryTree
-      ? toSummaryTree(projectTreeForResponse(sm.getTree()))
-      : projectTreeForResponse(sm.getTree());
-    // Beside the tree, not in it: the projection folds an entry into its chain, and the summary keeps no labels.
-    const labels = readEntryLabels(entries, (entryId) => sm.getLabel(entryId));
+    // Every entry goes into these, so they are kept per state of the session: a repeated read
+    // (another tab, a prefetch, a revalidation) builds neither again.
+    const { tree, labels } = memoBySessionState(sm, treeBySession, [summaryTree], () => {
+      // Beside the tree, not in it: the projection folds an entry into its chain, and the summary keeps no labels.
+      const labels = readEntryLabels(entries, (entryId) => sm.getLabel(entryId));
+      const projected = projectTreeForResponse(sm.getTree());
+      return {
+        labels,
+        tree: summaryTree
+          ? toSummaryTree(projected, { keepEntryId: (entryId) => entryId === leafId || Boolean(labels?.[entryId]) })
+          : projected,
+      };
+    });
     perf?.span("tree");
     const deferThinking = searchParams.has("deferThinking");
     const deferToolResultImages = searchParams.has("deferMedia");
     const rawTail = Number(searchParams.get("tail"));
     const tail = Number.isFinite(rawTail) && rawTail > 0 ? Math.min(rawTail, 1000) : 50;
     // pi's notices.* (#1265): cache, cost and provider notices on the messages they follow.
-    const transcriptNotices = readSessionTranscriptNotices({
-      entries: entries,
-      cwd: sm.getHeader()?.cwd ?? "",
-      leafId: leafId,
-      models: liveRpc?.inner.modelRuntime,
-    });
+    const transcriptNotices = readSessionTranscriptNoticesOf(sm, entries, liveRpc?.inner.modelRuntime);
     const context = attachTranscriptNotices(buildSessionContext(entries, leafId, {
       deferThinking,
       deferToolResultImages,
       deferUploads: searchParams.get("deferUploads") === "1",
       tail,
       sessionId: id,
+      getEntry,
     }), transcriptNotices);
     perf?.span("context");
+    // A side chat counts only its own entries; any other session all of them, folded per manager
+    // so a read after a run reads only the entries it appended.
     const ownEntries = sideOwnEntries(entries);
-    const totalActiveMs = computeSessionTotalActiveMs(ownEntries);
+    const totalActiveMs = ownEntries === entries ? computeLiveSessionTotalActiveMs(sm) : computeSessionTotalActiveMs(ownEntries);
     // Cumulative usage over ALL entries, including history compacted away —
     // the same aggregation the SDK's getSessionStats() uses. Lets the client
     // keep monotonic token/cost counters across compaction and page reloads.
-    const stats = computeSessionStats(ownEntries);
+    const stats = ownEntries === entries ? computeLiveSessionStats(sm) : computeSessionStats(ownEntries);
     perf?.span("stats");
     // Opaque freshness token for the session view cache. Derived from the
     // disk fingerprint and the actual read source; null tells the client the

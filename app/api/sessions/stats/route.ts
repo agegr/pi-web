@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getRpcSession } from "@/lib/rpc-manager";
-import { getSessionSettings, openSessionManager, resolveSessionPath } from "@/lib/session-reader";
-import { computeSessionStats, MAX_SESSION_STATS_IDS, SESSION_STATS_BATCH_SIZE, type SessionUsageSummary } from "@/lib/session-stats";
-import { computeSessionTotalActiveMs } from "@/lib/session-timing";
+import { getSessionSettings, peekSessionManager, resolveSessionPath, sessionFileFingerprint } from "@/lib/session-reader";
+import { computeLiveSessionStats, computeSessionStats, MAX_SESSION_STATS_IDS, SESSION_STATS_BATCH_SIZE, type SessionUsageSummary } from "@/lib/session-stats";
+import { computeLiveSessionTotalActiveMs, computeSessionTotalActiveMs } from "@/lib/session-timing";
+import { memoBySessionState } from "@/lib/session-entry-fold";
+import { sessionPathKey } from "@/lib/session-path";
 import { sideOwnEntries } from "@/lib/side-session";
 import { NO_STORE, readSessionIdsRequest } from "@/lib/session-ids-request";
 
@@ -10,48 +12,62 @@ export const dynamic = "force-dynamic";
 
 // The agent switcher's per-agent usage: the totals the stats popover shows,
 // for the main session and each subagent at once. Reads like
-// GET /api/sessions/[id] (a live wrapper's entries, else the cached file) and
-// never starts an AgentSession. The switcher polls this while an agent runs,
-// so a summary is reused until its session gains an entry.
+// GET /api/sessions/[id] (a live wrapper's entries, else the file) and never
+// starts an AgentSession. The switcher polls this while an agent runs, so no
+// poll may cost in proportion to a session's history: a settled file's
+// summary is kept while its fingerprint holds (one stat per poll), and a live
+// wrapper's is carried on over the entries appended since.
 
-type SessionManagerLike = ReturnType<typeof openSessionManager>;
+type SessionManagerLike = ReturnType<typeof peekSessionManager>;
 
-interface CachedSummary {
-  entryCount: number;
-  lastEntryId: string | undefined;
-  leafId: string | null;
-  summary: SessionUsageSummary;
-}
+const liveSummaries = new WeakMap<object, { key: readonly unknown[]; value: SessionUsageSummary }>();
 
-const summaries = new WeakMap<SessionManagerLike, CachedSummary>();
+/** Settled files' summaries by path, while the file's fingerprint holds; oldest dropped first. */
+const fileSummaries = new Map<string, { fingerprint: string; summary: SessionUsageSummary }>();
+const MAX_FILE_SUMMARIES = 2 * MAX_SESSION_STATS_IDS;
 
-async function readSummary(id: string): Promise<SessionUsageSummary | null> {
-  const rpc = getRpcSession(id);
-  let sm: SessionManagerLike;
-  if (rpc?.isAlive()) {
-    sm = rpc.inner.sessionManager as SessionManagerLike;
-  } else {
-    const path = await resolveSessionPath(id);
-    if (!path) return null;
-    sm = openSessionManager(path);
-  }
+function summarize(sm: SessionManagerLike): SessionUsageSummary {
   const entries = sm.getEntries();
-  const lastEntryId = (entries[entries.length - 1] as { id?: string } | undefined)?.id;
-  const leafId = sm.getLeafId();
-  const cached = summaries.get(sm);
-  if (cached && cached.entryCount === entries.length && cached.lastEntryId === lastEntryId && cached.leafId === leafId) return cached.summary;
-
+  // A side chat counts only its own entries; any other session folds all of
+  // them per manager, so a running agent's next poll reads only its new ones.
   const ownEntries = sideOwnEntries(entries);
-  const stats = computeSessionStats(ownEntries);
-  const summary: SessionUsageSummary = {
+  const own = ownEntries === entries;
+  const stats = own ? computeLiveSessionStats(sm) : computeSessionStats(ownEntries);
+  return {
     tokens: stats.tokens,
     cost: stats.cost,
     toolCalls: stats.toolCalls,
-    totalActiveMs: computeSessionTotalActiveMs(ownEntries as typeof entries),
-    ...getSessionSettings(entries, leafId),
+    totalActiveMs: own ? computeLiveSessionTotalActiveMs(sm) : computeSessionTotalActiveMs(ownEntries),
+    ...getSessionSettings(entries, sm.getLeafId(), (entryId) => sm.getEntry(entryId)),
   };
-  summaries.set(sm, { entryCount: entries.length, lastEntryId, leafId, summary });
+}
+
+function readFileSummary(path: string): SessionUsageSummary | null {
+  const key = sessionPathKey(path);
+  // Taken before the read: a write in between leaves an older fingerprint, which costs one more read.
+  const fingerprint = sessionFileFingerprint(path);
+  if (fingerprint === null) return null;
+  const cached = fileSummaries.get(key);
+  fileSummaries.delete(key);
+  if (cached?.fingerprint === fingerprint) {
+    fileSummaries.set(key, cached);
+    return cached.summary;
+  }
+  // Not through openSessionManager(): a family of settled children would churn the shared cache.
+  const summary = summarize(peekSessionManager(path));
+  fileSummaries.set(key, { fingerprint, summary });
+  if (fileSummaries.size > MAX_FILE_SUMMARIES) fileSummaries.delete(fileSummaries.keys().next().value!);
   return summary;
+}
+
+async function readSummary(id: string): Promise<SessionUsageSummary | null> {
+  const rpc = getRpcSession(id);
+  if (rpc?.isAlive()) {
+    const sm = rpc.inner.sessionManager as SessionManagerLike;
+    return memoBySessionState(sm, liveSummaries, [], () => summarize(sm));
+  }
+  const path = await resolveSessionPath(id);
+  return path ? readFileSummary(path) : null;
 }
 
 // POST /api/sessions/stats - body { ids: string[] } (at most MAX_SESSION_STATS_IDS).
