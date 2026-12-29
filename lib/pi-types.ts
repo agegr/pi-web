@@ -93,6 +93,7 @@ interface SkillLike {
 interface ResourceLoaderLike {
   getSkills(): { skills: SkillLike[] };
   getExtensions?(): {
+    extensions?: readonly { path: string }[];
     errors?: readonly { path: string; error: string }[];
     warnings?: readonly { path: string; warning: string }[];
   };
