@@ -148,12 +148,11 @@ export function readLatestSessionEntryId(filePath: string | undefined): string |
 
 /**
  * What readSubagentRun() takes from a subagent's tail is its last result or
- * status entry. pi writes entries with JSON.stringify, so only a line holding
- * one of these is parsed: parsing every line of the 256 KB tail was over a
- * third of a cold list's ~400 ms on 1,195 subagent files.
+ * status entry, so only a line holding one of these is parsed: parsing every
+ * line of the 256 KB tail was over a third of a cold list's ~400 ms on 1,195
+ * subagent files. The type alone, whatever spaces another tool wrote before it.
  */
-const SUBAGENT_LIFECYCLE_MARKERS = [SUBAGENT_RESULT_TYPE, SUBAGENT_STATUS_TYPE]
-  .map((type) => `"customType":${JSON.stringify(type)}`);
+const SUBAGENT_LIFECYCLE_MARKERS = [SUBAGENT_RESULT_TYPE, SUBAGENT_STATUS_TYPE].map((type) => JSON.stringify(type));
 
 function readSessionRelationEntries(filePath: string): SessionEntry[] {
   const prefixEntries = parseSessionEntries(
