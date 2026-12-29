@@ -14,7 +14,12 @@ export type StreamHubMessage =
 const SILENCE_MS = STREAM_HUB_HEARTBEAT_MS * 2.5;
 /** The server writes something before it answers a change, so silence this long after one says the same. */
 const CHANGE_SILENCE_MS = 5_000;
-const CHANGE_TIMEOUT_MS = 15_000;
+/**
+ * No answer to a change for this long, more than one heartbeat: what the stream itself did meanwhile
+ * says whether the connection is gone or only the change waits, behind requests that take the
+ * browser's other connections. Then the change alone is sent again.
+ */
+const CHANGE_TIMEOUT_MS = STREAM_HUB_HEARTBEAT_MS + 5_000;
 const CHECK_MS = 5_000;
 /** A page that switches sessions closes one stream just before it opens the next: the connection waits for it, */
 const IDLE_MS = 5_000;
@@ -118,6 +123,12 @@ export class StreamHubConnection {
     return changes;
   }
 
+  /** Changes that got no answer, before what came since. The server takes one it has made already as nothing. */
+  private putBack({ open, close }: Required<StreamHubChanges>): void {
+    this.changes.open.unshift(...open.filter(({ channel }) => this.channels.has(channel)));
+    this.changes.close.unshift(...close);
+  }
+
   private request(method: "POST" | "PATCH", id: string, changes: StreamHubChanges, signal: AbortSignal): Promise<Response> {
     return fetch(`/api/streams?id=${id}`, {
       method,
@@ -159,18 +170,30 @@ export class StreamHubConnection {
     const connection = this.connection;
     if (!connection?.open || this.sending || (this.changes.open.length === 0 && this.changes.close.length === 0)) return;
     this.sending = true;
-    const timeout = setTimeout(() => { if (this.connection === connection) this.drop(); }, CHANGE_TIMEOUT_MS);
+    const changes = this.takeChanges();
+    const sentAt = Date.now();
+    const request = new AbortController();
+    const stop = () => request.abort();
+    connection.abort.signal.addEventListener("abort", stop);
+    let again = false;
+    const timeout = setTimeout(() => {
+      again = this.heardAt > sentAt;
+      stop();
+    }, CHANGE_TIMEOUT_MS);
     try {
-      const sentAt = Date.now();
-      const response = await this.request("PATCH", connection.id, this.takeChanges(), connection.abort.signal);
+      const response = await this.request("PATCH", connection.id, changes, request.signal);
       if (!response.ok && this.connection === connection) this.drop(isRefusal("PATCH", response.status));
       setTimeout(() => {
         if (this.connection === connection && this.heardAt < sentAt) this.drop();
       }, CHANGE_SILENCE_MS);
     } catch {
-      if (this.connection === connection) this.drop();
+      if (this.connection === connection) {
+        if (again) this.putBack(changes);
+        else this.drop();
+      }
     } finally {
       clearTimeout(timeout);
+      connection.abort.signal.removeEventListener("abort", stop);
       this.sending = false;
     }
     void this.sendChanges();
