@@ -40,6 +40,17 @@ async function list(cwd) {
   return (await (await GET(new NextRequest(url))).json()).files;
 }
 
+/** Runs `read` as the route does on Windows, whichever system the test runs on. */
+async function onWindows(read) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  try {
+    return await read();
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+  }
+}
+
 test("the @ index lists a file in a merge conflict once", async () => {
   const root = fs.mkdtempSync(path.join(base, "repo-"));
   git(root, "init", "--quiet", "-b", "main");
@@ -82,6 +93,34 @@ test("the @ index lists tracked and untracked files as git ls-files does, in a r
     const expected = git(cwd, "ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
     assert.ok(expected.length >= 2);
     assert.deepEqual(await list(cwd), expected);
+    delete globalThis.__piFileIndexCache;
+    assert.deepEqual(await onWindows(() => list(cwd)), expected);
+  }
+});
+
+test("on Windows, a git status that takes too long gives way to one ls-files, and is not tried again at once", { skip: process.platform === "win32" }, async (t) => {
+  const root = fs.mkdtempSync(path.join(base, "repo-"));
+  git(root, "init", "--quiet", "-b", "main");
+  allowFileRoot(root);
+  fs.writeFileSync(path.join(root, ".gitignore"), "*.log\n");
+  fs.writeFileSync(path.join(root, "debug.log"), "x\n");
+  git(root, "add", ".");
+  fs.writeFileSync(path.join(root, "new.txt"), "x\n");
+
+  // A git whose `status` never ends, noting each command it is asked for.
+  const bin = fs.mkdtempSync(path.join(base, "bin-"));
+  const log = path.join(bin, "asked");
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$3" >> "${log}"\n[ "$3" = status ] && exec sleep 60\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  const savedPath = process.env.PATH;
+  t.after(() => { process.env.PATH = savedPath; });
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+
+  for (const asked of [["ls-files", "ls-files", "rev-parse", "status"], ["ls-files"]]) {
+    fs.rmSync(log, { force: true });
+    delete globalThis.__piFileIndexCache;
+    assert.deepEqual(await onWindows(() => list(root)), ["new.txt", ".gitignore"]);
+    assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").sort(), asked);
   }
 });
 

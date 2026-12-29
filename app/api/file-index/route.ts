@@ -53,29 +53,41 @@ function getIndexCache(): Map<string, CacheEntry> {
   return globalThis.__piFileIndexCache;
 }
 
-async function gitOutput(cwd: string, args: string[]): Promise<string> {
+async function gitOutput(cwd: string, args: string[], timeout = 10_000): Promise<string> {
   const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
-    timeout: 10_000,
+    timeout,
     maxBuffer: 64 * 1024 * 1024,
     env: readOnlyGitEnvironment(),
   });
   return stdout;
 }
 
+const STATUS_TIMEOUT_MS = 1_500;
+const STATUS_RETRY_MS = 10 * 60_000;
+/** When `git status` last failed or ran out of time, by cwd. */
+const statusFailedAt = new Map<string, number>();
+
 /**
  * The untracked files, then the tracked ones, as one `ls-files` prints them. Git for Windows
  * caches directory reads for `status` but not for `ls-files --others`, which takes 3 to 4 times
- * as long there (2.2 s in a checkout of Node.js).
+ * as long there (2.2 s in a checkout of Node.js). But `status` also reads every tracked file whose
+ * times differ from the index (a copied or restored checkout: 10 s there), and again each time, as
+ * a read-only git does not write the index back. So it gets little time, and then a rest.
  */
 async function listGitPaths(cwd: string): Promise<string[]> {
-  if (process.platform !== "win32") {
-    return (await gitOutput(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0");
-  }
+  const listInOne = async () => (await gitOutput(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).split("\0");
+  const failedAt = statusFailedAt.get(cwd);
+  if (process.platform !== "win32" || (failedAt !== undefined && Date.now() - failedAt < STATUS_RETRY_MS)) return listInOne();
   const [tracked, status, prefix] = await Promise.all([
     gitOutput(cwd, ["ls-files", "--cached", "-z"]),
-    gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--no-renames", "--", "."]),
+    gitOutput(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all", "--no-renames", "--", "."], STATUS_TIMEOUT_MS).catch(() => null),
     gitOutput(cwd, ["rev-parse", "--show-prefix"]),
   ]);
+  if (status === null) {
+    statusFailedAt.set(cwd, Date.now());
+    return listInOne();
+  }
+  statusFailedAt.delete(cwd);
   // status names paths from the repository's root.
   const start = "?? ".length + prefix.replace(/\n$/, "").length;
   const untracked = status.split("\0").filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(start));
