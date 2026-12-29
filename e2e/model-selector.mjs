@@ -82,8 +82,19 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     };
     await openPicker();
     assert.equal(await rows(), 12);
-    await heading("other").click();
-    await heading("e2e").click();
+    // Folding leaves the clicked heading under the pointer, though the panel opens upward.
+    const fold = async (name) => {
+      const button = await heading(name).elementHandle();
+      await button.scrollIntoViewIfNeeded();
+      const before = (await button.boundingBox()).y;
+      await button.click();
+      await page.waitForFunction((node) => node.getAttribute("aria-expanded") === "false", button);
+      assert.ok(Math.abs((await button.boundingBox()).y - before) <= 1, `${name} stays in place`);
+    };
+    // The opening motion moves the panel.
+    await page.waitForTimeout(400);
+    await fold("other");
+    await fold("e2e");
     assert.equal(await heading("other 6").getAttribute("aria-expanded"), "false");
     assert.equal(await rows(), 0);
     await filter.fill("other 3");

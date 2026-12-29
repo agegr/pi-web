@@ -128,6 +128,10 @@ export function ModelSelector({
   // pi's /model starts on the scope; Tab on the filter or a tap switches.
   const [showAll, setShowAll] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const listRef = useRef<HTMLDivElement>(null);
+  // The room taken at the last fold, kept until the panel closes: a shorter list would move
+  // the clicked heading from under the pointer and put a model's row there.
+  const [heldSize, setHeldSize] = useState<{ width: number; height: number } | null>(null);
   const locked = disabled || busy;
   const listed = showAll ? allOptions : options;
   // Options arrive in pi's /model order (orderSelectorModels()); never re-sort
@@ -139,6 +143,7 @@ export function ModelSelector({
   );
   const switchScope = () => {
     if (!showAll) onShowAll?.();
+    setHeldSize(null);
     setShowAll(!showAll);
   };
   const modelsByProvider = groupModelOptions(filteredOptions);
@@ -146,6 +151,8 @@ export function ModelSelector({
   const foldable = modelsByProvider.length > 1 && !filter.trim();
   const isFolded = (provider: string) => foldable && folded.has(provider);
   const toggleProvider = (provider: string) => {
+    const list = listRef.current;
+    if (list) setHeldSize({ width: list.offsetWidth, height: list.scrollTop + list.clientHeight });
     const next = new Set(folded);
     if (!next.delete(provider)) next.add(provider);
     setFolded(next);
@@ -279,6 +286,7 @@ export function ModelSelector({
             const next = loadFoldedProviders();
             if (value) next.delete(value.provider);
             setFolded(next);
+            setHeldSize(null);
           }
           setOpen((current) => {
             if (current) setFilter("");
@@ -345,7 +353,7 @@ export function ModelSelector({
           : { top: anchorRect.bottom + 6 };
         const horizontalPosition: CSSProperties = isMobile
           ? { left: viewportLeft + 8, width: Math.max(0, viewportWidth - 16) }
-          : { left: anchorRect.left, width: "max-content", minWidth: anchorRect.width, maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
+          : { left: anchorRect.left, width: "max-content", minWidth: Math.max(anchorRect.width, heldSize?.width ?? 0), maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
 
         return (
           <div
@@ -427,58 +435,60 @@ export function ModelSelector({
                 />
               </div>
             )}
-            <div style={{ minHeight: 0, overflowY: "auto" }}>
-              {onClear && !filter.trim() && (
-                <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
-                  setOpen(false);
-                  setFilter("");
-                  onClear();
-                }}>
-                  <OptionLabel label={emptyLabel ?? t("i18n.default")} />
-                </SelectorRow>
-              )}
-              {modelsByProvider.length === 0 ? (
-                <div style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12, whiteSpace: "nowrap" }}>
-                  {!listed ? t("agents.modelsLoading") : filter.trim() ? t("chat.noMatchingModels") : t("chat.noAvailableModels")}
-                </div>
-              ) : modelsByProvider.map((group, index) => (
-                <div key={group.provider}>
-                  {modelsByProvider.length > 1 && (
-                    <button
-                      type="button"
-                      className="model-selector-provider"
-                      aria-expanded={!isFolded(group.provider)}
-                      disabled={!foldable}
-                      title={group.providerName === group.provider ? undefined : group.provider}
-                      onClick={() => toggleProvider(group.provider)}
-                      style={{ borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none", textTransform: group.providerName === group.provider ? "uppercase" : "none" }}
-                    >
-                      {/* In the column of the rows' check mark. */}
-                      <ChevronIcon size={10} strokeWidth={3} className={`session-tree-chevron${isFolded(group.provider) ? "" : " is-open"}`} />
-                      <span className="model-selector-provider-name">{group.providerName}</span>
-                      {isFolded(group.provider) && <span className="model-selector-provider-count">{group.options.length}</span>}
-                    </button>
-                  )}
-                  {!isFolded(group.provider) && group.options.map((option) => {
-                    return (
-                      <SelectorRow
-                        key={`${option.provider}:${option.modelId}`}
-                        active={option.modelId === value?.modelId && option.provider === value?.provider}
-                        onSelect={() => choose(option)}
-                        // The default is saved only from the scope: PUT /api/models/default refuses others.
-                        star={onSetDefault && (!showAll || isListed(options, option)) ? {
-                          isDefault: option.modelId === defaultValue?.modelId && option.provider === defaultValue?.provider,
-                          saveLabel: t("chat.saveDefaultModel"),
-                          defaultLabel: t("chat.defaultModel"),
-                          onSave: () => saveDefault(option),
-                        } : undefined}
+            <div ref={listRef} style={{ minHeight: 0, overflowY: "auto" }}>
+              <div style={{ minHeight: foldable ? heldSize?.height : undefined }}>
+                {onClear && !filter.trim() && (
+                  <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
+                    setOpen(false);
+                    setFilter("");
+                    onClear();
+                  }}>
+                    <OptionLabel label={emptyLabel ?? t("i18n.default")} />
+                  </SelectorRow>
+                )}
+                {modelsByProvider.length === 0 ? (
+                  <div style={{ padding: "8px 12px", color: "var(--text-dim)", fontSize: 12, whiteSpace: "nowrap" }}>
+                    {!listed ? t("agents.modelsLoading") : filter.trim() ? t("chat.noMatchingModels") : t("chat.noAvailableModels")}
+                  </div>
+                ) : modelsByProvider.map((group, index) => (
+                  <div key={group.provider}>
+                    {modelsByProvider.length > 1 && (
+                      <button
+                        type="button"
+                        className="model-selector-provider"
+                        aria-expanded={!isFolded(group.provider)}
+                        disabled={!foldable}
+                        title={group.providerName === group.provider ? undefined : group.provider}
+                        onClick={() => toggleProvider(group.provider)}
+                        style={{ borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none", textTransform: group.providerName === group.provider ? "uppercase" : "none" }}
                       >
-                        <OptionLabel label={option.name} />
-                      </SelectorRow>
-                    );
-                  })}
-                </div>
-              ))}
+                        {/* In the column of the rows' check mark. */}
+                        <ChevronIcon size={10} strokeWidth={3} className={`session-tree-chevron${isFolded(group.provider) ? "" : " is-open"}`} />
+                        <span className="model-selector-provider-name">{group.providerName}</span>
+                        {isFolded(group.provider) && <span className="model-selector-provider-count">{group.options.length}</span>}
+                      </button>
+                    )}
+                    {!isFolded(group.provider) && group.options.map((option) => {
+                      return (
+                        <SelectorRow
+                          key={`${option.provider}:${option.modelId}`}
+                          active={option.modelId === value?.modelId && option.provider === value?.provider}
+                          onSelect={() => choose(option)}
+                          // The default is saved only from the scope: PUT /api/models/default refuses others.
+                          star={onSetDefault && (!showAll || isListed(options, option)) ? {
+                            isDefault: option.modelId === defaultValue?.modelId && option.provider === defaultValue?.provider,
+                            saveLabel: t("chat.saveDefaultModel"),
+                            defaultLabel: t("chat.defaultModel"),
+                            onSave: () => saveDefault(option),
+                          } : undefined}
+                        >
+                          <OptionLabel label={option.name} />
+                        </SelectorRow>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         );
