@@ -53,7 +53,8 @@ function startApp({ appLifeMs, passPid = true, stalled = false }) {
     const { spawn } = require("node:child_process");
     const env = { ...process.env };
     if (${passPid}) env.PI_WEB_APP_PID = String(process.pid);
-    const child = spawn(process.execPath, ${JSON.stringify(childArgs)}, { env, stdio: "ignore" });
+    // On Windows a Node parent takes a child that is not detached down with it, preload or not.
+    const child = spawn(process.execPath, ${JSON.stringify(childArgs)}, { env, stdio: "ignore", detached: process.platform === "win32", windowsHide: true });
     process.stdout.write(String(child.pid) + "\\n");
     setTimeout(() => process.exit(0), ${appLifeMs});
   `;
