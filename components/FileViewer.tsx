@@ -322,29 +322,20 @@ export function highlightedSourceView({ content, language, prismReady, isDark, w
   );
 }
 
-/** The plain source rows of a file longer than SOURCE_HIGHLIGHT_MAX_LINES: numbered, never highlighted. */
-export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined, wrapLines: boolean) {
+/**
+ * The plain source rows of a file longer than SOURCE_HIGHLIGHT_MAX_LINES: numbered, never
+ * highlighted. Styled by class (globals.css): inline styles, set property by property on
+ * each of thousands of rows, were nearly half the time such a file took to open.
+ */
+export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined) {
   return sourceLines.map((line, lineIndex) => (
     <span
       className={sourceLineClassName(lineIndex + 1, targetLines)}
       data-line-number={lineIndex + 1}
       key={`source-line-${lineIndex}`}
-      style={{ display: "flex", minWidth: "100%" }}
     >
-      <span aria-hidden="true" style={FILE_LINE_NUMBER_STYLE}>
-        {lineIndex + 1}
-      </span>
-      <span
-        className="file-source-line-content"
-        style={{
-          flex: "1 1 auto",
-          minWidth: 0,
-          overflowWrap: wrapLines ? "anywhere" : "normal",
-          whiteSpace: wrapLines ? "pre-wrap" : "pre",
-        }}
-      >
-        {line}
-      </span>
+      <span aria-hidden="true">{lineIndex + 1}</span>
+      <span className="file-source-line-content">{line}</span>
     </span>
   ));
 }
@@ -1641,8 +1632,8 @@ function TextFileViewer({
     [isDark, language, prismReady, targetLines, viewerContent, wrapLines],
   );
   const lightweightSourceLines = useMemo(
-    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
-    [sourceLines, targetLines, useLightweightSource, wrapLines],
+    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines) : null,
+    [sourceLines, targetLines, useLightweightSource],
   );
 
   useEffect(() => {
@@ -2231,7 +2222,7 @@ function TextFileViewer({
           </div>
         ) : useLightweightSource ? (
           <div
-            className="file-source-view is-lightweight"
+            className={wrapLines ? "file-source-view is-lightweight is-wrapped" : "file-source-view is-lightweight"}
             style={{
               width: wrapLines ? "100%" : "max-content",
               minWidth: "100%",
