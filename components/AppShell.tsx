@@ -42,7 +42,7 @@ import { useSessionSwipe } from "@/hooks/useSessionSwipe";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
-import { noteSessionNavigation } from "@/lib/session-view-prefetch";
+import { SELECT_WAIT_MS, noteSessionNavigation, selectWhenSessionViewReady, whenSessionViewReady } from "@/lib/session-view-prefetch";
 import { copyText } from "@/lib/clipboard";
 import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
@@ -1549,6 +1549,13 @@ export function AppShell() {
     setActiveFileTabId(tab.id);
   }, []);
 
+  // The switcher and strip make the same main-chat pick as a sidebar row.
+  const handleSelectAgent = (session: SessionInfo) => {
+    const select = () => handleSelectSession(session);
+    if (session.id === selectedSession?.id) select();
+    else selectWhenSessionViewReady(session.id, select, SELECT_WAIT_MS, Date.parse(session.modified));
+  };
+
   // Subagent work opens in a right-panel tab instead of hijacking the main chat.
   const handleOpenSubagentTab = useCallback((sessionId: string, label: string, side?: boolean) => {
     setAgentTabs((prev) => prev.some((tab) => tab.sessionId === sessionId)
@@ -1573,8 +1580,58 @@ export function AppShell() {
       return;
     }
     if (isMobile) setActiveTopPanel(null);
-    handleOpenSubagentTab(sessionId, label, side);
+    if (side) handleOpenSubagentTab(sessionId, label, true);
+    else handleViewSubagent(sessionId, label);
   };
+
+  // Leave the current panel in place during the read. A newer pick, closing
+  // the panel or leaving the family must not let a late read reopen it.
+  const pendingAgentTab = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => { pendingAgentTab.current = null; }, [activeFileTabId, rightPanelOpen, sideTabOwner, fileWorkspaceGeneration]);
+  const panelRef = rightPanelResizer.panelRef;
+  const agentButton = useRef<{ button: HTMLButtonElement; top: number } | null>(null);
+  const handleViewSubagent = useCallback((sessionId: string, label: string, button?: HTMLButtonElement) => {
+    const open = () => {
+      if (pendingAgentTab.current !== open) return;
+      pendingAgentTab.current = null;
+      if (sessionId === selectedSessionRef.current?.id) return;
+      if (button?.isConnected && panelRef.current?.classList.contains("right-panel-closed")) {
+        agentButton.current = { button, top: button.getBoundingClientRect().top };
+      }
+      handleOpenSubagentTab(sessionId, label);
+    };
+    pendingAgentTab.current = open;
+    whenSessionViewReady(sessionId, open);
+  }, [handleOpenSubagentTab, panelRef]);
+
+  // The split panel narrows the chat as it opens. Keep the pressed card in
+  // place as text above it wraps, unless the reader has scrolled meanwhile.
+  useLayoutEffect(() => {
+    const anchor = agentButton.current;
+    agentButton.current = null;
+    const panel = panelRef.current;
+    const chat = anchor?.button.closest<HTMLElement>("[data-chat-scroll]");
+    if (!anchor || !panel || !chat) return;
+    let scrollTop = chat.scrollTop;
+    const hold = () => {
+      if (!anchor.button.isConnected || chat.scrollTop !== scrollTop) return;
+      chat.scrollTop += anchor.button.getBoundingClientRect().top - anchor.top;
+      scrollTop = chat.scrollTop;
+    };
+    hold();
+    const transitions = panel.getAnimations();
+    if (!transitions.length || typeof ResizeObserver === "undefined") return;
+    // Chromium's own scroll anchoring moves the chat too, which hold() would take for the reader.
+    chat.style.overflowAnchor = "none";
+    const observer = new ResizeObserver(hold);
+    observer.observe(chat);
+    const stop = () => {
+      observer.disconnect();
+      chat.style.overflowAnchor = "";
+    };
+    void Promise.allSettled(transitions.map((t) => t.finished)).then(stop);
+    return stop;
+  }, [panelRef, rightPanelOpen]);
 
   // A side chat's tab belongs to its parent's panel: opened here while the main
   // chat shows that family, else saved with the parent, where the restore effect
@@ -2956,7 +3013,7 @@ export function AppShell() {
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
                     setActiveTopPanel(null);
-                    handleSelectSession(session);
+                    handleSelectAgent(session);
                     requestAnimationFrame(() => focusIfLost(document, agentsButtonRef.current));
                   }}
                   openSubagentTabIds={openSubagentTabIds}
@@ -3206,7 +3263,7 @@ export function AppShell() {
               members={agentStripMembers}
               selectedSessionId={selectedSession.id}
               runningSessionIds={runningSessionIds}
-              onSelectSession={handleSelectSession}
+              onSelectSession={handleSelectAgent}
               locked={agentStripLocked}
               onToggleLock={handleToggleAgentStripLock}
             />
@@ -3249,7 +3306,7 @@ export function AppShell() {
               onOpenSettings={openSettingsSection}
               onOpenFile={handleOpenLinkedFile}
               onFilesUploaded={handleExplorerRefresh}
-              onOpenSubagent={handleOpenSubagentTab}
+              onOpenSubagent={handleViewSubagent}
               quoteSelectionEnabled={quoteSelectionEnabled}
               soundEnabled={soundEnabled}
               onSoundToggle={onSoundToggle}
@@ -3469,6 +3526,7 @@ export function AppShell() {
             <SessionChatPanel
               key={activeAgentTab.sessionId}
               sessionId={activeAgentTab.sessionId}
+              subagentSessions={activeAgentTab.side ? undefined : sessionCatalog}
               onSessionEnded={handleSessionEnded}
               running={runningSessionIds.has(activeAgentTab.sessionId)}
               initialPrompt={sideChatPrompts[activeAgentTab.sessionId]}
@@ -3481,7 +3539,7 @@ export function AppShell() {
               modelsRefreshKey={modelsRefreshKey}
               quoteSelectionEnabled={quoteSelectionEnabled}
               onOpenFile={handleOpenLinkedFile}
-              onOpenSubagent={handleOpenSubagentTab}
+              onOpenSubagent={handleViewSubagent}
               onSessionForked={(newSessionId, session) => {
                 if (isMobile) setRightPanelOpen(false);
                 handleSessionForked(newSessionId, session);
