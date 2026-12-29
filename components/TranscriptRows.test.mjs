@@ -174,6 +174,48 @@ test("a run that ends folds its steps and keeps the prompt's and the answer's ro
   assert.equal(chat.props.lastUserRowRef.current, prompt);
 });
 
+const aborted = (id) => ({ ...call(id), stopReason: "aborted" });
+const compacted = { role: "custom", customType: "compaction", content: "Summary", display: true, timestamp: 5 };
+/** Whether each turn's Process details are open, top to bottom. */
+const openGroups = (chat) => {
+  const found = [];
+  const walk = (node) => {
+    if (node.attributes?.["aria-expanded"] !== undefined) found.push(String(node.attributes["aria-expanded"]) === "true");
+    node.childNodes?.forEach(walk);
+  };
+  chat.rows().forEach(walk);
+  return found;
+};
+/** Turns of [entry id, message], a prompt or a compaction starting each. */
+const turnsOf = (...entries) => ({
+  messages: entries.map(([, message]) => message),
+  entryIds: entries.map(([id]) => id),
+  turnAnchors: entries.map(([, message]) => message.role === "user" || message.customType === "compaction"),
+});
+
+test("a stopped turn folds once the next prompt is delivered, not while it is only sent", async (t) => {
+  const stopped = [["q", user("go")], ["c", call("t")], ["r", result("t")], ["x", aborted("t2")]];
+  const next = user("next");
+  const chat = await mount(t, turnsOf(...stopped));
+  assert.deepEqual(openGroups(chat), [true]);
+  await chat.update({ live: true });
+  assert.deepEqual(openGroups(chat), [true], "another page sees the run start before its prompt");
+  const sent = turnsOf(...stopped, [undefined, next]);
+  await chat.update({ ...sent, messageKeys: ["q", "c", "r", "x", "live"] });
+  assert.deepEqual(openGroups(chat), [true], "a sent prompt can still be refused");
+  await chat.update({ context: { ...chat.props.context, liveUserEntryIds: new Map([[next, "n"]]) } });
+  assert.deepEqual(openGroups(chat), [false]);
+});
+
+test("an answer after a compaction folds the steps above the summary, back to the prompt and no further", async (t) => {
+  const failed = [["q0", user("go")], ["c0", call("t0")], ["r0", result("t0")]];
+  const steps = [["q", user("go")], ["c", call("t")], ["r", result("t")], ["s1", compacted], ["c1", call("t1")], ["r1", result("t1")], ["s2", compacted]];
+  const chat = await mount(t, turnsOf(...failed, ...steps));
+  assert.deepEqual(openGroups(chat), [true, true, true]);
+  await chat.update({ ...turnsOf(...failed, ...steps, ["a", reply("done")]), messageKeys: [...failed, ...steps, ["a"]].map(([id]) => id) });
+  assert.deepEqual(openGroups(chat), [true, false, false]);
+});
+
 const markup = (props) => renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(TranscriptRows, props)));
 
 test("a message's labels sit above it, a turn's folded steps' labels above the fold, the answer's above the answer", () => {
