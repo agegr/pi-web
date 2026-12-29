@@ -3915,7 +3915,8 @@ span.token.table {
 }
 
 /* A provider's heading in the model selector folds its models. The chevron sits in
-   the column of the rows' check mark; while the filter has text nothing folds. */
+   the column of the rows' check mark; while the filter has text nothing folds. Sized
+   and colored as the sidebar's project headings (.session-tree-group-toggle). */
 .model-selector-provider {
   display: flex;
   align-items: center;
@@ -3925,8 +3926,8 @@ span.token.table {
   padding: 7px 12px 5px;
   border: 0;
   background: none;
-  color: var(--text-dim);
-  font-size: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
   font-weight: 600;
   text-align: left;
   white-space: nowrap;
@@ -3940,7 +3941,7 @@ span.token.table {
 }
 .model-selector-provider:not(:disabled):is(:hover, :focus-visible) {
   background: var(--bg-hover);
-  color: var(--text-muted);
+  color: var(--text);
 }
 .model-selector-provider-name {
   min-width: 0;
@@ -3949,6 +3950,8 @@ span.token.table {
 }
 .model-selector-provider-count {
   margin-left: auto;
+  color: var(--text-dim);
+  font-size: 11px;
   font-weight: 400;
 }
 @media (max-width: 640px), (pointer: coarse) {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { loadFoldedProviders, saveProviderFolded } from "@/lib/model-selector-folds";
+import { loadFoldedProviders, saveProviderFolded } from "@/lib/provider-folds";
 import { SelectorRow } from "./SelectorRow";
 import { ChevronIcon } from "./SidebarIcons";
 
@@ -156,7 +156,7 @@ export function ModelSelector({
     const next = new Set(folded);
     if (!next.delete(provider)) next.add(provider);
     setFolded(next);
-    saveProviderFolded(provider, next.has(provider));
+    saveProviderFolded("selector", provider, next.has(provider));
   };
 
   const currentName = selectedLabel ?? (value
@@ -283,7 +283,7 @@ export function ModelSelector({
           setAnchorRect({ top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width });
           if (!open) {
             // The current model shows, whatever is folded.
-            const next = loadFoldedProviders();
+            const next = loadFoldedProviders("selector");
             if (value) next.delete(value.provider);
             setFolded(next);
             setHeldSize(null);
@@ -460,7 +460,7 @@ export function ModelSelector({
                         disabled={!foldable}
                         title={group.providerName === group.provider ? undefined : group.provider}
                         onClick={() => toggleProvider(group.provider)}
-                        style={{ borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none", textTransform: group.providerName === group.provider ? "uppercase" : "none" }}
+                        style={{ borderTop: index > 0 || onClear ? "1px solid var(--border)" : "none" }}
                       >
                         {/* In the column of the rows' check mark. */}
                         <ChevronIcon size={10} strokeWidth={3} className={`session-tree-chevron${isFolded(group.provider) ? "" : " is-open"}`} />

@@ -2,7 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
-import { useState, useEffect, useLayoutEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { flushSync } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
@@ -10,6 +10,7 @@ import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
+import { loadFoldedProviders, saveProviderFolded } from "@/lib/provider-folds";
 import { checkProviderEntries, isOverridesOnly, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
@@ -2166,8 +2167,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
    */
   const [modelSelection, setModelSelection] = useState<{ providerName: string; indices: Set<number> } | null>(null);
   const selectionAnchorRef = useRef<number | null>(null);
-  /** Custom providers whose models are listed; the others show how many they have (#2389). */
-  const [openProviders, setOpenProviders] = useState<ReadonlySet<string>>(() => new Set());
+  /** Custom providers whose models are not listed; they show how many they have (#2389). */
+  const [foldedProviders, setFoldedProviders] = useState<ReadonlySet<string>>(() => loadFoldedProviders("settings"));
+  const setProviderFolded = useCallback((name: string, folded: boolean) => {
+    setFoldedProviders((prev) => {
+      if (prev.has(name) === folded) return prev;
+      const next = new Set(prev);
+      if (folded) next.add(name);
+      else next.delete(name);
+      return next;
+    });
+    saveProviderFolded("settings", name, folded);
+  }, []);
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
@@ -2220,13 +2231,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
 
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
-  }, [selection]);
-
-  // Opening a provider or one of its models lists its models. Nothing folds by
-  // itself: the rows below would move up under the pointer.
-  useLayoutEffect(() => {
-    const name = selection?.type === "provider" ? selection.name : selection?.type === "model" ? selection.providerName : null;
-    if (name !== null) setOpenProviders((prev) => prev.has(name) ? prev : new Set(prev).add(name));
   }, [selection]);
 
   // A provider name typed but not applied is part of the draft, as Save writes it.
@@ -2298,8 +2302,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     let n = 1;
     while (config.providers?.[finalName]) finalName = `new-provider-${n++}`;
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [finalName]: { api: "openai-completions" } } }));
+    // An earlier provider may have been folded under this name.
+    setProviderFolded(finalName, false);
     setSelection({ type: "provider", name: finalName });
-  }, [config.providers]);
+  }, [config.providers, setProviderFolded]);
 
   const updateProvider = useCallback((name: string, p: ProviderEntry) => {
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [name]: p } }));
@@ -2317,8 +2323,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!next) return null;
     setConfig(next);
     setProviderNameDraft(null);
-    // Save can rename a provider that is open but no longer selected.
-    setOpenProviders((prev) => prev.has(oldName) ? new Set(prev).add(newName) : prev);
+    setProviderFolded(newName, foldedProviders.has(oldName));
     setSelection((prev) => {
       if (!prev) return prev;
       if (prev.type === "provider" && prev.name === oldName) return { type: "provider", name: newName };
@@ -2326,7 +2331,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       return prev;
     });
     return next;
-  }, []);
+  }, [foldedProviders, setProviderFolded]);
 
   const renameProvider = useCallback((oldName: string, newName: string) => {
     if (applyProviderRename(config, oldName, newName)) setSaveError(null);
@@ -2479,11 +2484,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const startModelSelection = useCallback((providerName: string, indices: Iterable<number> = [], anchor: number | null = null) => {
     // Entering closes the model detail and leaves no drag state behind.
     setSelection({ type: "provider", name: providerName });
+    setProviderFolded(providerName, false);
     setModelSelection({ providerName, indices: new Set(indices) });
     selectionAnchorRef.current = anchor;
     draggedModelRef.current = null;
     setModelDrop(null);
-  }, []);
+  }, [setProviderFolded]);
 
   const exitModelSelection = useCallback(() => {
     setModelSelection(null);
@@ -2495,11 +2501,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const toggleProviderModels = (providerName: string) => {
     // Its rows and their footer go, so a selection there could be neither seen nor deleted.
     if (modelSelection?.providerName === providerName) exitModelSelection();
-    setOpenProviders((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(providerName)) next.add(providerName);
-      return next;
-    });
+    setProviderFolded(providerName, !foldedProviders.has(providerName));
   };
 
   const toggleSelectedModel = (providerName: string, index: number, shiftKey: boolean) => {
@@ -2737,7 +2739,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const models = pData.models ?? [];
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
-                const isOpen = openProviders.has(pName);
+                const isOpen = !foldedProviders.has(pName);
                 const label = customProviderLabel(pName, pData);
                 return (
                   <div key={pName} style={{ marginBottom: 2 }}>
@@ -2754,7 +2756,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${isOpen ? " is-open" : ""}`} />
                       </button>
                       <ConfigSidebarItem
-                        onClick={() => setSelection({ type: "provider", name: pName })}
+                        onClick={() => {
+                          setSelection({ type: "provider", name: pName });
+                          setProviderFolded(pName, false);
+                        }}
                         active={isProviderSelected}
                         className="models-sidebar-provider-item"
                       >
