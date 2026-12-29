@@ -81,6 +81,38 @@ export function formatUpdatedTime(timestamp: number, locale: Locale, now = new D
   return formatRelativeTime(target, locale, now);
 }
 
+/** The browser's own time format: its regional language and its 12 or 24 hour clock. */
+const browserTime = new Intl.DateTimeFormat([], { hour: "2-digit" }).resolvedOptions();
+
+/**
+ * When a message or a step was, with its date on another day. In the app's language, as the text
+ * around it, but on the browser's 12 or 24 hour clock, and in the browser's own regional form
+ * (en-GB) where that is the same language.
+ */
+export function formatClockTime(
+  timestamp: number,
+  locale: Locale,
+  { seconds = false, now = new Date(), browser = browserTime }: {
+    seconds?: boolean;
+    now?: Date;
+    browser?: Pick<Intl.ResolvedDateTimeFormatOptions, "locale" | "hourCycle">;
+  } = {},
+): string {
+  const target = new Date(timestamp);
+  const sameLanguage = browser.locale.split("-")[0] === locale.split("-")[0];
+  const language = sameLanguage ? browser.locale : locale;
+  const time = target.toLocaleTimeString(language, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
+    hourCycle: browser.hourCycle,
+  });
+  const sameYear = target.getFullYear() === now.getFullYear();
+  if (sameYear && target.getMonth() === now.getMonth() && target.getDate() === now.getDate()) return time;
+  const date = target.toLocaleDateString(language, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric" });
+  return `${date} ${time}`;
+}
+
 const SHORT_TIME_UNITS: Record<Locale, { now: string; minute: string; hour: string; day: string; week: string; month: string; year: string }> = {
   en: { now: "now", minute: "m", hour: "h", day: "d", week: "w", month: "mo", year: "y" },
   "zh-CN": { now: "刚刚", minute: "分", hour: "小时", day: "天", week: "周", month: "个月", year: "年" },
