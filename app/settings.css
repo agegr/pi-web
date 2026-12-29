@@ -498,6 +498,7 @@
 
 .enabled-models-section {
   display: flex;
+  flex-grow: 1;
   flex-direction: column;
   gap: 8px;
   padding-top: 10px;
@@ -567,7 +568,9 @@
 }
 
 .enabled-models-list {
-  max-height: 360px;
+  /* Four rows at least, the panel scrolling in a short dialog, and no taller than the last row. */
+  flex: 1 1 180px;
+  max-height: max-content;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-panel);

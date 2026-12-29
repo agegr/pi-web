@@ -1646,7 +1646,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
     loginState.phase === "prompt" || loginState.phase === "select";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: provider.loggedIn && loginState.phase === "idle" ? 0 : 16 }}>
+    <div style={{ display: "flex", flexGrow: 1, flexDirection: "column", gap: provider.loggedIn && loginState.phase === "idle" ? 0 : 16 }}>
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
           <SectionTitle>{t("i18n.subscription")}</SectionTitle>
@@ -1861,7 +1861,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   }, [provider.id, onRefresh]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexGrow: 1, flexDirection: "column", gap: 16 }}>
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
           <SectionTitle>{llama ? provider.displayName : "API Key"}</SectionTitle>
