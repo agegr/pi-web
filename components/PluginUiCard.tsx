@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { openWebCardChannel } from "@/lib/web-card-channel-client";
 import { loadWebCardModule, WebCardFrame } from "./WebCardFrame";
 
 /** A command's web card: the open custom request whose `custom()` claimed it. */
@@ -26,6 +27,10 @@ export function PluginUiCard({ sessionId, request, title, fill = false, onAnswer
     () => loadWebCardModule({ session: sessionId, request: requestId }),
     [requestId, sessionId],
   );
+  const onConnect = useCallback(
+    (id: string, port: MessagePort) => openWebCardChannel(sessionId, id, port),
+    [sessionId],
+  );
   const onFailed = useCallback(() => {}, []);
   const props = request.webCard && "placement" in request.webCard ? request.webCard.props : undefined;
   return (
@@ -37,6 +42,7 @@ export function PluginUiCard({ sessionId, request, title, fill = false, onAnswer
       fill={fill}
       onAnswer={onAnswer}
       onMessage={onMessage}
+      onConnect={onConnect}
       onFallBack={onFallBack}
       onFailed={onFailed}
     />

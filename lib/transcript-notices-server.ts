@@ -11,6 +11,7 @@ import {
   type TranscriptNotice,
 } from "./transcript-notices";
 import { isRecord } from "./is-record";
+import { foldSessionEntries, memoBySessionState, type FoldableSession } from "./session-entry-fold";
 
 type CacheWarmNotice = Extract<TranscriptNotice, { kind: "cache_warm" }>;
 
@@ -120,32 +121,28 @@ export function scanCacheMisses(
   let prev: PreviousRequest | undefined;
   const misses = new Map<string, CacheMiss>();
   for (const entry of entries) {
-    if (entry.type === "compaction" || entry.type === "branch_summary") {
-      // The context changed on purpose: the next prompt is new content, not
-      // re-billed content. Model switches are not exempt.
-      prev = undefined;
-      continue;
-    }
-    if (entry.type === "usage" && entry.kind === "cache_warm") {
-      if (!isUsage(entry.usage)) continue;
-      const promptTokens = entry.usage.input + entry.usage.cacheRead + entry.usage.cacheWrite;
-      if (promptTokens > 0) {
-        prev = {
-          promptTokens,
-          modelKey: `${entry.provider}/${entry.model}`,
-          timestamp: Date.parse(entry.timestamp),
-          reportedCache: true,
-        };
-      }
-      continue;
-    }
     const message = assistantMessageOf(entry);
-    if (!message) continue;
-    const miss = detectMiss(prev, message, models);
+    const miss = message && detectMiss(prev, message, models);
     if (miss) misses.set(entry.id, miss);
-    prev = asPreviousRequest(message, prev?.reportedCache ?? false) ?? prev;
+    prev = nextPreviousRequest(prev, entry);
   }
   return { prev, misses };
+}
+
+/** The request a miss is measured against once the scan has passed `entry`. */
+function nextPreviousRequest(prev: PreviousRequest | undefined, entry: SessionEntry): PreviousRequest | undefined {
+  // The context changed on purpose: the next prompt is new content, not
+  // re-billed content. Model switches are not exempt.
+  if (entry.type === "compaction" || entry.type === "branch_summary") return undefined;
+  if (entry.type === "usage" && entry.kind === "cache_warm") {
+    if (!isUsage(entry.usage)) return prev;
+    const promptTokens = entry.usage.input + entry.usage.cacheRead + entry.usage.cacheWrite;
+    return promptTokens > 0
+      ? { promptTokens, modelKey: `${entry.provider}/${entry.model}`, timestamp: Date.parse(entry.timestamp), reportedCache: true }
+      : prev;
+  }
+  const message = assistantMessageOf(entry);
+  return message ? asPreviousRequest(message, prev?.reportedCache ?? false) ?? prev : prev;
 }
 
 function cacheMissNotice(miss: CacheMiss): TranscriptNotice | undefined {
@@ -331,30 +328,80 @@ export function collectLiveAssistantNotices(
   message: unknown,
   models: NoticeModelLookup,
 ): TranscriptNotice[] {
+  const isThis = (entry: SessionEntry) => entry.type === "message" && entry.message === message;
+  let prev: PreviousRequest | undefined;
+  for (const entry of entries) if (!isThis(entry)) prev = nextPreviousRequest(prev, entry);
+  const previousAssistant = () => branch.findLast((entry) => !isThis(entry) && assistantMessageOf(entry));
+  return liveAssistantNotices(prev, previousAssistant, message, models);
+}
+
+/** `previousAssistant` is asked only for a reply that dropped reasoning. */
+function liveAssistantNotices(
+  prev: PreviousRequest | undefined,
+  previousAssistant: () => SessionEntry | undefined,
+  message: unknown,
+  models: NoticeModelLookup,
+): TranscriptNotice[] {
   if (!isRecord(message) || message.role !== "assistant" || !isUsage(message.usage)) return [];
   if (message.stopReason === "aborted" || message.stopReason === "error") return [];
-  const isThis = (entry: SessionEntry) => entry.type === "message" && entry.message === message;
-  const assistant = message as unknown as UsageMessage;
   const notices: TranscriptNotice[] = [];
 
-  const { prev } = scanCacheMisses(entries.filter((entry) => !isThis(entry)), models);
-  const miss = detectMiss(prev, assistant, models);
+  const miss = detectMiss(prev, message as unknown as UsageMessage, models);
   const missNotice = miss ? cacheMissNotice(miss) : undefined;
   if (missNotice) notices.push(missNotice);
 
   const dropped = getDroppedReasoning(message);
   if (dropped) {
-    let previousDropped: DroppedReasoning | undefined;
-    for (let i = branch.length - 1; i >= 0; i--) {
-      const entry = branch[i];
-      if (isThis(entry) || !assistantMessageOf(entry) || entry.type !== "message") continue;
-      previousDropped = getDroppedReasoning(entry.message);
-      break;
-    }
+    const previous = previousAssistant();
+    const previousDropped = previous?.type === "message" ? getDroppedReasoning(previous.message) : undefined;
     const droppedNotice = reasoningDroppedNotice(dropped, previousDropped);
     if (droppedNotice) notices.push(droppedNotice);
   }
   return notices;
+}
+
+interface LiveNoticeState {
+  prev: PreviousRequest | undefined;
+  cacheReadPrices: Map<string, number>;
+}
+
+const liveNoticeStates = new WeakMap<object, { count: number; last: SessionEntry | undefined; state: LiveNoticeState }>();
+
+/**
+ * `collectLiveAssistantNotices()` over a live session manager. The cache scan
+ * and the session's prices fold over every entry, so they are carried on over
+ * the entries appended since the last reply (`foldSessionEntries()`) rather
+ * than read again on each one; the previous reply is found from the leaf.
+ */
+export function collectLiveSessionNotices(
+  manager: FoldableSession<SessionEntry>,
+  message: unknown,
+  models?: NoticeModelLookup,
+): TranscriptNotice[] {
+  const isThis = (entry: SessionEntry) => entry.type === "message" && entry.message === message;
+  const leaf = manager.getLeafEntry();
+  const previousAssistant = () => {
+    let entry = leaf;
+    while (entry && (isThis(entry) || !assistantMessageOf(entry))) entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+    return entry;
+  };
+  // Written already, so the fold has passed it: the whole scan, as before.
+  if (leaf && isThis(leaf)) {
+    const entries = manager.getEntries();
+    let prev: PreviousRequest | undefined;
+    for (const entry of entries) if (!isThis(entry)) prev = nextPreviousRequest(prev, entry);
+    return liveAssistantNotices(prev, previousAssistant, message, withSessionPrices(entries, models));
+  }
+  const state = foldSessionEntries(
+    manager,
+    liveNoticeStates,
+    (): LiveNoticeState => ({ prev: undefined, cacheReadPrices: new Map() }),
+    (folded, entry) => {
+      folded.prev = nextPreviousRequest(folded.prev, entry);
+      addCacheReadPrice(folded.cacheReadPrices, entry);
+    },
+  );
+  return liveAssistantNotices(state.prev, previousAssistant, message, pricesWithFallback(state.cacheReadPrices, models));
 }
 
 interface CachedSetting {
@@ -447,19 +494,10 @@ export function shownNotices(list: readonly TranscriptNotice[], settings: Notice
  * catalog price, and taken from the file alone, so every read of the session
  * prices it the same.
  */
-function sessionCacheReadPrices(entries: readonly SessionEntry[]): NoticeModelLookup {
-  const perMillion = new Map<string, number>();
-  for (const entry of entries) {
-    const message = assistantMessageOf(entry);
-    if (!message || message.usage.cacheRead <= 0 || typeof message.usage.cost.cacheRead !== "number") continue;
-    perMillion.set(`${message.provider}/${message.model}`, message.usage.cost.cacheRead / message.usage.cacheRead * 1_000_000);
-  }
-  return {
-    getModel: (provider, modelId) => {
-      const cacheRead = perMillion.get(`${provider}/${modelId}`);
-      return cacheRead === undefined ? undefined : { cost: { cacheRead } };
-    },
-  };
+function addCacheReadPrice(perMillion: Map<string, number>, entry: SessionEntry): void {
+  const message = assistantMessageOf(entry);
+  if (!message || message.usage.cacheRead <= 0 || typeof message.usage.cost.cacheRead !== "number") return;
+  perMillion.set(`${message.provider}/${message.model}`, message.usage.cost.cacheRead / message.usage.cacheRead * 1_000_000);
 }
 
 /**
@@ -467,9 +505,17 @@ function sessionCacheReadPrices(entries: readonly SessionEntry[]): NoticeModelLo
  * and every later read of the file price a miss alike.
  */
 export function withSessionPrices(entries: readonly SessionEntry[], models?: NoticeModelLookup): NoticeModelLookup {
-  const fromSession = sessionCacheReadPrices(entries);
+  const perMillion = new Map<string, number>();
+  for (const entry of entries) addCacheReadPrice(perMillion, entry);
+  return pricesWithFallback(perMillion, models);
+}
+
+function pricesWithFallback(perMillion: ReadonlyMap<string, number>, models?: NoticeModelLookup): NoticeModelLookup {
   return {
-    getModel: (provider, modelId) => fromSession.getModel(provider, modelId) ?? models?.getModel(provider, modelId),
+    getModel: (provider, modelId) => {
+      const cacheRead = perMillion.get(`${provider}/${modelId}`);
+      return cacheRead === undefined ? models?.getModel(provider, modelId) : { cost: { cacheRead } };
+    },
   };
 }
 
@@ -495,6 +541,29 @@ export function readSessionTranscriptNotices(options: {
     if (shown.length > 0) notices.set(entryId, shown);
   }
   return notices;
+}
+
+const noticesBySession = new WeakMap<object, { key: readonly unknown[]; value: Map<string, TranscriptNotice[]> | undefined }>();
+
+/**
+ * `readSessionTranscriptNotices()` for a session manager's entries down to its
+ * leaf, kept per state of the session, the settings and `models`: the scan
+ * reads every entry (33 ms at 60k), and every history read and page asks.
+ */
+export function readSessionTranscriptNoticesOf(
+  manager: { getEntryCount(): number; getLeafEntry(): unknown; getLeafId(): string | null; getHeader(): { cwd?: string } | null },
+  entries: readonly SessionEntry[],
+  models?: NoticeModelLookup,
+  leafId: string | null = manager.getLeafId(),
+): Map<string, TranscriptNotice[]> | undefined {
+  const cwd = manager.getHeader()?.cwd ?? "";
+  const settings = cwd ? readNoticeSettings(cwd) : undefined;
+  return memoBySessionState(
+    manager,
+    noticesBySession,
+    [cwd, leafId, models, ...NOTICE_SETTING_KEYS.map((key) => settings?.[key])],
+    () => readSessionTranscriptNotices({ entries, cwd, leafId, models }),
+  );
 }
 
 /** `context` with each message carrying the notices of its entry. */

@@ -329,33 +329,19 @@ export function highlightedSourceView({ content, language, prismReady, isDark, w
 
 /**
  * The plain source rows of a file past SOURCE_HIGHLIGHT_MAX_LINES lines or SOURCE_HIGHLIGHT_MAX_CHARS
- * characters: numbered, never highlighted. A short file of long lines keeps its pinned gutter.
+ * characters: numbered, never highlighted. Styled by class (globals.css): inline styles, set
+ * property by property on each of thousands of rows, were nearly half the time such a file took
+ * to open. A short file of long lines keeps its pinned gutter (`is-pinned` on the view).
  */
-export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined, wrapLines: boolean) {
-  const lineNumberStyle = sourceLines.length <= SOURCE_HIGHLIGHT_MAX_LINES
-    ? FILE_PINNED_LINE_NUMBER_STYLE
-    : FILE_LINE_NUMBER_STYLE;
+export function lightweightSourceRows(sourceLines: string[], targetLines: FileLineRange | undefined) {
   return sourceLines.map((line, lineIndex) => (
     <span
       className={sourceLineClassName(lineIndex + 1, targetLines)}
       data-line-number={lineIndex + 1}
       key={`source-line-${lineIndex}`}
-      style={{ display: "flex", minWidth: "100%" }}
     >
-      <span aria-hidden="true" style={lineNumberStyle}>
-        {lineIndex + 1}
-      </span>
-      <span
-        className="file-source-line-content"
-        style={{
-          flex: "1 1 auto",
-          minWidth: 0,
-          overflowWrap: wrapLines ? "anywhere" : "normal",
-          whiteSpace: wrapLines ? "pre-wrap" : "pre",
-        }}
-      >
-        {line}
-      </span>
+      <span aria-hidden="true">{lineIndex + 1}</span>
+      <span className="file-source-line-content">{line}</span>
     </span>
   ));
 }
@@ -756,6 +742,8 @@ export function SplitDiffView({
 // sidebar toggled, a watch reconnecting), which must not tokenize up to
 // SOURCE_HIGHLIGHT_MAX_LINES lines again.
 const MemoizedDiffView = memo(DiffView);
+// Parsing a document takes a few hundred ms, and the viewer renders with every update of the shell.
+const MemoizedMarkdown = memo(ReactMarkdown);
 
 function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
   const { t } = useI18n();
@@ -1664,8 +1652,8 @@ function TextFileViewer({
     [isDark, language, prismReady, targetLines, viewerContent, wrapLines],
   );
   const lightweightSourceLines = useMemo(
-    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines, wrapLines) : null,
-    [sourceLines, targetLines, useLightweightSource, wrapLines],
+    () => useLightweightSource ? lightweightSourceRows(sourceLines, targetLines) : null,
+    [sourceLines, targetLines, useLightweightSource],
   );
 
   useEffect(() => {
@@ -2219,14 +2207,14 @@ function TextFileViewer({
             style={{ padding: "24px 32px" }}
           >
             {frontmatter?.data && <FrontmatterCard data={frontmatter.data} />}
-            <ReactMarkdown
+            <MemoizedMarkdown
               remarkPlugins={markdownPreviewRemarkPlugins}
               rehypePlugins={markdownPreviewPlugins}
               urlTransform={onOpenFile ? markdownUrlTransform : markdownAppUrlTransform}
               components={markdownComponents}
             >
               {markdownPreview}
-            </ReactMarkdown>
+            </MemoizedMarkdown>
           </div>
           {quoteActions && (
             <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
@@ -2254,7 +2242,7 @@ function TextFileViewer({
           </div>
         ) : useLightweightSource ? (
           <div
-            className="file-source-view is-lightweight"
+            className={["file-source-view is-lightweight", wrapLines && "is-wrapped", sourceLines.length <= SOURCE_HIGHLIGHT_MAX_LINES && "is-pinned"].filter(Boolean).join(" ")}
             style={{
               width: wrapLines ? "100%" : "max-content",
               minWidth: "100%",

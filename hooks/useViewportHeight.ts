@@ -37,7 +37,10 @@ function hasFocusedEditableElement(): boolean {
   const activeElement = document.activeElement;
   if (!(activeElement instanceof HTMLElement)) return false;
 
+  // What has the focus inside a frame (a web card's) cannot be seen from here, but only a field
+  // brings the keyboard up.
   return activeElement.isContentEditable
+    || activeElement.tagName === "IFRAME"
     || activeElement.tagName === "INPUT"
     || activeElement.tagName === "SELECT"
     || activeElement.tagName === "TEXTAREA";

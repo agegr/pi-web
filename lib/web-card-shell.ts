@@ -62,7 +62,9 @@ export type WebCardFrameMessage =
   | { type: "pi-web-card:error"; message: string }
   | { type: "pi-web-card:resize"; height: number }
   | { type: "pi-web-card:answer"; value?: unknown; cancelled?: boolean }
-  | { type: "pi-web-card:message"; message: unknown };
+  | { type: "pi-web-card:message"; message: unknown }
+  /** Comes with a MessagePort: the card's end of a binary channel (`lib/web-card-channel.ts`). */
+  | { type: "pi-web-card:connect" };
 
 /** A value the frame sent, as JSON within the size cap; anything else is refused. */
 function frameJson(value: unknown): { ok: true; value: unknown } | { ok: false } {
@@ -97,6 +99,8 @@ export function parseWebCardFrameMessage(data: unknown): WebCardFrameMessage | n
       const value = frameJson((data as { message?: unknown }).message);
       return value.ok && value.value !== undefined ? { type: "pi-web-card:message", message: value.value } : null;
     }
+    case "pi-web-card:connect":
+      return { type: "pi-web-card:connect" };
     default:
       return null;
   }
@@ -155,6 +159,42 @@ const SHELL_SCRIPT = `
         if (!state || !state.waiting) return false;
         post({ type: "pi-web-card:message", message: message });
         return true;
+      },
+      connect: function (handlers) {
+        if (!state || !state.waiting) return null;
+        return connect(handlers || {});
+      }
+    };
+  }
+  // The binary channel: the frame has no network, so the page opens it and hands its messages
+  // over through a port. "open" and "close" are the page's words, bytes are the extension's.
+  function connect(handlers) {
+    var pipe = new MessageChannel();
+    var port = pipe.port1;
+    var open = true;
+    function end() {
+      if (!open) return false;
+      open = false;
+      port.close();
+      return true;
+    }
+    port.onmessage = function (event) {
+      if (!open) return;
+      if (event.data === "open") { if (handlers.onOpen) handlers.onOpen(); }
+      else if (event.data === "close") { if (end() && handlers.onClose) handlers.onClose(); }
+      else if (handlers.onMessage) handlers.onMessage(new Uint8Array(event.data));
+    };
+    parent.postMessage({ type: "pi-web-card:connect" }, "*", [pipe.port2]);
+    return {
+      send: function (bytes) {
+        if (!open) return false;
+        var copy = new Uint8Array(bytes).buffer;
+        port.postMessage(copy, [copy]);
+        return true;
+      },
+      close: function () {
+        if (open) port.postMessage("close");
+        end();
       }
     };
   }

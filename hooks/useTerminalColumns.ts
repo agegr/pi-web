@@ -51,3 +51,30 @@ export function useTerminalColumns(node: HTMLElement | null, bounds: HTMLElement
   }, [node, bounds]);
   return columns;
 }
+
+/**
+ * How many terminal rows the element's content box holds at its own line height, kept up to date as
+ * it resizes; `null` until measured. A fullscreen custom UI's panel reports it so the component
+ * draws as many rows as the page shows, as pi's TUI draws as many as its terminal has. The element
+ * must be as tall as the page gives it, never as tall as its lines: its own height would feed each
+ * render into the next.
+ */
+export function useTerminalRows(node: HTMLElement | null): number | null {
+  const [rows, setRows] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const style = getComputedStyle(node);
+      // `normal` is the only line height that is no length.
+      const fontSize = parseFloat(style.fontSize);
+      const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.2;
+      const height = node.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      if (lineHeight > 0 && height > 0) setRows(Math.floor(height / lineHeight));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return rows;
+}

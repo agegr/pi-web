@@ -22,9 +22,10 @@ export async function terminalRequest(path: string, options?: RequestInit): Prom
  * fewer connections may be left, and requests past those wait in the browser one behind another,
  * a key in each: with three more tabs typing took twice as long as one request at a time did. The
  * browser tells how long it kept each one waiting. Three in a row is a shortage; one or two are
- * the first keys after a pause, sent while more connections open.
+ * the first keys after a pause, sent while more connections open. A web card's channel sends
+ * the same way (`lib/web-card-channel-client.ts`).
  */
-function watchConnections(url: string) {
+export function watchConnections(url: string) {
   let limit = MAX_IN_FLIGHT_INPUT;
   let loweredAt = 0;
   let waits = 0;
