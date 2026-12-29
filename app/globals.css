@@ -1571,6 +1571,11 @@ pre, code {
 .markdown-body h1 { font-size: 1.16em; }
 .markdown-body h2 { font-size: 1.08em; }
 .markdown-body h3 { font-size: 0.98em; color: color-mix(in srgb, var(--text) 88%, var(--text-muted)); }
+/* Give reply headings room to separate sections without changing file previews or extension output. */
+[data-message-text] :is(h1, h2, h3) { margin: 16px 0 8px; }
+[data-message-text] h1 { font-size: 1.4em; }
+[data-message-text] h2 { font-size: 1.25em; }
+[data-message-text] h3 { font-size: 1.1em; }
 .markdown-body ul, .markdown-body ol {
   padding-inline-start: 22px;
   margin: 5px 0 8px;
