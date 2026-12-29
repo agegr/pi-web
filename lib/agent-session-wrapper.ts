@@ -1542,9 +1542,9 @@ export class AgentSessionWrapper {
     cacheSessionPath(this.inner.sessionId, sessionFile);
   }
 
-  /** What an opening event stream sends right after `connected`: the footer and header there are now. */
-  extensionFrameEvents(): ServerAgentEvent[] {
-    return this.ui.extensionFrameEvents();
+  /** What an opening event stream sends right after `connected`: the extensions' footer, header, status items and widgets there are now. */
+  extensionDisplayEvents(): ServerAgentEvent[] {
+    return this.ui.extensionDisplayEvents();
   }
 
   onEvent(listener: EventListener): () => void {

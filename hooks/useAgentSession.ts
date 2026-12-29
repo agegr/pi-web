@@ -1933,6 +1933,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "extension_footer":
         applyExtensionDisplays({ extensionFooter: event.lines });
         break;
+      case "extension_displays":
+        applyExtensionDisplays(event);
+        break;
       case "extension_header":
         applyExtensionDisplays({ extensionHeader: event.lines });
         break;

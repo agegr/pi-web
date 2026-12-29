@@ -1,7 +1,7 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ToolOutputDelta } from "./tool-output-delta";
 import type { TranscriptNotice } from "./transcript-notices";
-import type { AgentMessage, ExtensionUiRequest } from "./types";
+import type { AgentMessage, ExtensionStatusItem, ExtensionUiRequest, ExtensionWidgetItem } from "./types";
 
 // A session's events on both sides of its stream (`GET /api/agent/[id]/events`), as
 // discriminated unions. Types only, so client and server share them.
@@ -131,6 +131,8 @@ export type PiWebAgentEvent =
   /** The lines of an extension's `ctx.ui.setFooter()` / `setHeader()` component; `null` once it is gone. */
   | { type: "extension_footer"; lines: string[] | null }
   | { type: "extension_header"; lines: string[] | null }
+  /** Every status item and widget there is, for a page that opens its stream; changes come as `extension_ui_request`. */
+  | { type: "extension_displays"; extensionStatuses: ExtensionStatusItem[]; extensionWidgets: ExtensionWidgetItem[] }
   | { type: "extension_ui_closed"; id: string }
   | ExtensionUiRequest;
 
