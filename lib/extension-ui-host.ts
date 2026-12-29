@@ -166,6 +166,8 @@ export interface ExtensionUiHostOptions {
   /** False once the session is closed: a request then fails at once. */
   isAlive(): boolean;
   getAllTools(): ToolInfo[];
+  /** The extensions the session loaded. */
+  extensionPaths?(): string[];
   /** The tool a running call belongs to, for a tool card's claim. */
   toolNameOfCall(toolCallId: string): string | undefined;
   /** The running call another tool made under this id, for the same claim. */
@@ -183,6 +185,21 @@ export interface ExtensionUiHostOptions {
 
 /** A footer or header is drawn again this long after the session last moved, at most once. */
 const EXTENSION_FRAME_RENDER_DELAY_MS = 100;
+
+/** A session's last status items, with the extensions loaded when they were set. */
+type RememberedStatuses = { extensionPaths: string[]; statuses: Map<string, string> };
+
+const MAX_REMEMBERED_STATUS_SESSIONS = 500;
+
+declare global {
+  var __piWebExtensionStatusesBySession: Map<string, RememberedStatuses> | undefined;
+}
+
+/** Status items by session id, kept in this process for the session's next runtime (#2423). */
+function rememberedStatuses(): Map<string, RememberedStatuses> {
+  globalThis.__piWebExtensionStatusesBySession ??= new Map();
+  return globalThis.__piWebExtensionStatusesBySession;
+}
 
 export class ExtensionUiHost {
   readonly pendingUiResponses = new Map<string, PendingUiResponse>();
@@ -219,6 +236,39 @@ export class ExtensionUiHost {
 
   constructor(private readonly options: ExtensionUiHostOptions) {
     options.webPlugins?.onClaim((claim) => this.claimCustomUiForWebCard(claim));
+    this.restoreExtensionStatuses();
+  }
+
+  /**
+   * An item does not say whose it is, and only its extension clears it. So items come back only
+   * while every extension loaded then still is: not after one was removed, nor in Chat only.
+   */
+  private restoreExtensionStatuses(): void {
+    const remembered = rememberedStatuses().get(this.options.sessionId());
+    if (!remembered) return;
+    const loaded = new Set(this.options.extensionPaths?.());
+    if (!remembered.extensionPaths.every((path) => loaded.has(path))) return;
+    for (const [key, text] of remembered.statuses) this.extensionStatuses.set(key, text);
+  }
+
+  private rememberExtensionStatuses(): void {
+    // A timer of a closed runtime must not overwrite what the next one shows.
+    if (!this.options.isAlive()) return;
+    const remembered = rememberedStatuses();
+    const sessionId = this.options.sessionId();
+    remembered.delete(sessionId);
+    if (this.extensionStatuses.size === 0) return;
+    remembered.set(sessionId, {
+      extensionPaths: this.options.extensionPaths?.() ?? [],
+      statuses: new Map(this.extensionStatuses),
+    });
+    if (remembered.size > MAX_REMEMBERED_STATUS_SESSIONS) remembered.delete(remembered.keys().next().value as string);
+  }
+
+  /** A reload starts without items: each extension sets its own again. */
+  resetExtensionStatusesForReload(): void {
+    this.extensionStatuses.clear();
+    this.rememberExtensionStatuses();
   }
 
   /** Every open extension dialog and custom overlay gets the answer a closed one gets. */
@@ -1083,6 +1133,7 @@ export class ExtensionUiHost {
       setStatus: (key, text) => {
         if (text === undefined) this.extensionStatuses.delete(key);
         else this.extensionStatuses.set(key, text);
+        this.rememberExtensionStatuses();
         this.options.emit({
           type: "extension_ui_request",
           id: randomUUID(),
