@@ -959,6 +959,7 @@ export const frLocale: LocalePlugin = {
     "chat.changeToolPreset": "Changer la présélection d'outils",
     "chat.stopCompaction": "Arrêter le compactage",
     "chat.compactContext": "Compacter le contexte",
+    "chat.retryPrompt": "Réessayer",
     "chat.compacting": "Compactage…",
     "chat.compactingQueued": "Compactage… · {count} en file d'attente",
     "chat.compactingPlaceholder": "Compactage… les messages sont mis en file d'attente jusqu'à la fin",

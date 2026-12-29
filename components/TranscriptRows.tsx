@@ -11,6 +11,7 @@ import type { Translate } from "@/lib/i18n/types";
 import {
   collapsesProcessDetails,
   countToolCallBlocks,
+  getAssistantErrorMessage,
   getDisplayableAssistantBlocks,
   hasAssistantAnswer,
   hasTurnRef,
@@ -174,8 +175,10 @@ export interface TranscriptContext {
   rowElements: Map<string, HTMLDivElement>;
 }
 
-/** Compacting to recover a reply cut at the context limit: only the last turn's answer offers it. */
+/** Compacting to recover a reply cut at the context limit, or sending a failed turn's prompt again: only the last turn's answer offers them. */
 export interface TranscriptRecovery {
+  /** Absent while the session is busy or a history edit is pending. */
+  onRetry?: () => void;
   onCompact: () => void;
   isCompacting: boolean;
   compactError: string | null;
@@ -263,6 +266,7 @@ interface RowOptions {
   showTimestamp?: boolean;
   writtenFiles?: WrittenFile[];
   recovery?: TranscriptRecovery;
+  onRetry?: () => void;
   turnDurationMs?: number;
   withNotices?: boolean;
   withLabels?: boolean;
@@ -343,6 +347,7 @@ function renderRow(rows: RowsProps, idx: number, options: RowOptions = {}): Reac
       sessionId={context.sessionId}
       writtenFiles={options.writtenFiles}
       turnDurationMs={options.turnDurationMs}
+      onRetry={options.onRetry}
       onCompact={options.recovery?.onCompact}
       isCompacting={options.recovery?.isCompacting}
       compactError={options.recovery?.compactError}
@@ -530,6 +535,9 @@ function renderFinishedTurn(
       // Without process details the turn's time goes under the answer.
       turnDurationMs: processViews.length === 0 ? turnDurationMs : undefined,
       recovery: hasAssistantAnswer(finalAnswerMessage) ? undefined : recovery,
+      // Not after a tool call: the same prompt again could repeat what the tools did.
+      onRetry: rows.anchored && messages[start].role === "user" && entryIds[start] && processToolCount === 0
+        && getAssistantErrorMessage(finalAnswerMessage) ? recovery?.onRetry : undefined,
     }));
   }
   for (let renderIdx = finalAssistantIdx + 1; renderIdx < end; renderIdx++) rendered.push(renderRow(rows, renderIdx));

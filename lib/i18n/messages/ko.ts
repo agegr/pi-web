@@ -959,6 +959,7 @@ export const koLocale: LocalePlugin = {
     "chat.changeToolPreset": "도구 프리셋 변경",
     "chat.stopCompaction": "압축 중지",
     "chat.compactContext": "컨텍스트 압축",
+    "chat.retryPrompt": "다시 시도",
     "chat.compacting": "컨텍스트 압축 중…",
     "chat.compactingQueued": "압축 중… · 대기 {count}건",
     "chat.compactingPlaceholder": "컨텍스트 압축 중… 지금 입력하면 압축이 끝난 뒤 전송됩니다",

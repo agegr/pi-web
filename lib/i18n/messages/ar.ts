@@ -959,6 +959,7 @@ export const arLocale: LocalePlugin = {
     "chat.changeToolPreset": "تغيير الإعداد المسبق للأدوات",
     "chat.stopCompaction": "إيقاف الضغط",
     "chat.compactContext": "ضغط السياق",
+    "chat.retryPrompt": "إعادة المحاولة",
     "chat.compacting": "جارٍ الضغط…",
     "chat.compactingQueued": "جارٍ الضغط… · في الانتظار: {count}",
     "chat.compactingPlaceholder": "جارٍ الضغط… تنتظر الرسائل في قائمة الانتظار حتى ينتهي",

@@ -249,6 +249,7 @@ interface Props {
   turnDurationMs?: number;
   /** Running tool calls' clocks, for the cards still waiting for their result message. */
   toolClocks?: ToolClocks;
+  onRetry?: () => void;
   onCompact?: () => void;
   isCompacting?: boolean;
   compactError?: string | null;
@@ -298,6 +299,19 @@ const MESSAGE_ACTION_STYLE: React.CSSProperties = {
   // A selection that runs past the message leaves the label out (#2334).
   userSelect: "none",
   WebkitUserSelect: "none",
+};
+
+/** The way out inside a failed or cut-off reply's notice. */
+const RECOVERY_BUTTON_STYLE: CSSProperties = {
+  display: "block",
+  marginTop: 8,
+  padding: "3px 8px",
+  border: "1px solid currentColor",
+  borderRadius: 5,
+  background: "transparent",
+  color: "inherit",
+  cursor: "pointer",
+  font: "inherit",
 };
 
 /** A message's Copy action, the same on user, assistant and extension messages. */
@@ -376,12 +390,12 @@ export function haveSameRelevantToolEntries<T>(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onRetry, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} sessionId={sessionId} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forkEntryId={entryId ?? forkEntryId} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onRetry={onRetry} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -419,6 +433,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.writtenFiles === next.writtenFiles
     && prev.turnDurationMs === next.turnDurationMs
     && prev.sessionId === next.sessionId
+    && prev.onRetry === next.onRetry
     && prev.onCompact === next.onCompact
     && prev.isCompacting === next.isCompacting
     && prev.compactError === next.compactError;
@@ -706,6 +721,7 @@ function AssistantMessageView({
   searchBlock,
   writtenFiles,
   turnDurationMs,
+  onRetry,
   onCompact,
   isCompacting,
   compactError,
@@ -725,6 +741,7 @@ function AssistantMessageView({
   searchBlock?: AssistantContentBlock;
   writtenFiles?: WrittenFile[];
   turnDurationMs?: number;
+  onRetry?: () => void;
   onCompact?: () => void;
   isCompacting?: boolean;
   compactError?: string | null;
@@ -906,6 +923,7 @@ function AssistantMessageView({
           }}
         >
           Error: {providerError}
+          {onRetry && <button type="button" onClick={onRetry} style={RECOVERY_BUTTON_STYLE}>{t("chat.retryPrompt")}</button>}
         </div>
       )}
 
@@ -932,17 +950,7 @@ function AssistantMessageView({
               type="button"
               onClick={() => onCompact()}
               disabled={isCompacting}
-              style={{
-                display: "block",
-                marginTop: 8,
-                padding: "3px 8px",
-                border: "1px solid currentColor",
-                borderRadius: 5,
-                background: "transparent",
-                color: "inherit",
-                cursor: isCompacting ? "default" : "pointer",
-                font: "inherit",
-              }}
+              style={isCompacting ? { ...RECOVERY_BUTTON_STYLE, cursor: "default" } : RECOVERY_BUTTON_STYLE}
             >
               {t(isCompacting ? "chat.compacting" : "chat.compactContext")}
             </button>

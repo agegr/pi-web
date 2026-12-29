@@ -399,7 +399,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     isNew,
     editEntryId,
     sessionIdRef, agentRunningRef,
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
+    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
@@ -906,7 +906,8 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     searchEntryId, searchBlock,
     sideHistory.hasInherited, sideHistory.collapsed, toggleSideContext, rowElements,
   ]);
-  const recovery = useMemo(() => ({ onCompact: handleCompact, isCompacting, compactError }), [handleCompact, isCompacting, compactError]);
+  const onRetry = sessionBusy || isCompacting || editEntryId ? undefined : handleRetry;
+  const recovery = useMemo(() => ({ onCompact: handleCompact, isCompacting, compactError, onRetry }), [handleCompact, isCompacting, compactError, onRetry]);
   const visibleEarlierTurnCount = sideHistory.collapsed ? 0 : earlierTurnCount;
   const hasTurns = minimapHasRows(turnAnchors.filter(Boolean).length, visibleEarlierTurnCount);
   useEffect(() => {

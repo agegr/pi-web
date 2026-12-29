@@ -119,6 +119,26 @@ function append(props, ...added) {
   return { messages, entryIds, messageKeys: entryIds, toolResults, turnAnchors: messages.map((message) => message.role === "user") };
 }
 
+test("Retry shows on the last turn alone, when it failed before running a tool (#2466)", () => {
+  const failed = (content = []) => ({ role: "assistant", content, stopReason: "error", errorMessage: "503", timestamp: 4 });
+  const offered = (messages, { entryIds = messages.map((_, index) => `e${index}`), onRetry = noop } = {}) => {
+    const props = { ...propsFor({ messages, entryIds }), messageKeys: messages.map((_, index) => `k${index}`), recovery: { ...recovery, onRetry } };
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(TranscriptRows, props)));
+    return [...html.matchAll(/<article id="(\w+)" data-retry/g)].map((match) => match[1]);
+  };
+  assert.deepEqual(offered([user("go"), failed()]), ["e1"]);
+  assert.deepEqual(offered([user("go"), failed([{ type: "text", text: "half an ans" }])]), ["e1"]);
+  assert.deepEqual(offered([user("go"), failed(), user("again"), failed()]), ["e3"]);
+  assert.deepEqual(offered([user("go"), failed(), user("again"), reply("done")]), []);
+  // The tool's work is done: the same prompt again could repeat it.
+  assert.deepEqual(offered([user("go"), call("t"), result("t"), failed()]), []);
+  // Stopped on purpose.
+  assert.deepEqual(offered([user("go"), { ...failed(), stopReason: "aborted" }]), []);
+  // Not in the session file yet, or the session is busy.
+  assert.deepEqual(offered([user("go"), failed()], { entryIds: [] }), []);
+  assert.deepEqual(offered([user("go"), failed()], { onRetry: null }), []);
+});
+
 test("the folded header adds up the whole turn's cost, the answer's included (#2454)", () => {
   const costing = (message, total) => ({ ...message, usage: { cost: { total } } });
   const answer = costing({ ...reply("done"), content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "done" }] }, 0.1167);

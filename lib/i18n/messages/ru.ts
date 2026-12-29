@@ -959,6 +959,7 @@ export const ruLocale: LocalePlugin = {
     "chat.changeToolPreset": "Изменить набор инструментов",
     "chat.stopCompaction": "Остановить сжатие",
     "chat.compactContext": "Сжать контекст",
+    "chat.retryPrompt": "Повторить",
     "chat.compacting": "Сжатие…",
     "chat.compactingQueued": "Сжатие… · в очереди {count}",
     "chat.compactingPlaceholder": "Сообщения ставятся в очередь до окончания сжатия до ее завершения",

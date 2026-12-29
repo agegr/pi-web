@@ -959,6 +959,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.changeToolPreset": "更改工具預設",
     "chat.stopCompaction": "停止壓縮",
     "chat.compactContext": "壓縮上下文",
+    "chat.retryPrompt": "重試",
     "chat.compacting": "正在壓縮…",
     "chat.compactingQueued": "正在壓縮… · {count} 則排隊中",
     "chat.compactingPlaceholder": "正在壓縮…訊息會排入佇列，壓縮結束後送出",
