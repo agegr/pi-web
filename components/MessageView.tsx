@@ -59,6 +59,7 @@ import type {
 } from "@/lib/types";
 import { isRecord } from "@/lib/is-record";
 import { errorMessage } from "@/lib/errors";
+import { formatClock } from "@/lib/clock-format";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
 const CJK_PATTERN = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}\uac00-\ud7af]/u;
@@ -275,16 +276,7 @@ export function getModelDisplayName(
 }
 
 function formatTime(ts?: number): string | null {
-  if (!ts) return null;
-  const d = new Date(ts);
-  const now = new Date();
-  const isToday = d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (isToday) return time;
-  const date = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
-  return `${date} ${time}`;
+  return ts ? formatClock(ts) : null;
 }
 
 const MESSAGE_ACTION_STYLE: React.CSSProperties = {

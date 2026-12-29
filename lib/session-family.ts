@@ -96,8 +96,17 @@ function resolveFamilyRoots(sessions: readonly SessionInfo[]): Map<string, strin
   return roots;
 }
 
-/** Groups visible main/fork sessions with every persisted subagent descendant. */
-export function listSessionFamilies(sessions: readonly SessionInfo[]): SessionFamily[] {
+/** Per list: the sidebar and the page's shell ask for the same one on every session switch. */
+const familiesByList = new WeakMap<readonly SessionInfo[], SessionFamily[]>();
+
+/** Groups visible main/fork sessions with every persisted subagent descendant. The list, once grouped, is not changed in place. */
+export function listSessionFamilies(sessions: readonly SessionInfo[]): readonly SessionFamily[] {
+  let families = familiesByList.get(sessions);
+  if (!families) familiesByList.set(sessions, families = groupSessionFamilies(sessions));
+  return families;
+}
+
+function groupSessionFamilies(sessions: readonly SessionInfo[]): SessionFamily[] {
   const rootsBySessionId = resolveFamilyRoots(sessions);
   const families = new Map<string, SessionFamily>();
 
