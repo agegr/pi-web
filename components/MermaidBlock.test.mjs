@@ -124,6 +124,33 @@ test("CodeBlock pairs each number with its line's text, so a long line wraps und
   assert.match(html, /flex-shrink:0/);
 });
 
+test("CodeBlock's line whose tokens change in number is a new row, as the Source view's", async () => {
+  await loadPrismLanguage("javascript");
+  const code = "const x = [1, 2];\n\nlast";
+  let tree;
+  function Capture() {
+    tree = CodeBlock.type({ code, lang: "javascript" });
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Capture)));
+  const highlighter = tree.props.children[1];
+  const rowsOf = (element) => {
+    let rows;
+    renderToStaticMarkup(React.cloneElement(element, {
+      renderer: (props) => {
+        rows = element.props.renderer(props);
+        return null;
+      },
+    }));
+    return rows;
+  };
+  // Until its turn the block renders through the same highlighter as `text`.
+  const plain = rowsOf(React.cloneElement(highlighter, { language: "text" }));
+  const highlighted = rowsOf(highlighter);
+  assert.notEqual(highlighted[0].key, plain[0].key);
+  assert.equal(highlighted[1].key, plain[1].key);
+});
+
 test("CodeBlock keeps a block comment's color on every line it spans", () => {
   const html = renderCode({ code: "/* one\n   two\n   three */\nlet x;", lang: "javascript" });
 

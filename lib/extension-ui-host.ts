@@ -132,6 +132,8 @@ export interface ExtensionUiHostOptions {
   cwd(): string;
   /** Sends an event to the session's streams. */
   emit(event: PiWebAgentEvent): void;
+  /** Whether any stream listens: a footer or header nobody sees is drawn only when read. */
+  isWatched?(): boolean;
   /** False once the session is closed: a request then fails at once. */
   isAlive(): boolean;
   getAllTools(): ToolInfo[];
@@ -170,6 +172,8 @@ export class ExtensionUiHost {
   private readonly footerSlot = this.createFrameSlot("footer");
   private readonly headerSlot = this.createFrameSlot("header");
   private frameRenderTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The session moved while no stream listened: the footer and header are drawn when next read. */
+  private framesStale = false;
   /** The branch a footer reads; started with the first footer, gone with the session. */
   private gitBranchSource: GitBranchSource | null = null;
   private gitBranchSourceStarted = false;
@@ -214,10 +218,12 @@ export class ExtensionUiHost {
   }
 
   getExtensionFooter(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.footerSlot.getLines();
   }
 
   getExtensionHeader(): string[] | null {
+    this.renderStaleExtensionFrames();
     return this.headerSlot.getLines();
   }
 
@@ -300,10 +306,23 @@ export class ExtensionUiHost {
     Extract<PiWebAgentEvent, { type: "extension_footer" }>,
     Extract<PiWebAgentEvent, { type: "extension_header" }>,
   ] {
+    this.renderStaleExtensionFrames();
     return [
       { type: "extension_footer", lines: this.footerSlot.getLines() },
       { type: "extension_header", lines: this.headerSlot.getLines() },
     ];
+  }
+
+  /**
+   * Draws now what a session nobody watched skipped. Called before a stream subscribes, so the
+   * lines it reports reach no one twice, and before any read of them.
+   */
+  renderStaleExtensionFrames(): void {
+    if (!this.framesStale) return;
+    this.framesStale = false;
+    if (!this.options.isAlive() || this.framesDisposed) return;
+    this.footerSlot.render();
+    this.headerSlot.render();
   }
 
   /**
@@ -314,9 +333,20 @@ export class ExtensionUiHost {
   scheduleExtensionFrameRender(): void {
     if (this.frameRenderTimer || this.framesDisposed) return;
     if (!this.footerSlot.active && !this.headerSlot.active) return;
+    // A footer may walk the whole branch as it draws (pi's custom-footer example sums its usage),
+    // ten times a second in a run: a background run or subagent nobody watches skips it.
+    if (this.options.isWatched?.() === false) {
+      this.framesStale = true;
+      return;
+    }
     this.frameRenderTimer = setTimeout(() => {
       this.frameRenderTimer = null;
       if (!this.options.isAlive() || this.framesDisposed) return;
+      if (this.options.isWatched?.() === false) {
+        this.framesStale = true;
+        return;
+      }
+      this.framesStale = false;
       this.footerSlot.render();
       this.headerSlot.render();
     }, EXTENSION_FRAME_RENDER_DELAY_MS);

@@ -2441,6 +2441,13 @@ pre, code {
   white-space: pre;
 }
 
+/* FILE_PINNED_LINE_NUMBER_STYLE: a short file of long lines. */
+.is-lightweight.is-pinned > .file-source-line > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
 .is-lightweight.is-wrapped > .file-source-line > .file-source-line-content {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
