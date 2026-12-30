@@ -16,6 +16,7 @@
 // the app has no locale there. UI copy stays in lib/i18n.
 
 import type { SessionEntry } from "@/lib/types";
+import { parseFenceOpener, readFenceLine, type CodeFence } from "./markdown";
 import { TRANSCRIPT_MAX_CHARS, sessionToMarkdown } from "./session-markdown";
 
 export const SESSION_REFERENCE_TOKEN_RE =
@@ -47,24 +48,32 @@ export interface SessionReference {
   protected: boolean;
 }
 
+const BLOCKQUOTE_PREFIX = /^(?: {0,3}>[ \t]?)+/;
+
 /** The range of the text that Markdown treats as code: fenced blocks, lines
  *  indented 4 spaces or a tab, and inline backtick spans. */
 function codeRanges(text: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
-  let fence: { char: string; length: number; start: number } | undefined;
+  let fence: { fence: CodeFence; start: number } | undefined;
   let offset = 0;
   for (const line of text.split("\n")) {
-    if (!fence && /^(?: {4}|\t)/.test(line)) {
-      ranges.push([offset, offset + line.length]);
-    }
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (match) {
-      if (!fence && (match[1][0] !== "`" || !match[2].includes("`"))) {
-        fence = { char: match[1][0], length: match[1].length, start: offset };
-      } else if (fence && match[1][0] === fence.char && match[1].length >= fence.length && !match[2].trim()) {
-        ranges.push([fence.start, offset + line.length]);
+    const raw = line.endsWith("\r") ? line.slice(0, -1) : line;
+    if (fence) {
+      const role = readFenceLine(raw, fence.fence);
+      if (role !== "code") {
+        ranges.push([fence.start, role === "close" ? offset + line.length : offset]);
         fence = undefined;
       }
+      if (role !== "outside") {
+        offset += line.length + 1;
+        continue;
+      }
+    }
+    const opened = parseFenceOpener(raw);
+    if (opened) {
+      fence = { fence: opened, start: offset };
+    } else if (/^(?: {4}|\t)/.test(raw.replace(BLOCKQUOTE_PREFIX, ""))) {
+      ranges.push([offset, offset + line.length]);
     }
     offset += line.length + 1;
   }
