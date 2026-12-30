@@ -1,13 +1,11 @@
-// The fence lines normalizeDisplayMath() (lib/markdown.ts) reads, by the same rules.
-const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
-// Only the first marker may be indented: a nested marker follows the spaces after
-// the one before it, so a line of spaced markers ("*   *   *") backtracks linearly.
-const LIST_ITEM_FENCE = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})+)(`{3,}(?!.*`)|~{3,})/;
+import { parseFenceOpener, readFenceLine, type CodeFence } from "./markdown";
+
 const LIST_ITEM = /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/;
 const HTML_TAG = /<[A-Za-z!/?]/;
 const INLINE_CODE = /`[^`]*`/g;
 // A link reference or footnote definition (`[guide]: https://…`, `[^1]: …`).
 const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
+const BLOCKQUOTE_PREFIX = /^(?: {0,3}>[ \t]?)+/;
 
 /**
  * Splits markdown before top-level blocks that cannot belong to the block
@@ -30,15 +28,17 @@ export function splitMarkdownBlocks(markdown: string): string[] {
   const lines = markdown.split("\n");
   const blocks: string[] = [];
   let current: string[] = [];
-  let fence: { marker: string; size: number; indent: number } | null = null;
+  let fence: CodeFence | null = null;
   let inMath = false;
   let rawHtml = false;
   let afterBlank = false;
 
   for (const line of lines) {
     const blank = line.trim() === "";
-    // A line indented less than a list item's text ends the item, and a fence in it.
-    if (fence && !blank && !/^ *\t/.test(line) && line.search(/[^ ]/) < fence.indent) fence = null;
+    // The same fence rules as normalizeDisplayMath(): leaving the quote or the
+    // list item around an unclosed fence ends it.
+    const role = fence ? readFenceLine(line, fence) : "outside";
+    if (role === "outside") fence = null;
     if (afterBlank && !blank && !fence && !inMath && !rawHtml && current.length > 0
       && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
       blocks.push(current.join("\n") + "\n");
@@ -46,19 +46,15 @@ export function splitMarkdownBlocks(markdown: string): string[] {
     }
     current.push(line);
 
-    const listItemFence: RegExpMatchArray | null = fence ? null : line.match(LIST_ITEM_FENCE);
-    const fenceLine: string = line.slice(listItemFence?.[1].length ?? fence?.indent ?? 0);
-    const fenceMatch = fenceLine.match(FENCE);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      const size = fenceMatch[1].length;
-      if (!fence) fence = { marker, size, indent: listItemFence?.[1].length ?? 0 };
-      else if (marker === fence.marker && size >= fence.size && /^[ \t]*\r?$/.test(fenceLine.slice(fenceMatch[0].length))) fence = null;
-    } else if (!fence) {
-      if (DEFINITION.test(line)) return [markdown];
-      const prose = line.replace(INLINE_CODE, "");
-      if (HTML_TAG.test(prose)) rawHtml = true;
-      if ((prose.match(/\$\$/g)?.length ?? 0) % 2 === 1) inMath = !inMath;
+    if (role === "close") fence = null;
+    else if (role === "outside") {
+      fence = parseFenceOpener(line);
+      if (!fence) {
+        if (DEFINITION.test(line.replace(BLOCKQUOTE_PREFIX, ""))) return [markdown];
+        const prose = line.replace(INLINE_CODE, "");
+        if (HTML_TAG.test(prose)) rawHtml = true;
+        if ((prose.match(/\$\$/g)?.length ?? 0) % 2 === 1) inMath = !inMath;
+      }
     }
     afterBlank = blank;
   }
