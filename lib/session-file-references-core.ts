@@ -45,6 +45,16 @@ function normalizeSlashes(value: string): string {
   return value.includes("\\") ? value.replace(/\\/g, "/") : value;
 }
 
+/** `target` as `~/x` when it lies in `homeFolder` (the one the session's cwd is in). */
+function homeRelativeTarget(target: string, homeFolder: string | undefined): string | null {
+  if (!homeFolder) return null;
+  const home = normalizeSlashes(homeFolder);
+  const matches = /^[A-Za-z]:\//.test(home)
+    ? target.toLowerCase().startsWith(`${home.toLowerCase()}/`)
+    : target.startsWith(`${home}/`);
+  return matches ? `~${target.slice(home.length)}` : null;
+}
+
 function isPathChar(ch: string): boolean {
   return /[A-Za-z0-9._~+%@/\\:-]/.test(ch);
 }
@@ -56,9 +66,11 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
   return !isPathChar(ch);
 }
 
-function containsExactPathReference(text: string, filePath: string): boolean {
+function containsExactPathReference(text: string, filePath: string, homeFolder?: string): boolean {
   const target = normalizeSlashes(filePath);
   const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
+  const tildeTarget = homeRelativeTarget(target, homeFolder);
+  if (tildeTarget) targets.push(tildeTarget);
   // One check reads every string of the session: text that is the same decoded is searched once,
   // as it is, and never copied.
   const decoded = safeDecode(text);
@@ -138,18 +150,22 @@ function collectEntryStrings(entry: SessionEntry, out: string[]): void {
   collectStrings(entry, out);
 }
 
-export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
+export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[], homeFolder?: string): boolean {
   for (const entry of entries) {
     const strings: string[] = [];
     collectEntryStrings(entry, strings);
-    if (strings.some((text) => containsExactPathReference(text, filePath))) return true;
+    if (strings.some((text) => containsExactPathReference(text, filePath, homeFolder))) return true;
   }
   return false;
 }
 
 /** The same rules for one message that is not an entry yet: the reply being streamed. */
-export function isFilePathReferencedByMessage(filePath: string, message: SessionMessageEntry["message"] | undefined): boolean {
-  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }]);
+export function isFilePathReferencedByMessage(
+  filePath: string,
+  message: SessionMessageEntry["message"] | undefined,
+  homeFolder?: string,
+): boolean {
+  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }], homeFolder);
 }
 
 export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {

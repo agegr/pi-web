@@ -3,8 +3,7 @@
  * Nothing reads these strings back: authorization and API calls always use the full path.
  */
 
-/** The home folder a path lies in. */
-export const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/][Uu]sers[\\/][^\\/]+)/;
+import { HOME_FOLDER } from "./file-links";
 
 /** A path with a macOS, Linux or Windows home folder shown as `~`, as pi's TUI shows it. */
 export function shortenPath(path: string): string {
