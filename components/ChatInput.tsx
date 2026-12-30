@@ -47,7 +47,7 @@ import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/ma
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
-import { FileIcon } from "./SidebarIcons";
+import { SidePanelIcon } from "./SidebarIcons";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -2343,7 +2343,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                   onOpenFile(templatePath);
                                 }}
                               >
-                                <FileIcon size={14} />
+                                <SidePanelIcon size={14} />
                               </button>
                             </div>
                           );

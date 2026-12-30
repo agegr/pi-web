@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { displayPathWithin } from "@/lib/display-path";
 import type { Translate } from "@/lib/i18n/types";
 import { splitSystemPrompt } from "@/lib/system-prompt-parts";
-import { FileIcon } from "./SidebarIcons";
+import { SidePanelIcon } from "./SidebarIcons";
 
 interface Props {
   /** The session's folder: its own context files are listed relative to it. */
@@ -91,7 +91,7 @@ export function SystemPromptPanel({ cwd, loading, onOpenFile, prompt, translate 
                     title={openLabel}
                     onClick={() => onOpenFile(part.name)}
                   >
-                    <FileIcon size={14} />
+                    <SidePanelIcon size={14} />
                   </button>
                 </div>
               );
