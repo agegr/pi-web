@@ -90,6 +90,32 @@ interface MarkdownFragmentClick {
   preventDefault(): void;
 }
 
+function scrollToClobberedMarkdownFragment(
+  root: Pick<Element, "querySelector">,
+  clobberedId: string,
+  heading = clobberedId.startsWith(markdownClobberPrefix) ? clobberedId.slice(markdownClobberPrefix.length) : "",
+): boolean {
+  const name = CSS.escape(clobberedId);
+  // File-preview and skill headings carry the slug as data-heading-anchor, never an id.
+  const headingSelector = heading ? `, [data-heading-anchor="${CSS.escape(heading)}"]` : "";
+  const target = root.querySelector(`[id="${name}"], a[name="${name}"]${headingSelector}`);
+  if (!target) return false;
+  // A target inside closed details has no layout box to scroll to.
+  for (let parent = target.parentElement; parent && parent !== root; parent = parent.parentElement) {
+    if (parent.tagName === "DETAILS") (parent as HTMLDetailsElement).open = true;
+  }
+  target.scrollIntoView({ block: "start" });
+  return true;
+}
+
+/**
+ * Brings an unprefixed Markdown fragment target (`#heading`, `<a id>`, footnote)
+ * inside `root` into view, for readers whose links bypass `rehypeMatchClobberedIds`.
+ */
+export function scrollToMarkdownFragment(root: Pick<Element, "querySelector">, anchor: string): boolean {
+  return Boolean(anchor) && scrollToClobberedMarkdownFragment(root, `${markdownClobberPrefix}${anchor}`, anchor);
+}
+
 /**
  * A click on a `#fragment` link in rendered Markdown: brings the element it
  * names into view within the same rendered document (the closest
@@ -112,19 +138,8 @@ export function jumpToMarkdownFragment(event: MarkdownFragmentClick): void {
   } catch {
     // A malformed escape is matched as written.
   }
-  const name = CSS.escape(id);
-  // File-preview headings carry the slug as data-heading-anchor, never an id;
-  // its fragment link still passed through rehypeMatchClobberedIds.
-  const heading = id.startsWith(markdownClobberPrefix) ? id.slice(markdownClobberPrefix.length) : "";
-  const headingSelector = heading ? `, [data-heading-anchor="${CSS.escape(heading)}"]` : "";
   const root = event.currentTarget.closest(".markdown-body");
-  const target = root?.querySelector(`[id="${name}"], a[name="${name}"]${headingSelector}`);
-  if (!target) return;
-  // A target inside closed details has no layout box to scroll to.
-  for (let parent = target.parentElement; parent && parent !== root; parent = parent.parentElement) {
-    if (parent.tagName === "DETAILS") (parent as HTMLDetailsElement).open = true;
-  }
-  target.scrollIntoView({ block: "start" });
+  if (root) scrollToClobberedMarkdownFragment(root, id);
 }
 
 /**

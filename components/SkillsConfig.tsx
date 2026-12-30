@@ -14,6 +14,7 @@ import type {
 } from "@/lib/api-types";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import { parseFrontmatter } from "@/lib/frontmatter";
+import { scrollToMarkdownFragment } from "@/lib/markdown";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
@@ -173,6 +174,11 @@ export function resolveSkillLink(href: string, fromDocument: string): { document
   return { document: parts.join("/"), anchor };
 }
 
+/** Brings `anchor` inside a skill document's `root` into view, or `root`'s top when `anchor` is empty or missing. */
+export function scrollSkillInstructions(root: Pick<Element, "querySelector" | "scrollIntoView">, anchor: string): void {
+  if (!scrollToMarkdownFragment(root, anchor)) root.scrollIntoView({ block: "start" });
+}
+
 function SkillDetail({
   skill,
   cwd,
@@ -224,8 +230,7 @@ function SkillDetail({
     const root = instructionsRef.current;
     if (anchor === null || (instructions === null && !instructionsError) || !root) return;
     pendingAnchor.current = null;
-    const heading = anchor ? root.querySelector(`[data-heading-anchor="${CSS.escape(anchor)}"]`) : null;
-    (heading ?? root).scrollIntoView({ block: "start" });
+    scrollSkillInstructions(root, anchor);
   }, [instructions, instructionsError, anchorRequest]);
 
   useEffect(() => {
