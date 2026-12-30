@@ -17,7 +17,7 @@ import type { FileHandle } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { writePrivateFileAtomicSync } from "./atomic-file";
+import { writePrivateFileAtomic } from "./atomic-file";
 import { isRecord } from "./is-record";
 
 export interface ScannedSessionInfo {
@@ -82,6 +82,7 @@ declare global {
 	var __piWebScanIndex: Map<string, IndexEntry> | undefined;
 	var __piWebScanIndexLoaded: boolean | undefined;
 	var __piWebScanIndexSave: PendingIndexSave | undefined;
+	var __piWebScanIndexWriting: Promise<void> | undefined;
 }
 
 /** A queued index write: where it goes and what, both fixed by the last scan that changed it. */
@@ -611,19 +612,37 @@ function loadPersistedIndex(): void {
 	}
 }
 
-function persistIndex(): void {
-	const pending = globalThis.__piWebScanIndexSave;
-	if (!pending) return;
-	clearTimeout(pending.timer);
-	globalThis.__piWebScanIndexSave = undefined;
-	try {
-		writePrivateFileAtomicSync(
-			pending.path,
-			JSON.stringify({ version: INDEX_FORMAT_VERSION, entries: Object.fromEntries(pending.entries) }),
-		);
-	} catch {
-		// persistence is best-effort; the in-memory index remains authoritative
+// Keep the v1 object format, but let the event loop run between batches. The
+// file writer pulls the next batch only after the previous write completes.
+function* indexChunks(entries: PendingIndexSave["entries"]): Generator<string> {
+	const batchSize = 512;
+	if (entries.length <= batchSize) {
+		yield JSON.stringify({ version: INDEX_FORMAT_VERSION, entries: Object.fromEntries(entries) });
+		return;
 	}
+	yield `{"version":${INDEX_FORMAT_VERSION},"entries":{`;
+	for (let i = 0; i < entries.length; i += batchSize) {
+		const batch = Object.fromEntries(entries.slice(i, i + batchSize));
+		yield (i ? "," : "") + JSON.stringify(batch).slice(1, -1);
+	}
+	yield "}}";
+}
+
+async function persistIndex(): Promise<void> {
+	const pending = globalThis.__piWebScanIndexSave;
+	if (!pending) return globalThis.__piWebScanIndexWriting;
+	clearTimeout(pending.timer);
+	// While a slow write finishes, scans can still replace the waiting snapshot.
+	if (globalThis.__piWebScanIndexWriting) {
+		await globalThis.__piWebScanIndexWriting;
+		if (globalThis.__piWebScanIndexSave !== pending) return globalThis.__piWebScanIndexWriting;
+	}
+	globalThis.__piWebScanIndexSave = undefined;
+	// Persistence is best-effort; a failed save must not block the next one.
+	const writing = writePrivateFileAtomic(pending.path, indexChunks(pending.entries)).catch(() => undefined);
+	globalThis.__piWebScanIndexWriting = writing;
+	await writing;
+	if (globalThis.__piWebScanIndexWriting === writing) globalThis.__piWebScanIndexWriting = undefined;
 }
 
 /**
@@ -631,14 +650,17 @@ function persistIndex(): void {
  * it holds now. Later scans of the same agent dir only replace what is written;
  * a scan of another one sends the pending write to its own dir first.
  */
-function queueIndexPersist(path: string): void {
+async function queueIndexPersist(path: string): Promise<void> {
 	const entries = [...getIndex()];
+	// Only changing agent directories needs to wait for the old snapshot.
+	while (globalThis.__piWebScanIndexSave && globalThis.__piWebScanIndexSave.path !== path) {
+		await persistIndex();
+	}
 	const pending = globalThis.__piWebScanIndexSave;
 	if (pending?.path === path) {
 		pending.entries = entries;
 		return;
 	}
-	persistIndex();
 	const timer = setTimeout(persistIndex, INDEX_PERSIST_DELAY_MS);
 	// A pending write never holds a process open: a lost one means a rescan.
 	timer.unref?.();
@@ -728,7 +750,7 @@ export async function listSessionsIncremental(
 		}
 	});
 
-	if (changed.length > 0 || stale.length > 0) queueIndexPersist(indexFilePath(agentDir));
+	if (changed.length > 0 || stale.length > 0) await queueIndexPersist(indexFilePath(agentDir));
 
 	// Preserve catalogue order for timestamp ties, independently of cache hits
 	// and the order in which concurrent file reads complete. Since pi 0.86 the
@@ -746,8 +768,8 @@ export async function listSessionsIncremental(
 }
 
 /** Test seam: write a pending index save now instead of after its delay. */
-export function flushSessionScanIndexForTests(): void {
-	persistIndex();
+export function flushSessionScanIndexForTests(): Promise<void> {
+	return persistIndex();
 }
 
 /** Test seam: drop all in-memory index state and any pending index save. */

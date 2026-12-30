@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { chmodSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "path";
 
 /**
@@ -44,6 +45,24 @@ function writeFileAtomicSync(path: string, contents: string, mode: number, exact
  */
 export function writePrivateFileAtomicSync(path: string, contents: string): void {
   writeFileAtomicSync(path, contents, 0o600);
+}
+
+/** Stream a private snapshot to a sibling file; publish only after flushing and closing it. */
+export async function writePrivateFileAtomic(path: string, chunks: Iterable<string>): Promise<void> {
+  const temp = join(dirname(path), `.${basename(path)}-${randomUUID()}.tmp`);
+  const file = await open(temp, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(chunks);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(temp, path);
+  } catch (error) {
+    await unlink(temp).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
