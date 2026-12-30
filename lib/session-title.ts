@@ -245,6 +245,11 @@ function stripWrappingQuotes(value: string): string {
   return value;
 }
 
+const TITLE_LABEL_LINE = /^(?:session\s+title|title|标题)\s*[:：]?[ \t]*(?:\r?\n[ \t]*)+/i;
+// A hyphen is a separator only with space around it: "Title-case the headings" is a title.
+const TITLE_LABEL_PREFIX = /^(?:session\s+title|title|标题)(?:\s*[:：]\s*|\s+-\s+)/i;
+const trimTrailingPeriod = (value: string) => value.replace(/[。.!]+$/u, "").trim();
+
 export function parseGeneratedSessionTitle(raw: string): string {
   let value = raw.trim();
   // The word after an opening fence on its own line is the info string
@@ -261,11 +266,10 @@ export function parseGeneratedSessionTitle(raw: string): string {
     }
   }
 
+  value = stripWrappingQuotes(trimTrailingPeriod(value)).replace(TITLE_LABEL_LINE, "");
   value = value.split(/\r?\n/, 1)[0] ?? "";
-  // A hyphen is a separator only with space around it: "Title-case the headings" is a title.
-  value = value.replace(/^(?:session\s+title|title|标题)(?:\s*[:：]\s*|\s+-\s+)/i, "");
-  value = stripWrappingQuotes(value).replace(/\s+/g, " ").trim();
-  value = value.replace(/[。.!]+$/u, "").trim();
+  value = stripWrappingQuotes(trimTrailingPeriod(value)).replace(TITLE_LABEL_PREFIX, "");
+  value = trimTrailingPeriod(stripWrappingQuotes(trimTrailingPeriod(value))).replace(/\s+/g, " ");
 
   if (!/[\p{L}\p{N}]/u.test(value)) {
     throw new Error("The model did not return a usable session title");
