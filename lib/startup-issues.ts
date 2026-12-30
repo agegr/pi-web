@@ -1,6 +1,6 @@
 /**
  * What pi's TUI prints when a session starts (`interactive-mode.js`: startup
- * diagnostics, `[Extension issues]`, an extension's `session_start` error), as
+ * diagnostics, `[Prompt conflicts]`, `[Extension issues]`, an extension's `session_start` error), as
  * the notices each page watching the session gets. Without them an extension
  * with a syntax error just vanished. Client-safe: the page's half is
  * `extensionErrorMessage()` and `createShownNotices()`.
@@ -29,6 +29,12 @@ export interface StartupIssueSources {
     errors?: readonly { path: string; error: string }[];
     warnings?: readonly { path: string; warning: string }[];
   };
+  /**
+   * `resourceLoader.getPrompts()`: templates pi could not read or parse, which are otherwise only
+   * missing from the `/` menu. A `collision` is left out: a project's template replacing the
+   * user's own of that name is what the two folders are for, not a problem at every start.
+   */
+  prompts?: { diagnostics?: readonly Diagnostic[] };
 }
 
 /** At most this many notices: a broken package can fail dozens of files at once. */
@@ -58,6 +64,11 @@ export function collectStartupIssues(sources: StartupIssueSources): StartupIssue
   }
   for (const warning of sources.extensions?.warnings ?? []) {
     issues.push({ type: "warning", message: `Extension: ${withPath(warning.warning, warning.path)}` });
+  }
+  for (const diagnostic of sources.prompts?.diagnostics ?? []) {
+    if (diagnostic.type === "error" || diagnostic.type === "warning") {
+      issues.push({ type: diagnostic.type, message: `Prompt template: ${withPath(diagnostic.message, diagnostic.path)}` });
+    }
   }
   return issues;
 }
