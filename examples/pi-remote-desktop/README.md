@@ -32,6 +32,8 @@ node try.mjs
 ```
 
 The trial uses a separate data folder and listens on `127.0.0.1:30142`. Ctrl+C ends it.
+To listen on another address, set `PI_REMOTE_DESKTOP_HOST` and, with it, `PI_WEB_PASSWORD`: the trial
+does not start there without one. `PI_REMOTE_DESKTOP_ADVERTISE` is the address it prints and opens.
 To use this extension with your own Pi Web of this checkout, run `pi install <this folder>`.
 For development, `PI_REMOTE_DESKTOP_DRIVER` and `PI_REMOTE_DESKTOP_SOUND` override the programs
 in `bin/` with absolute paths.

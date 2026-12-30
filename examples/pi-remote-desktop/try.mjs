@@ -29,6 +29,12 @@ function fail(why) {
 function need(file, how) {
   if (!existsSync(file)) fail(`${file} is missing: ${how}`);
 }
+
+// Whoever opens this Pi Web has the desktop and the agent.
+const host = process.env.PI_REMOTE_DESKTOP_HOST || "127.0.0.1";
+const password = process.env.PI_WEB_PASSWORD || (withPhone ? randomBytes(9).toString("base64url") : "");
+if (!password && host !== "127.0.0.1" && host !== "localhost") fail(`Set PI_WEB_PASSWORD to listen on ${host}: without one, anyone who reaches it controls this computer.`);
+
 need(driverFile(), "run npm run driver here");
 need(soundFile(), "run npm run driver here");
 need(join(here, "dist/desktop.mjs"), "run npm install and npm run bundle here");
@@ -49,13 +55,11 @@ function endsWith(child) {
   child.once("exit", stop);
 }
 
-const password = process.env.PI_WEB_PASSWORD || (withPhone ? randomBytes(9).toString("base64url") : "");
 try {
   build();
 } catch (error) {
   fail(error.message);
 }
-const host = process.env.PI_REMOTE_DESKTOP_HOST || "127.0.0.1";
 const advertisedHost = process.env.PI_REMOTE_DESKTOP_ADVERTISE || (host === "0.0.0.0" ? "127.0.0.1" : host);
 const server = start({ folder: trial, port, host, advertisedHost, env: { PI_WEB_PASSWORD: password } });
 endsWith(server.child);
