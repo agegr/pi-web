@@ -230,7 +230,8 @@ export function AppShell() {
     });
   }, []);
   const sessionsWithSelection = useMemo(() => {
-    if (!selectedSession) return sessionCatalog;
+    // Usually the list's own row: the list itself then, whose families are known (listSessionFamilies()).
+    if (!selectedSession || sessionCatalog.includes(selectedSession)) return sessionCatalog;
     return [
       ...sessionCatalog.filter((session) => session.id !== selectedSession.id),
       selectedSession,

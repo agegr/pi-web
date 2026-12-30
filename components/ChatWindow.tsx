@@ -2,7 +2,7 @@
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation } from "@/lib/session-family";
 import Image from "next/image";
-import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type {
   AgentMessage,
   BashExecutionMessage,
@@ -49,6 +49,7 @@ import { PluginUiCard, showsPluginUiCard } from "./PluginUiCard";
 import { useI18n } from "@/hooks/useI18n";
 import { phaseLabel } from "@/lib/chat-phase-label";
 import { useAgentSession, type AgentEndInfo, type NewSessionChoices } from "@/hooks/useAgentSession";
+import { transcriptTailStart } from "@/lib/transcript-tail";
 import { useTranscriptScroll, type TranscriptScroll } from "@/hooks/useTranscriptScroll";
 import type { NoticeItem } from "@/lib/notice-queue";
 import { selectHasStreamingContent, selectIsStreaming, selectStreamingMessage, useStreamingSelector } from "@/hooks/useStreamingSelector";
@@ -239,6 +240,52 @@ interface TurnScrollSnapshot {
   offsets: (number | null)[];
   scrollTop: number;
   details: HTMLElement | undefined;
+}
+
+/** How many screens of the transcript's end the first paint of a chat holds. */
+const TAIL_FIRST_SCREENS = 2;
+/** A hidden page has no next frame. */
+const NO_PAINT_MS = 250;
+
+/** Runs `task` once what is rendered now has been painted. */
+function afterNextPaint(task: () => void): () => void {
+  let timer = setTimeout(run, NO_PAINT_MS);
+  const frame = requestAnimationFrame(() => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 0);
+  });
+  function run() {
+    cancelAnimationFrame(frame);
+    task();
+  }
+  return () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  };
+}
+
+interface RowsAboveProps {
+  /** The first message with a row. */
+  from: number;
+  container: RefObject<HTMLDivElement | null>;
+  rows: RefObject<HTMLElement | null>;
+}
+
+/** Keeps the reader's place as the rows above the chat's first paint land. A class: only one can look at the page just before the commit. */
+class RowsAboveAnchor extends Component<RowsAboveProps> {
+  getSnapshotBeforeUpdate(prev: RowsAboveProps): ScrollAnchor | null {
+    const { from, container, rows } = this.props;
+    return from < prev.from && container.current && rows.current ? captureScrollAnchor(container.current, rows.current) : null;
+  }
+
+  componentDidUpdate(_: RowsAboveProps, _state: unknown, anchor: ScrollAnchor | null) {
+    const { container, rows } = this.props;
+    if (anchor && container.current && rows.current) restoreScrollAnchor(container.current, rows.current, anchor);
+  }
+
+  render() {
+    return null;
+  }
 }
 
 // Keeps the line being read in place as a run ends and its steps fold away. A layout effect is
@@ -850,6 +897,29 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
   // While a run goes, an extension message that opened it anchors its turn before the reply lands.
   const openTail = agentRunning || isStreaming;
   const turnAnchors = useMemo(() => getTurnAnchors(displayMessages, { openTail }), [displayMessages, openTail]);
+  // A chat that opens at its end paints the last screens first and the rest right after: what is
+  // above them took most of a session switch. Not one that opens elsewhere, at a saved place or a search hit.
+  const [tailFirst, setTailFirst] = useState(!pendingScrollRestore && !searchTarget);
+  const rowsFrom = useMemo(() => {
+    const { displayOffset, boundaryIndex } = sideHistory;
+    if (!tailFirst || pendingScrollRestore || searchTarget || boundaryIndex >= 0) return displayOffset;
+    return transcriptTailStart(messages, displayOffset, (index) => Boolean(turnAnchors[index - displayOffset]), openTail, TAIL_FIRST_SCREENS * window.innerHeight);
+  }, [tailFirst, pendingScrollRestore, searchTarget, sideHistory, messages, turnAnchors, openTail]);
+  const rowAnchors = useMemo(
+    () => (rowsFrom > sideHistory.displayOffset ? turnAnchors.slice(rowsFrom - sideHistory.displayOffset) : turnAnchors),
+    [rowsFrom, sideHistory.displayOffset, turnAnchors],
+  );
+  const hasMessages = messages.length > 0;
+  useLayoutEffect(() => {
+    if (!tailFirst || !hasMessages) return;
+    // The guess was short: the rest comes before the first paint.
+    const container = scrollContainerRef.current;
+    if (container && container.clientHeight > 0 && container.scrollHeight <= container.clientHeight) setTailFirst(false);
+  }, [tailFirst, hasMessages, scrollContainerRef]);
+  useEffect(() => {
+    if (!tailFirst || !hasMessages) return;
+    return afterNextPaint(() => startTransition(() => setTailFirst(false)));
+  }, [tailFirst, hasMessages]);
   // pi's entry labels on the messages they mark (lib/entry-labels.ts): a mark above each in the transcript, and on its turn in the minimap.
   const sessionLabels = sessionData?.labels;
   const messageLabels = useMemo(() => labelsByMessage(messages, entryIds, sessionLabels), [messages, entryIds, sessionLabels]);
@@ -1248,7 +1318,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
             <div ref={messageContentRef} className="chat-transcript" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {/* An extension's header stands where pi's does: above the session's first message. */}
             {!hasEarlierMessages && !sideHistory.collapsed && <ExtensionHeader lines={extensionHeader} />}
-            {hasEarlierMessages && !sideHistory.collapsed && (
+            {hasEarlierMessages && !sideHistory.collapsed && rowsFrom === sideHistory.displayOffset && (
               <div ref={setSentinel} className="py-3 text-center text-xs text-text-muted">
                 {t("chat.loadEarlier")}
               </div>
@@ -1261,8 +1331,8 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               labels={messageLabels}
               toolResults={toolResultsMap}
               toolClocks={toolClocks}
-              from={sideHistory.displayOffset}
-              turnAnchors={turnAnchors}
+              from={rowsFrom}
+              turnAnchors={rowAnchors}
               boundaryIndex={sideHistory.boundaryIndex}
               live={openTail}
               isStreaming={isStreaming}
@@ -1270,6 +1340,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               lastUserRowRef={lastUserMsgRef}
               attachRows={attachTranscriptRows}
             />
+            <RowsAboveAnchor from={rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
             <TurnScrollAnchor scroll={transcriptScroll} live={openTail} streaming={isStreaming && hasStreamingContent} />
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} sessionId={rowsSessionId} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
