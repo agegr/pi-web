@@ -45,12 +45,10 @@ function normalizeSlashes(value: string): string {
   return value.includes("\\") ? value.replace(/\\/g, "/") : value;
 }
 
-// Kept in step with HOME_FOLDER in lib/display-path.ts (this module imports no local one).
-const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:\/[Uu]sers\/[^/]+)/;
-
-function homeRelativeTarget(target: string, cwd: string | undefined): string | null {
-  const home = cwd ? normalizeSlashes(cwd).match(HOME_FOLDER)?.[0] : undefined;
-  if (!home) return null;
+/** `target` as `~/x` when it lies in `homeFolder` (the one the session's cwd is in). */
+function homeRelativeTarget(target: string, homeFolder: string | undefined): string | null {
+  if (!homeFolder) return null;
+  const home = normalizeSlashes(homeFolder);
   const matches = /^[A-Za-z]:\//.test(home)
     ? target.toLowerCase().startsWith(`${home.toLowerCase()}/`)
     : target.startsWith(`${home}/`);
@@ -68,10 +66,10 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
   return !isPathChar(ch);
 }
 
-function containsExactPathReference(text: string, filePath: string, cwd?: string): boolean {
+function containsExactPathReference(text: string, filePath: string, homeFolder?: string): boolean {
   const target = normalizeSlashes(filePath);
   const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
-  const tildeTarget = homeRelativeTarget(target, cwd);
+  const tildeTarget = homeRelativeTarget(target, homeFolder);
   if (tildeTarget) targets.push(tildeTarget);
   // One check reads every string of the session: text that is the same decoded is searched once,
   // as it is, and never copied.
@@ -152,11 +150,11 @@ function collectEntryStrings(entry: SessionEntry, out: string[]): void {
   collectStrings(entry, out);
 }
 
-export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[], cwd?: string): boolean {
+export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[], homeFolder?: string): boolean {
   for (const entry of entries) {
     const strings: string[] = [];
     collectEntryStrings(entry, strings);
-    if (strings.some((text) => containsExactPathReference(text, filePath, cwd))) return true;
+    if (strings.some((text) => containsExactPathReference(text, filePath, homeFolder))) return true;
   }
   return false;
 }
@@ -165,9 +163,9 @@ export function isFilePathReferencedByEntries(filePath: string, entries: readonl
 export function isFilePathReferencedByMessage(
   filePath: string,
   message: SessionMessageEntry["message"] | undefined,
-  cwd?: string,
+  homeFolder?: string,
 ): boolean {
-  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }], cwd);
+  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }], homeFolder);
 }
 
 export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {

@@ -36,8 +36,8 @@ function isWindowsPath(filePath: string | undefined): boolean {
   return !!filePath && (/^[a-zA-Z]:[\\/]/.test(filePath) || filePath.startsWith("\\\\"));
 }
 
-// Kept in step with HOME_FOLDER in lib/display-path.ts (this module imports no local one).
-const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/][Uu]sers[\\/][^\\/]+)/;
+/** The home folder a path lies in. */
+export const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/][Uu]sers[\\/][^\\/]+)/;
 
 /**
  * pi's tools and replies write `~/x` (and `~\x` on Windows) from the home folder,
