@@ -10,7 +10,7 @@ import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
-import { loadFoldedProviders, saveProviderFolded } from "@/lib/provider-folds";
+import { loadFoldedProviders, saveFoldedProviders, saveProviderFolded, syncProviderFolds, updateFoldedProviders } from "@/lib/provider-folds";
 import { checkProviderEntries, isOverridesOnly, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
@@ -40,11 +40,13 @@ import {
   sortModelEntries,
   trackAddedModels,
   collectModelRenames,
+  collectProviderFoldChanges,
   deleteProviderEntry,
   extendModelSelection,
   modifierClickSelection,
   renameProviderEntry,
   removeModelEntries,
+  savedProviderOf,
   toggleModelSelection,
   updateHeaderRow,
   type HeaderRow,
@@ -2169,16 +2171,24 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const selectionAnchorRef = useRef<number | null>(null);
   /** Custom providers whose models are not listed; they show how many they have (#2389). */
   const [foldedProviders, setFoldedProviders] = useState<ReadonlySet<string>>(() => loadFoldedProviders("settings"));
+  const foldedProvidersRef = useRef<ReadonlySet<string>>(foldedProviders);
+  const replaceFoldedProviders = useCallback((next: ReadonlySet<string>) => {
+    foldedProvidersRef.current = next;
+    setFoldedProviders(next);
+  }, []);
   const setProviderFolded = useCallback((name: string, folded: boolean) => {
-    setFoldedProviders((prev) => {
-      if (prev.has(name) === folded) return prev;
+    const prev = foldedProvidersRef.current;
+    if (prev.has(name) !== folded) {
       const next = new Set(prev);
       if (folded) next.add(name);
       else next.delete(name);
-      return next;
-    });
-    saveProviderFolded("settings", name, folded);
-  }, []);
+      replaceFoldedProviders(next);
+    }
+    // Unsaved draft additions and renames commit their folds only once models.json is saved.
+    if (savedProviderOf({ savedProviders: savedProvidersRef.current, renames: renamesRef.current }, name) === name) {
+      saveProviderFolded("settings", name, folded);
+    }
+  }, [replaceFoldedProviders]);
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
@@ -2323,7 +2333,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!next) return null;
     setConfig(next);
     setProviderNameDraft(null);
-    setProviderFolded(newName, foldedProviders.has(oldName));
+    replaceFoldedProviders(updateFoldedProviders(foldedProvidersRef.current, { renames: [{ from: oldName, to: newName }] }));
     setSelection((prev) => {
       if (!prev) return prev;
       if (prev.type === "provider" && prev.name === oldName) return { type: "provider", name: newName };
@@ -2331,7 +2341,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       return prev;
     });
     return next;
-  }, [foldedProviders, setProviderFolded]);
+  }, [replaceFoldedProviders]);
 
   const renameProvider = useCallback((oldName: string, newName: string) => {
     if (applyProviderRename(config, oldName, newName)) setSaveError(null);
@@ -2346,11 +2356,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     }, name);
     const remaining = Object.keys(next.providers ?? {});
     setProviderNameDraft((prev) => prev?.provider === name ? null : prev);
+    replaceFoldedProviders(updateFoldedProviders(foldedProvidersRef.current, { cleared: [name] }));
     setConfig(next);
     setSelection(remaining.length > 0 ? { type: "provider", name: remaining[0] } : null);
     // A phone goes back to the list the provider left, not to another provider's detail.
     closeDetail();
-  }, [config, closeDetail]);
+  }, [config, closeDetail, replaceFoldedProviders]);
 
   const addModel = useCallback((providerName: string) => {
     trackAddedModels(savedModelIdsRef.current, providerName, 1);
@@ -2568,6 +2579,19 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         body: JSON.stringify(draft),
       });
       await readJsonOrThrow(res);
+      const foldChanges = collectProviderFoldChanges(savedConfig, draft, {
+        savedProviders: savedProvidersRef.current,
+        renames: renamesRef.current,
+      });
+      const nextFolded = new Set(
+        [...foldedProvidersRef.current].filter((id) => {
+          const entry = draft.providers?.[id];
+          return Boolean(entry && !isOverridesOnly(entry));
+        }),
+      );
+      replaceFoldedProviders(nextFolded);
+      saveFoldedProviders("settings", nextFolded);
+      syncProviderFolds("selector", foldChanges);
       setSavedOk(true);
       setSavedConfig(draft);
       setTimeout(() => setSavedOk(false), 2000);
@@ -2596,7 +2620,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     } finally {
       setSaving(false);
     }
-  }, [applyProviderRename, config, enabledModels, loadError, providerNameDraft, refreshAuthProviders, t]);
+  }, [applyProviderRename, config, enabledModels, loadError, providerNameDraft, refreshAuthProviders, replaceFoldedProviders, savedConfig, t]);
 
   const providers = Object.entries(config.providers ?? {}).filter(([id, entry]) => {
     if (!isOverridesOnly(entry) || savedNames.has(id)) return true;
