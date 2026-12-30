@@ -27,6 +27,23 @@ export function saveProviderFolded(list: FoldList, provider: string, folded: boo
   const saved = loadFoldedProviders(list, storage);
   if (folded) saved.add(provider);
   else saved.delete(provider);
+  writeFolded(list, saved, storage);
+}
+
+/** Saved provider renames take their folds along; a new id starts as its old one was. */
+export function moveProviderFolds(list: FoldList, renames: readonly { from: string; to: string }[], storage: StorageLike | null = getBrowserStorage()): void {
+  if (renames.length === 0) return;
+  const saved = loadFoldedProviders(list, storage);
+  const folded = renames.filter(({ from }) => saved.has(from));
+  for (const { from, to } of renames) {
+    saved.delete(from);
+    saved.delete(to);
+  }
+  for (const { to } of folded) saved.add(to);
+  writeFolded(list, saved, storage);
+}
+
+function writeFolded(list: FoldList, saved: Set<string>, storage: StorageLike | null): void {
   try {
     storage?.setItem(STORAGE_KEYS[list], JSON.stringify([...saved]));
   } catch {
