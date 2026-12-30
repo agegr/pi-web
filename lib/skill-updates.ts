@@ -15,7 +15,8 @@ const DEFAULT_SKILLS_API_BASE = process.env.SKILLS_API_URL || "https://skills.sh
 const execFileAsync = promisify(execFile);
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
-type GitTreeResolver = (install: SkillInstallInfo) => Promise<string>;
+/** The folder's tree hash, or undefined when the repository has no such folder. */
+type GitTreeResolver = (install: SkillInstallInfo) => Promise<string | undefined>;
 
 interface CheckOptions {
   fetcher?: Fetcher;
@@ -33,6 +34,7 @@ interface GitHubTreeEntry {
 interface GitHubTreeResponse {
   sha?: unknown;
   tree?: unknown;
+  truncated?: unknown;
 }
 
 interface SnapshotResponse {
@@ -118,7 +120,7 @@ async function fetchJson(
   return response.json();
 }
 
-async function resolveGitTreeHash(install: SkillInstallInfo): Promise<string> {
+async function resolveGitTreeHash(install: SkillInstallInfo): Promise<string | undefined> {
   const repository = `https://github.com/${install.source}.git`;
   const ref = install.ref || "HEAD";
   const folder = skillFolder(install.skillPath!);
@@ -136,14 +138,24 @@ async function resolveGitTreeHash(install: SkillInstallInfo): Promise<string> {
       "--no-tags",
       repository,
       ref,
-    ], { timeout: GIT_CHECK_TIMEOUT_MS });
+    ], {
+      timeout: GIT_CHECK_TIMEOUT_MS,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
     const revision = folder ? `FETCH_HEAD:${folder}` : "FETCH_HEAD^{tree}";
-    const { stdout } = await execFileAsync(
+    const hash = await execFileAsync(
       "git",
-      [`--git-dir=${gitDir}`, "rev-parse", revision],
+      [`--git-dir=${gitDir}`, "rev-parse", "--verify", "--quiet", revision],
       { timeout: GIT_CHECK_TIMEOUT_MS },
+    ).then(
+      ({ stdout }) => stdout.trim(),
+      // With --quiet, exit code 1 means the commit has no such path.
+      (error: { code?: unknown }) => {
+        if (error.code === 1) return undefined;
+        throw error;
+      },
     );
-    const hash = stdout.trim();
+    if (hash === undefined) return undefined;
     if (!/^[0-9a-f]{40}$/i.test(hash)) throw new Error("Invalid Git tree hash");
     return hash;
   } finally {
@@ -174,6 +186,8 @@ async function checkGlobalSkill(
         (item) => item.type === "tree" && item.path === folder,
       );
       if (entry && typeof entry.sha === "string") latestVersion = entry.sha;
+      // GitHub cuts the listing of a very large repository short, so a folder missing from it may exist.
+      else if (raw.truncated === true) latestVersion = await options.resolveGitTreeHash(install);
     }
   } catch (error) {
     if (!(error instanceof HttpError) || ![401, 403, 429].includes(error.status)) {
