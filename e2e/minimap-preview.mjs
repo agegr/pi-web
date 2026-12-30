@@ -37,8 +37,23 @@ export async function checkMinimapPreviewOpensAtReadingTurn(page, { url, lastAns
     };
   });
   assert.deepEqual(state, { overflows: true, index: readingIndex, inView: true });
+
+  // Moving the highlight must not remount an unchanged answer's Markdown.
+  // Keep a handle, not a locator: a locator would find its replacement too.
+  const answer = await preview.getByText(lastAnswer, { exact: true }).elementHandle();
+  assert.ok(answer);
+  try {
+    const first = await nodes.first().boundingBox();
+    assert.ok(first);
+    await page.mouse.move(x, first.y + first.height / 2);
+    await preview.locator('[data-located][data-turn-index="0"]').waitFor();
+    assert.ok(await answer.evaluate((element) => element.isConnected), "Moving the highlight replaced the answer");
+  } finally {
+    await answer.dispose();
+  }
+
   await page.mouse.move(0, 0);
   await preview.waitFor({ state: "detached" });
   await page.setViewportSize(viewport);
-  console.log("PASS: the minimap preview opens at the turn being read");
+  console.log("PASS: the minimap preview opens at the turn being read and keeps unchanged answers mounted");
 }

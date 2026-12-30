@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import {
   markdownRemarkPlugins,
@@ -43,19 +43,32 @@ const MINIMAP_PADDING = 12;
 const MINIMAP_BOTTOM_PADDING = 36 + MINIMAP_PADDING;
 const PREVIEW_HIDE_DELAY = 250;
 
+interface OutlineActions {
+  onHeadingClick?: (headingIndex: number) => void;
+  onAnswerClick?: () => void;
+}
+
+// A turn's DOM targets can change on remeasurement without changing its text.
+// Only the jump buttons need the latest handlers, not the Markdown parser.
+const OutlineActionsContext = createContext<OutlineActions>({});
+
+function PreviewParagraph({ children }: { children?: React.ReactNode }) {
+  const { onAnswerClick } = useContext(OutlineActionsContext);
+  return <button type="button" className={styles.paragraph} dir="auto" onClick={onAnswerClick}>{children}</button>;
+}
+
 function PreviewHeading({
   level,
   children,
   headingIndex,
-  onClick,
   className,
 }: {
   level: 1 | 2 | 3;
   children: React.ReactNode;
   headingIndex: number | null;
-  onClick?: (headingIndex: number) => void;
   className: string;
 }) {
+  const { onHeadingClick } = useContext(OutlineActionsContext);
   return (
     <button
       type="button"
@@ -63,10 +76,10 @@ function PreviewHeading({
       dir="auto"
       data-level={level}
       data-preview-heading-index={headingIndex ?? undefined}
-      disabled={headingIndex === null || !onClick}
+      disabled={headingIndex === null || !onHeadingClick}
       onClick={(event) => {
         event.stopPropagation();
-        if (headingIndex !== null) onClick?.(headingIndex);
+        if (headingIndex !== null) onHeadingClick?.(headingIndex);
       }}
     >
       {children}
@@ -148,11 +161,16 @@ export const AssistantOutline = memo(function AssistantOutline({
   markdown,
   onHeadingClick,
   onAnswerClick,
-}: {
-  markdown: string;
-  onHeadingClick?: (headingIndex: number) => void;
-  onAnswerClick?: () => void;
-}) {
+}: OutlineActions & { markdown: string }) {
+  const actions = useMemo(() => ({ onHeadingClick, onAnswerClick }), [onHeadingClick, onAnswerClick]);
+  return (
+    <OutlineActionsContext.Provider value={actions}>
+      <OutlineMarkdown markdown={markdown} />
+    </OutlineActionsContext.Provider>
+  );
+});
+
+const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
@@ -162,22 +180,13 @@ export const AssistantOutline = memo(function AssistantOutline({
         remarkPlugins={previewRemarkPlugins}
         rehypePlugins={rehypePlugins}
         components={{
-          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
           h4: () => null,
           h5: () => null,
           h6: () => null,
-          p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              dir="auto"
-              onClick={onAnswerClick}
-            >
-              {children}
-            </button>
-          ),
+          p: PreviewParagraph,
           blockquote: () => null,
           ul: () => null,
           ol: () => null,
@@ -404,6 +413,11 @@ export const ChatMinimap = memo(function ChatMinimap({
   );
   const { nodes: positionedNodes, gap: nodeGap } = nodeLayout;
   nodeLayoutRef.current = nodeLayout;
+
+  const selectTurn = useCallback((node: NodeInfo) => scrollToNode(node, "smooth"), [scrollToNode]);
+  const showEarlier = useCallback(() => {
+    scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [scrollContainer]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -658,12 +672,10 @@ export const ChatMinimap = memo(function ChatMinimap({
             turnsBefore={turnsBefore}
             activeIndex={nearestNodeIndex ?? activeIndex}
             // The chat's top sentinel pages the older history in.
-            onEarlier={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
-            onSelectTurn={(node) => scrollToNode(node, "smooth")}
-            onSelectAssistant={(node, assistantIndex) => scrollToAssistant(node, assistantIndex)}
-            onSelectHeading={(node, assistantIndex, headingIndex) => (
-              scrollToHeading(node, assistantIndex, headingIndex)
-            )}
+            onEarlier={showEarlier}
+            onSelectTurn={selectTurn}
+            onSelectAssistant={scrollToAssistant}
+            onSelectHeading={scrollToHeading}
           />
         </div>
       )}
