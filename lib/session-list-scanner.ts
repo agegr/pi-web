@@ -21,9 +21,15 @@ import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isRecord } from "./is-record";
 import { userMessageLabel } from "./session-reference-block";
 
-// Collapse skills and quoted sessions before cutting: their closing tags can
-// be far beyond the title. Never split a surrogate pair at the boundary.
 const CATALOG_FIRST_MESSAGE_MAX = 500;
+
+/**
+ * The list's first message is for the row title and the subagent filter, never
+ * the whole prompt: a pasted document or an expanded skill made one row 300 KB
+ * and the list several MB, fetched again by every open tab after each run. Skills
+ * and quoted sessions are collapsed before the cut, since their closing tags can
+ * be far beyond it, and the cut never splits a surrogate pair.
+ */
 export function catalogFirstMessage(text: string): string {
 	const display = userMessageLabel(text);
 	if (display.length <= CATALOG_FIRST_MESSAGE_MAX) return display;
