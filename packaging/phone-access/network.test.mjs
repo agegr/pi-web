@@ -15,13 +15,17 @@ const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret:
 test("a node is a scheme, a host and a port, and nothing that could add to the configuration", () => {
   assert.equal(parseNode(" TCP://Node.example.com:11010/ "), "tcp://node.example.com:11010");
   assert.equal(parseNode("udp://[2001:db8::1]:11010"), "udp://[2001:db8::1]:11010");
-  for (const bad of ["", "node.example.com:11010", "tcp://node", "tcp://node:0", "tcp://node:70000", "ftp://node:21",
+  assert.equal(parseNode(" Node.example.com:11010 "), "node.example.com", "both TCP and UDP");
+  assert.equal(parseNode("192.0.2.7:443"), "192.0.2.7:443");
+  for (const bad of ["", "node", "node.example.com:0", "node.example.com:70000", "node.example.com/path", "999.1.1.1", "a..b", "tcp://node", "tcp://node:0", "tcp://node:70000", "ftp://node:21",
     'tcp://a:1"\n[[port_forward]]', "tcp://user@node:1", "tcp://node:1/path", "tcp://[:::::1]:1", "tcp://[1.2.3.4]:1", "tcp://999.1.1.1:1", "tcp://1.2.3:1", "tcp://a..b:1", "tcp://-a.example:1",
     `tcp://${"a".repeat(64)}.example:1`, `tcp://${"a.".repeat(130)}example:1`]) assert.equal(parseNode(bad), null, bad);
   assert.deepEqual(parseNodes(DEFAULT_NODES.join(", ")), DEFAULT_NODES);
   assert.deepEqual(parseNodes("tcp://a:1 tcp://A:1/,udp://b:2"), ["tcp://a:1", "udp://b:2"]);
   assert.equal(parseNodes("tcp://a:1, nonsense"), null);
   assert.equal(parseNodes(" "), null);
+  assert.equal(parseNodes("a.b c.d e.f g.h").length, 4);
+  assert.equal(parseNodes("a.b c.d e.f g.h tcp://i:1"), null, "each of the first four counts twice");
 });
 
 test("the key is made once, kept, and readable by its owner only", () => {
@@ -29,7 +33,8 @@ test("the key is made once, kept, and readable by its owner only", () => {
   const made = loadNetwork(file);
   assert.deepEqual(loadNetwork(file), made);
   assert.equal(made.nodes, null);
-  assert.ok(made.networkSecret.length >= 32);
+  assert.match(made.networkSecret, /^[a-km-np-z2-9]{20}$/, "100 bits, easy to type");
+  assert.match(made.networkName, /^pi-web-[a-km-np-z2-9]{8}$/, "the nodes relay for this prefix alone");
   assert.notEqual(newKey().networkSecret, made.networkSecret);
   if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 });
@@ -49,7 +54,7 @@ test("a damaged key file starts over; one that cannot be read is an error, not a
   const file = join(dir, "broken.json");
   for (const text of ["", "\0\0\0", "{}", "null", '{"networkName":"pi-web-1"']) {
     writeFileSync(file, text);
-    assert.ok(loadNetwork(file).networkSecret.length >= 32);
+    assert.equal(loadNetwork(file).networkSecret.length, 20);
   }
   assert.throws(() => loadNetwork(dir));
 });
@@ -67,16 +72,18 @@ test("the phone serves Pi Web at its own 127.0.0.1, on the same port", () => {
   const config = phoneConfig({ ...network, nodes: ["tcp://node.example.com:11010"] }, "30200");
   assert.match(config, /^bind_addr = "127\.0\.0\.1:30200"$/m);
   assert.match(config, /^dst_addr = "10\.177\.170\.1:30200"$/m);
-  assert.match(config, /^uri = "tcp:\/\/node\.example\.com:11010"$/m);
+  assert.match(config, /^peer = \[\{ uri = "tcp:\/\/node\.example\.com" \}\]$/m);
   assert.match(config, /^tcp_whitelist = \["0"\]$/m, "nothing on the phone is open to the network");
   assert.match(config, /^udp_whitelist = \["0"\]$/m);
   assert.match(config, /^no_tun = true$/m);
   assert.match(config, /^enable_quic_proxy = true$/m);
 });
 
-test("both sides know every default node", () => {
+test("both sides know every default node, over TCP and UDP", () => {
   for (const config of [computerConfig(network, "30141"), phoneConfig(network, "30141")]) {
-    assert.deepEqual([...config.matchAll(/^\[\[peer\]\]\nuri = "(.*)"$/gm)].map((match) => match[1]), DEFAULT_NODES);
+    const peers = /^peer = (.*)$/m.exec(config);
+    assert.ok(peers.index < config.indexOf("[network_identity]"), "a key after a table belongs to the table");
+    assert.deepEqual([...peers[1].matchAll(/"([^"]*)"/g)].map((match) => match[1]), DEFAULT_NODES.flatMap((node) => [`tcp://${node}`, `udp://${node}`]));
   }
 });
 
@@ -85,6 +92,9 @@ const removed = (id) => `2026-12-26T13:37:08.962Z INFO  CORE::INSTANCE: [x] peer
 
 test("easytier-core's lines tell the node from phones", () => {
   const connections = new Connections(["wss://node.example.com:443", "tcp://192.0.2.77:11010"]);
+  const both = new Connections(["node.example.com"]);
+  both.read(added(5, "udp://node.example.com"));
+  assert.deepEqual([both.node, both.phones], [true, 0]);
   assert.equal(connections.read("2026 INFO new listener added listener=tcp://0.0.0.0:1"), false);
   assert.equal(connections.read(added(7, "wss://node.example.com/")), true);
   assert.deepEqual([connections.node, connections.phones], [true, 0]);
@@ -106,11 +116,9 @@ test("the Pi Web app's code names the computer and stays short enough to scan", 
   const login = "a".repeat(22);
   const code = phoneCode({ ...network, ...newKey() }, { port: "30141", computer: "张三的 MacBook Pro\n", login });
   const { piweb, name, id, port, gate, pin, nodes, login: given } = JSON.parse(code);
-  assert.deepEqual({ piweb, name, id, port, gate, pin, nodes, given }, { piweb: 2, name: "张三的 MacBook Pro", id: network.id, port: 30141, gate: 20123, pin: gatePin(network.gateKey), nodes: ["tcp://etpub01.665000.xyz", "tcp://etpub02.665000.xyz", "tcp://etpub03.665000.xyz"], given: login });
-  // A code of 61 by 61 holds no more.
-  assert.ok(Buffer.byteLength(code) <= 321, `${Buffer.byteLength(code)} bytes`);
-  const own = ["tcp://[2001:db8::1]:11010", "tcp://node.example.com:443", "udp://node.example.com:11010"];
-  assert.deepEqual(JSON.parse(phoneCode({ ...network, nodes: own }, { port: "1", computer: "x" })).nodes, ["tcp://[2001:db8::1]", ...own.slice(1)]);
+  assert.deepEqual({ piweb, name, id, port, gate, pin, nodes, given }, { piweb: 2, name: "张三的 MacBook Pro", id: network.id, port: 30141, gate: 20123, pin: gatePin(network.gateKey), nodes: DEFAULT_NODES, given: login });
+  // A code of 57 by 57 holds no more.
+  assert.ok(Buffer.byteLength(code) <= 271, `${Buffer.byteLength(code)} bytes`);
   assert.equal([...JSON.parse(phoneCode(network, { port: "1", computer: "🥧".repeat(99) })).name].length, 40);
 
   assert.match(loadNetwork(join(dir, "b", "network.json")).id, /^[0-9a-f]{12}$/);

@@ -10,13 +10,15 @@ import { gatePin, newGateKey } from "./gate.mjs";
 
 /**
  * Where the computer and the phone find each other. Both connect to every
- * node, so one is enough and another may be down. They introduce the two; the
- * second and third also relay for those that find no direct way, and only for
+ * node, so one is enough and another may be down. They introduce the two; all
+ * but the first also relay for those that find no direct way, and only for
  * networks named as newKey() does. Every phone keeps the names it was set up
  * with: a server may move behind its name, but a name changed here reaches only
- * phones set up afterwards.
+ * phones set up afterwards. Up to 0.26.1 the first two were etpub01 and etpub02
+ * under 665000.xyz, which have to lead to the same servers for as long as such
+ * phones are around.
  */
-export const DEFAULT_NODES = ["tcp://etpub01.665000.xyz:11010", "tcp://etpub02.665000.xyz:11010", "tcp://etpub03.665000.xyz:11010"];
+export const DEFAULT_NODES = ["a.xdde.de", "b.xdde.de", "c.xdde.de", "d.xdde.de"];
 
 /** The computer's address inside the network; no interface on either side carries it. */
 export const COMPUTER_ADDRESS = "10.177.170.1";
@@ -30,9 +32,19 @@ function isHost(host) {
   return host.length <= 253 && host.split(".").every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
 }
 
-/** A node address as EasyTier takes it, or null: scheme, host and port, nothing else. */
+/**
+ * A node address, or null: scheme, host and port as EasyTier takes them, nothing
+ * else. Or a name with a dot in it, and a port if it is not 11010: a server that
+ * takes both TCP and UDP there (nodeUrls).
+ */
 export function parseNode(text) {
   const trimmed = String(text).trim();
+  const both = /^([a-z0-9.-]+\.[a-z0-9-]+)(?::(\d{1,5}))?$/i.exec(trimmed);
+  if (both) {
+    const [, host, port = "11010"] = both;
+    if (!isHost(host) || Number(port) < 1 || Number(port) > 65535) return null;
+    return host.toLowerCase() + (Number(port) === 11010 ? "" : `:${Number(port)}`);
+  }
   const match = /^([a-z]+:)\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\]):(\d{1,5})\/?$/i.exec(trimmed);
   if (!match) return null;
   const [, scheme, host, port] = match;
@@ -44,18 +56,32 @@ export function parseNode(text) {
 /** The nodes in a text, separated by spaces or commas, or null when one is not a node. */
 export function parseNodes(text) {
   const nodes = String(text).split(/[\s,]+/).filter(Boolean).map(parseNode);
-  return nodes.length && nodes.length <= 5 && !nodes.includes(null) ? [...new Set(nodes)] : null;
+  return nodes.length && !nodes.includes(null) && nodeUrls(nodes).length <= 8 ? [...new Set(nodes)] : null;
 }
 
 /** The nodes in use: the user's, or the default ones. */
 export const nodesOf = (network) => network.nodes ?? DEFAULT_NODES;
 
-/** One spelling for a URL: ws and wss drop their default port. */
-const comparable = (url) => (URL.canParse(url) ? new URL(url).href.replace(/\/$/, "") : null);
+/** Without 11010, which EasyTier fills in. */
+const short = (url) => url.replace(/^((?:tcp|udp):.*):11010$/, "$1");
+
+/**
+ * What EasyTier connects to. Over TCP and UDP where the node takes both: it keeps
+ * the two and uses the one that answers sooner, and some networks let only one
+ * through. The Pi Web app does the same with the nodes of phoneCode().
+ */
+const nodeUrls = (nodes) => nodes.flatMap((node) => (node.includes("://") ? [node] : [`tcp://${node}`, `udp://${node}`])).map(short);
+
+/** One spelling for a URL, without the default port. */
+const comparable = (url) => (URL.canParse(url) ? short(new URL(url).href.replace(/\/$/, "")) : null);
+
+/** Easy to type: no capitals, and none of 0, 1, l and o. 5 bits each. */
+const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
+const letters = (count) => Array.from(randomBytes(count), (byte) => LETTERS[byte % 32]).join("");
 
 /** The name is what tells one network from another at the node; the secret is what lets a device in. */
 export function newKey() {
-  return { networkName: `pi-web-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
+  return { networkName: `pi-web-${letters(8)}`, networkSecret: letters(20) };
 }
 
 /**
@@ -98,13 +124,12 @@ export function saveNetwork(file, network) {
 // A JSON string is a TOML basic string.
 const quote = JSON.stringify;
 
-const common = (network) => `[network_identity]
+const common = (network) => `peer = [${nodeUrls(nodesOf(network)).map((url) => `{ uri = ${quote(url)} }`).join(", ")}]
+
+[network_identity]
 network_name = ${quote(network.networkName)}
 network_secret = ${quote(network.networkSecret)}
-${nodesOf(network).map((node) => `
-[[peer]]
-uri = ${quote(node)}
-`).join("")}`;
+`;
 
 /**
  * No network interface (no_tun), so no administrator rights: EasyTier hands
@@ -132,14 +157,13 @@ relay_network_whitelist = ""
 
 /**
  * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
- * since a dense code is hard to scan: how to connect is the app's to know, and
- * a node's port goes without saying where it is EasyTier's own for TCP.
+ * since a dense code is hard to scan: how to connect is the app's to know.
  * `pin` is how it knows this computer from another device with the network's
  * key, and `login` signs the phone in (login.mjs).
  */
 export function phoneCode(network, { port, computer, login }) {
   const name = [...computer.trim()].slice(0, 40).join("");
-  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network).map((node) => node.replace(/^(tcp:.*):11010$/, "$1")), login });
+  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network), login });
 }
 
 /**
@@ -199,7 +223,7 @@ export class Connections {
   #peers = new Map();
 
   constructor(nodes) {
-    this.#nodes = nodes.map(comparable);
+    this.#nodes = nodeUrls(nodes).map(comparable);
   }
 
   /** Whether the line changed anything. */

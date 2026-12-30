@@ -38,9 +38,9 @@ async function until(check) {
 }
 
 test("the longest nodes the page takes still fit in its code", () => {
-  const node = `tcp://${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example:11010`;
-  const nodes = parseNodes([1, 2, 3, 4, 5].map((n) => node.replace("a", n)).join());
-  assert.equal(nodes.length, 5);
+  const node = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example:12345`;
+  const nodes = parseNodes([1, 2, 3, 4].map((n) => node.replace("a", n)).join());
+  assert.equal(nodes.length, 4);
   assert.match(qrSvg(phoneConfig({ ...newKey(), nodes }, "30141")), /^<svg /);
 });
 
@@ -100,7 +100,7 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   await sleep(300);
   const alive = starts().filter(({ pid }) => isAlive(pid));
   assert.equal(alive.length, 1);
-  assert.match(alive[0].config, /uri = "tcp:\/\/node\.example\.com:11010"/);
+  assert.match(alive[0].config, /uri = "tcp:\/\/node\.example\.com"/);
   assert.ok(!alive[0].config.includes(secret));
 
   // A log that cannot be written stops nothing.

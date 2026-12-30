@@ -3,7 +3,7 @@
 ## Status
 
 Accepted. Implemented in `packaging/phone-access` and both launchers.
-Amended 2026-12-30: two of the three default nodes relay.
+Amended 2026-12-30: three of the four default nodes relay.
 
 ## Context
 
@@ -53,14 +53,15 @@ Web at the phone's own `127.0.0.1`.
   `easytier-core` and serve the setup page. The launchers hold the switch, the
   password and the process. A page, not a native window, because the apps have
   none and the page is one to write and test.
-- **The default nodes introduce, and two of them relay.** Both sides connect to
+- **The default nodes introduce, and three of them relay.** Both sides connect to
   each, so one may be down. Every phone's configuration holds them, so they
   are names, behind which a server can move without a phone being set up again.
-  `etpub01` only introduces. `etpub02` and `etpub03` also carry what finds no
-  direct way, encrypted with the network's secret, and only for networks named
+  Each is reached over TCP and UDP at once: a line can be bad for one alone.
+  `a.xdde.de` only introduces. The others also carry what finds no direct
+  way, encrypted with the network's secret, and only for networks named
   `pi-web-*` (`newKey()`). Such a node's own `--network-name` has to match its
   `--relay-network-whitelist` too: otherwise EasyTier 2.7.2 has everyone avoid
-  it, and the traffic may go to `etpub01`, which drops it.
+  it, and the traffic may go to `a.xdde.de`, which drops it.
 - **Npcap's `Packet.dll` stays out.** `easytier-core.exe` links to it for a
   transport not used here, and its license does not let Pi Web pass it on, so
   `packaging/easytier/packet-stub` stands in.
