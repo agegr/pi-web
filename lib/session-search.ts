@@ -5,6 +5,7 @@ import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
 
 const MAX_RESULTS = 30;
+const STAT_WINDOW = 8;
 // Also what bounds a single line: a pasted image or a tool result with one is
 // megabytes of base64, which JSON.parse skims at about 0.4 ms per MiB.
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -360,17 +361,27 @@ export async function searchSessionContents(
 
   pruneCache(new Set(candidates.map((session) => session.path)));
 
+  // Overlap only metadata lookups. Consume in catalogue order so an early hit
+  // never starts a transcript read for a session we won't search.
+  const stamps: Promise<FileStamp | undefined>[] = [];
   let cacheFull = false;
   for (const [index, session] of candidates.entries()) {
     if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline || cacheFull) {
       response.truncated = true;
       break;
     }
-    const matcher = sessionMatcher(session, matchers);
-    const side = session.relation?.kind === "side";
     // Stamp before reading: an append that lands mid-read belongs to the next read,
     // not to the entry stored under this stamp.
-    const stamp = await fileStamp(session.path);
+    while (stamps.length < STAT_WINDOW && index + stamps.length < candidates.length) {
+      stamps.push(fileStamp(candidates[index + stamps.length].path));
+    }
+    const stamp = await stamps.shift()!;
+    if (signal.aborted) {
+      response.truncated = true;
+      break;
+    }
+    const matcher = sessionMatcher(session, matchers);
+    const side = session.relation?.kind === "side";
     let scan = await resumeScan(session.path, stamp, side);
     const cached = cache.sessions.get(session.path);
     if (cached) cached.modified = session.modified;
