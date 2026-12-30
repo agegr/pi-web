@@ -2394,9 +2394,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       const active = index === atActiveIndex;
                       const name = entry.path.slice(lastPathSeparator(entry.path) + 1) || entry.path;
                       const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
+                      const fullPath = entry.isDir ? `${entry.path}/` : entry.path;
                       return (
                         <button
                           key={`${entry.isDir ? "d" : "f"}:${entry.path}`}
+                          title={fullPath}
+                          aria-label={fullPath}
                           ref={(node) => {
                             atItemRefs.current[index] = node;
                           }}
@@ -2425,10 +2428,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                           <span style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
                             {entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14)}
                           </span>
-                          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
-                            {name}
-                            {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                          <span dir="ltr" style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0, flex: 1, whiteSpace: "nowrap" }}>
+                            <span style={{ display: "flex", minWidth: 0, flexShrink: 0, maxWidth: dirPrefix ? "70%" : "100%" }}>
+                              <bdi style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{name}</bdi>
+                              {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                            </span>
+                            {dirPrefix && (
+                              <span dir="rtl" style={{ overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-dim)", fontSize: 11.5 }}>
+                                <bdi dir="ltr">{dirPrefix}</bdi>
+                              </span>
+                            )}
                           </span>
                         </button>
                       );
