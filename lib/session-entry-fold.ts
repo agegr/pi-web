@@ -13,6 +13,7 @@ interface FoldCursor<E, S> {
   count: number;
   last: E | undefined;
   state: S;
+  scope?: string;
 }
 
 /**
@@ -51,10 +52,12 @@ export function foldSessionEntries<E extends { id: string; parentId: string | nu
   cursors: WeakMap<object, FoldCursor<E, S>>,
   initial: () => S,
   step: (state: S, entry: E) => void,
+  // A change to which entries count also changes the contribution of old entries.
+  scope?: string,
 ): S {
   const count = session.getEntryCount();
   const cursor = cursors.get(session);
-  if (cursor && count >= cursor.count) {
+  if (cursor && cursor.scope === scope && count >= cursor.count) {
     const fresh = appendedAlongLeaf(session, cursor.last, count - cursor.count);
     if (fresh) {
       for (const entry of fresh) step(cursor.state, entry);
@@ -66,7 +69,7 @@ export function foldSessionEntries<E extends { id: string; parentId: string | nu
   const entries = session.getEntries();
   const state = initial();
   for (const entry of entries) step(state, entry);
-  cursors.set(session, { count: entries.length, last: entries.at(-1), state });
+  cursors.set(session, { count: entries.length, last: entries.at(-1), state, scope });
   return state;
 }
 

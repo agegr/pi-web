@@ -263,3 +263,69 @@ test("refuses malformed requests", async () => {
   assert.equal((await post("{")).status, 400);
   assert.equal((await post({ ids: ["a"] }, { host: "localhost", "Content-Type": "text/plain" })).status, 415);
 });
+
+test("live side stats skip inherited history and never rescan it on append", async (t) => {
+  const { ids } = await scratchAgentDir(t);
+  ids.push("stats-side");
+  const manager = SessionManager.inMemory("/work/alpha");
+  globalThis.__piSessions.set(ids[0], { isAlive: () => true, inner: { sessionManager: manager } });
+  const read = async () => (await (await post({ ids })).json()).stats[ids[0]];
+  const append = (role, second) => {
+    manager.appendMessage({ role, content: [], usage: usage(10, 2, 0.125), timestamp: START + second * 1000 });
+    manager.getLeafEntry().timestamp = at(second);
+  };
+  manager.appendCustomEntry("pi-web:side", { version: 1, parentSessionId: "main", createdAt: at(10) });
+  manager.appendThinkingLevelChange("high");
+  append("assistant", 5);
+  append("assistant", 10);
+  append("user", 11);
+  const branch = manager.getLeafId();
+  append("assistant", 13);
+  const first = await read();
+  assert.equal(first.tokens.total, 12);
+  assert.equal(first.totalActiveMs, 2000);
+  assert.equal(first.thinkingLevel, "high", "settings still include inherited entries");
+
+  const entries = t.mock.method(manager, "getEntries");
+  append("assistant", 8); // Older timestamp, even though appended later.
+  append("assistant", 16);
+  const next = await read();
+  assert.equal(next.tokens.total, 24);
+  assert.equal(next.cost, 0.25);
+  assert.equal(next.totalActiveMs, 5000);
+  assert.equal(entries.mock.callCount(), 0, "the append path needs no history array");
+  assert.deepEqual(await read(), next);
+
+  manager.branch(branch);
+  manager.appendThinkingLevelChange("low");
+  append("user", 20);
+  append("assistant", 21);
+  const branched = await read();
+  assert.equal(branched.tokens.total, 36, "count all own branches once");
+  assert.equal(branched.totalActiveMs, 6000);
+  assert.equal(branched.thinkingLevel, "low");
+});
+
+test("the first side marker determines ownership even when discovered after a poll", async (t) => {
+  const { ids } = await scratchAgentDir(t);
+  ids.push("stats-marker");
+  const manager = SessionManager.inMemory("/work/alpha");
+  globalThis.__piSessions.set(ids[0], { isAlive: () => true, inner: { sessionManager: manager } });
+  const total = async () => (await (await post({ ids })).json()).stats[ids[0]].tokens.total;
+  const marker = (second) => manager.appendCustomEntry("pi-web:side", {
+    version: 1, parentSessionId: "main", createdAt: at(second),
+  });
+  for (const second of [1, 3]) {
+    manager.appendMessage({ role: "assistant", content: [], usage: usage(5, 1, 0), timestamp: START });
+    manager.getLeafEntry().timestamp = at(second);
+  }
+  assert.equal(await total(), 12);
+  const entries = t.mock.method(manager, "getEntries");
+  manager.appendThinkingLevelChange("high");
+  assert.equal(await total(), 12);
+  assert.equal(entries.mock.callCount(), 0, "ordinary appends need no metadata scan");
+  marker(2);
+  assert.equal(await total(), 6);
+  marker(4);
+  assert.equal(await total(), 6);
+});

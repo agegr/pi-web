@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getRpcSession } from "@/lib/rpc-manager";
 import { getSessionSettings, peekSessionManager, resolveSessionPath, sessionFileFingerprint } from "@/lib/session-reader";
-import { computeLiveSessionStats, computeSessionStats, MAX_SESSION_STATS_IDS, SESSION_STATS_BATCH_SIZE, type SessionUsageSummary } from "@/lib/session-stats";
-import { computeLiveSessionTotalActiveMs, computeSessionTotalActiveMs } from "@/lib/session-timing";
+import { computeLiveSessionStats, MAX_SESSION_STATS_IDS, SESSION_STATS_BATCH_SIZE, type SessionUsageSummary } from "@/lib/session-stats";
+import { computeLiveSessionTotalActiveMs } from "@/lib/session-timing";
 import { memoBySessionState } from "@/lib/session-entry-fold";
 import { sessionPathKey } from "@/lib/session-path";
-import { sideOwnEntries } from "@/lib/side-session";
+import { liveSideCreatedAt } from "@/lib/side-session";
 import { NO_STORE, readSessionIdsRequest } from "@/lib/session-ids-request";
 
 export const dynamic = "force-dynamic";
@@ -27,18 +27,15 @@ const fileSummaries = new Map<string, { fingerprint: string; summary: SessionUsa
 const MAX_FILE_SUMMARIES = 2 * MAX_SESSION_STATS_IDS;
 
 function summarize(sm: SessionManagerLike): SessionUsageSummary {
-  const entries = sm.getEntries();
-  // A side chat counts only its own entries; any other session folds all of
-  // them per manager, so a running agent's next poll reads only its new ones.
-  const ownEntries = sideOwnEntries(entries);
-  const own = ownEntries === entries;
-  const stats = own ? computeLiveSessionStats(sm) : computeSessionStats(ownEntries);
+  const createdAt = liveSideCreatedAt(sm);
+  const stats = computeLiveSessionStats(sm, createdAt);
   return {
     tokens: stats.tokens,
     cost: stats.cost,
     toolCalls: stats.toolCalls,
-    totalActiveMs: own ? computeLiveSessionTotalActiveMs(sm) : computeSessionTotalActiveMs(ownEntries),
-    ...getSessionSettings(entries, sm.getLeafId(), (entryId) => sm.getEntry(entryId)),
+    totalActiveMs: computeLiveSessionTotalActiveMs(sm, createdAt),
+    // An explicit leaf and lookup need no copy of the manager's entries.
+    ...getSessionSettings([], sm.getLeafId(), (entryId) => sm.getEntry(entryId)),
   };
 }
 

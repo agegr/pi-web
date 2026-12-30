@@ -146,11 +146,13 @@ function addEntry(stats: SessionFileStats, entry: SessionEntry): void {
 const statsBySession = new WeakMap<object, { count: number; last: SessionEntry | undefined; state: SessionFileStats }>();
 
 /**
- * `computeSessionStats()` over every entry of a live session manager, carried
+ * `computeSessionStats()` over a live manager (after `createdAt` for side chats), carried
  * on over the entries appended since the last read (`foldSessionEntries()`).
  * A copy: the running totals are the cache's.
  */
-export function computeLiveSessionStats(manager: FoldableSession<SessionEntry>): SessionFileStats {
-  const stats = foldSessionEntries(manager, statsBySession, emptyStats, addEntry);
+export function computeLiveSessionStats(manager: FoldableSession<SessionEntry>, createdAt?: string): SessionFileStats {
+  const stats = foldSessionEntries(manager, statsBySession, emptyStats, (stats, entry) => {
+    if (!createdAt || (entry.timestamp ?? "") > createdAt) addEntry(stats, entry);
+  }, createdAt);
   return finishStats({ ...stats, tokens: { ...stats.tokens } });
 }

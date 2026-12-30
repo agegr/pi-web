@@ -14,6 +14,7 @@
 
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { SIDE_BOUNDARY_MESSAGE_TYPE } from "./session-family";
+import { foldSessionEntries, type FoldableSession } from "./session-entry-fold";
 import type { SessionEntry } from "./types";
 
 export const SIDE_META_TYPE = "pi-web:side";
@@ -56,8 +57,11 @@ export function sideBoundaryText(permittedTools: readonly string[]): string {
 
 type SideMetadata = { version: 1; parentSessionId: string; createdAt: string };
 
-function readSideMetadata(entries: readonly SessionEntry[]): SideMetadata | null {
-  const entry = entries.find((item) => item.type === "custom" && item.customType === SIDE_META_TYPE);
+function isSideMarker(item: SessionEntry) {
+  return item.type === "custom" && item.customType === SIDE_META_TYPE;
+}
+
+function parseSideMetadata(entry: SessionEntry | undefined): SideMetadata | null {
   if (entry?.type !== "custom" || typeof entry.data !== "object" || entry.data === null) return null;
   const data = entry.data as Partial<SideMetadata>;
   if (data.version !== 1 || typeof data.parentSessionId !== "string" || typeof data.createdAt !== "string") return null;
@@ -66,13 +70,13 @@ function readSideMetadata(entries: readonly SessionEntry[]): SideMetadata | null
 
 /** A side chat's parent, from its metadata entry; null when the entries hold none. */
 export function readSideRelation(entries: readonly SessionEntry[]): { parentSessionId: string } | null {
-  const data = readSideMetadata(entries);
+  const data = parseSideMetadata(entries.find(isSideMarker));
   return data ? { parentSessionId: data.parentSessionId } : null;
 }
 
 /** Whether any entry is a side metadata entry, valid or not: a broken one must never reopen with full tools. */
 export function hasSideMetadata(entries: readonly SessionEntry[]): boolean {
-  return entries.some((entry) => entry.type === "custom" && entry.customType === SIDE_META_TYPE);
+  return entries.some(isSideMarker);
 }
 
 /** The metadata entry a new side chat carries, to be written directly after its header. */
@@ -106,8 +110,23 @@ export function createSideBoundaryEntry(id: string, parentId: string, permittedT
  * creation. Usage is counted on these, or the parent's would count twice.
  */
 export function sideOwnEntries<T extends SessionEntry>(entries: readonly T[]): readonly T[] {
-  const createdAt = readSideMetadata(entries)?.createdAt;
+  const createdAt = parseSideMetadata(entries.find(isSideMarker))?.createdAt;
   return createdAt ? entries.filter((entry) => (entry.timestamp ?? "") > createdAt) : entries;
+}
+
+interface SideMarkerState {
+  // undefined until the first marker, null if that marker was malformed.
+  metadata?: SideMetadata | null;
+}
+
+const markers = new WeakMap<object, { count: number; last: SessionEntry | undefined; state: SideMarkerState }>();
+
+/** Like sideOwnEntries, but without searching the whole file for a marker on every poll. */
+export function liveSideCreatedAt(manager: FoldableSession<SessionEntry>): string | undefined {
+  const state = foldSessionEntries(manager, markers, (): SideMarkerState => ({}), (state, entry) => {
+    if (state.metadata === undefined && isSideMarker(entry)) state.metadata = parseSideMetadata(entry);
+  });
+  return state.metadata?.createdAt || undefined;
 }
 
 /**

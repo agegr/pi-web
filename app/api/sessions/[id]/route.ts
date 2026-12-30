@@ -14,13 +14,13 @@ import { getLiveRpcSession, getStartingSessionManager, renameRpcSession, subagen
 import { isBlankUserMessage } from "@/lib/message-display";
 import { projectTreeForResponse, toSummaryTree } from "@/lib/project-tree";
 import { readEntryLabels } from "@/lib/entry-labels";
-import { computeLiveSessionTotalActiveMs, computeSessionTotalActiveMs } from "@/lib/session-timing";
-import { computeLiveSessionStats, computeSessionStats } from "@/lib/session-stats";
+import { computeLiveSessionTotalActiveMs } from "@/lib/session-timing";
+import { computeLiveSessionStats } from "@/lib/session-stats";
 import { memoBySessionState } from "@/lib/session-entry-fold";
 import { startServerPerf } from "@/lib/perf";
 import { computeSessionRevision } from "@/lib/session-revision";
 import { readSubagentRun, readSubagentSessionResources } from "@/lib/subagents";
-import { readSideRelation, sideOwnEntries } from "@/lib/side-session";
+import { liveSideCreatedAt, readSideRelation } from "@/lib/side-session";
 import { readSessionToolSelection } from "@/lib/session-tool-selection";
 import { deleteSessions } from "@/lib/session-delete";
 import { attachTranscriptNotices, readSessionTranscriptNoticesOf } from "@/lib/transcript-notices-server";
@@ -95,12 +95,12 @@ export async function GET(
     perf?.span("context");
     // A side chat counts only its own entries; any other session all of them, folded per manager
     // so a read after a run reads only the entries it appended.
-    const ownEntries = sideOwnEntries(entries);
-    const totalActiveMs = ownEntries === entries ? computeLiveSessionTotalActiveMs(sm) : computeSessionTotalActiveMs(ownEntries);
+    const createdAt = liveSideCreatedAt(sm);
+    const totalActiveMs = computeLiveSessionTotalActiveMs(sm, createdAt);
     // Cumulative usage over ALL entries, including history compacted away —
     // the same aggregation the SDK's getSessionStats() uses. Lets the client
     // keep monotonic token/cost counters across compaction and page reloads.
-    const stats = ownEntries === entries ? computeLiveSessionStats(sm) : computeSessionStats(ownEntries);
+    const stats = computeLiveSessionStats(sm, createdAt);
     perf?.span("stats");
     // Opaque freshness token for the session view cache. Derived from the
     // disk fingerprint and the actual read source; null tells the client the

@@ -49,6 +49,9 @@ function isTimingEntry(type: string): boolean {
 }
 
 const activeMsBySession = new WeakMap<object, { count: number; last: TimingEntry | undefined; state: TimingState }>();
+// The live status route always asks for the whole file, even for a side chat.
+// Keep that cursor warm independently of the switcher's own-time cursor.
+const sideActiveMsBySession = new WeakMap<object, { count: number; last: TimingEntry | undefined; state: TimingState }>();
 
 /**
  * `computeSessionTotalActiveMs()` over a live session manager, carried on over
@@ -61,11 +64,14 @@ const activeMsBySession = new WeakMap<object, { count: number; last: TimingEntry
  * are only appended, so the fold reads just the new ones; a rewrite that changes
  * the history recomputes (`foldSessionEntries()`).
  */
-export function computeLiveSessionTotalActiveMs(manager: FoldableSession<TimingEntry>): number {
+export function computeLiveSessionTotalActiveMs(manager: FoldableSession<TimingEntry>, createdAt?: string): number {
   return foldSessionEntries(
     manager,
-    activeMsBySession,
+    createdAt ? sideActiveMsBySession : activeMsBySession,
     (): TimingState => ({ totalActiveMs: 0, previousTimestamp: undefined }),
-    addTimingEntry,
+    (timing, entry) => {
+      if (!createdAt || (entry.timestamp ?? "") > createdAt) addTimingEntry(timing, entry);
+    },
+    createdAt,
   ).totalActiveMs;
 }
