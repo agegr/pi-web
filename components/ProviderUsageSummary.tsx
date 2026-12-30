@@ -121,11 +121,11 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
       {!report && !error && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{t("providerUsage.notQueried")}</span>}
       {error && <span style={{ fontSize: 12, color: "var(--danger)" }}>{error}</span>}
       {report && (
-        <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0, 1fr)", columnGap: 14, rowGap: 8, alignItems: "baseline", minWidth: 0, width: "min(100%, 420px)", maxWidth: "100%", fontSize: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "fit-content(180px) minmax(0, 1fr)", columnGap: 14, rowGap: 8, alignItems: "baseline", minWidth: 0, width: "min(100%, 480px)", maxWidth: "100%", fontSize: 12 }}>
           {report.buckets.map((bucket) => (
             <div key={bucket.id} style={{ display: "contents" }}>
               <span style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bucket.groupLabel ? `${bucket.groupLabel} / ${bucket.label}` : bucket.label}</span>
-              <span style={{ color: "var(--text)", fontFamily: "var(--font-mono)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{formatBucket(bucket, t("providerUsage.available"), locale)}</span>
+              <span style={{ color: "var(--text)", fontFamily: "var(--font-mono)" }}>{formatBucket(bucket, t("providerUsage.available"), locale)}</span>
             </div>
           ))}
           {report.metrics.map((metric) => (
