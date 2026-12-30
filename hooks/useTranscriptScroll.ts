@@ -251,9 +251,12 @@ export function useTranscriptScroll({
     let height = container.clientHeight;
     const observer = new ResizeObserver(() => {
       const shorter = container.clientHeight < height;
+      // Measured, as the ref only moves with a scroll: a card opened at the tail grows the
+      // transcript under it, and the composer's next line took its reader to the end.
+      const wasAtTail = isScrollAtTail(container.scrollTop, height, container.scrollHeight);
       height = container.clientHeight;
       // A hidden chat has no height, and its place comes back with it.
-      if (shorter && height > 0 && isNearBottomRef.current && !pendingScrollToUserRef.current) scrollToBottom("instant");
+      if (shorter && wasAtTail && height > 0 && isNearBottomRef.current && !pendingScrollToUserRef.current) scrollToBottom("instant");
     });
     observer.observe(container);
     return () => observer.disconnect();

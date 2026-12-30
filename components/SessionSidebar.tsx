@@ -1097,7 +1097,6 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
 
   const restoredRef = useRef(false);
 
-  /** Resolve both display root and stable identity from server-provided data. */
   // The session the page opens with, from its own read: the chat does not wait for the list,
   // which can be far larger. A read that fails (the session is gone) leaves it to the list.
   const [initialSession, setInitialSession] = useState<SessionInfo | null>(null);
@@ -1110,6 +1109,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     return () => { current = false; };
   }, [initialSessionId, skipInitialProjectSelection]);
 
+  /** Resolve both display root and stable identity from server-provided data. */
   const projectFor = useCallback((cwd: string | null): ProjectSelection | null => (
     cwd ? projectForCwd(cwd, {
       validated: validatedProject,

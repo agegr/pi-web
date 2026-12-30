@@ -81,9 +81,9 @@ export interface TurnNavigationOptions {
   messageKeys: readonly string[];
   rowElements: ReadonlyMap<string, HTMLDivElement>;
   scrollContainer: RefObject<HTMLDivElement | null>;
-  /** The reply being streamed, read when the turns are measured: it never re-renders navigation. */
   /** Scrolls the transcript to where the reader asked to go (useTranscriptScroll's). */
   jumpTo: (top: number, behavior: ScrollBehavior) => void;
+  /** The reply being streamed, read when the turns are measured: it never re-renders navigation. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   /** False while a phone's turn sheet is closed; a pending jump keeps measuring until it lands. */
   active?: boolean;

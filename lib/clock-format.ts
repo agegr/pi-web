@@ -40,17 +40,17 @@ function format(shape: Shape, language: string, hourCycle: BrowserClock["hourCyc
  * When a message or a step was: a time of today as the time alone, one of another day with its
  * date, of another year with the year too. In the app's language, as the text around it, but on
  * the browser's 12 or 24 hour clock, and in the browser's own regional form (en-GB) where that is
- * the same language.
+ * the same language. `dated` keeps the date on a time of today.
  */
 export function formatClock(
   ms: number,
   locale: Locale,
-  { seconds = false, now = new Date(), browser = ownClock() }: { seconds?: boolean; now?: Date; browser?: BrowserClock } = {},
+  { seconds = false, dated = false, now = new Date(), browser = ownClock() }: { seconds?: boolean; dated?: boolean; now?: Date; browser?: BrowserClock } = {},
 ): string {
   const date = new Date(ms);
   const language = browser.locale.split("-")[0] === locale.split("-")[0] ? browser.locale : locale;
   const time = format(seconds ? "seconds" : "time", language, browser.hourCycle, date, now);
   const sameYear = date.getFullYear() === now.getFullYear();
-  if (sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) return time;
+  if (!dated && sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) return time;
   return `${format(sameYear ? "day" : "year", language, browser.hourCycle, date, now)} ${time}`;
 }
