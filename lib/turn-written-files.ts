@@ -1,4 +1,5 @@
 import type { AssistantContentBlock, ToolResultMessage } from "./types";
+import { HOME_FOLDER } from "./display-path";
 import { resolveLocalFilePath } from "./file-links";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "./tool-names";
 import {
@@ -18,8 +19,6 @@ export interface WrittenFile {
 function isFileWritingToolName(toolName: string): boolean {
   return isWriteToolName(toolName) || isEditToolName(toolName);
 }
-
-const HOME_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/][Uu]sers[\\/][^\\/]+)/;
 
 /**
  * pi's tools read `~/x` from the home folder, which the page knows from the cwd when that lies in it.
