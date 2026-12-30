@@ -42,6 +42,8 @@ export function argumentCompletionOwnsEscape(input: {
 
 export function getArgumentCompletionTarget(value: string, caret: number): ArgumentCompletionTarget | null {
   const beforeCaret = value.slice(0, caret);
+  // pi's TUI completes a slash command on its own line, and pi runs only a prompt that starts with one.
+  if (/[\r\n]/.test(beforeCaret)) return null;
   const leadingTrim = beforeCaret.length - beforeCaret.trimStart().length;
   const commandText = beforeCaret.trimStart();
   if (!commandText.startsWith("/")) return null;
