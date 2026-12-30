@@ -180,8 +180,32 @@ function scoreEntry(entry: FileIndexEntry, lowerQuery: string, lowerPath = entry
 
 export const AT_RESULT_LIMIT = 20;
 
-/** An index's paths in lower case, kept as long as the index: every keystroke reads them all. */
-const lowerPaths = new WeakMap<readonly FileIndexEntry[], string[]>();
+interface SearchIndex {
+  lowerPaths: string[];
+  // One bit per entry, independent of the menu limit. Four queries cost
+  // about 100 KB for 200,000 entries, even if every path matches.
+  recent: Map<string, Uint32Array>;
+}
+
+const searchIndexes = new WeakMap<readonly FileIndexEntry[], SearchIndex>();
+const MAX_RECENT_QUERIES = 4;
+const MAX_CACHED_QUERY_LENGTH = 256;
+
+// Every score requires the query to be a subsequence of the full path, even
+// when a slash changes how matches are ranked. A longer query can only drop
+// candidates. Keep the filter separate from ranking: a low-scoring match can
+// become the first result, and callers can ask for different limits.
+function matchingPrefix(recent: SearchIndex["recent"], query: string): Uint32Array | undefined {
+  let longest = 0;
+  let candidates: Uint32Array | undefined;
+  for (const [prefix, bits] of recent) {
+    if (prefix.length > longest && query.startsWith(prefix)) {
+      longest = prefix.length;
+      candidates = bits;
+    }
+  }
+  return candidates;
+}
 
 /**
  * The best matches of an index from `buildEntriesFromFiles()`. Its order, shallow first and then
@@ -196,16 +220,44 @@ export function filterFileEntries(
   const lowerQuery = query.toLowerCase().replaceAll("\\", "/");
   if (!lowerQuery) return entries.slice(0, limit);
 
-  let lower = lowerPaths.get(entries);
-  if (!lower) lowerPaths.set(entries, lower = entries.map((entry) => entry.path.toLowerCase()));
+  let index = searchIndexes.get(entries);
+  if (!index) {
+    index = { lowerPaths: entries.map((entry) => entry.path.toLowerCase()), recent: new Map() };
+    searchIndexes.set(entries, index);
+  }
+  const { lowerPaths, recent } = index;
+  const candidates = matchingPrefix(recent, lowerQuery);
+  // A partial surrogate at the caret may become a different code point on
+  // the next edit, so it cannot safely narrow a later subsequence search.
+  const last = lowerQuery.charCodeAt(lowerQuery.length - 1);
+  const matches = lowerQuery.length <= MAX_CACHED_QUERY_LENGTH && !(last >= 0xd800 && last <= 0xdbff)
+    ? new Uint32Array(Math.ceil(entries.length / 32))
+    : undefined;
 
   const byScore = new Map<number, FileIndexEntry[]>();
-  for (let index = 0; index < entries.length; index += 1) {
-    const score = scoreEntry(entries[index], lowerQuery, lower[index]);
+  let count = 0;
+  for (let i = 0; i < entries.length; i++) {
+    if (candidates) {
+      const word = candidates[i >>> 5];
+      if (!word) {
+        i |= 31; // No hits in this group of 32 entries.
+        continue;
+      }
+      if (!(word & (1 << (i & 31)))) continue;
+    }
+    const score = scoreEntry(entries[i], lowerQuery, lowerPaths[i]);
     if (score === 0) continue;
+    count++;
+    if (matches) matches[i >>> 5] |= 1 << (i & 31);
     const found = byScore.get(score);
-    if (!found) byScore.set(score, [entries[index]]);
-    else if (found.length < limit) found.push(entries[index]);
+    if (!found) byScore.set(score, [entries[i]]);
+    else if (found.length < limit) found.push(entries[i]);
+  }
+  // A nearly full bitset costs more to check than it saves in scoring.
+  if (matches && count < entries.length * 0.9) {
+    recent.delete(lowerQuery);
+    recent.set(lowerQuery, matches);
+    if (recent.size > MAX_RECENT_QUERIES) recent.delete(recent.keys().next().value!);
   }
   return [...byScore].sort(([a], [b]) => b - a).flatMap(([, found]) => found).slice(0, limit);
 }
