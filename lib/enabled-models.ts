@@ -402,6 +402,23 @@ export function renameProviderPatterns(
 }
 
 /**
+ * A save's model renames and provider renames, each entry moved once. A renamed
+ * model's `to` already names its provider's new id, which may be another
+ * rename's `from` (`staging` taking `prod`'s id as `prod` moves aside, or two
+ * ids swapped): a provider rewrite after it would move that entry again.
+ */
+export function renameSavedPatterns(
+  patterns: string[] | undefined,
+  modelRenames: readonly ProviderRename[],
+  providerRenames: readonly ProviderRename[],
+): string[] | undefined {
+  const models = renameModelPatterns(patterns, modelRenames);
+  const providers = renameProviderPatterns(patterns, providerRenames);
+  if (!patterns || models === patterns) return providers;
+  return patterns.map((pattern, index) => (models![index] !== pattern ? models![index] : providers![index]));
+}
+
+/**
  * Cut entries back to the provider their prefix names.
  *
  * pi matches a pattern against both `provider/modelId` **and** the bare
