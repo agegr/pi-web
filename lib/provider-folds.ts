@@ -13,13 +13,6 @@ type FoldList = keyof typeof STORAGE_KEYS;
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
-export interface ProviderFoldChanges {
-  /** Saved providers moved to a new id (`from -> to`). */
-  renames?: Iterable<{ from: string; to: string }>;
-  /** Deleted or newly added custom provider ids that start open. */
-  cleared?: Iterable<string>;
-}
-
 export function loadFoldedProviders(list: FoldList, storage: StorageLike | null = getBrowserStorage()): Set<string> {
   try {
     const saved: unknown = JSON.parse(storage?.getItem(STORAGE_KEYS[list]) ?? "[]");
@@ -29,40 +22,31 @@ export function loadFoldedProviders(list: FoldList, storage: StorageLike | null 
   }
 }
 
-export function saveFoldedProviders(list: FoldList, folded: Iterable<string>, storage: StorageLike | null = getBrowserStorage()): void {
-  try {
-    storage?.setItem(STORAGE_KEYS[list], JSON.stringify([...new Set(folded)]));
-  } catch {
-    // Persistence is best-effort.
-  }
-}
-
 /** Changes that provider alone in what is saved: a selector may show the current model's provider open though it is saved as folded. */
 export function saveProviderFolded(list: FoldList, provider: string, folded: boolean, storage: StorageLike | null = getBrowserStorage()): void {
   const saved = loadFoldedProviders(list, storage);
   if (folded) saved.add(provider);
   else saved.delete(provider);
-  saveFoldedProviders(list, saved, storage);
+  writeFolded(list, saved, storage);
 }
 
-/** Moves folds across provider renames (including swaps) and drops deleted or newly added custom provider ids. */
-export function updateFoldedProviders(folded: ReadonlySet<string>, { renames = [], cleared = [] }: ProviderFoldChanges): Set<string> {
-  const moves = [...renames];
-  const next = new Set(folded);
-  for (const id of cleared) next.delete(id);
-  for (const { from, to } of moves) {
-    next.delete(from);
-    next.delete(to);
+/** Saved provider renames take their folds along; a new id starts as its old one was. */
+export function moveProviderFolds(list: FoldList, renames: readonly { from: string; to: string }[], storage: StorageLike | null = getBrowserStorage()): void {
+  if (renames.length === 0) return;
+  const saved = loadFoldedProviders(list, storage);
+  const folded = renames.filter(({ from }) => saved.has(from));
+  for (const { from, to } of renames) {
+    saved.delete(from);
+    saved.delete(to);
   }
-  for (const { from, to } of moves) {
-    if (folded.has(from)) next.add(to);
-  }
-  return next;
+  for (const { to } of folded) saved.add(to);
+  writeFolded(list, saved, storage);
 }
 
-export function syncProviderFolds(list: FoldList, changes: ProviderFoldChanges, storage: StorageLike | null = getBrowserStorage()): void {
-  const moves = changes.renames ? [...changes.renames] : [];
-  const cleared = changes.cleared ? [...changes.cleared] : [];
-  if (moves.length === 0 && cleared.length === 0) return;
-  saveFoldedProviders(list, updateFoldedProviders(loadFoldedProviders(list, storage), { renames: moves, cleared }), storage);
+function writeFolded(list: FoldList, saved: Set<string>, storage: StorageLike | null): void {
+  try {
+    storage?.setItem(STORAGE_KEYS[list], JSON.stringify([...saved]));
+  } catch {
+    // Persistence is best-effort.
+  }
 }

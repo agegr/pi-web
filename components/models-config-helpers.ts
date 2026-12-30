@@ -1,5 +1,3 @@
-import { isOverridesOnly } from "@/lib/model-provider-check";
-
 export interface CompatEntry {
   compat?: Record<string, unknown>;
 }
@@ -279,7 +277,7 @@ export interface ProviderRenameTracking {
  * lives at `to`, not at `from`: a provider later given the freed id `from` is
  * not the original `from`.
  */
-export function savedProviderOf(
+function savedProviderOf(
   { renames, savedProviders }: Pick<ProviderRenameTracking, "renames" | "savedProviders">,
   name: string,
 ): string | null {
@@ -344,27 +342,6 @@ export function deleteProviderEntry<T extends ModelsConfigDraft>(
   const providers = { ...(config.providers ?? {}) };
   delete providers[name];
   return { ...config, providers };
-}
-
-/**
- * Provider fold moves and resets to commit when `draft` is saved over `savedConfig`:
- * surviving custom providers carry their folds to their new ids, while deleted and
- * newly added custom providers clear any stored fold (managed `modelOverrides` stay untouched).
- */
-export function collectProviderFoldChanges(
-  savedConfig: { providers?: Record<string, object> } | null,
-  draft: { providers?: Record<string, object> },
-  tracking: Pick<ProviderRenameTracking, "renames" | "savedProviders">,
-): { renames: { from: string; to: string }[]; cleared: string[] } {
-  const renames = [...tracking.renames].map(([from, to]) => ({ from, to }));
-  const cleared = new Set<string>();
-  for (const id of Object.keys(savedConfig?.providers ?? {})) {
-    if (!tracking.savedProviders.has(id)) cleared.add(id);
-  }
-  for (const [id, entry] of Object.entries(draft.providers ?? {})) {
-    if (!isOverridesOnly(entry) && savedProviderOf(tracking, id) === null) cleared.add(id);
-  }
-  return { renames, cleared: [...cleared] };
 }
 
 /** Add provider's search: a provider matches by its id or its shown name, case-insensitive. */

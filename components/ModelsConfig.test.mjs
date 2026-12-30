@@ -10,7 +10,6 @@ const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { ModelsConfig } = await jiti.import("./ModelsConfig.tsx");
 const {
   collectModelRenames,
-  collectProviderFoldChanges,
   deleteProviderEntry,
   extendModelSelection,
   hasModelCostDraftValue,
@@ -420,33 +419,6 @@ test("a new provider taking a renamed or deleted provider's old id stays untrack
   const readded = { providers: { ...afterDeletingSaved.providers, stepfun: {} } };
   renameProviderEntry(readded, state, "stepfun", "later");
   assert.deepEqual([...state.renames], []);
-});
-
-test("collectProviderFoldChanges reports renames, deleted saved providers, and new custom providers while skipping managed overrides", () => {
-  const initial = {
-    providers: {
-      relay: { baseUrl: "https://relay.invalid/v1", models: [{ id: "m1" }] },
-      doomed: { baseUrl: "https://doomed.invalid/v1", models: [{ id: "m2" }] },
-      openai: { modelOverrides: { "gpt-5": { contextWindow: 128000 } } },
-    },
-  };
-  const state = tracking(initial);
-  let draftConfig = renameProviderEntry(initial, state, "relay", "house");
-  draftConfig = deleteProviderEntry(draftConfig, state, "doomed");
-  draftConfig = {
-    providers: {
-      ...draftConfig.providers,
-      fresh: { api: "openai-completions" },
-      anthropic: { modelOverrides: { "claude-sonnet-4-5": { contextWindow: 200000 } } },
-    },
-  };
-  // Clearing a managed provider's last context override removes its entry without deleting a custom provider.
-  delete draftConfig.providers.openai;
-
-  assert.deepEqual(collectProviderFoldChanges(initial, draftConfig, state), {
-    renames: [{ from: "relay", to: "house" }],
-    cleared: ["doomed", "fresh"],
-  });
 });
 
 test("Add provider's search matches a provider by id or name", () => {
