@@ -7,8 +7,6 @@ import { useI18n } from "@/hooks/useI18n";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
-const DIRECTORY_BATCH = 100;
-
 interface DirectoryEntry {
   name: string;
   path: string;
@@ -124,7 +122,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const [parentDirectory, setParentDirectory] = useState<string | null>(null);
   const [pathInput, setPathInput] = useState(initialPath ?? "");
   const [directories, setDirectories] = useState<DirectoryEntry[]>([]);
-  const [visibleCount, setVisibleCount] = useState(DIRECTORY_BATCH);
   const [drives, setDrives] = useState<DirectoryEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -159,10 +156,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       setParentDirectory(data.parentPath ?? null);
       if (edit === editRef.current) setPathInput(nextPath);
       setDirectories(data.directories ?? []);
-      setVisibleCount(DIRECTORY_BATCH);
       setDrives(data.drives ?? null);
       return nextPath;
     } catch (cause) {
+      // An error about a path the person has since edited says nothing about theirs.
       if (browse === browseRef.current && edit === editRef.current) setLoadError(errorMessage(cause));
       return null;
     } finally {
@@ -189,7 +186,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
   const handlePathSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || loading) return;
     const candidate = pathInput.trim();
     if (candidate) void navigateTo(candidate);
   };
@@ -228,15 +224,14 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   // "New directory" still waits for the list, which is where it creates.
   const typedPath = pathInput.trim();
   const hasUncommittedPath = typedPath !== currentPath;
-  const canNavigate = !busy && !loading;
-  const canSelect = Boolean(typedPath) && canNavigate;
-  const canCreate = Boolean(currentPath) && !hasUncommittedPath && canNavigate;
-  const canNavigateUp = canNavigate && (Boolean(parentDirectory) || isWindowsDriveRoot(currentPath));
+  const canSelect = Boolean(typedPath) && !busy && !loading;
+  const canCreate = Boolean(currentPath) && !hasUncommittedPath && !busy && !loading;
+  const canNavigateUp = Boolean(parentDirectory) || isWindowsDriveRoot(currentPath);
 
   const handleSelect = async () => {
     const edit = editRef.current;
     const path = hasUncommittedPath ? await navigateTo(typedPath) : currentPath;
-    // Editing the field or closing the picker cancels the pending selection.
+    // Cancelled, or the path edited, while it browsed: nothing is selected.
     if (path && mountedRef.current && edit === editRef.current) onSelect(path);
   };
 
@@ -291,7 +286,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
         </div>
 
         <form onSubmit={handlePathSubmit} style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <button className="directory-picker-back" type="button" onClick={() => void navigateTo(parentDirectory ?? undefined)} disabled={!canNavigateUp} title={t("directoryPicker.goToParent")} aria-label={t("directoryPicker.goToParent")} style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: canNavigateUp ? "pointer" : "default", opacity: canNavigateUp ? 1 : 0.45 }}>
+          <button className="directory-picker-back" type="button" onClick={() => void navigateTo(parentDirectory ?? undefined)} disabled={loading || !canNavigateUp} title={t("directoryPicker.goToParent")} aria-label={t("directoryPicker.goToParent")} style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: canNavigateUp ? "pointer" : "default", opacity: canNavigateUp ? 1 : 0.45 }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m18 15-6-6-6 6" />
             </svg>
@@ -303,7 +298,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             ref={pathInputRef}
             className="directory-picker-path"
             id="directory-path"
-            disabled={busy}
             type="text"
             value={pathInput}
             placeholder={t("directoryPicker.pathPlaceholder")}
@@ -320,26 +314,18 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
           <button
             className="directory-picker-action"
             type="submit"
-            disabled={!canSelect}
+            disabled={loading || !pathInput.trim()}
             title={t("directoryPicker.goToDirectory")}
-            style={{ minWidth: 58, height: 36, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: canSelect ? "pointer" : "default", opacity: canSelect ? 1 : 0.6 }}
+            style={{ minWidth: 58, height: 36, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: loading || !pathInput.trim() ? "default" : "pointer", opacity: loading || !pathInput.trim() ? 0.6 : 1 }}
           >
             {t("directoryPicker.go")}
           </button>
         </form>
 
-        <div
-          key={currentPath}
-          className="directory-picker-list"
-          style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}
-          onScroll={({ currentTarget }) => {
-            const { scrollHeight, scrollTop, clientHeight } = currentTarget;
-            if (visibleCount < directories.length && scrollHeight - scrollTop - clientHeight < 300) {
-              setVisibleCount(visibleCount + DIRECTORY_BATCH);
-            }
-          }}
-        >
-          {(loadError || error) && <div style={{ padding: "8px", color: "var(--danger)", fontSize: 11 }}>{loadError ?? error}</div>}
+        {/* Outside the scrolling list, whose folders would push it out of view. */}
+        {(loadError || error) && <div style={{ flexShrink: 0, padding: "10px 18px 0", color: "var(--danger)", fontSize: 11, overflowWrap: "anywhere" }}>{loadError ?? error}</div>}
+
+        <div className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
           {loading ? (
             <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.loadingDirectories")}</div>
           ) : drives !== null ? (
@@ -348,7 +334,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                 drives.map((drive) => (
                   <button
                     key={drive.path}
-                    disabled={busy}
                     className="directory-picker-entry"
                     type="button"
                     onClick={() => void navigateTo(drive.path)}
@@ -364,15 +349,9 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
               )}
             </>
           ) : directories.length > 0 ? (
-            directories.slice(0, visibleCount).map((entry, index) => (
+            directories.map((entry) => (
               <button
                 key={entry.path}
-                disabled={busy}
-                onFocus={() => {
-                  if (index === visibleCount - 1 && visibleCount < directories.length) {
-                    setVisibleCount(visibleCount + DIRECTORY_BATCH);
-                  }
-                }}
                 className="directory-picker-entry"
                 type="button"
                 onClick={() => void navigateTo(entry.path)}

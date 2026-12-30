@@ -131,6 +131,25 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     assert.equal(validates.length, validateCount, "a cancelled Select validates nothing");
     await projectIs(fixture.alpha);
 
+    // Edited while Select still browses: the earlier path is not selected.
+    picker = await openPicker();
+    let releaseEdited;
+    const heldEdited = new Promise((resolve) => { releaseEdited = resolve; });
+    const holdEdited = async (route) => { await heldEdited; await route.continue(); };
+    await page.route(browseUrl, holdEdited);
+    await picker.input.fill(fixture.beta);
+    await picker.select.click();
+    await picker.input.fill(fixture.root);
+    releaseEdited();
+    await picker.entries.filter({ hasText: "beta-only" }).first().waitFor();
+    await page.unroute(browseUrl, holdEdited);
+    await nextFrames();
+    assert.equal(validates.length, validateCount, "a Select whose path was edited validates nothing");
+    assert.equal(await picker.input.inputValue(), fixture.root);
+    await picker.cancel.click();
+    await picker.panel.waitFor({ state: "detached" });
+    await projectIs(fixture.alpha);
+
     picker = await openPicker();
     await picker.entries.filter({ hasText: "alpha-one" }).first().waitFor();
     await picker.input.fill(fixture.beta);
