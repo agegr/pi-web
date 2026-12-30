@@ -13,7 +13,7 @@ import {
   getRunningRpcSessionIds,
   withSubagentDisplayStatus,
 } from "@/lib/rpc-manager";
-import { sessionListAnswer, sessionListRows, type SessionListRows } from "@/lib/session-list-answer";
+import { sessionListAnswer, sessionListRows } from "@/lib/session-list-answer";
 import type { SessionInfo } from "@/lib/types";
 import { startServerPerf } from "@/lib/perf";
 
@@ -52,14 +52,13 @@ export async function GET(req: Request) {
     const sessions = withSubagentDisplayStatus(
       runtimeSessions.length > 0 ? mergeSessionLists(persisted.sorted, runtimeSessions) : persisted.sorted,
     );
-    // A summary answer is not kept: the page's next load asks for the whole list.
-    const answer = summary ? null : sessionListAnswer(sessions);
-    const { array, removed, after }: SessionListRows = answer
-      ? sessionListRows(answer, searchParams.get("since"))
-      : { array: JSON.stringify(sessions) };
+    // A summary has its token too: the page then asks for what changed since it, the rows
+    // still waiting for their details among them, not for the whole list a second time.
+    const answer = sessionListAnswer(sessions);
+    const { array, removed, after } = sessionListRows(answer, searchParams.get("since"));
     const rest = JSON.stringify({
       ...(removed ? { removedSessionIds: removed, afterSessionIds: after } : {}),
-      ...(answer ? { listToken: answer.token } : {}),
+      listToken: answer.token,
       sessionListVersion,
       runningSessionIds: getRunningRpcSessionIds(),
       awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),

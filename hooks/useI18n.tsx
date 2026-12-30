@@ -29,6 +29,13 @@ function readInitialLocale(): Locale {
   return resolveBrowserLocale(window.navigator.languages.length ? window.navigator.languages : [window.navigator.language]);
 }
 
+// The reader's pack is asked for with the page's scripts, not once the page has hydrated:
+// `showLocale()` takes the same load, or asks again after a failed one.
+if (typeof window !== "undefined") {
+  const initial = readInitialLocale();
+  if (initial !== "en") loadLocale(initial).catch(() => {});
+}
+
 /**
  * 提供 Pi Web 的界面语言状态和翻译能力。
  *

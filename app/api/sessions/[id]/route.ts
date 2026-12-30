@@ -64,6 +64,27 @@ export async function GET(
     const leafId = sm.getLeafId();
     const getEntry = (entryId: string) => sm.getEntry(entryId);
     const summaryTree = searchParams.get("tree") === "summary";
+    // pi's notices.* (#1265): cache, cost and provider notices on the messages they follow.
+    const transcriptNotices = readSessionTranscriptNoticesOf(sm, entries, liveRpc?.inner.modelRuntime);
+    // Opaque freshness token for the session view cache. Derived from the
+    // disk fingerprint and the actual read source; null tells the client the
+    // snapshot is unstable and must not be cached as fresh.
+    const latestEntry = entries[entries.length - 1] as { id?: string } | undefined;
+    const snapshotRevision = computeSessionRevision({
+      filePath,
+      // The notices switch changes the messages without touching the file.
+      sourceId: `${liveRpc ? `runtime:${String(liveRpc.inner.sessionId)}` : "disk"}${transcriptNotices ? "+notices" : ""}`,
+      entryCount: entries.length,
+      latestEntryId: typeof latestEntry?.id === "string" ? latestEntry.id : null,
+      leafId: leafId ?? null,
+    });
+    const readToolNames = () => readSubagentSessionResources(entries)?.tools ?? readSessionToolSelection(entries);
+    // The page has this very state on screen (a prefetch, its view cache): not sent a second time.
+    if (snapshotRevision && !wrapperRebuilt && searchParams.get("known") === snapshotRevision) {
+      const toolNames = readToolNames();
+      const answer = NextResponse.json({ sessionId: id, unchanged: true, filePath, leafId, snapshotRevision, ...(toolNames !== undefined ? { toolNames } : {}) });
+      return perf?.attach(answer) ?? answer;
+    }
     // Every entry goes into these, so they are kept per state of the session: a repeated read
     // (another tab, a prefetch, a revalidation) builds neither again.
     const { tree, labels } = memoBySessionState(sm, treeBySession, [summaryTree], () => {
@@ -82,8 +103,6 @@ export async function GET(
     const deferToolResultImages = searchParams.has("deferMedia");
     const rawTail = Number(searchParams.get("tail"));
     const tail = Number.isFinite(rawTail) && rawTail > 0 ? Math.min(rawTail, 1000) : 50;
-    // pi's notices.* (#1265): cache, cost and provider notices on the messages they follow.
-    const transcriptNotices = readSessionTranscriptNoticesOf(sm, entries, liveRpc?.inner.modelRuntime);
     const context = attachTranscriptNotices(buildSessionContext(entries, leafId, {
       deferThinking,
       deferToolResultImages,
@@ -102,18 +121,6 @@ export async function GET(
     // keep monotonic token/cost counters across compaction and page reloads.
     const stats = ownEntries === entries ? computeLiveSessionStats(sm) : computeSessionStats(ownEntries);
     perf?.span("stats");
-    // Opaque freshness token for the session view cache. Derived from the
-    // disk fingerprint and the actual read source; null tells the client the
-    // snapshot is unstable and must not be cached as fresh.
-    const latestEntry = entries[entries.length - 1] as { id?: string } | undefined;
-    const snapshotRevision = computeSessionRevision({
-      filePath,
-      // The notices switch changes the messages without touching the file.
-      sourceId: `${liveRpc ? `runtime:${String(liveRpc.inner.sessionId)}` : "disk"}${transcriptNotices ? "+notices" : ""}`,
-      entryCount: entries.length,
-      latestEntryId: typeof latestEntry?.id === "string" ? latestEntry.id : null,
-      leafId: leafId ?? null,
-    });
     const sessionName = sm.getSessionName();
     const firstUserEntry = entries.find((entry) => entry.type === "message" && entry.message.role === "user" && !isBlankUserMessage(entry.message));
     const firstUserMessage = firstUserEntry?.type === "message" ? firstUserEntry.message : undefined;
@@ -128,8 +135,7 @@ export async function GET(
       ? readSubagentRun(entries, header.id, filePath)
       : null;
     const side = !subagent && header ? readSideRelation(entries) : null;
-    const toolNames = readSubagentSessionResources(entries)?.tools
-      ?? readSessionToolSelection(entries);
+    const toolNames = readToolNames();
     const info = header ? (await attachSessionProjectInfo([{
       path: filePath,
       id: header.id,

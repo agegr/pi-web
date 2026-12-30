@@ -19,7 +19,7 @@
  * Legacy values are a bare session id; current values are a small JSON object.
  */
 
-const STORAGE_KEY = "pi-web:tab-open-session";
+export const TAB_OPEN_STORAGE_KEY = "pi-web:tab-open-session";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -62,7 +62,7 @@ function parseTabOpen(raw: string | null): TabOpen | null {
 }
 
 function writeTabOpen(value: TabOpen, storage: StorageLike): void {
-  storage.setItem(STORAGE_KEY, JSON.stringify(value));
+  storage.setItem(TAB_OPEN_STORAGE_KEY, JSON.stringify(value));
 }
 
 /** What this tab showed last, or null when none is remembered. */
@@ -71,7 +71,7 @@ export function getTabOpen(
 ): TabOpen | null {
   if (!storage) return null;
   try {
-    return parseTabOpen(storage.getItem(STORAGE_KEY));
+    return parseTabOpen(storage.getItem(TAB_OPEN_STORAGE_KEY));
   } catch {
     return null;
   }
@@ -117,9 +117,9 @@ export function clearTabOpenNewSession(
   const trimmed = cwd.trim();
   if (!storage || !trimmed) return;
   try {
-    const current = parseTabOpen(storage.getItem(STORAGE_KEY));
+    const current = parseTabOpen(storage.getItem(TAB_OPEN_STORAGE_KEY));
     if (current?.kind !== "new" || current.cwd !== trimmed) return;
-    storage.removeItem(STORAGE_KEY);
+    storage.removeItem(TAB_OPEN_STORAGE_KEY);
   } catch {
     // storage unavailable — memory is best-effort
   }
@@ -132,9 +132,9 @@ export function clearTabOpenSession(
 ): void {
   if (!storage || !sessionId) return;
   try {
-    const current = parseTabOpen(storage.getItem(STORAGE_KEY));
+    const current = parseTabOpen(storage.getItem(TAB_OPEN_STORAGE_KEY));
     if (current?.kind !== "session" || current.sessionId !== sessionId) return;
-    storage.removeItem(STORAGE_KEY);
+    storage.removeItem(TAB_OPEN_STORAGE_KEY);
   } catch {
     // storage unavailable — memory is best-effort
   }
