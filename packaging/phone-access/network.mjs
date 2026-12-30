@@ -149,6 +149,9 @@ export function phoneCode(network, { port, computer, login }) {
  * Nothing comes in the other way: the whitelists keep other devices of the
  * network from what listens on the phone.
  *
+ * Over QUIC, since EasyTier's own TCP has 16 KB on the way at most: about
+ * 1 Mbit/s for a connection at 110 ms. The computer's side takes it as it is.
+ *
  * This is for the EasyTier app; the Pi Web app makes its own from phoneCode().
  */
 export function phoneConfig(network, port) {
@@ -167,6 +170,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${port}"
 
 [flags]
 no_tun = true
+enable_quic_proxy = true
 `;
 }
 

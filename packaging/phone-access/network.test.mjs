@@ -71,6 +71,7 @@ test("the phone serves Pi Web at its own 127.0.0.1, on the same port", () => {
   assert.match(config, /^tcp_whitelist = \["0"\]$/m, "nothing on the phone is open to the network");
   assert.match(config, /^udp_whitelist = \["0"\]$/m);
   assert.match(config, /^no_tun = true$/m);
+  assert.match(config, /^enable_quic_proxy = true$/m);
 });
 
 test("both sides know every default node", () => {
