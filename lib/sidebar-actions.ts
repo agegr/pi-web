@@ -16,7 +16,7 @@
  */
 
 import type { MessageKey } from "./i18n/types";
-import { clearDraft } from "./draft-store";
+import { clearDraft } from "@/lib/draft-store";
 import type { SessionFamily } from "./session-family";
 import { projectNameOf, type SidebarFamilyStatus, type SidebarProject, type SidebarRow } from "./session-tree";
 import type { SessionUiStateRequest } from "./session-ui-state-shared";
