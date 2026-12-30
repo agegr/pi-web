@@ -1496,6 +1496,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               messages={displayMessages}
               getStreamingMessage={getStreamingMessage}
               scrollContainer={scrollContainerRef}
+              jumpTo={transcriptScroll.jumpTo}
               rowElements={rowElements}
               messageKeys={displayMessageKeys}
               turnsBefore={visibleEarlierTurnCount}
@@ -1513,6 +1514,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           messages={displayMessages}
           getStreamingMessage={getStreamingMessage}
           scrollContainer={scrollContainerRef}
+          jumpTo={transcriptScroll.jumpTo}
           rowElements={rowElements}
               messageKeys={displayMessageKeys}
           turnsBefore={visibleEarlierTurnCount}

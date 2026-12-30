@@ -17,6 +17,7 @@ interface Props {
   /** The reply being streamed, read when the turns are measured. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
   /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
   messageKeys: readonly string[];
   rowElements: ReadonlyMap<string, HTMLDivElement>;
@@ -36,6 +37,7 @@ export const MobileMinimap = memo(function MobileMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
+  jumpTo,
   messageKeys,
   rowElements,
   turnsBefore,
@@ -58,6 +60,7 @@ export const MobileMinimap = memo(function MobileMinimap({
     messageKeys,
     rowElements,
     scrollContainer,
+    jumpTo,
     getStreamingMessage,
     active: open,
     messageLabels,
@@ -124,7 +127,7 @@ export const MobileMinimap = memo(function MobileMinimap({
           activeIndex={activeIndex}
           emptyLabel={t("chatMinimap.empty")}
           onEarlier={() => {
-            scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+            jumpTo(0, "smooth");
             onClose();
           }}
           onSelectTurn={(node) => {
