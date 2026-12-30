@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import test from "node:test";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { createJiti } from "jiti";
 import { createTerminalWriter, terminalRequest } from "../lib/terminal-client.ts";
 import { orderedTerminalInput, TERMINAL_WRITER_ID } from "../lib/terminal-input-order.ts";
 
@@ -221,4 +223,302 @@ test("the terminal keeps xterm's screen-reader mode off, which is what lets an I
   // Chinese IME commits its punctuation that way instead of through a composition (#5835).
   assert.match(source, /screenReaderMode: false,/);
   assert.doesNotMatch(source, /screenReaderMode: true/);
+});
+
+// --- Focus across mount, reload restore, tab activation and stream reconnects ---
+
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.includes("node_modules/@xterm/xterm/")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `
+          export const instances = [];
+          export class Terminal {
+            constructor(options) {
+              this.options = { ...options };
+              this.cols = 80;
+              this.rows = 24;
+              this.modes = { applicationCursorKeysMode: false };
+              this.focusCalls = 0;
+              instances.push(this);
+            }
+            loadAddon() {}
+            open(container) {
+              this.container = container;
+              this.element = { querySelector: () => null };
+              this.textarea = container.ownerDocument.createElement("textarea");
+            }
+            attachCustomKeyEventHandler() {}
+            onData() { return { dispose() {} }; }
+            onResize() { return { dispose() {} }; }
+            write(_data, callback) { callback?.(); }
+            reset() {}
+            hasSelection() { return false; }
+            focus() {
+              this.focusCalls += 1;
+              this.textarea.ownerDocument.activeElement = this.textarea;
+            }
+            dispose() {
+              this.disposed = true;
+              if (this.textarea?.ownerDocument.activeElement === this.textarea) {
+                this.textarea.ownerDocument.activeElement = this.textarea.ownerDocument.body;
+              }
+            }
+          }
+        `,
+      };
+    }
+    if (url.includes("node_modules/@xterm/addon-fit/")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "export class FitAddon { fit() {} }",
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const noop = () => {};
+let finePointer = true;
+const streams = [];
+class FakeEventSource {
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.onopen = null;
+    this.onmessage = null;
+    this.onerror = null;
+    streams.push(this);
+  }
+  close() { this.readyState = 2; }
+}
+
+class DomNode {
+  constructor(tagName, ownerDocument) {
+    Object.assign(this, {
+      nodeType: 1, nodeName: tagName, tagName, ownerDocument,
+      namespaceURI: "http://www.w3.org/1999/xhtml",
+      childNodes: [], parentNode: null, attributes: {}, listeners: {},
+      dataset: {}, classList: { add: noop, remove: noop, toggle: noop },
+      style: { setProperty: noop, removeProperty: noop },
+      // Desktop right-panel children keep their fixed width even while closed.
+      offsetWidth: 480, offsetHeight: 640,
+    });
+  }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  set textContent(_) { this.childNodes = []; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  addEventListener(type, fn) { (this.listeners[type] ??= new Set()).add(fn); }
+  removeEventListener(type, fn) { this.listeners[type]?.delete(fn); }
+  insertBefore(child, before) {
+    child.parentNode?.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, child);
+    return child;
+  }
+  appendChild(child) { return this.insertBefore(child, null); }
+  removeChild(child) {
+    child.parentNode = null;
+    const at = this.childNodes.indexOf(child);
+    if (at >= 0) this.childNodes.splice(at, 1);
+    return child;
+  }
+  find(predicate) {
+    if (predicate(this)) return this;
+    for (const child of this.childNodes) {
+      const hit = child.find?.(predicate);
+      if (hit) return hit;
+    }
+    return null;
+  }
+}
+
+const panelDocument = {
+  nodeType: 9, activeElement: null,
+  addEventListener: noop, removeEventListener: noop,
+  createElement: (tag) => new DomNode(tag.toUpperCase(), panelDocument),
+  createElementNS: (_ns, tag) => new DomNode(tag.toUpperCase(), panelDocument),
+  createTextNode: (text) => ({ nodeType: 3, nodeValue: text, parentNode: null }),
+  querySelector: () => null,
+};
+panelDocument.documentElement = panelDocument.createElement("html");
+panelDocument.body = panelDocument.createElement("body");
+panelDocument.activeElement = panelDocument.body;
+const windowListeners = {};
+const panelWindow = {
+  event: undefined, document: panelDocument, screen: {},
+  navigator: { userAgent: "Node", languages: ["en"], onLine: true },
+  localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
+  HTMLIFrameElement: class {},
+  matchMedia: (query) => ({
+    matches: query === "(pointer: fine)" ? finePointer : false,
+    addEventListener: noop, removeEventListener: noop,
+  }),
+  addEventListener: (type, fn) => (windowListeners[type] ??= new Set()).add(fn),
+  removeEventListener: (type, fn) => windowListeners[type]?.delete(fn),
+  dispatch: (type, event = {}) => { for (const fn of windowListeners[type] ?? []) fn(event); },
+  setTimeout, clearTimeout,
+};
+panelDocument.defaultView = panelWindow;
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.document = panelDocument;
+globalThis.window = panelWindow;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: panelWindow.navigator });
+globalThis.EventSource = FakeEventSource;
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
+globalThis.IntersectionObserver = class { observe() {} disconnect() {} };
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = noop;
+
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
+const React = await jiti.import("react");
+const { createRoot } = await jiti.import("react-dom/client");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { instances } = await jiti.import("@xterm/xterm");
+const { TerminalPanel } = await jiti.import("./TerminalPanel.tsx");
+
+async function mountTerminalPanel(t, { tab, active = true, fine = true }) {
+  finePointer = fine;
+  instances.length = 0;
+  streams.length = 0;
+  t.mock.method(globalThis, "fetch", async () => Response.json({ id: tab.id, cwd: tab.cwd }));
+  const composer = panelDocument.createElement("textarea");
+  panelDocument.activeElement = composer;
+  const host = panelDocument.createElement("div");
+  const root = createRoot(host);
+  let current = { tab, active };
+  const render = () => React.act(async () => {
+    root.render(React.createElement(React.StrictMode, null,
+      React.createElement(I18nProvider, null,
+        React.createElement(TerminalPanel, {
+          tab: current.tab,
+          active: current.active,
+          onNew: noop, onRestart: noop, onClosed: noop, onCloseError: noop,
+        }),
+      ),
+    ));
+  });
+  await render();
+  t.after(async () => {
+    finePointer = true;
+    await React.act(async () => { root.unmount(); });
+    await setImmediate();
+  });
+  return {
+    composer,
+    host,
+    terminal: () => instances.at(-1),
+    stream: () => streams.at(-1),
+    setActive: async (nextActive) => {
+      current = { ...current, active: nextActive };
+      await render();
+    },
+    openStream: () => React.act(async () => { streams.at(-1).onopen(); }),
+    reconnectStream: async () => {
+      const lost = streams.at(-1);
+      await React.act(async () => {
+        lost.onerror();
+        panelWindow.dispatch("online");
+      });
+      assert.notEqual(streams.at(-1), lost, "a dropped stream opens a fresh EventSource");
+      await React.act(async () => { streams.at(-1).onopen(); });
+    },
+    clickReconnect: async () => {
+      const button = host.find((node) => node.tagName === "BUTTON" && node.attributes["aria-label"] === "Reconnect terminal");
+      assert.ok(button, "Reconnect terminal button must be rendered");
+      const propsKey = Object.keys(button).find((key) => key.startsWith("__reactProps$"));
+      await React.act(async () => { button[propsKey].onClick({}); });
+    },
+  };
+}
+
+test("a newly opened terminal focuses immediately and never steals focus when its stream opens or reconnects", async (t) => {
+  const panel = await mountTerminalPanel(t, { tab: { id: "new-1", cwd: "/repo", n: 1 }, active: true });
+  assert.equal(panelDocument.activeElement, panel.terminal().textarea);
+  assert.equal(panel.terminal().focusCalls, 1);
+
+  // If the user moves to the chat composer before or after the stream opens, opening and
+  // automatic SSE reconnects leave the composer's focus alone.
+  panelDocument.activeElement = panel.composer;
+  await panel.openStream();
+  assert.equal(panelDocument.activeElement, panel.composer);
+  assert.equal(panel.terminal().focusCalls, 1);
+
+  await panel.reconnectStream();
+  assert.equal(panelDocument.activeElement, panel.composer);
+  assert.equal(panel.terminal().focusCalls, 1);
+
+  // A dropped stream reconnecting while the desktop file panel is closed (active=false,
+  // container still sized) must not focus the hidden terminal either.
+  await panel.setActive(false);
+  await panel.reconnectStream();
+  assert.equal(panelDocument.activeElement, panel.composer);
+});
+
+test("a terminal restored on page reload leaves focus in the composer until the user switches to it", async (t) => {
+  for (const initiallyActive of [true, false]) {
+    const panel = await mountTerminalPanel(t, {
+      tab: { id: `restored-${initiallyActive}`, cwd: "/repo", n: 1, restored: true },
+      active: initiallyActive,
+    });
+    assert.equal(panelDocument.activeElement, panel.composer);
+    assert.equal(panel.terminal().focusCalls, 0);
+
+    await panel.openStream();
+    assert.equal(panelDocument.activeElement, panel.composer);
+    assert.equal(panel.terminal().focusCalls, 0);
+
+    await panel.reconnectStream();
+    assert.equal(panelDocument.activeElement, panel.composer);
+    assert.equal(panel.terminal().focusCalls, 0);
+
+    if (initiallyActive) await panel.setActive(false);
+    await panel.setActive(true);
+    assert.equal(panelDocument.activeElement, panel.terminal().textarea);
+    assert.equal(panel.terminal().focusCalls, 1);
+  }
+});
+
+test("clicking Reconnect focuses the recreated terminal, while coarse pointers never autofocus", async (t) => {
+  const panel = await mountTerminalPanel(t, {
+    tab: { id: "restored-err", cwd: "/repo", n: 1, restored: true },
+    active: true,
+  });
+  await panel.openStream();
+  const first = panel.terminal();
+  assert.equal(first.focusCalls, 0);
+
+  await React.act(async () => {
+    panel.stream().onmessage({ data: JSON.stringify({ id: "restored-err", type: "missing" }) });
+  });
+  // Clicking the Reconnect button unmounts the button (dropping focus to body) and recreates xterm.
+  panelDocument.activeElement = panelDocument.body;
+  await panel.clickReconnect();
+  assert.notEqual(panel.terminal(), first);
+  assert.equal(panelDocument.activeElement, panel.terminal().textarea);
+  assert.equal(panel.terminal().focusCalls, 1);
+
+  panelDocument.activeElement = panel.composer;
+  await panel.openStream();
+  await panel.reconnectStream();
+  assert.equal(panelDocument.activeElement, panel.composer);
+  assert.equal(panel.terminal().focusCalls, 1);
+
+  const touch = await mountTerminalPanel(t, {
+    tab: { id: "touch-1", cwd: "/repo", n: 1 },
+    active: false,
+    fine: false,
+  });
+  assert.equal(panelDocument.activeElement, touch.composer);
+  await touch.setActive(true);
+  await touch.openStream();
+  assert.equal(panelDocument.activeElement, touch.composer);
+  assert.equal(touch.terminal().focusCalls, 0);
 });
