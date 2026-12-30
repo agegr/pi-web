@@ -109,6 +109,7 @@ export interface DebugServerPage {
   agent: number;
   terminal: number;
   fileWatch: number;
+  notifications: number;
 }
 
 export interface DebugSubagentRun {
@@ -324,7 +325,7 @@ export interface DebugClientSession {
   lease: DebugClientLease;
 }
 
-export type DebugTrackedEventSourceKind = "agent" | "file-watch" | "terminal";
+export type DebugTrackedEventSourceKind = "agent" | "file-watch" | "terminal" | "notifications";
 
 /** An EventSource this page holds open (or is reconnecting). */
 export interface DebugTrackedEventSource {

@@ -2,7 +2,7 @@ import { isValidLivenessHolder } from "./session-liveness";
 import { describeStreamClient, type StreamClient } from "./stream-client";
 
 /**
- * Open terminal and file-watch event streams with the page that opened them, for the Debug
+ * Open terminal, file-watch and notification event streams with the page that opened them, for the Debug
  * panel's connected pages; an agent's own streams are listed by lib/agent-event-stream.ts. Each
  * takes a connection of the browser's HTTP/1.1 pool, so the panel counts them per page with the
  * agent's. Labels only, as there: nothing decides access by them. Server only.
@@ -11,7 +11,7 @@ import { describeStreamClient, type StreamClient } from "./stream-client";
  * (see lib/file-watch-registry.ts): Symbol.for + globalThis shares one registry.
  */
 
-export type PageStreamKind = "terminal" | "file-watch";
+export type PageStreamKind = "terminal" | "file-watch" | "notifications";
 
 export interface PageStreamLabel extends StreamClient {
   kind: PageStreamKind;

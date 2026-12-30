@@ -45,7 +45,7 @@ function snapshot(extra = {}) {
       wrappers: { alive: 1, closing: 0, starting: 0 },
       eventStreams: { total: 1 },
       sseTotal: 1,
-      pages: [{ holder: "page-1", address: null, client: null, agent: 1, terminal: 0, fileWatch: 0 }],
+      pages: [{ holder: "page-1", address: null, client: null, agent: 1, terminal: 0, fileWatch: 0, notifications: 0 }],
       fileWatches: 0,
       terminals: { count: 0, listeners: 0, detached: 0, exited: 0, nextCleanupAt: null },
     },
@@ -434,7 +434,7 @@ test("the meter: this page's sources against HTTP/1.1's six, the chat's stream a
     [4, "terminal", false, false],
   ], "oldest first");
   assert.deepEqual([pool.mine, pool.overflow, pool.tone], [4, 0, "dim"]);
-  assert.deepEqual(pool.kinds, { agent: 2, "file-watch": 1, terminal: 1 });
+  assert.deepEqual(pool.kinds, { agent: 2, "file-watch": 1, terminal: 1, notifications: 0 });
   assert.deepEqual(state.debugPoolKindCounts(pool, t), ["Agent 2", "File watch 1", "Terminal 1"]);
 
   const many = (count) => Array.from({ length: count }, (_, index) => source(index + 1, "file-watch", "/w/f"));
@@ -444,7 +444,7 @@ test("the meter: this page's sources against HTTP/1.1's six, the chat's stream a
     "drawn, but a source still connecting takes no connection");
   const full = state.poolSlots(many(8), "http/1.1", null);
   assert.deepEqual([full.slots.length, full.mine, full.overflow, full.tone], [6, 8, 2, "error"]);
-  assert.deepEqual(full.kinds, { agent: 0, "file-watch": 8, terminal: 0 }, "those past the six counted too");
+  assert.deepEqual(full.kinds, { agent: 0, "file-watch": 8, terminal: 0, notifications: 0 }, "those past the six counted too");
   assert.deepEqual(state.debugPoolKindCounts(full, t), ["File watch 8"], "a kind it holds none of is left out");
 
   const h2 = state.poolSlots(many(8), "h2", null);

@@ -55,6 +55,7 @@ import { removePushSubscription, setupPushSubscription } from "@/lib/push-client
 import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
 import { sessionNotificationTitle } from "@/lib/session-fork-name";
 import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
+import { usePushStream } from "@/hooks/usePushStream";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
@@ -879,6 +880,24 @@ export function AppShell() {
     [],
   );
 
+  // What the server pushes also comes straight to this page: for every session, not only the one
+  // it shows, and where the browser has no push or cannot reach its vendor's service.
+  usePushStream(locale, notificationPreferences, useCallback((notice) => {
+    if (!notificationAllowed(getNotificationPreferences(), notice.kind) || !shouldShowBrowserNotification()) return;
+    void showBrowserNotification({
+      title: notice.title,
+      body: notice.body,
+      sessionUrl: notice.url,
+      tag: notice.tag,
+      once: notice.renotify === false,
+      onClick: () => {
+        window.focus();
+        const sessionId = new URL(notice.url, window.location.origin).searchParams.get("session");
+        if (!sessionId || !openSessionInPage(sessionId)) window.location.assign(notice.url);
+      },
+    });
+  }, [openSessionInPage]));
+
   const handleAtMentions = useCallback((entries: Array<{ path: string; isDir: boolean }>) => {
     const mentions = buildAtMentionsText(entries);
     if (mentions) chatInputRef.current?.insertText(mentions);
@@ -1263,12 +1282,14 @@ export function AppShell() {
     title,
     body,
     tag,
+    once,
   }: {
     kind: NotificationKind;
     targetSession: SessionInfo | null;
     title: string;
     body: string;
     tag?: string;
+    once?: boolean;
   }) => {
     if (!("Notification" in window)) return;
     // Switched off: no notification, and no permission prompt for one.
@@ -1281,6 +1302,7 @@ export function AppShell() {
         body,
         sessionUrl,
         tag,
+        once,
         onClick: () => {
           window.focus();
           if (targetSession) handleSelectSession(targetSession);
@@ -1355,6 +1377,7 @@ export function AppShell() {
         ? translate("i18n.extensionInputNeeded")
         : request.title,
       tag: `pi-extension-ui:${request.id}`,
+      once: true,
     });
   }, [deliverSessionNotification, selectedSession, translate]);
 
