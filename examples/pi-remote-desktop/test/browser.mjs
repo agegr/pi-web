@@ -1,5 +1,5 @@
 // The card in Chrome, as a phone and as a computer use it, against Pi Web's production build and the
-// fake driver with a recorded picture: nothing of this Mac is recorded or operated, and no permission
+// fake driver with a recorded picture: nothing of this computer is recorded or operated, and no permission
 // is needed. It takes the installed Google Chrome, as Playwright's Chromium decodes no H.264.
 //
 //   npm run test:browser              both
@@ -9,7 +9,7 @@
 // When a step fails, the pages' last pictures, the driver's log and the server's stay in the folder it names.
 
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { build, start } from "./server.mjs";
 
-assert.equal(platform(), "darwin", "The extension runs on a Mac only");
+assert.ok(["darwin", "win32"].includes(platform()), "The extension needs macOS or Windows");
 const only = process.argv[2];
 assert.ok(only === undefined || only === "phone" || only === "computer", `phone or computer, not ${only}`);
 
@@ -82,6 +82,8 @@ function listenAlong() {
 async function open(url, options) {
   const context = await browser.newContext(options);
   await context.addInitScript(listenAlong);
+  // The same Mac keyboard drives both operating systems, even on a Windows test host.
+  await context.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
   const page = await context.newPage();
   pages.add(page);
   page.setDefaultTimeout(12_000);
@@ -210,10 +212,24 @@ async function phone(url) {
   pages.delete(page);
   await until(() => asked("unview"), "the end of the view");
   step("closing the page ends the view");
+  writeFileSync(join(fake, "windows"), "");
   page = await open(url, options);
-  ({ width } = await card(page));
+  ({ frame, width } = await card(page));
   await until(async () => (await width()) === WIDTH, "the picture again");
   step("opened again, the page has it back");
+  await frame.locator(".keyboard").tap();
+  await page.setViewportSize({ width: 412, height: 520 });
+  await until(() => frame.locator(".keys").isVisible(), "the Windows key row");
+  assert.deepEqual(await frame.locator(".keys [aria-pressed]").allTextContents(), ["Ctrl", "Alt", "⇧", "Win"]);
+  fresh();
+  await frame.getByText("Win", { exact: true }).tap();
+  await page.keyboard.insertText("r");
+  await until(() => news().includes("input 06080172"), "Win+R");
+  await frame.getByText("Ctrl", { exact: true }).tap();
+  await page.keyboard.insertText("c");
+  await until(() => news().includes("input 06020163"), "Ctrl+C");
+  rmSync(join(fake, "windows"));
+  step("Windows keys and shortcuts on a phone");
   await page.context().close();
   pages.delete(page);
 }
@@ -305,7 +321,7 @@ async function computer(url, port) {
   writeFileSync(join(fake, "soundless"), "");
   await here.frame.getByRole("button", { name: "Turn the sound off" }).click();
   await here.frame.getByRole("button", { name: "Turn the sound on" }).click();
-  await here.frame.getByText("The Mac gives no sound right now.").waitFor();
+  await here.frame.getByText("Audio is unavailable right now.").waitFor();
   assert.equal(await here.width(), WIDTH, "the picture goes on");
   rmSync(join(fake, "soundless"));
   await here.frame.getByRole("button", { name: "Turn the sound on" }).click();
@@ -331,6 +347,41 @@ async function computer(url, port) {
   await there.frame.getByRole("button", { name: "重试" }).click();
   await until(async () => (await there.width()) === WIDTH, "the picture once it is given");
   step("a missing permission is named, asked for, and seen once given");
+
+  writeFileSync(join(fake, "windows"), "");
+  writeFileSync(join(fake, "administrator"), "");
+  await here.frame.getByRole("button", { name: "Show it here" }).click();
+  await until(async () => (await here.width()) === WIDTH, "the Windows picture");
+  fresh();
+  await page.mouse.click(...await here.middle());
+  const warning = here.frame.getByText("Cannot control an app running as administrator.");
+  await warning.waitFor();
+  assert.ok(await here.frame.locator(".picture").isVisible());
+  assert.equal(await here.width(), WIDTH);
+  assert.equal(await here.note(), "");
+  await warning.waitFor({ state: "hidden" });
+  assert.ok(!asked("unview") && !asked('"do":"view"'), "the same view stays open");
+  assert.equal(inputs("02").length, 0, "the refused click was dropped");
+  rmSync(join(fake, "administrator"));
+  await page.mouse.click(...await here.middle());
+  await until(() => inputs("0200").length === 2, "the next click after refusal");
+  step("an administrator window refuses control without losing the picture");
+
+  fresh();
+  await page.keyboard.press("Meta+a");
+  await until(() => news().includes("input 0400e00000"), "Ctrl up");
+  assert.ok(news().includes("input 0401e00002"), "Ctrl down");
+  assert.ok(news().includes("input 06020161"), "Ctrl+A");
+  assert.ok(!inputs("04").some((line) => /e[37]00/.test(line)), "no Windows key");
+  step("a Mac's Command key sends Ctrl to Windows");
+
+  writeFileSync(join(fake, "locked"), "");
+  await there.frame.getByRole("button", { name: "在这里显示" }).click();
+  await until(async () => /解锁.*管理员确认框/.test(await there.note()), "the Windows lock or UAC prompt");
+  assert.ok(await there.frame.locator(".picture").isHidden());
+  rmSync(join(fake, "locked"));
+  await until(async () => (await there.width()) === WIDTH, "the picture after unlock", 12_000);
+  step("the picture returns after a lock or UAC prompt");
 }
 
 async function freePort() {
@@ -343,12 +394,14 @@ async function freePort() {
 
 build();
 const port = await freePort();
+const serverLog = openSync(join(folder, "server.log"), "a");
 const server = start({
   folder,
   port,
-  stderr: openSync(join(folder, "server.log"), "a"),
-  env: { HOME: home, FAKE_DRIVER: fake, PI_REMOTE_DESKTOP_DRIVER: join(import.meta.dirname, "fake-driver.mjs"), PI_REMOTE_DESKTOP_SOUND: join(import.meta.dirname, "fake-sound.mjs") },
+  stderr: serverLog,
+  env: { HOME: home, USERPROFILE: home, FAKE_DRIVER: fake, PI_REMOTE_DESKTOP_DRIVER: join(import.meta.dirname, "fake-driver.mjs"), PI_REMOTE_DESKTOP_SOUND: join(import.meta.dirname, "fake-sound.mjs") },
 });
+closeSync(serverLog);
 try {
   await server.ready;
   // A sandboxed frame in a process of its own gets no emulated touches.

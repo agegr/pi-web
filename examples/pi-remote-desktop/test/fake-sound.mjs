@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-// mac/sound.swift for tests, on any system: it records nothing and gives sound.fixture again and
+// The sound helper for tests, on any system: it records nothing and gives sound.fixture again and
 // again, 440 Hz on the left and 660 Hz on the right. Files in FAKE_DRIVER steer it: `soundless` (macOS
 // gives none), `quiet` (nothing plays). It notes its start and its end in `log` there.
 

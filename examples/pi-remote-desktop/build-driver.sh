@@ -5,8 +5,8 @@
 #
 #   sh build-driver.sh [a checkout of that repository]
 set -eu
-commit=4590adb244314255810e27fd9b47617aad8cdea6
 cd "$(dirname "$0")"
+commit=$(cat driver-commit)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # program <its name in bin/> <its identifier> <its source...>

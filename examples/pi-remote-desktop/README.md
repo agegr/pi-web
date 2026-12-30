@@ -1,25 +1,50 @@
 # pi-remote-desktop
 
-`/desktop` shows this Mac's screen in a Pi Web tab, to see, hear and control it from another computer
-or a phone. A prototype: Mac only, and it needs a Pi Web whose web cards have a binary channel
-(`onConnect`, [docs/integrations.md](../../docs/integrations.md)), as this checkout's do.
+`/desktop` opens this computer's screen in a Pi Web tab. See, hear and control a Mac or a Windows
+x64 PC from another computer or a phone. This prototype needs a Pi Web with a binary channel for web
+cards (`onConnect`, [docs/integrations.md](../../docs/integrations.md)), as in this checkout.
+
+**Anyone who can log into this Pi Web can see and control the desktop.** Set a password before
+making it reachable by others. Windows shows no indicator that someone is watching.
 
 ## Try it
 
-In Terminal, in this folder:
+Use Node 22.19 or later and Git. Run `npm ci` in the repository root first. Stop any dev or
+production server in this checkout before rebuilding Pi Web. Sign in at the computer's desktop.
 
-```bash
-npm install && npm run bundle && npm run driver
-node try.mjs            # on this Mac
-node try.mjs --phone    # and on a phone, with the Pi Web app for Android
+- **macOS** needs the Xcode command line tools. The build compiles both programs locally.
+  Allow **Screen & System Audio Recording** and **Accessibility** for the app that starts Pi Web.
+- **Windows x64** needs Visual Studio 2022 Build Tools with Desktop development with C++, a Windows
+  SDK and CMake 3.28 or later (the Visual Studio C++ CMake tools work). The build downloads the
+  upstream Windows driver, checks its SHA-256 against `driver.json` at the revision in
+  [driver-commit](driver-commit), and checks its DLL requirements and protocol before installing it.
+  It also builds the audio helper and checks its packet format and silence handling with synthetic
+  samples. To compile the driver too, install rustup and use
+  `npm run driver -- <path-to-upstream-checkout>` at that same revision instead of `npm run driver`.
+
+In this folder, run the following commands, then send `/desktop` in the page that opens.
+
+```sh
+npm install
+npm run bundle
+npm run driver
+node try.mjs
 ```
 
-Then send `/desktop`. macOS wants two permissions, **Screen & System Audio Recording** and
-**Accessibility**, for the app Pi Web was started from (the card names it).
-
-To use it with your own Pi Web of this checkout: `pi install <this folder>`.
+The trial uses a separate data folder and listens on `127.0.0.1:30142`. Ctrl+C ends it.
+To use this extension with your own Pi Web of this checkout, run `pi install <this folder>`.
+For development, `PI_REMOTE_DESKTOP_DRIVER` and `PI_REMOTE_DESKTOP_SOUND` override the programs
+in `bin/` with absolute paths.
 
 ## On a phone
+
+For the Pi Web app on Android, run `node try.mjs --phone`. It generates a password and opens the
+pairing page. On Windows, set the path to the EasyTier executable from the extracted Pi Web first.
+
+```powershell
+$env:PI_WEB_PHONE_CORE = "C:\path\to\Pi Web\payload\easytier\easytier-core.exe"
+node try.mjs --phone
+```
 
 | | |
 | --- | --- |
@@ -34,17 +59,19 @@ back. The speaker button turns the sound off and on.
 
 ## Limits
 
-- Whoever can open this Pi Web can open the screen: set a password before others can reach it.
-- A locked screen shows nothing and cannot be unlocked from here.
+- A locked screen and Windows UAC prompts cannot be viewed or dismissed remotely. Unlock or
+  answer locally to resume. Apps running as administrator remain visible but cannot be controlled.
+- Rotated displays are unsupported on Windows. On a Mac keyboard, Command acts as Ctrl when
+  controlling Windows. Use the phone's Win key for Windows shortcuts.
 - One page at a time has the screen: the one opened last.
 - The page must be `https` or `127.0.0.1`: browsers decode video (WebCodecs) only there.
-- The sound comes a little after the picture, and later over a slow network. The Mac goes on playing it
-  too: turn its volume down there. A browser without `AudioDecoder` (Safari before 26) gives none.
-- No files, no clipboard sharing; pasting types the text.
+- Audio may lag behind the picture, especially over a slow network. The host keeps playing it too.
+  The browser needs `AudioDecoder` (Safari 26 or later). Windows captures the default output device.
+- Pasting types the text. File transfer and clipboard sharing are unavailable.
 
 ## Tests
 
-Neither records or operates this Mac, and neither needs a permission: `test/fake-driver.mjs` speaks
+These tests leave the real desktop and audio devices alone. `test/fake-driver.mjs` speaks
 the driver's protocol, shows a recorded picture and writes down what it is asked, and
 `test/fake-sound.mjs` plays two tones.
 
@@ -54,14 +81,15 @@ npm run test:browser              # the card in Chrome, as a phone and as a comp
 npm run test:browser -- phone     # one of them: phone, computer
 ```
 
-They need the checkout's own `npm install`. The browser test also needs a Mac with Google Chrome. It
+They need the checkout's own `npm install`. The browser test also needs Google Chrome on macOS or Windows. It
 builds Pi Web when its code is newer than the build, starts a server on a free port with a temporary
 data folder, and goes through the gestures, the keyboard, a connection that is cut and comes back, two
-pages that want the screen, and a missing permission. When a step fails, it names the folder with
-pictures of the pages, the driver's log and the server's. `HEADED=1` shows the browser.
+pages that want the screen, Mac permissions, Windows shortcuts and refused control. When a step
+fails, it names the folder with pictures of the pages and the driver and server logs.
+`HEADED=1` shows the browser.
 
-What they cannot tell: the real driver and the real sound, decoding on a phone, and how it feels over
-a slow network. Use `try.mjs` for those.
+Use `try.mjs` to check the real driver and sound, decoding on a phone, and responsiveness over
+a slow network.
 
 ## How it works
 
@@ -69,11 +97,13 @@ a slow network. Use `try.mjs` for those.
 `desktop.ts` passes the card's messages to the driver (`driver.ts`), a program that records the screen
 and moves the mouse, and the driver's pictures back. `web/` is the card, bundled into `dist/`.
 
-The driver gives no sound. `mac/sound.swift` records it, a program of its own that runs only while the
-card has its sound on: Opus at 96 kbit/s, and nothing while the Mac is quiet. The card decodes it and
-plays it from a short queue (`web/speaker.ts`), which grows when the network is late.
+A separate helper runs only while the viewer listens. `mac/sound.swift` and `windows/sound.cpp`
+send 20 ms of stereo Opus at 48 kHz and 96 kbit/s per packet, pausing during silence. The Windows
+helper uses WASAPI loopback and links [libopus](https://github.com/xiph/opus) statically
+(BSD-3-Clause, license copied to `bin/opus-LICENSE`). The card decodes the packets and plays them
+from a short queue (`web/speaker.ts`), which grows when the network is late.
 
 The driver is the one of [pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use) by
-Mario Zechner (MIT, see `LICENSE`), built here from its source at a fixed commit. The protocol, the
+Mario Zechner (MIT, see `LICENSE`), pinned to the same commit on both systems. The protocol, the
 player, the touch gestures and the input records are adapted from it, and `test/screen.fixture` is its
 recording.

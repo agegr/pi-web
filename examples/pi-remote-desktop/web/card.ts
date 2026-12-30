@@ -22,7 +22,10 @@ const ICONS = {
   keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10",
 };
 
-const MODIFIERS = [["⌘", CMD], ["⌃", CTRL], ["⌥", ALT], ["⇧", SHIFT]] as const;
+const MODIFIERS = {
+  macos: [["⌘", CMD], ["⌃", CTRL], ["⌥", ALT], ["⇧", SHIFT]],
+  windows: [["Ctrl", CTRL], ["Alt", ALT], ["⇧", SHIFT], ["Win", CMD]],
+} as const;
 const ARROWS = [["←", 0x50], ["↑", 0x52], ["↓", 0x51], ["→", 0x4f]] as const;
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
@@ -105,10 +108,17 @@ export default function desktopCard(card: Card) {
   };
   key("esc", () => stage.key(0x29));
   key("tab", () => stage.key(0x2b));
-  const modifiers = MODIFIERS.map(([name, bit]) => [key(name, () => stage.setModifiers(stage.modifiers ^ bit)), bit] as const);
+  let system = session.state.system;
+  const modifiers = MODIFIERS[system].map(([name], index) =>
+    key(name, () => stage.setModifiers(stage.modifiers ^ MODIFIERS[system][index][1])),
+  );
   for (const [name, usage] of ARROWS) key(name, () => stage.key(usage));
   const drawKeys = () => {
-    for (const [button, bit] of modifiers) button.setAttribute("aria-pressed", String((stage.modifiers & bit) !== 0));
+    modifiers.forEach((button, index) => {
+      const [name, bit] = MODIFIERS[system][index];
+      if (button.textContent !== name) button.textContent = name;
+      button.setAttribute("aria-pressed", String((stage.modifiers & bit) !== 0));
+    });
   };
 
   /** Whether a phone's keyboard is up: the frame is lower than it was at this width. Android's Back leaves the focus. */
@@ -120,12 +130,16 @@ export default function desktopCard(card: Card) {
     draw(session.state);
   };
   const away = () => {
-    // What is done elsewhere on the page is not for the Mac any more. A finger takes the control again by itself.
+    // Leave control when the picture loses focus. The next touch takes it back.
     if (session.state.controls || session.state.taking) void session.control(false);
   };
 
   function draw(state: State) {
     stage.update(state);
+    if (system !== state.system) {
+      system = state.system;
+      stage.setModifiers(0);
+    }
     const isShown = state.size !== undefined;
     fit.hidden = !isShown;
     display.hidden = !isShown || state.displays.length < 2;

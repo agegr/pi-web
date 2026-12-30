@@ -29,11 +29,16 @@ export function build() {
   if (source.time < time) return;
   if (existsSync(join(root, ".next/dev/lock"))) throw new Error("A dev server runs in this checkout: a build would break it. End it first.");
   console.log(time === 0 ? "Building Pi Web…" : `Building Pi Web again: ${source.path} is newer than the build…`);
-  if (spawnSync("npm", ["run", "build"], { cwd: root, stdio: "inherit" }).status !== 0) throw new Error("The build failed");
+  const options = { cwd: root, stdio: "inherit" };
+  const result = process.platform === "win32"
+    ? spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", "npm.cmd", "run", "build"], options)
+    : spawnSync("npm", ["run", "build"], options);
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error("The build failed");
 }
 
 /** Starts the server on `port`, its data in `folder`. It answers once `ready` resolves. */
-export function start({ folder, port, env = {}, stderr = "inherit" }) {
+export function start({ folder, port, host = "127.0.0.1", advertisedHost = host, env = {}, stderr = "inherit" }) {
   const agent = join(folder, "agent");
   const project = join(folder, "project");
   const session = join(agent, "sessions/trial/2026-01-01T00-00-00-000Z_remote-desktop.jsonl");
@@ -48,13 +53,14 @@ export function start({ folder, port, env = {}, stderr = "inherit" }) {
     ];
     writeFileSync(session, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
   }
-  const child = spawn(process.execPath, [join(root, "bin/next-server.js"), "start", "-H", "127.0.0.1", "-p", String(port)], {
+  const child = spawn(process.execPath, [join(root, "bin/next-server.js"), "start", "-H", host, "-p", String(port)], {
     cwd: root,
     stdio: ["ignore", "ignore", stderr],
     env: { ...process.env, PORT: String(port), PI_CODING_AGENT_DIR: agent, PI_WEB_PASSWORD: "", NEXT_TELEMETRY_DISABLED: "1", ...env },
   });
-  const address = `http://127.0.0.1:${port}`;
-  const isUp = () => fetch(address, { redirect: "manual", signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+  const address = `http://${advertisedHost}:${port}`;
+  const probe = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+  const isUp = () => fetch(probe, { redirect: "manual", signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
   const ready = (async () => {
     for (let tries = 0; !(await isUp()); tries++) {
       if (tries === 60 || child.exitCode !== null || child.signalCode !== null) throw new Error("The server did not start");

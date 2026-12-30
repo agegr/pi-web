@@ -3,11 +3,13 @@
 // Zechner). Text comes through a field no one sees, where dead keys, input methods, emoji and a
 // phone's keyboard end up as what they write.
 
-import { keyRecord, letGo, type MouseButton, moveTo, press, pressKey, scrollBy, shortcut, type Spot } from "./input";
+import { forWindows, keyRecord, letGo, type MouseButton, moveTo, press, pressKey, scrollBy, shortcut, type Spot } from "./input";
 import type { ScreenSession, State } from "./session";
 import { HOLD_MS, type PadAct, Trackpad } from "./trackpad";
 import type { Point } from "./zoom";
 import { ZoomedPicture } from "./zoomed-picture";
+
+const ON_MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
 
 /** How soon and how near a click follows another to count as a double click. */
 const DOUBLE_MS = 400;
@@ -16,7 +18,7 @@ const DOUBLE_PX = 5;
 const BUTTONS: readonly (readonly [bit: number, button: MouseButton])[] = [[1, 0], [2, 1], [4, 2]];
 /** In the field at all times, so that a phone's keyboard has something to delete. */
 const FILLER = "\u200b";
-/** So long after the person moved it their pointer is where they put it, whatever the Mac says. */
+/** So long after the person moved it their pointer is where they put it, whatever the host says. */
 const OWN_MS = 800;
 /** How often it is looked again whether a finger that trembled holds still now. */
 const LOOK_MS = 50;
@@ -119,7 +121,7 @@ export class Stage {
     this.#zoomed.fit(this.#clicked ?? this.#pointer);
   }
 
-  /** The Mac's own pointer is at `at` now, and looks like `shape`. */
+  /** The host's own pointer is at `at` now, and looks like `shape`. */
   moved(at: Spot, shape: string): void {
     this.#pointerMark.dataset.shape = shape;
     // What it says of the person's own moves comes late: only another's count.
@@ -342,7 +344,8 @@ export class Stage {
     if (!controls && !taking) return;
     // Pasting is the browser's: the text comes with it.
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v") return;
-    const record = keyRecord(event, isDown, this.#modifiers);
+    const pressed = ON_MAC && this.#session().state.system === "windows" ? forWindows(event) : event;
+    const record = keyRecord(pressed, isDown, this.#modifiers);
     if (!record) return;
     event.preventDefault();
     event.stopPropagation();

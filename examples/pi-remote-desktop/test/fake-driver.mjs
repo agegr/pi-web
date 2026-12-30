@@ -1,6 +1,5 @@
-#!/usr/bin/env node
 // A driver for tests, on any system: it speaks the real protocol and operates nothing. Files in
-// FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`. What it is asked goes to `log`
+// FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`, `windows`, `administrator`. What it is asked goes to `log`
 // there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
 // event in `event`, of the last view.
 
@@ -47,11 +46,12 @@ function answer(id, request) {
       if (has("locked")) return say(4, id, { code: "locked", message: "The screen is locked." });
       const displays = [{ display: 1, name: "Built-in", main: true }, { display: 2, name: "Studio", main: false }];
       shown = id;
-      say(3, id, { codec: "h264", width: 640, height: 360, displays });
+      say(3, id, { codec: "h264", width: 640, height: 360, displays, ...(has("windows") && { system: "windows" }) });
       for (const { kind, body } of recorded()) send(kind, id, body);
       return;
     }
     case "control":
+      if (request.on && has("administrator")) return say(4, id, { code: "unsupported", message: "Administrator window" });
       if (request.on) say(6, request.stream, { used: false });
       return say(3, id, { controls: request.on });
     default:
@@ -61,7 +61,7 @@ function answer(id, request) {
 }
 
 note(`start ${process.pid}`);
-say(1, 0, { protocol: 2, version: "fake", system: "macos", pid: process.pid });
+say(1, 0, { protocol: 2, version: "fake", system: has("windows") ? "windows" : "macos", pid: process.pid });
 let rest = Buffer.alloc(0);
 process.stdin.on("data", (chunk) => {
   rest = Buffer.concat([rest, chunk]);

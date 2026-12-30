@@ -1,10 +1,9 @@
-// The Mac's sound for one view: mac/sound.swift records it, in a process of its own beside the
+// The computer's sound for one view, recorded in a process of its own beside the
 // driver, which gives pictures alone. It runs only while somebody listens.
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { soundFile, startProgram } from "./programs.mjs";
 import { Refusal } from "./driver";
 import { Decoder, KIND } from "./frames";
 
@@ -18,9 +17,9 @@ export class Sound {
 
   /** `take` gets 20 ms at a time as an Opus packet, and an empty one where it falls quiet. `onEnd` hears why it ended by itself. */
   constructor(take: (packet: Uint8Array) => void, onEnd: (why: string) => void) {
-    const file = process.env.PI_REMOTE_DESKTOP_SOUND || fileURLToPath(new URL("./bin/sound", import.meta.url));
+    const file = soundFile();
     if (!existsSync(file)) throw new Refusal({ code: "no_sound", message: file });
-    this.#child = spawn(file, [], { cwd: homedir(), stdio: "pipe" });
+    this.#child = startProgram(file);
     let log = "";
     const end = (why: string) => {
       if (this.#isOver) return;

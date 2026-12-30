@@ -21,7 +21,7 @@ export type Connect = (handlers: { onOpen(): void; onMessage(bytes: Uint8Array<A
 export type Problem = { readonly code: string; readonly message: string; readonly permission?: string; readonly holder?: string };
 
 /** Something the person did that did not happen, said for a moment. */
-export type Passing = "inUse" | "tooSlow" | "tooLong" | "released" | "noSound";
+export type Passing = "inUse" | "tooSlow" | "tooLong" | "released" | "noSound" | "administrator";
 
 export type State = {
   readonly link: "connecting" | "open" | "lost";
@@ -30,9 +30,10 @@ export type State = {
   readonly controls: boolean;
   /** The person did something in the picture, and the control for it is on its way. */
   readonly taking: boolean;
-  /** Someone at the Mac uses its mouse or keyboard: nothing from here counts meanwhile. */
+  /** Someone at the computer uses its mouse or keyboard: nothing from here counts meanwhile. */
   readonly used: boolean;
   readonly locked: boolean;
+  readonly system: "macos" | "windows";
   readonly displays: readonly Display[];
   readonly display?: number;
   /** The left button is down there. */
@@ -91,7 +92,7 @@ export class ScreenSession {
   readonly #sound: Sound;
   /** The sound is asked for, of this view and of each one after it. */
   #listens = false;
-  #state: State = { link: "connecting", controls: false, taking: false, used: false, locked: false, displays: [], holds: false, tries: 0 };
+  #state: State = { link: "connecting", system: "macos", controls: false, taking: false, used: false, locked: false, displays: [], holds: false, tries: 0 };
   #channel: Channel | null = null;
   #decoder = new Decoder((message) => this.#message(message));
   readonly #waiting = new Map<number, { resolve(fields: Fields): void; reject(error: Error): void }>();
@@ -113,7 +114,7 @@ export class ScreenSession {
     /** How large the picture shows now, in the device's pixels. */
     shown: () => Size,
     onChange: (state: State) => void,
-    /** The Mac's own pointer is there now, and looks like that. */
+    /** The host's own pointer is there now, and looks like that. */
     onPointer: (at: Spot, shape: string) => void,
     sound: Sound,
   ) {
@@ -254,7 +255,7 @@ export class ScreenSession {
       // Locked while it was asked for: it is over, and says when the screen is unlocked.
       if (this.#state.locked) return this.#end();
       this.#play(Number(answer.view), codecs.get(answer.codec as Codec)!);
-      this.#change({ displays: answer.displays as Display[] });
+      this.#change({ displays: answer.displays as Display[], system: answer.system === "windows" ? "windows" : "macos" });
     } catch (error) {
       if (turn === this.#turn && error instanceof Refused) this.#trouble(error.problem);
     }
@@ -283,7 +284,7 @@ export class ScreenSession {
     if (this.#listens) this.#askSound();
   }
 
-  /** The sound can be heard here now, or not any more: the Mac records it only meanwhile. */
+  /** The sound can be heard here now, or not any more: the host records it only meanwhile. */
   listen(on: boolean): void {
     if (on === this.#listens) return;
     this.#listens = on;
@@ -297,7 +298,7 @@ export class ScreenSession {
     });
   }
 
-  /** The Mac gives no sound. The picture goes on, and the button asks again. */
+  /** Audio is unavailable. The picture goes on, and the button asks again. */
   #silent(): void {
     this.#sound.mute(true);
     this.#pass("noSound");
@@ -387,6 +388,8 @@ export class ScreenSession {
       if (turn !== this.#controlTurn) return;
       this.#change({ controls: false });
       if (!(error instanceof Refused) || error.problem.code === "gone") return;
+      // Windows can keep showing an elevated window while refusing input to it.
+      if (this.#state.system === "windows" && error.problem.code === "unsupported") return this.#pass("administrator");
       this.#blank();
       this.#change({ problem: error.problem });
     }

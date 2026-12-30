@@ -1,4 +1,4 @@
-// The Mac's sound in the card. A browser plays nothing before the person has touched the page: the
+// The computer's sound in the card. A browser plays nothing before the person has touched the page: the
 // first touch of the picture turns it on, and the button turns it off.
 
 import type { Heard } from "./speaker";

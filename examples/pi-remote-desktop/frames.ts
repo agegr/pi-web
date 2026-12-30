@@ -19,7 +19,7 @@ export const KIND = {
   feedback: 10,
   /** Whether the person holds a button or key down, again and again while they do: from the card to the extension only. */
   holding: 12,
-  /** 20 ms of the Mac's sound as an Opus packet, or nothing where it falls quiet: from mac/sound.swift, not the driver. */
+  /** 20 ms of the computer's sound as an Opus packet, or nothing where it falls quiet: from the sound helper, not the driver. */
   sound: 13,
 } as const;
 

@@ -1,4 +1,4 @@
-// /desktop: this Mac's screen in a Pi Web tab. The picture and the input go through the binary
+// /desktop: this computer's screen in a Pi Web tab. The picture and the input go through the binary
 // channel of the command's web card (`onConnect` of pi-web/v1/claim-ui) to the driver in bin/.
 
 import { hostname, platform } from "node:os";
@@ -12,7 +12,9 @@ export default function remoteDesktop(pi: ExtensionAPI) {
     description: "See and control this computer's screen",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return ctx.ui.notify("The remote desktop needs an interactive session.", "warning");
-      if (platform() !== "darwin") return ctx.ui.notify("The remote desktop runs on a Mac only so far.", "warning");
+      if (platform() !== "darwin" && platform() !== "win32") {
+        return ctx.ui.notify("The remote desktop requires macOS or Windows.", "warning");
+      }
       if (isOpen) return ctx.ui.notify("The remote desktop is already open.", "info");
       isOpen = true;
       try {

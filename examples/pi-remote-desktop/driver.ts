@@ -1,10 +1,9 @@
 // The running driver (adapted from driver-process.ts of pi-roam-computer-use; MIT, Copyright (c) 2026
 // Mario Zechner): one process on this computer, spoken to in frames over its input and output.
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { driverFile, startProgram } from "./programs.mjs";
 import { Decoder, encodeJson, frameHead, KIND, type Message, parseJson, PROTOCOL } from "./frames";
 
 type Fields = Record<string, unknown>;
@@ -25,13 +24,6 @@ const FINISH_MS = 6000;
 /** The end of what it wrote to its log, for the reason it ended. */
 const LOG_MAX = 2000;
 
-/** The driver's file: the one the environment names, or the one `npm run driver` built. */
-function driverFile(): string {
-  const file = process.env.PI_REMOTE_DESKTOP_DRIVER || fileURLToPath(new URL("./bin/computer-use-driver", import.meta.url));
-  if (!existsSync(file)) throw new Refusal({ code: "no_driver", message: file });
-  return file;
-}
-
 export class Driver {
   readonly #child: ChildProcessWithoutNullStreams;
   readonly #waiting = new Map<number, { resolve: (fields: Fields) => void; reject: (error: Error) => void }>();
@@ -44,7 +36,7 @@ export class Driver {
 
   private constructor(file: string, hello: () => void, onEnd: (why: Refusal) => void) {
     this.#onEnd = onEnd;
-    this.#child = spawn(file, [], { cwd: homedir(), stdio: "pipe" });
+    this.#child = startProgram(file);
     const decoder = new Decoder((message) => this.#take(message, hello), (frame) => this.#pass(frame));
     this.#child.stdout.on("data", (chunk: Buffer) => {
       if (this.#over) return;
@@ -64,6 +56,7 @@ export class Driver {
   /** Starts it and waits until it speaks. `onEnd` hears once that it is over, for any reason. */
   static async start(onEnd: (why: Refusal) => void): Promise<Driver> {
     const file = driverFile();
+    if (!existsSync(file)) throw new Refusal({ code: "no_driver", message: file });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await new Promise<Driver>((resolve, reject) => {
