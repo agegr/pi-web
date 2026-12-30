@@ -55,5 +55,5 @@ export async function checkMinimapPreviewOpensAtReadingTurn(page, { url, lastAns
   await page.mouse.move(0, 0);
   await preview.waitFor({ state: "detached" });
   await page.setViewportSize(viewport);
-  console.log("PASS: the minimap preview opens at the turn being read");
+  console.log("PASS: the minimap preview opens at the turn being read and keeps unchanged answers mounted");
 }
