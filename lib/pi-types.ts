@@ -241,6 +241,8 @@ export interface AgentSessionLike {
   recordBashResult?(command: string, result: BashResultLike, options?: { excludeFromContext?: boolean }): void;
   abortBash(): void;
   readonly isBashRunning: boolean;
+  /** Whether a `!` command's result is still held until the active run settles; optional on test sessions. */
+  readonly hasPendingBashMessages?: boolean;
   /** An auto-retry waiting out its backoff; optional because test sessions leave it out. */
   readonly isRetrying?: boolean;
   setModel(model: ModelLike): Promise<void>;
