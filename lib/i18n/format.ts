@@ -60,7 +60,8 @@ export function formatRelativeTime(date: Date | string, locale: Locale, now = ne
   const distanceMs = Math.abs(diffMs);
   const [unit, divisor] = RELATIVE_TIME_UNITS.find(([, unitMs, limit]) => Math.round(distanceMs / unitMs) < limit)
     ?? RELATIVE_TIME_UNITS[RELATIVE_TIME_UNITS.length - 1];
-  const value = Math.sign(diffMs) * Math.round(distanceMs / divisor);
+  // No distance is the past's: "0 seconds ago", never "in 0 seconds".
+  const value = (diffMs > 0 ? 1 : -1) * Math.round(distanceMs / divisor);
   return new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(value, unit);
 }
 
