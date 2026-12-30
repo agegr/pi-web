@@ -96,10 +96,22 @@ test("a page that names its list gets only what changed; one without gets the wh
   assert.equal((await list("?since=gone.7")).sessions.length, 3, "a token of a restarted server");
   // force=1 rescans and still answers the difference.
   assert.deepEqual((await list(`?force=1&since=${changed.listToken}`)).sessions, []);
-  // A summary is not kept: no token, the whole list.
-  const summary = await list(`?summary=1&since=${changed.listToken}`);
-  assert.equal(summary.listToken, undefined);
-  assert.equal(summary.sessions.length, 3);
+});
+
+test("the page's first list, a summary, names what the next answer is compared with", async (t) => {
+  const { agentDir, cwd } = setup(t);
+  const files = [0, 1, 2].map((index) => writeSession(agentDir, cwd, index));
+  await list();
+  const row = JSON.stringify({ type: "message", id: "u9", parentId: "u1", timestamp: "2026-01-01T01:00:00.000Z", message: { role: "user", content: "later", timestamp: Date.parse("2026-01-01T01:00:00.000Z") } });
+  appendFileSync(files[1].file, `${row}\n`);
+  invalidateSessionListCache();
+  const summary = await list("?summary=1");
+  assert.equal(summary.sessions.length, 3, "whole, without a token");
+  assert.deepEqual(summary.sessions.filter((session) => session.detailsPending).map((session) => session.id), [files[1].id]);
+
+  const details = await list(`?force=1&since=${summary.listToken}`);
+  assert.deepEqual(details.sessions.map((session) => [session.id, session.messageCount, session.detailsPending]), [[files[1].id, 2, undefined]], "only the row that waited for its details");
+  assert.deepEqual(details.removedSessionIds, []);
 });
 
 test("live rows: a listed session's entries are never read, a transient one comes and goes", async (t) => {

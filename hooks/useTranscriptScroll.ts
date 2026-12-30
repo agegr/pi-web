@@ -216,6 +216,26 @@ export function useTranscriptScroll({
     }
   }, [messageCount, agentRunning, agentRunningRef, scrollToBottom, scrollUserMsgToTop]);
 
+  // A shorter view keeps a reader at the tail there: the Agents strip comes with the session
+  // list, after a chat that did not wait for it, and took the last line's height. Not while the
+  // sent prompt is held at the top: its spacer follows the height. A new chat has no container
+  // until its first message.
+  const hasMessages = messageCount > 0;
+  useEffect(() => {
+    if (promptAnchorActive) return;
+    const container = scrollContainerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    let height = container.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const shorter = container.clientHeight < height;
+      height = container.clientHeight;
+      // A hidden chat has no height, and its place comes back with it.
+      if (shorter && height > 0 && isNearBottomRef.current && !pendingScrollToUserRef.current) scrollToBottom("instant");
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [loading, hasMessages, promptAnchorActive, scrollToBottom]);
+
   // A follow still waiting for its frame when the chat closes.
   useEffect(() => cancelLiveFollow, [cancelLiveFollow]);
 

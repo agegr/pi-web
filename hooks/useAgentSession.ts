@@ -93,6 +93,30 @@ export interface SessionData {
   wrapperRebuilt?: boolean;
 }
 
+/** The answer to a read that named the revision on screen (`known`), while the session is still at it. */
+type UnchangedSessionRead = Pick<SessionData, "sessionId" | "filePath" | "leafId" | "toolNames" | "snapshotRevision"> & { unchanged: true };
+
+function sessionDataOfSnapshot(sid: string, cached: SessionViewSnapshot): SessionData {
+  return {
+    sessionId: sid,
+    filePath: "",
+    totalActiveMs: cached.totalActiveMs ?? 0,
+    tree: cached.summaryTree as SessionData["tree"],
+    leafId: cached.leafId,
+    ...(cached.labels ? { labels: cached.labels } : {}),
+    context: {
+      messages: cached.messages,
+      entryIds: cached.entryIds,
+      oldestEntryId: cached.oldestEntryId,
+      hasMore: cached.hasMore,
+      turnsBefore: cached.turnsBefore,
+      thinkingLevel: cached.thinkingLevel,
+      model: cached.model,
+    },
+    stats: cached.stats as SessionData["stats"],
+  };
+}
+
 interface CompactCommandResult {
   tokensBefore?: number;
   estimatedTokensAfter?: number;
@@ -787,7 +811,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const added = isReadingHistoryRef.current?.()
         ? messagesRef.current.slice(entryIdsRef.current.length).filter(({ role }) => role === "user" || role === "assistant").length
         : 0;
-      const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? HISTORY_PAGE_SIZE + added : undefined));
+      // The view on screen came from the cache a moment ago: the read then only has to say so.
+      const onScreen = options?.force && !added && messagesRef.current.length === entryIdsRef.current.length ? getSessionViewSnapshot(sid) : null;
+      const known = onScreen && shownRevisionRef.current?.sid === sid && shownRevisionRef.current.revision === onScreen.revision ? onScreen : null;
+      const res = await fetch(sessionViewReadUrl(sid, options?.force, added ? HISTORY_PAGE_SIZE + added : undefined, known?.revision));
       if (res.status === 404) {
         if (superseded(lastReadContextRef.current)) return { status: "stale" };
         if (showLoading) {
@@ -809,7 +836,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         answered = res.status <= 500;
         throw new Error(`HTTP ${res.status}`);
       }
-      const d = await res.json() as SessionData;
+      const read = await res.json() as SessionData | UnchangedSessionRead;
+      const { unchanged, ...rest } = read as UnchangedSessionRead;
+      const d: SessionData = known && unchanged
+        ? { ...sessionDataOfSnapshot(sid, known), treeFormat: "summary", ...rest }
+        : read as SessionData;
       answered = true;
       if (sessionIdRef.current !== sid) return { status: "stale" };
       // A run ended while this read was out: its snapshot lacks the run's last
@@ -2738,24 +2769,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!session) return;
     restoredFromCacheRef.current = true;
     shownRevisionRef.current = { sid: session.id, revision: cached.revision };
-    setData({
-      sessionId: session.id,
-      filePath: "",
-      totalActiveMs: cached.totalActiveMs ?? 0,
-      tree: cached.summaryTree as SessionData["tree"],
-      leafId: cached.leafId,
-      ...(cached.labels ? { labels: cached.labels } : {}),
-      context: {
-        messages: cached.messages,
-        entryIds: cached.entryIds,
-        oldestEntryId: cached.oldestEntryId,
-        hasMore: cached.hasMore,
-        turnsBefore: cached.turnsBefore,
-        thinkingLevel: cached.thinkingLevel,
-        model: cached.model,
-      },
-      stats: cached.stats as SessionData["stats"],
-    });
+    setData(sessionDataOfSnapshot(session.id, cached));
     activeLeafIdRef.current = cached.leafId;
     messagesRef.current = cached.messages;
     entryIdsRef.current = cached.entryIds;
