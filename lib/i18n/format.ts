@@ -114,5 +114,6 @@ export function formatShortRelativeTime(date: Date | string, locale: Locale, now
   if (days < 7) return `${days}${units.day}`;
   if (days < 30) return `${Math.floor(days / 7)}${units.week}`;
   if (days < 365) return `${Math.max(1, Math.floor(days / 30))}${units.month}`;
-  return `${Math.floor(days / 365)}${units.year}`;
+  const years = Math.floor(days / 365);
+  return `${years}${units.year}${locale === "fr" && years > 1 ? "s" : ""}`;
 }
