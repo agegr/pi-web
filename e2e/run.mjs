@@ -21,6 +21,7 @@ import {
   largeStorageFixture,
 } from "./file-panel.mjs";
 import { cardModuleSource, checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
+import { checkEditorSuggestion, suggestionExtensionSource } from "./editor-suggestion.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus, checkComposerPageKeys } from "./composer-focus.mjs";
@@ -116,6 +117,7 @@ try {
   }));
   mkdirSync(join(agentDir, "extensions"));
   writeFileSync(join(agentDir, "extensions", "e2e-dialog.js"), extensionSource);
+  writeFileSync(join(agentDir, "extensions", "e2e-suggestion.js"), suggestionExtensionSource);
   mkdirSync(join(agentDir, "extensions", "e2e-web"));
   writeFileSync(join(agentDir, "extensions", "e2e-web", "card.js"), cardModuleSource);
   const longEntries = Array.from({ length: 5000 }, (_, i) =>
@@ -863,6 +865,7 @@ try {
     await checkComposerFocus(page, { base, sessionId: RICH });
     await checkComposerFastTyping(page, { base, sessionId: RICH });
     await checkComposerPageKeys(page, { base, sessionId: LONG });
+    await checkEditorSuggestion(page, { base, sessionId: RICH });
     if (viewport.width > 600) {
       await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
       await page.locator(".markdown-code-block pre").waitFor();

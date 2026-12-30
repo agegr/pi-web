@@ -50,6 +50,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 | 交互面板（列表、表单、小游戏） | 输入框上方，可用键盘操作 |
 | 网页卡片 | 聊天里，或右侧标签页 |
 | 模型提供商 | 模型选择器 |
+| 建议的下一条消息（如 `npm:pi-next-prompt`） | 空输入框里的灰字。按 Tab 或 → 填入，按 Esc 关掉；手机上有一个按钮 |
 
 ## 和终端的区别
 
@@ -127,7 +128,8 @@ Pi Web 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 | `custom` | 输入框上方的面板，按键传给组件 |
 | `setEditorText` | 替换草稿 |
 | `pasteToEditor` | 在光标处插入 |
-| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
+| `setEditorComponent` | 编辑器不显示。它以空内容绘制，收不到按键；画在光标后面的文字以灰字显示在空输入框里，按 Tab 就把这段文字填进草稿 |
+| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
 
 其他限制：
 

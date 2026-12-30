@@ -893,6 +893,7 @@ export const frLocale: LocalePlugin = {
     "chat.agentPlaceholder": "L'agent est en cours d'exécution…",
     "chat.waitingForAnswer": "En attente de votre réponse ci-dessus…",
     "chat.messagePlaceholder": "Message… Tapez / pour les commandes, @ pour les fichiers",
+    "chat.useSuggestion": "Utiliser la suggestion",
     "chat.sideChat": "Discussion latérale",
     "chat.sideChatHint": "Posez cette question dans une discussion latérale. L'exécution continue.",
     "chat.steer": "Orienter",

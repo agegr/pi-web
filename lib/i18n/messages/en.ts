@@ -893,6 +893,7 @@ export const enMessages = {
   "chat.agentPlaceholder": "Agent is running…",
   "chat.waitingForAnswer": "Waiting for your answer above…",
   "chat.messagePlaceholder": "Message… Type / for commands, @ for files",
+  "chat.useSuggestion": "Use suggestion",
   "chat.sideChat": "Side chat",
   "chat.sideChatHint": "Ask this in a side chat. The run keeps going.",
   "chat.steer": "Steer",
