@@ -1,5 +1,5 @@
 import { getLiveRpcSession } from "./rpc-manager";
-import { getSessionEntries, resolveSessionPath } from "./session-reader";
+import { getSessionEntries, openSessionManager, resolveSessionPath } from "./session-reader";
 export { isFilePathReferencedByEntries } from "./session-file-references-core";
 import {
   isBashOutputPathReferencedByEntries,
@@ -12,10 +12,12 @@ export async function isFilePathReferencedBySession(filePath: string, sessionId:
   if (!isValidSessionId(sessionId)) return false;
   try {
     // The reply being streamed reaches the file only as it ends; its images load before.
-    if (isFilePathReferencedByMessage(filePath, getLiveRpcSession(sessionId)?.streamingMessage)) return true;
+    const live = getLiveRpcSession(sessionId);
+    if (isFilePathReferencedByMessage(filePath, live?.streamingMessage, live?.cwd)) return true;
     const sessionPath = await resolveSessionPath(sessionId);
     if (!sessionPath) return false;
-    return isFilePathReferencedByEntries(filePath, getSessionEntries(sessionPath));
+    const manager = openSessionManager(sessionPath);
+    return isFilePathReferencedByEntries(filePath, manager.getEntries(), manager.getCwd());
   } catch {
     return false;
   }
