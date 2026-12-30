@@ -3027,6 +3027,10 @@ export function AppShell() {
                 <SystemPromptPanel
                   cwd={selectedSession?.cwd ?? effectiveNewSessionCwd}
                   loading={systemInfoLoading}
+                  onOpenFile={(filePath) => {
+                    setActiveTopPanel(null);
+                    handleOpenLinkedFile(filePath);
+                  }}
                   prompt={systemPrompt}
                   translate={translate}
                 />

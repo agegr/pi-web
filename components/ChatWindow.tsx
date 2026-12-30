@@ -1195,6 +1195,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
       slashCommands={slashCommands}
       slashCommandsLoading={slashCommandsLoading}
       onLoadSlashCommands={loadSlashCommands}
+      onOpenFile={onOpenFile}
       onGetArgumentCompletions={requestArgumentCompletions}
       extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
       extensionUiWaiting={extensionUiWaiting}

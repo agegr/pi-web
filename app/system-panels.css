@@ -65,6 +65,14 @@
   font-weight: 400;
 }
 
+/* A context file's row: the jump, and the key that opens the file over its right end. */
+.system-info-file {
+  position: relative;
+}
+.system-info-file .system-info-item {
+  padding-right: 34px;
+}
+
 /* the Tools panel (components/ToolDefinitionsPanel.tsx) */
 .tool-definition-scroll {
   padding: 14px 16px 20px;

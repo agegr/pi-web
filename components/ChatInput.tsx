@@ -47,6 +47,7 @@ import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/ma
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
+import { FileIcon } from "./SidebarIcons";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -79,6 +80,7 @@ import {
   SLASH_SOURCE_GROUP_LABEL_KEYS,
   getSlashDescription,
   filterSlashCommands,
+  editableTemplatePath,
   isDormantSkillCommand,
   buildSlashCommandLayout,
 } from "@/lib/composer-slash-commands";
@@ -172,6 +174,8 @@ interface Props {
    * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
    */
   awaitsAnswer?: boolean;
+  /** Opens a prompt template from the `/` menu in the file viewer. */
+  onOpenFile?: (filePath: string) => void;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onGetArgumentCompletions?: (name: string, prefix: string, signal: AbortSignal) => Promise<Array<{ value: string; label: string; description?: string }> | null>;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
@@ -469,7 +473,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
-  slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
+  slashCommands, slashCommandsLoading, onOpenFile, onLoadSlashCommands, onGetArgumentCompletions,
   extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
@@ -2264,7 +2268,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                         {group.items.map(({ command, index }) => {
                           const active = index === slashActiveIndex;
                           const dormant = isDormantSkillCommand(command, skillDormancy);
-                          return (
+                          const templatePath = onOpenFile && editableTemplatePath(command);
+                          const openLabel = t("chat.openWrittenFile", { name: `${command.name}.md` });
+                          const item = (
                             <button
                               key={`${command.source}:${command.name}`}
                               ref={(node) => {
@@ -2281,6 +2287,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                 minWidth: 0,
                                 minHeight: 58,
                                 ...paletteCardStyle(active),
+                                ...(templatePath ? { paddingRight: 40 } : {}),
                               }}
                             >
                               <span style={{
@@ -2319,6 +2326,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                 </span>
                               )}
                             </button>
+                          );
+                          if (!templatePath) return item;
+                          return (
+                            <div key={`${command.source}:${command.name}`} style={{ position: "relative", display: "flex" }}>
+                              {item}
+                              <button
+                                type="button"
+                                className="open-file-key"
+                                aria-label={openLabel}
+                                title={templatePath}
+                                // Pressing it neither takes the composer's focus nor picks the row.
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  closeSlashMenu();
+                                  onOpenFile(templatePath);
+                                }}
+                              >
+                                <FileIcon size={14} />
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
