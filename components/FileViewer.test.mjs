@@ -205,6 +205,13 @@ test("partly loaded HTML previews up to the HTML cap; partly loaded markdown doe
   assert.equal(hasPreview({ ...partial, size: cap + 1 }, false, false, true, cap), true);
 });
 
+test("a partly loaded file's line count says there are more", async () => {
+  const { lineCountLabel } = await jiti.import("./FileViewer.tsx");
+  assert.equal(lineCountLabel(4100, true), "4100+ lines");
+  assert.equal(lineCountLabel(48000, false), "48000 lines");
+  assert.match(source, /lineCountLabel\(lines\.length, data\.truncated\)/);
+});
+
 test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT_MAX_LINES rows", () => {
   // Use the module's own style constants (the numbers in the highlighted, plain
   // and diff views all come from these), the highlighted and lightweight source

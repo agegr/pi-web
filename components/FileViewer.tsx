@@ -1068,6 +1068,11 @@ export function FileViewer({
   );
 }
 
+/** A file's lines in the header: at least the loaded ones, until its last chunk is in. */
+export function lineCountLabel(loadedLines: number, truncated: boolean): string {
+  return `${loadedLines}${truncated ? "+" : ""} lines`;
+}
+
 function TextFileViewer({
   filePath,
   cwd,
@@ -1842,7 +1847,7 @@ function TextFileViewer({
       ? language
       : isBinary
         ? `${t("files.binary")} · ${formatSize(data.size)}`
-        : `${language} · ${lines.length} lines · ${formatSize(data.size)}`;
+        : `${language} · ${lineCountLabel(lines.length, data.truncated)} · ${formatSize(data.size)}`;
   const draftDirty = isFileDraftDirty(draft);
 
   return (
