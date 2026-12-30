@@ -159,7 +159,9 @@ relay_network_whitelist = ""
  * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
  * since a dense code is hard to scan: how to connect is the app's to know.
  * `pin` is how it knows this computer from another device with the network's
- * key, and `login` signs the phone in (login.mjs).
+ * key, and `login` signs the phone in (login.mjs). `piweb` is the version of all
+ * this: raise it with a change that released apps cannot read, and with it
+ * Pairing.VERSION there, so that they ask for an update.
  */
 export function phoneCode(network, { port, computer, login }) {
   const name = [...computer.trim()].slice(0, 40).join("");
