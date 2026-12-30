@@ -618,7 +618,10 @@ export async function GET(
             });
             // Counted, and listed under the page that opened it (`?holder=`).
             const releaseCount = registerFileWatch();
-            const releasePage = registerPageStream(pageStreamLabel("file-watch", request));
+            const releasePage = registerPageStream(pageStreamLabel("file-watch", request), (error) => {
+              controller.error(error);
+              onAbort();
+            });
             releaseWatch = () => {
               releaseCount();
               releasePage();

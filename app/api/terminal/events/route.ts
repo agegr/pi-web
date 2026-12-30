@@ -29,7 +29,10 @@ export async function GET(req: Request) {
       let heartbeat: ReturnType<typeof setInterval> | null = null;
       const unsubscribes = new Map<string, () => void>();
       // The Debug panel's connected pages: which page holds this stream (`?holder=`).
-      const releasePage = registerPageStream(pageStreamLabel("terminal", req));
+      const releasePage = registerPageStream(pageStreamLabel("terminal", req), (error) => {
+        controller.error(error);
+        cleanup(false);
+      });
       const cleanup = (closeController: boolean) => {
         if (closed) return;
         closed = true;

@@ -5,7 +5,7 @@ import { describeStreamClient, type StreamClient } from "./stream-client";
  * Open terminal, file-watch and notification event streams with the page that opened them, for the Debug
  * panel's connected pages; an agent's own streams are listed by lib/agent-event-stream.ts. Each
  * takes a connection of the browser's HTTP/1.1 pool, so the panel counts them per page with the
- * agent's. Labels only, as there: nothing decides access by them. Server only.
+ * agent's. Labels only, as there: nothing decides access by them. A server that stops ends them here. Server only.
  *
  * Route handlers are bundled into separate module graphs, each with its own copy of this module
  * (see lib/file-watch-registry.ts): Symbol.for + globalThis shares one registry.
@@ -19,13 +19,19 @@ export interface PageStreamLabel extends StreamClient {
   holder: string | null;
 }
 
+/** An open stream; `breakOff` ends its response with an error, as a server that stops must. */
+interface OpenPageStream {
+  label: PageStreamLabel;
+  breakOff: (error: Error) => void;
+}
+
 const PAGE_STREAM_REGISTRY: symbol = Symbol.for("pi-web:page-streams");
 
-function pageStreams(): Set<PageStreamLabel> {
+function pageStreams(): Set<OpenPageStream> {
   const store = globalThis as Record<symbol, unknown>;
   const existing = store[PAGE_STREAM_REGISTRY];
-  if (existing instanceof Set) return existing as Set<PageStreamLabel>;
-  const created = new Set<PageStreamLabel>();
+  if (existing instanceof Set) return existing as Set<OpenPageStream>;
+  const created = new Set<OpenPageStream>();
   store[PAGE_STREAM_REGISTRY] = created;
   return created;
 }
@@ -37,8 +43,8 @@ export function pageStreamLabel(kind: PageStreamKind, request: Request): PageStr
 }
 
 /** Lists one open stream until the returned release runs; releasing again does nothing. */
-export function registerPageStream(label: PageStreamLabel): () => void {
-  const entry = { ...label };
+export function registerPageStream(label: PageStreamLabel, breakOff: OpenPageStream["breakOff"]): () => void {
+  const entry = { label: { ...label }, breakOff };
   const streams = pageStreams();
   streams.add(entry);
   return () => {
@@ -47,5 +53,12 @@ export function registerPageStream(label: PageStreamLabel): () => void {
 }
 
 export function listPageStreams(): PageStreamLabel[] {
-  return [...pageStreams()].map((entry) => ({ ...entry }));
+  return [...pageStreams()].map(({ label }) => ({ ...label }));
+}
+
+/** Breaks every listed stream off (called on process shutdown signals). */
+export function closeAllPageStreams(): void {
+  for (const { breakOff } of [...pageStreams()]) {
+    try { breakOff(new Error("pi-web server shutting down")); } catch { /* the client is gone */ }
+  }
 }

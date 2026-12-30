@@ -3,6 +3,7 @@ import { closeAllAgentEventStreams } from "@/lib/agent-event-stream";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 import { closeAllStreamHubs } from "@/lib/stream-hub";
+import { closeAllPageStreams } from "@/lib/page-stream-registry";
 
 export function registerNodeInstrumentation(): void {
   // Before anything else: a dead stdout or stderr must not become an
@@ -25,6 +26,7 @@ export function registerNodeInstrumentation(): void {
   const shutdownStreams = () => {
     closeAllAgentEventStreams();
     closeAllStreamHubs();
+    closeAllPageStreams();
   };
   process.on("SIGINT", shutdownStreams);
   process.on("SIGTERM", shutdownStreams);
