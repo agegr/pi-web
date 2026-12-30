@@ -97,7 +97,6 @@ export const koLocale: LocalePlugin = {
     "skills.scope.global": "전역",
     "skills.scope.project": "프로젝트",
     "skills.scope.path": "경로",
-    "skills.installLocation": "최근 버전은 {path}(다른 에이전트와 공유)를 사용하며, 실제 위치는 skills CLI 버전에 따라 달라집니다.",
     "skills.groupSwitchOff": "모델 프롬프트에 {group}의 모든 스킬 포함",
     "skills.groupSwitchOn": "모델 프롬프트에서 {group}의 모든 스킬을 숨깁니다. / 명령으로 직접 호출은 계속 가능합니다.",
     "skills.bulkFailed": "{total}개 스킬 중 {count}개를 변경하지 못했습니다:",

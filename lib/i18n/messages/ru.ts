@@ -97,7 +97,6 @@ export const ruLocale: LocalePlugin = {
     "skills.scope.global": "глобальный",
     "skills.scope.project": "проект",
     "skills.scope.path": "путь",
-    "skills.installLocation": "Новые версии используют {path} (общая папка с другими агентами); фактическое расположение зависит от версии skills CLI.",
     "skills.groupSwitchOff": "Показывать все навыки {group} в промпте модели",
     "skills.groupSwitchOn": "Скрывать все навыки {group} из промпта модели. Они остаются доступны для ручного вызова.",
     "skills.bulkFailed": "Не удалось изменить {count} из {total} навыков:",

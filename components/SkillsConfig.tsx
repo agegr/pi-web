@@ -386,12 +386,9 @@ function SkillDetail({
   );
 }
 
-/** A display hint only: the unpinned skills CLI determines the actual location. */
-export function skillInstallLocation(scope: SkillInstallScope, cwd: string, t: Translate): string {
-  const path = scope === "global"
-    ? "~/.agents/skills/"
-    : `${shortenPath(cwd)}/.agents/skills/`;
-  return t("skills.installLocation", { path });
+/** Where `skills add --agent pi` writes: the folder pi shares with other agents. */
+export function skillInstallLocation(scope: SkillInstallScope, cwd: string): string {
+  return scope === "global" ? "~/.agents/skills/" : `${shortenPath(cwd)}/.agents/skills/`;
 }
 
 export function AddSkillPanel({
@@ -478,7 +475,7 @@ export function AddSkillPanel({
     [onInstalled, scope, cwd],
   );
 
-  const installPath = skillInstallLocation(scope, cwd, t);
+  const installPath = skillInstallLocation(scope, cwd);
 
   return (
     <ConfigDetailStack className="is-full-height">

@@ -97,7 +97,6 @@ export const enMessages = {
   "skills.scope.global": "global",
   "skills.scope.project": "project",
   "skills.scope.path": "path",
-  "skills.installLocation": "Recent versions use {path} (shared with other agents); location depends on the skills CLI version.",
   "skills.groupSwitchOff": "Show every skill in {group} in the model prompt",
   "skills.groupSwitchOn": "Hide every skill in {group} from the model prompt. They stay manually invocable.",
   "skills.bulkFailed": "Could not change {count} of {total} skills:",

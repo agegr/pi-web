@@ -97,7 +97,6 @@ export const frLocale: LocalePlugin = {
     "skills.scope.global": "globale",
     "skills.scope.project": "projet",
     "skills.scope.path": "chemin",
-    "skills.installLocation": "Les versions récentes utilisent {path} (partagé avec d’autres agents) ; l’emplacement dépend de la version de la CLI skills.",
     "skills.groupSwitchOff": "Afficher chaque skill dans {group} dans le prompt du modèle",
     "skills.groupSwitchOn": "Masquer chaque skill dans {group} du prompt du modèle. Ils restent invocables manuellement.",
     "skills.bulkFailed": "Impossible de modifier {count} sur {total} skills :",

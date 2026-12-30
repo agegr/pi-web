@@ -97,7 +97,6 @@ export const arLocale: LocalePlugin = {
     "skills.scope.global": "عام",
     "skills.scope.project": "المشروع",
     "skills.scope.path": "المسار",
-    "skills.installLocation": "تستخدم الإصدارات الحديثة {path} (مجلد مشترك مع وكلاء آخرين)؛ ويعتمد الموقع الفعلي على إصدار skills CLI.",
     "skills.groupSwitchOff": "إظهار كل المهارات في {group} في موجّه النموذج",
     "skills.groupSwitchOn": "إخفاء كل المهارات في {group} من موجّه النموذج. تبقى قابلة للاستدعاء يدويًا.",
     "skills.bulkFailed": "تعذّر تغيير {count} من أصل {total} من المهارات:",
