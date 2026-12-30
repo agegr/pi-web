@@ -1,14 +1,18 @@
+import { getLiveRpcSession } from "./rpc-manager";
 import { getSessionEntries, resolveSessionPath } from "./session-reader";
 export { isFilePathReferencedByEntries } from "./session-file-references-core";
 import {
   isBashOutputPathReferencedByEntries,
   isFilePathReferencedByEntries,
+  isFilePathReferencedByMessage,
   isValidSessionId,
 } from "./session-file-references-core";
 
 export async function isFilePathReferencedBySession(filePath: string, sessionId: string | null): Promise<boolean> {
   if (!isValidSessionId(sessionId)) return false;
   try {
+    // The reply being streamed reaches the file only as it ends; its images load before.
+    if (isFilePathReferencedByMessage(filePath, getLiveRpcSession(sessionId)?.streamingMessage)) return true;
     const sessionPath = await resolveSessionPath(sessionId);
     if (!sessionPath) return false;
     return isFilePathReferencedByEntries(filePath, getSessionEntries(sessionPath));
@@ -20,6 +24,8 @@ export async function isFilePathReferencedBySession(filePath: string, sessionId:
 export async function isBashOutputPathReferencedBySession(filePath: string, sessionId: string | null): Promise<boolean> {
   if (!isValidSessionId(sessionId)) return false;
   try {
+    // A command run beside a run reaches the file only once the run settles.
+    if (getLiveRpcSession(sessionId)?.hasBashOutputPath(filePath)) return true;
     const sessionPath = await resolveSessionPath(sessionId);
     if (!sessionPath) return false;
     return isBashOutputPathReferencedByEntries(filePath, getSessionEntries(sessionPath));

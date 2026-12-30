@@ -408,6 +408,8 @@ export class AgentSessionWrapper {
   private nestedToolCalls = new Map<string, NestedToolCall>();
   private completedToolEvents = new Map<string, SdkEvent<"tool_execution_end">>();
   private pendingParallelToolCalls = new Set<string>();
+  /** Where this wrapper's `!` commands spilled their output: pi holds one run beside a run until the run settles, while its card already links the file. */
+  private readonly bashOutputPaths = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
   readonly ui: ExtensionUiHost;
   private pendingPromptCount = 0;
@@ -611,6 +613,11 @@ export class AgentSessionWrapper {
 
   get isStreaming(): boolean {
     return this.inner.isStreaming;
+  }
+
+  /** Whether a `!` command run through this wrapper spilled its output to `filePath`. */
+  hasBashOutputPath(filePath: string): boolean {
+    return this.bashOutputPaths.has(filePath);
   }
 
   /**
@@ -2423,6 +2430,7 @@ export class AgentSessionWrapper {
           }),
         });
       }
+      if (result.fullOutputPath) this.bashOutputPaths.add(result.fullOutputPath);
       this.persistBashOnlySession();
       return result;
     } finally {

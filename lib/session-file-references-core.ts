@@ -1,5 +1,5 @@
 import type { SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
-import type { SessionEntry, ToolResultMessage } from "./types";
+import type { SessionEntry, SessionMessageEntry, ToolResultMessage } from "./types";
 
 // Spelled out rather than imported: subagents.ts loads the SDK, and this module stays
 // importable on its own. The type rejects a name subagents.ts no longer registers.
@@ -145,6 +145,11 @@ export function isFilePathReferencedByEntries(filePath: string, entries: readonl
     if (strings.some((text) => containsExactPathReference(text, filePath))) return true;
   }
   return false;
+}
+
+/** The same rules for one message that is not an entry yet: the reply being streamed. */
+export function isFilePathReferencedByMessage(filePath: string, message: SessionMessageEntry["message"] | undefined): boolean {
+  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }]);
 }
 
 export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
