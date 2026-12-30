@@ -8,6 +8,23 @@ const HTML_TAG = /<[A-Za-z!/?]/;
 const INLINE_CODE = /`[^`]*`/g;
 // A link reference or footnote definition (`[guide]: https://…`, `[^1]: …`).
 const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
+const BLOCKQUOTE_MARKER = /^ {0,3}>[ \t]?/;
+
+function stripBlockquote(line: string, maxDepth = Infinity): { depth: number; content: string } {
+  let depth = 0;
+  let content = line;
+  while (depth < maxDepth) {
+    const match = content.match(BLOCKQUOTE_MARKER);
+    if (!match) break;
+    depth += 1;
+    content = content.slice(match[0].length);
+  }
+  return { depth, content };
+}
+
+function leavesListItem(line: string, indent: number): boolean {
+  return line.trim() !== "" && !/^ *\t/.test(line) && line.search(/[^ ]/) < indent;
+}
 
 /**
  * Splits markdown before top-level blocks that cannot belong to the block
@@ -30,15 +47,20 @@ export function splitMarkdownBlocks(markdown: string): string[] {
   const lines = markdown.split("\n");
   const blocks: string[] = [];
   let current: string[] = [];
-  let fence: { marker: string; size: number; indent: number } | null = null;
+  let fence: { marker: string; size: number; indent: number; quoteDepth: number } | null = null;
   let inMath = false;
   let rawHtml = false;
   let afterBlank = false;
 
   for (const line of lines) {
     const blank = line.trim() === "";
-    // A line indented less than a list item's text ends the item, and a fence in it.
-    if (fence && !blank && !/^ *\t/.test(line) && line.search(/[^ ]/) < fence.indent) fence = null;
+    // Leaving a quote or a list item ends an unclosed fence inside it. Extra `>`
+    // markers inside a quoted fence are literal code, not a deeper quote level.
+    let quoted = stripBlockquote(line, fence ? fence.quoteDepth : Infinity);
+    if (fence && (quoted.depth < fence.quoteDepth || leavesListItem(quoted.content, fence.indent))) {
+      fence = null;
+      quoted = stripBlockquote(line);
+    }
     if (afterBlank && !blank && !fence && !inMath && !rawHtml && current.length > 0
       && !/^[ \t]/.test(line) && !LIST_ITEM.test(line)) {
       blocks.push(current.join("\n") + "\n");
@@ -46,16 +68,16 @@ export function splitMarkdownBlocks(markdown: string): string[] {
     }
     current.push(line);
 
-    const listItemFence: RegExpMatchArray | null = fence ? null : line.match(LIST_ITEM_FENCE);
-    const fenceLine: string = line.slice(listItemFence?.[1].length ?? fence?.indent ?? 0);
+    const listItemFence: RegExpMatchArray | null = fence ? null : quoted.content.match(LIST_ITEM_FENCE);
+    const fenceLine: string = quoted.content.slice(listItemFence?.[1].length ?? fence?.indent ?? 0);
     const fenceMatch = fenceLine.match(FENCE);
     if (fenceMatch) {
       const marker = fenceMatch[1][0];
       const size = fenceMatch[1].length;
-      if (!fence) fence = { marker, size, indent: listItemFence?.[1].length ?? 0 };
+      if (!fence) fence = { marker, size, indent: listItemFence?.[1].length ?? 0, quoteDepth: quoted.depth };
       else if (marker === fence.marker && size >= fence.size && /^[ \t]*\r?$/.test(fenceLine.slice(fenceMatch[0].length))) fence = null;
     } else if (!fence) {
-      if (DEFINITION.test(line)) return [markdown];
+      if (DEFINITION.test(quoted.content)) return [markdown];
       const prose = line.replace(INLINE_CODE, "");
       if (HTML_TAG.test(prose)) rawHtml = true;
       if ((prose.match(/\$\$/g)?.length ?? 0) % 2 === 1) inMath = !inMath;
