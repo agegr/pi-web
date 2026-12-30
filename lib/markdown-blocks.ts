@@ -27,6 +27,14 @@ const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
  * the finished message is rendered whole.
  */
 export function splitMarkdownBlocks(markdown: string): string[] {
+  // While a reply is still inside its first fence, no line can split it.
+  // Look for the marker before allocating an array of every line on each chunk.
+  if (markdown.startsWith("```") || markdown.startsWith("~~~")) {
+    const firstBreak = markdown.indexOf("\n");
+    if (firstBreak === -1) return [markdown];
+    const opening = markdown.slice(0, firstBreak).match(FENCE);
+    if (opening && markdown.indexOf(opening[1], firstBreak + 1) === -1) return [markdown];
+  }
   const lines = markdown.split("\n");
   const blocks: string[] = [];
   let current: string[] = [];
@@ -83,23 +91,22 @@ export function parseFenceBlock(block: string): { lang: string; code: string; cl
   // The parser takes \r\n and \r as line endings, and decodes `\+` and
   // `&amp;` in the info string.
   if (block.includes("\r")) return null;
-  const lines = block.split("\n");
-  const open = lines[0].match(FENCE_OPEN);
+  const firstBreak = block.indexOf("\n");
+  const open = (firstBreak === -1 ? block : block.slice(0, firstBreak)).match(FENCE_OPEN);
   if (!open || /[\\&]/.test(open[2])) return null;
-  const marker = open[1][0];
-  const size = open[1].length;
-  let close = -1;
-  for (let i = 1; i < lines.length; i += 1) {
-    const fence = lines[i].match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
-    if (fence && fence[1][0] === marker && fence[1].length >= size) { close = i; break; }
-  }
-  if (close !== -1 && lines.slice(close + 1).some((line) => line.trim() !== "")) return null;
   const lang = open[2].toLowerCase();
   // A math fence is display math (KaTeX, lib/markdown.ts), not code.
   if (lang === "math") return null;
-  // A closed fence's code is every line up to the closing one, a blank last
-  // line included; an open fence's ends before the block's final line break.
-  const closed = close !== -1;
-  const end = closed ? close : lines.length > 1 && lines[lines.length - 1] === "" ? lines.length - 1 : lines.length;
-  return { lang, code: lines.slice(1, end).join("\n"), closed };
+  if (firstBreak === -1) return { lang, code: "", closed: false };
+  const start = firstBreak + 1;
+  // Match the preceding LF, not the following one: a shorter fence can be
+  // immediately followed by the real closer. Keep any blank last code line.
+  const closer = /\n {0,3}(`{3,}|~{3,})[ \t]*(?=\n|$)/g;
+  closer.lastIndex = firstBreak;
+  for (let match = closer.exec(block); match; match = closer.exec(block)) {
+    if (!match[1].startsWith(open[1])) continue;
+    if (block.slice(closer.lastIndex).trim()) return null;
+    return { lang, code: block.slice(start, match.index), closed: true };
+  }
+  return { lang, code: block.slice(start, block.endsWith("\n") ? -1 : undefined), closed: false };
 }
