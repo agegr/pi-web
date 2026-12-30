@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { formatClock } from "@/lib/clock-format";
 import { formatUpdatedTime } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/types";
 import { isProviderUsageId } from "@/lib/provider-usage-ids";
@@ -141,7 +142,7 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
 }
 
 export function formatBucket(bucket: UsageBucket, availableLabel: string, locale: Locale): string {
-  const reset = bucket.resetsAt ? ` / ${formatReset(bucket.resetsAt, locale)}` : "";
+  const reset = bucket.resetsAt ? ` / ${formatClock(bucket.resetsAt * 1_000, locale, { dated: true })}` : "";
   if (bucket.unit === "percent" && bucket.remaining !== undefined) {
     return `${Math.round(bucket.remaining)}%${reset}`;
   }
@@ -157,8 +158,4 @@ function formatMetric(metric: UsageMetric): string {
 
 function formatAmount(value: number | undefined): string {
   return value === undefined ? "-" : Number.isInteger(value) ? String(value) : value.toFixed(2);
-}
-
-function formatReset(seconds: number, locale: Locale): string {
-  return new Date(seconds * 1_000).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }

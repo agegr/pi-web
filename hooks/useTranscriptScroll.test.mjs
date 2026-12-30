@@ -83,3 +83,53 @@ test("a jump to the tail follows the reply", (t) => {
   assert.equal(scroll.isReadingHistory(), false);
   assert.equal(container.scrollTop, 3500);
 });
+
+/** A finished chat opened at its tail; `shrink` is the composer taking a line, or the Agents strip coming in. */
+function openedChat(t) {
+  const observers = new Set();
+  const saved = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { observers.add(this); }
+    disconnect() { observers.delete(this); }
+  };
+  t.after(() => { globalThis.ResizeObserver = saved; });
+  const container = {
+    scrollTop: 0,
+    scrollHeight: 4000,
+    clientHeight: 600,
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo({ top }) { this.scrollTop = Math.min(top, this.scrollHeight - this.clientHeight); },
+  };
+  const props = { messageCount: 0, loading: false, agentRunning: false, agentRunningRef: { current: false }, deferInitialScroll: false };
+  const hook = renderHook((next) => useTranscriptScroll(next), props);
+  hook.result.scrollContainerRef.current = container;
+  hook.rerender({ ...props, messageCount: 2 });
+  t.after(() => hook.unmount());
+  return {
+    container,
+    shrink(by) {
+      container.clientHeight -= by;
+      assert.equal(observers.size, 1);
+      for (const observer of observers) observer.callback();
+    },
+  };
+}
+
+test("a view that gets shorter keeps a reader at the tail there", (t) => {
+  const { container, shrink } = openedChat(t);
+  assert.equal(container.scrollTop, 3400);
+  shrink(20);
+  shrink(20);
+  assert.equal(container.scrollTop, 3440);
+});
+
+test("a view that gets shorter leaves the reader of a card opened at the tail", (t) => {
+  const { container, shrink } = openedChat(t);
+  // The card opens below the reader: nothing scrolls, so no scroll event says the tail is gone.
+  container.scrollHeight = 4500;
+  shrink(20);
+  shrink(20);
+  assert.equal(container.scrollTop, 3400);
+});
