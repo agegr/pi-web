@@ -115,7 +115,7 @@ test("a link is deleted itself, not its target", async () => {
   const root = fixture();
   const outside = fs.mkdtempSync(path.join(base, "outside-"));
   fs.writeFileSync(path.join(outside, "keep.txt"), "keep");
-  fs.symlinkSync(outside, path.join(root, "link"));
+  fs.symlinkSync(outside, path.join(root, "link"), "junction");
   assert.equal((await call(path.join(root, "link"), "delete")).status, 200);
   assert.equal(fs.existsSync(path.join(root, "link")), false);
   assert.equal(fs.readFileSync(path.join(outside, "keep.txt"), "utf8"), "keep");

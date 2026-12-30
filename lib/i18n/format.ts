@@ -60,7 +60,8 @@ export function formatRelativeTime(date: Date | string, locale: Locale, now = ne
   const distanceMs = Math.abs(diffMs);
   const [unit, divisor] = RELATIVE_TIME_UNITS.find(([, unitMs, limit]) => Math.round(distanceMs / unitMs) < limit)
     ?? RELATIVE_TIME_UNITS[RELATIVE_TIME_UNITS.length - 1];
-  const value = Math.sign(diffMs) * Math.round(distanceMs / divisor);
+  // No distance is the past's: "0 seconds ago", never "in 0 seconds".
+  const value = (diffMs > 0 ? 1 : -1) * Math.round(distanceMs / divisor);
   return new Intl.RelativeTimeFormat(locale, { numeric: "always" }).format(value, unit);
 }
 
@@ -113,5 +114,6 @@ export function formatShortRelativeTime(date: Date | string, locale: Locale, now
   if (days < 7) return `${days}${units.day}`;
   if (days < 30) return `${Math.floor(days / 7)}${units.week}`;
   if (days < 365) return `${Math.max(1, Math.floor(days / 30))}${units.month}`;
-  return `${Math.floor(days / 365)}${units.year}`;
+  const years = Math.floor(days / 365);
+  return `${years}${units.year}${locale === "fr" && years > 1 ? "s" : ""}`;
 }

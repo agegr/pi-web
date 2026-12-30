@@ -4,7 +4,8 @@ import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } = await jiti.import("./useKeyboardShortcuts.ts");
-const { DEFAULT_INTERRUPT_KEYS, setInterruptKeys } = await jiti.import("../lib/interrupt-key.ts");
+// As the hook imports it: on Windows jiti loads the relative path as a second copy, with its own keys.
+const { DEFAULT_INTERRUPT_KEYS, setInterruptKeys } = await jiti.import("@/lib/interrupt-key");
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {

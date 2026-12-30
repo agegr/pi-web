@@ -44,6 +44,16 @@ export function replaceTextareaRange(
   }
 }
 
+/** A link whose text is its address (`https://example.com`, `me@example.com`): it says all as it is. */
+function isPlainAddress(label: string, href: string): boolean {
+  if (href === label || href === `mailto:${label}`) return true;
+  try {
+    return new URL(label).href === new URL(href).href;
+  } catch {
+    return false;
+  }
+}
+
 export function replaceLinksWithMarkdown(
   text: string,
   links: Iterable<{ label: string; href: string; occurrence: number }>,
@@ -53,7 +63,7 @@ export function replaceLinksWithMarkdown(
   let replaced = false;
 
   for (const { label, href, occurrence } of links) {
-    if (!label || !href) continue;
+    if (!label || !href || isPlainAddress(label, href)) continue;
     let index = 0;
     for (let match = 0; match <= occurrence; match++) {
       index = text.indexOf(label, match ? index + label.length : 0);

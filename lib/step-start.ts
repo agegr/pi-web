@@ -1,5 +1,7 @@
+import { formatClock } from "./clock-format";
 import type { AssistantMessage, ToolResultMessage } from "./types";
 import { recordedMs } from "./turn-duration";
+import type { Locale } from "./i18n/types";
 
 /**
  * When each of a message's tool calls started (#2134), from what the session file keeps: a
@@ -52,11 +54,6 @@ export function toolCallStartTimes(
 }
 
 /** A step's start as its duration label's title: to the second, with the date on another day. */
-export function formatStepStart(ms: number, now: Date = new Date()): string {
-  const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  if (today) return time;
-  const date = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
-  return `${date} ${time}`;
+export function formatStepStart(ms: number, locale: Locale, now?: Date): string {
+  return formatClock(ms, locale, { seconds: true, now });
 }

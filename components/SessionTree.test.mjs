@@ -341,6 +341,13 @@ test("recent rows are pinned rows: the project in the right column until a statu
   assert.doesNotMatch(rowMarkup(render({ rows: [sessionRow(session("g"))] }), "session:group:g"), /title="first g\napp/);
 });
 
+test("a session used since the tree's clock last ticked is not in the future", () => {
+  const modified = new Date(Date.now() + 45_000).toISOString();
+  const row = rowMarkup(render({ rows: [sessionRow(session("n", { modified }))] }), "session:group:n");
+  assert.match(row, /title="first n\n3 msgs · 0 seconds ago"/);
+  assert.match(row, /<span class="session-tree-meta">now<\/span>/);
+});
+
 test("a date section's header is the pinned header with its day's label", () => {
   const sections = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Previous 7 days"], ["earlier", "Earlier"]];
   for (const [section, label] of sections) {

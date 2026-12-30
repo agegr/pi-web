@@ -54,6 +54,10 @@ export function toTerminalKeyData(event: TerminalKeyEventLike): string | null {
     if (/^\x1b\[\d+~$/.test(sequence ?? "")) return `${sequence.slice(0, -1)};${modifier}~`;
   }
 
+  // Plain "\r" is Enter, which submits. Alt+Enter has a sequence of its own, any other
+  // combination only the one terminals with the Kitty protocol send, which pi-tui reads.
+  if (event.key === "Enter" && modifier > 1) return modifier === 3 ? "\x1b\r" : `\x1b[13;${modifier}u`;
+
   if (event.altKey && !event.ctrlKey) {
     if (event.key === "Backspace") return "\x1b\x7f";
     const arrow = ALT_ARROW_SEQUENCES[event.key];
@@ -61,7 +65,7 @@ export function toTerminalKeyData(event: TerminalKeyEventLike): string | null {
     if (event.key.length === 1) return `\x1b${event.key}`;
   }
 
-  if (event.key === "Enter") return event.shiftKey ? "\n" : "\r";
+  if (event.key === "Enter") return "\r";
   if (event.key === "Tab") return event.shiftKey ? "\x1b[Z" : "\t";
 
   return SPECIAL_KEY_SEQUENCES[event.key] ?? null;

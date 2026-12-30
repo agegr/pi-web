@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatUpdatedTime } from "@/lib/i18n/format";
+import type { Locale } from "@/lib/i18n/types";
 import { isProviderUsageId } from "@/lib/provider-usage-ids";
 
 type UsageBucket = {
@@ -120,11 +121,11 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
       {!report && !error && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{t("providerUsage.notQueried")}</span>}
       {error && <span style={{ fontSize: 12, color: "var(--danger)" }}>{error}</span>}
       {report && (
-        <div style={{ display: "grid", gridTemplateColumns: "180px minmax(0, 1fr)", columnGap: 14, rowGap: 8, alignItems: "baseline", minWidth: 0, width: "min(100%, 420px)", maxWidth: "100%", fontSize: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "fit-content(180px) minmax(0, 1fr)", columnGap: 14, rowGap: 8, alignItems: "baseline", minWidth: 0, width: "min(100%, 480px)", maxWidth: "100%", fontSize: 12 }}>
           {report.buckets.map((bucket) => (
             <div key={bucket.id} style={{ display: "contents" }}>
               <span style={{ color: "var(--text-muted)", fontFamily: "var(--font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bucket.groupLabel ? `${bucket.groupLabel} / ${bucket.label}` : bucket.label}</span>
-              <span style={{ color: "var(--text)", fontFamily: "var(--font-mono)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{formatBucket(bucket, t("providerUsage.available"))}</span>
+              <span style={{ color: "var(--text)", fontFamily: "var(--font-mono)" }}>{formatBucket(bucket, t("providerUsage.available"), locale)}</span>
             </div>
           ))}
           {report.metrics.map((metric) => (
@@ -139,13 +140,13 @@ function ProviderUsageContent({ providerId, enabled }: { providerId: string; ena
   );
 }
 
-function formatBucket(bucket: UsageBucket, availableLabel: string): string {
+export function formatBucket(bucket: UsageBucket, availableLabel: string, locale: Locale): string {
+  const reset = bucket.resetsAt ? ` / ${formatReset(bucket.resetsAt, locale)}` : "";
   if (bucket.unit === "percent" && bucket.remaining !== undefined) {
-    const reset = bucket.resetsAt ? ` / ${formatReset(bucket.resetsAt)}` : "";
     return `${Math.round(bucket.remaining)}%${reset}`;
   }
   if (bucket.unit === "currency") return `${bucket.currency === "CNY" ? "CNY " : "$"}${formatAmount(bucket.remaining ?? bucket.limit)}`;
-  if (bucket.remaining !== undefined && bucket.limit !== undefined) return `${formatAmount(bucket.remaining)} / ${formatAmount(bucket.limit)}`;
+  if (bucket.remaining !== undefined && bucket.limit !== undefined) return `${formatAmount(bucket.remaining)} / ${formatAmount(bucket.limit)}${reset}`;
   return bucket.period ?? availableLabel;
 }
 
@@ -158,6 +159,6 @@ function formatAmount(value: number | undefined): string {
   return value === undefined ? "-" : Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
-function formatReset(seconds: number): string {
-  return new Date(seconds * 1_000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+function formatReset(seconds: number, locale: Locale): string {
+  return new Date(seconds * 1_000).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }

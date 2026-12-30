@@ -6,7 +6,25 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { filteredPackagesKeptOn, packagesToSwitch, parsePluginSourceInput } = await jiti.import("./PluginsConfig.tsx");
+const { filteredPackagesKeptOn, packageLabels, packagesToSwitch, parsePluginSourceInput } = await jiti.import("./PluginsConfig.tsx");
+
+test("a git package shows its name and keeps the source even when it ends in that name", () => {
+  for (const source of ["git:github.com/team/calendar", "git:https://github.com/other/repo@v3"]) {
+    assert.deepEqual(packageLabels({ source, packageName: "calendar" }), { title: "calendar", showSource: true });
+  }
+});
+
+test("a package falls back to its source and only repeats it when it adds information", () => {
+  const source = "git:github.com/team/missing";
+  assert.deepEqual(packageLabels({ source }), { title: source, showSource: false });
+  assert.deepEqual(packageLabels({ source, packageName: " " }), { title: source, showSource: false });
+  assert.deepEqual(packageLabels({ source: "npm:@team/calendar", packageName: "@team/calendar" }), {
+    title: "@team/calendar", showSource: false,
+  });
+  assert.deepEqual(packageLabels({ source: "npm:calendar@2", packageName: "calendar" }), {
+    title: "calendar", showSource: true,
+  });
+});
 
 const packages = [
   { source: "npm:global-on", scope: "global", disabled: false, filtered: false },

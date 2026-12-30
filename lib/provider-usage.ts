@@ -404,6 +404,8 @@ function normalizeKimiCoding(payload: Record<string, unknown>, capturedAt: numbe
 function windowLabel(seconds: number | undefined): string {
   if (!seconds || seconds <= 0) return "Limit";
   const minutes = Math.ceil(seconds / 60);
+  // From 28 days, the shortest month: Codex names a window that long monthly too.
+  if (minutes >= 40_320) return "Monthly";
   if (minutes >= 10_080) return "Weekly";
   if (minutes >= 60) return `${Math.round(minutes / 60)}h`;
   return `${minutes}m`;

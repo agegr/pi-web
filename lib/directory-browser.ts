@@ -44,7 +44,9 @@ export function isHomeRelative(directory: string, platform: NodeJS.Platform = pr
   return directory.startsWith("~/") || (platform === "win32" && directory.startsWith("~\\"));
 }
 
-export function normalizeDirectory(directory: string): string {
+export function normalizeDirectory(typed: string): string {
+  // Explorer's "Copy as path" puts the path in quotes.
+  const directory = typed.replace(/^"(.+)"$/, "$1");
   if (directory === "~") return runtimeHome();
   if (isHomeRelative(directory)) return path.resolve(runtimeHome(), directory.slice(2));
   return path.resolve(directory);

@@ -166,11 +166,19 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
   return (
     <div>
       {/* This node row */}
-      <div
+      <button
+        type="button"
+        disabled={!onSelect}
         style={{
           display: "flex",
           alignItems: "center",
+          width: "100%",
           height: 24,
+          padding: 0,
+          border: "none",
+          background: "none",
+          font: "inherit",
+          textAlign: "start",
           cursor: onSelect ? "pointer" : "default",
         }}
         onClick={onSelect ? () => onSelect(rep.entry.id) : undefined}
@@ -286,7 +294,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
         }}>
           {label}
         </span>
-      </div>
+      </button>
 
       {/* Children */}
       {rep.children.map((child, idx) => (
