@@ -1,6 +1,6 @@
+import { formatClock } from "./clock-format";
 import type { AssistantMessage, ToolResultMessage } from "./types";
 import { recordedMs } from "./turn-duration";
-import { formatClockTime } from "./i18n/format";
 import type { Locale } from "./i18n/types";
 
 /**
@@ -55,5 +55,5 @@ export function toolCallStartTimes(
 
 /** A step's start as its duration label's title: to the second, with the date on another day. */
 export function formatStepStart(ms: number, locale: Locale, now?: Date): string {
-  return formatClockTime(ms, locale, { seconds: true, now });
+  return formatClock(ms, locale, { seconds: true, now });
 }

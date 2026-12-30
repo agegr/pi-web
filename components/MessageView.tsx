@@ -11,7 +11,6 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { FileText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
-import { formatClockTime } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/types";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useFoldInPlace } from "@/hooks/useFoldInPlace";
@@ -61,6 +60,7 @@ import type {
 } from "@/lib/types";
 import { isRecord } from "@/lib/is-record";
 import { errorMessage } from "@/lib/errors";
+import { formatClock } from "@/lib/clock-format";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
 const CJK_PATTERN = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}\uac00-\ud7af]/u;
@@ -277,7 +277,7 @@ export function getModelDisplayName(
 }
 
 function formatTime(ts: number | undefined, locale: Locale): string | null {
-  return ts ? formatClockTime(ts, locale) : null;
+  return ts ? formatClock(ts, locale) : null;
 }
 
 const MESSAGE_ACTION_STYLE: React.CSSProperties = {
