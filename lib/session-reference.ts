@@ -16,7 +16,7 @@
 // the app has no locale there. UI copy stays in lib/i18n.
 
 import type { SessionEntry } from "@/lib/types";
-import { parseFenceOpener, readFenceLine, type CodeFence } from "./markdown";
+import { parseFenceOpener, readFenceLine, type CodeFence } from "./code-fence";
 import { TRANSCRIPT_MAX_CHARS, sessionToMarkdown } from "./session-markdown";
 
 export const SESSION_REFERENCE_TOKEN_RE =
