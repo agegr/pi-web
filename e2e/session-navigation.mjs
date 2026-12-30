@@ -7,13 +7,18 @@ import { join } from "node:path";
 
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
 
-export async function checkSearchKeys(page, a, b) {
+export async function checkSearchKeys(page, a, b, sessions) {
   const toggle = page.locator('[aria-controls="session-search-input"]');
   const input = page.locator("#session-search-input");
   const hits = page.locator("#session-search-results button");
   const route = "**/api/sessions/search?*";
+  // Selecting a hit also loads its project. Keep the real catalogue rows for
+  // both selectable fixtures; only pad the list to exercise scrolling.
+  const first = sessions.find((session) => session.id === a.id);
+  const second = sessions.find((session) => session.id === b.id);
+  assert.ok(first && second, "both navigation fixtures are listed");
   const rows = Array.from({ length: 30 }, (_, index) => ({
-    session: { id: index === 0 ? a.id : index === 1 ? b.id : `extra-${index}`, name: `Match ${index}`, cwd: "/project", modified: new Date().toISOString() },
+    session: index === 0 ? first : index === 1 ? second : { ...first, id: `extra-${index}`, name: `Match ${index}` },
     before: "before ", match: "needle", after: " after", blockIndex: 0,
   }));
   const reply = (request) => request.fulfill({ json: { results: rows, truncated: true } });
@@ -85,7 +90,8 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   page.setDefaultTimeout(30_000);
   watch(page);
   const sessionIds = async () => (await api("/api/sessions")).sessions.map((session) => session.id).sort();
-  const initialIds = await sessionIds();
+  const { sessions } = await api("/api/sessions");
+  const initialIds = sessions.map((session) => session.id).sort();
 
   const panel = (target) => target.locator("#session-sidebar-panel-sessions");
   const row = (target, id, where = "group") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
@@ -154,7 +160,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   try {
     await page.goto(`${base}/?session=${a.id}`, { waitUntil: "domcontentloaded" });
     await expectShows(page, a.id);
-    await checkSearchKeys(page, a, b);
+    await checkSearchKeys(page, a, b, sessions);
     await expectShows(page, b.id);
     await link(page, a.id).click();
     await expectShows(page, a.id);
