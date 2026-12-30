@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
 import { SessionReferenceBlock } from "./SessionReferenceBlock";
@@ -14,8 +14,9 @@ import { useI18n } from "@/hooks/useI18n";
 import type { Locale } from "@/lib/i18n/types";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useFoldInPlace } from "@/hooks/useFoldInPlace";
+import { ContextWindowContext } from "./context-window";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
-import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
+import { endedWithContextRoom, getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
 import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
@@ -748,7 +749,6 @@ function AssistantMessageView({
   const providerError = getAssistantErrorMessage(message, { isStreaming });
   const aborted = isAssistantAborted(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
-  const unansweredTruncation = truncated && !hasAssistantAnswer(message);
   const [hovered, setHovered] = useState(false);
   const streamStartRef = useRef<StreamRateStart | null>(null);
   const rateKey = streamRateKey(message);
@@ -921,37 +921,13 @@ function AssistantMessageView({
       )}
 
       {truncated && (
-        <div
-          role="alert"
-          style={{
-            marginTop: blocks.length > 0 || providerError ? 8 : 0,
-            padding: "7px 10px",
-            border: "1px solid rgba(234,179,8,0.3)",
-            borderRadius: 6,
-            background: "rgba(234,179,8,0.07)",
-            color: "var(--warning)",
-            fontFamily: "var(--font-mono)",
-            fontSize: 12,
-            lineHeight: 1.5,
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
-          }}
-        >
-          {t(unansweredTruncation ? "chat.truncatedWithoutAnswer" : "chat.truncatedByOutputLimit")}
-          {unansweredTruncation && onCompact && (
-            <button
-              type="button"
-              onClick={() => onCompact()}
-              disabled={isCompacting}
-              style={isCompacting ? { ...RECOVERY_BUTTON_STYLE, cursor: "default" } : RECOVERY_BUTTON_STYLE}
-            >
-              {t(isCompacting ? "chat.compacting" : "chat.compactContext")}
-            </button>
-          )}
-          {unansweredTruncation && compactError && (
-            <div style={{ marginTop: 8, color: "var(--danger)", whiteSpace: "pre-wrap" }}>{compactError}</div>
-          )}
-        </div>
+        <TruncationNotice
+          message={message}
+          spaced={blocks.length > 0 || Boolean(providerError)}
+          onCompact={onCompact}
+          isCompacting={isCompacting}
+          compactError={compactError}
+        />
       )}
 
       {writtenFiles && writtenFiles.length > 0 && (
@@ -977,6 +953,53 @@ function AssistantMessageView({
           <span style={{ fontSize: 10, color: "var(--text-dim)", marginLeft: "auto", whiteSpace: "nowrap" }}>{time}</span>
         )}
       </div>
+    </div>
+  );
+}
+
+function TruncationNotice({ message, spaced, onCompact, isCompacting, compactError }: {
+  message: AssistantMessage;
+  spaced: boolean;
+  onCompact?: () => void;
+  isCompacting?: boolean;
+  compactError?: string | null;
+}) {
+  const { t } = useI18n();
+  const contextWindow = useContext(ContextWindowContext);
+  const unanswered = !hasAssistantAnswer(message);
+  const compactionHelps = unanswered && !endedWithContextRoom(message, contextWindow);
+  return (
+    <div
+      role="alert"
+      style={{
+        marginTop: spaced ? 8 : 0,
+        padding: "7px 10px",
+        border: "1px solid rgba(234,179,8,0.3)",
+        borderRadius: 6,
+        background: "rgba(234,179,8,0.07)",
+        color: "var(--warning)",
+        fontFamily: "var(--font-mono)",
+        fontSize: 12,
+        lineHeight: 1.5,
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+      }}
+    >
+      {t(!unanswered ? "chat.truncatedByOutputLimit"
+        : compactionHelps ? "chat.truncatedWithoutAnswer" : "chat.truncatedByThinking")}
+      {compactionHelps && onCompact && (
+        <button
+          type="button"
+          onClick={() => onCompact()}
+          disabled={isCompacting}
+          style={isCompacting ? { ...RECOVERY_BUTTON_STYLE, cursor: "default" } : RECOVERY_BUTTON_STYLE}
+        >
+          {t(isCompacting ? "chat.compacting" : "chat.compactContext")}
+        </button>
+      )}
+      {compactionHelps && compactError && (
+        <div style={{ marginTop: 8, color: "var(--danger)", whiteSpace: "pre-wrap" }}>{compactError}</div>
+      )}
     </div>
   );
 }
