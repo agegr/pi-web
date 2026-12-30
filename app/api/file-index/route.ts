@@ -131,7 +131,8 @@ async function listWithWalk(cwd: string): Promise<FileListing> {
           const childRel = rel ? `${rel}/${d.name}` : d.name;
           if (d.isDirectory()) {
             if (depth + 1 <= MAX_WALK_DEPTH) next.push({ abs: path.join(abs, d.name), rel: childRel });
-          } else if (d.isFile()) {
+          } else if (d.isFile() || d.isSymbolicLink()) {
+            // A link by its own name, not followed, as `git ls-files` lists one.
             if (files.length >= WALK_HARD_CAP) return { files, hardTruncated: true };
             files.push(childRel);
           }
