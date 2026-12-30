@@ -487,3 +487,16 @@ test("a cleared provider name is not brought back by the runtime name pi read fr
   assert.equal(providerRuntimeName("TypeSafe", saved.get("typesafe")), "TypeSafe");
   assert.equal(providerRuntimeName(undefined, undefined), undefined);
 });
+
+test("a provider's settings entry runs its extension command in the chat", async () => {
+  const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
+  // The entry renders in the detail header's action row, before Delete.
+  assert.match(source, /function ProviderActionButton\(\{ action, busy, onRun \}/);
+  assert.match(source, /<ProviderActionButton action=\{providerAction\} busy=\{actionBusy\} onRun=\{onRunProviderAction\} \/>/);
+  assert.match(source, /providerAction=\{canRunProviderActions \? providerActions\[p\.id\] : undefined\}/);
+  assert.match(source, /providerAction=\{canRunProviderActions \? providerActions\[selection\.name\] : undefined\}/);
+  // The command must exist in the session, and the prompt must not hold Settings over its UI.
+  assert.match(source, /type: "get_commands" \}\);/);
+  assert.match(source, /command\.source === "extension"/);
+  assert.match(source, /void sendAgentCommand\(targetSessionId, \{ type: "prompt", message \}\)/);
+});

@@ -1183,6 +1183,30 @@ export function AppShell() {
     }
   }, [activeCwd, changeFileWorkspace, invalidateWorkspaceRestore, router, isMobile, newSessionCwd, selectedSession]);
 
+  // A provider action in Settings opened its command in a new session when no chat was
+  // open: read the live row (with its project info) and show that chat.
+  const handleProviderActionSession = useCallback(async (sessionId: string, cwd: string) => {
+    let info: SessionInfo | null = null;
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+      if (response.ok) info = ((await response.json()) as { info?: SessionInfo | null }).info ?? null;
+    } catch {
+      // Fall back to the folder the session started in.
+    }
+    setRefreshKey((key) => key + 1);
+    const now = new Date().toISOString();
+    handleSelectSession(info ?? {
+      id: sessionId,
+      path: "",
+      cwd,
+      created: now,
+      modified: now,
+      messageCount: 0,
+      firstMessage: "(no messages)",
+      transient: true,
+    });
+  }, [handleSelectSession]);
+
   const handleNewSession = useCallback((sessionId: string, cwd: string, projectKey?: string | null, options?: NewSessionOptions) => {
     noteSessionNavigation();
     invalidateWorkspaceRestore();
@@ -3572,6 +3596,7 @@ export function AppShell() {
           setModelsRefreshKey((key) => key + 1);
         }}
         onSessionReloaded={() => setSessionKey((key) => key + 1)}
+        onOpenSession={handleProviderActionSession}
         projectTrust={projectTrust}
         onOpenTrustDialog={openProjectTrustDialog}
         onProjectTrustChanged={handleProjectTrustChanged}

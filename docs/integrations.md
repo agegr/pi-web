@@ -214,3 +214,35 @@ channel?.close();
   closes at once.
 - The frame still has no network of its own, and how the bytes travel may change in
   any release.
+
+## A provider's settings entry
+
+An extension that registers a provider can add one button to that provider's detail
+pane in Settings › Models, beside Sign in / Re-login and Delete:
+
+```js
+export default function (pi) {
+  pi.registerProvider("qwenwork", { /* … */ });
+
+  pi.events.emit("pi-web/v1/provider-action", {
+    provider: "qwenwork",       // the id registerProvider() registered
+    label: "Settings",          // the button's text; the extension's own i18n
+    command: "qwenwork config", // the extension command, without the leading /
+  });
+}
+```
+
+- **What the click does.** Pi Web sends `/<command>` to the open chat as a prompt,
+  then closes Settings so the command's own panel or card shows. When Settings was
+  opened without a chat (a fresh page), it starts a session in the current project
+  folder, shows it, and runs the command there.
+- **Before it sends.** Pi Web asks the session for its commands and refuses with a
+  named error when that command is not an extension command there (a Chat-only
+  session loads no extensions, for example). Nothing is sent to the model instead.
+- **Where it shows.** Only in the detail pane of the provider id in the message.
+  The last registration for a provider wins, so a `/reload` replaces the same entry;
+  a malformed message is ignored.
+- **No state.** The label is the extension's text; Pi Web stores no provider
+  configuration and adds no field to `registerProvider()`.
+
+The pi CLI ignores the message.

@@ -89,6 +89,8 @@ import { ProviderIcon } from "./ProviderIcon";
 import { ProviderUsageSummary } from "./ProviderUsageSummary";
 import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+import { sendAgentCommand } from "@/lib/agent-client";
+import { providerActionCommandName, providerActionPrompt, type ProviderAction } from "@/lib/provider-actions";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -357,13 +359,25 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <ConfigSectionTitle>{children}</ConfigSectionTitle>;
 }
 
+function ProviderActionButton({ action, busy, onRun }: {
+  action?: ProviderAction; busy: boolean; onRun: (action: ProviderAction) => void;
+}) {
+  if (!action) return null;
+  return (
+    <ConfigButton size="small" onClick={() => onRun(action)} disabled={busy}>
+      {action.label}
+    </ConfigButton>
+  );
+}
+
 // ── Provider detail ───────────────────────────────────────────────────────────
 
-function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, onEditingNameChange, onRename, onDelete, onAddModels, enabledModels }: {
+function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, onEditingNameChange, onRename, onDelete, onAddModels, enabledModels, providerAction, onRunProviderAction, actionBusy = false }: {
   name: string; editingName: string; fallbackLabel: string; provider: ProviderEntry;
   onChange: (p: ProviderEntry) => void; onEditingNameChange: (n: string) => void;
   onRename: (n: string) => void; onDelete: () => void;
   onAddModels: (models: DiscoveredModel[]) => void; enabledModels: EnabledModelsController;
+  providerAction?: ProviderAction; onRunProviderAction: (action: ProviderAction) => void; actionBusy?: boolean;
 }) {
   const { t } = useI18n();
   const [discoveryState, setDiscoveryState] = useState<ModelDiscoveryState>({ phase: "idle" });
@@ -456,6 +470,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
           </ConfigDetailHeaderInfo>
           <ConfigDetailActions>
             <EnabledModelsProviderSwitch providerId={name} controller={enabledModels} noteId={switchNoteId} />
+            <ProviderActionButton action={providerAction} busy={actionBusy} onRun={onRunProviderAction} />
             <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.delete")}</ConfigButton>
           </ConfigDetailActions>
         </ConfigDetailHeader>
@@ -1492,9 +1507,10 @@ function ModelDetail({
 
 // ── OAuth detail ──────────────────────────────────────────────────────────────
 
-function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
+function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings, providerAction, onRunProviderAction, actionBusy = false }: {
   provider: OAuthProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
   contextSettings: ModelContextSettings;
+  providerAction?: ProviderAction; onRunProviderAction: (action: ProviderAction) => void; actionBusy?: boolean;
 }) {
   const [loginState, setLoginState] = useState<OAuthLoginState>({ phase: "idle" });
   const [loginNotes, setLoginNotes] = useState<OAuthLoginNote[]>([]);
@@ -1676,6 +1692,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
               >
                  {provider.loggedIn ? t("i18n.relogin") : t("i18n.login")}
               </ConfigButton>
+              <ProviderActionButton action={providerAction} busy={actionBusy} onRun={onRunProviderAction} />
               {provider.loggedIn && (
                 <ConfigButton
                   variant="danger"
@@ -1798,9 +1815,10 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
 // pi's default router address (`/login llama.cpp`, docs/llama-cpp.md).
 const DEFAULT_LLAMA_ROUTER_URL = "http://127.0.0.1:9931";
 
-function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
+function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, providerAction, onRunProviderAction, actionBusy = false }: {
   provider: ApiKeyProvider; onRefresh: () => void; enabledModels: EnabledModelsController;
   contextSettings: ModelContextSettings;
+  providerAction?: ProviderAction; onRunProviderAction: (action: ProviderAction) => void; actionBusy?: boolean;
 }) {
   const llama = provider.id === LLAMA_CPP_PROVIDER_ID;
   const [serverUrl, setServerUrl] = useState(llama && !provider.configured ? DEFAULT_LLAMA_ROUTER_URL : "");
@@ -1875,6 +1893,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
                {provider.configured ? configuredText : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
             </span>
           </div>
+          <ProviderActionButton action={providerAction} busy={actionBusy} onRun={onRunProviderAction} />
           {hasStoredKey && (
             <ConfigButton
               variant="danger"
@@ -2105,12 +2124,16 @@ function AddProviderPicker({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTarget = null, onDirtyChange }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTarget = null, onDirtyChange, sessionId = null, onOpenSession }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
   /** The pane to open on instead of the remembered one, or the Add provider picker. */
   initialTarget?: ModelsSettingsTarget | null;
   /** Reports whether closing Settings would discard a models.json draft. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The open chat a provider action's command runs in; without one, a new session starts. */
+  sessionId?: string | null;
+  /** Opens the session a provider action started when no chat was open. */
+  onOpenSession?: (sessionId: string, cwd: string) => void;
 }) {
   const { t } = useI18n();
   const { openDetail, closeDetail } = useConfigDetailNavigation();
@@ -2134,6 +2157,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const [apiKeyProviders, setApiKeyProviders] = useState<ApiKeyProvider[]>([]);
   /** Runtime display names of every provider, including ones with no chat models. */
   const [providerNames, setProviderNames] = useState<Record<string, string>>({});
+  /** Settings entries extensions declared for their providers (ADR 0008). */
+  const [providerActions, setProviderActions] = useState<Record<string, ProviderAction>>({});
+  const [actionBusy, setActionBusy] = useState(false);
   /** Each provider's models.json `name` as saved, which pi also reports as its runtime name. */
   const [savedNames, setSavedNames] = useState<Map<string, string>>(() => new Map());
   /** Set once the provider lists have answered; until then an overrides-only entry may be a managed provider's. */
@@ -2191,10 +2217,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   /** Resolves true once the lists and runtime names have been replaced. */
   const refreshAuthProviders = useCallback(() => fetch("/api/auth/providers")
     .then((r) => r.json())
-    .then((d: { oauthProviders?: OAuthProvider[]; apiKeyProviders?: ApiKeyProvider[]; providerNames?: Record<string, string> }) => {
+    .then((d: { oauthProviders?: OAuthProvider[]; apiKeyProviders?: ApiKeyProvider[]; providerNames?: Record<string, string>; providerActions?: Record<string, ProviderAction> }) => {
       if (Array.isArray(d.oauthProviders)) setOauthProviders(d.oauthProviders);
       if (Array.isArray(d.apiKeyProviders)) setApiKeyProviders(d.apiKeyProviders);
       setProviderNames(d.providerNames ?? {});
+      setProviderActions(d.providerActions && typeof d.providerActions === "object" ? d.providerActions : {});
       return true;
     })
     .catch(() => false)
@@ -2282,6 +2309,53 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       setSelection({ type: "apikey", providerId: selection.name });
     }
   }, [apiKeyProviders, config.providers, oauthProviders, savedNames, selection]);
+
+  // A provider action runs its extension command in the open chat, or starts a new
+  // session in the folder when Settings was opened without one. The command's own
+  // panel or card lives in the chat, so Settings closes before the prompt goes out.
+  const canRunProviderActions = Boolean(sessionId) || Boolean(cwd && onOpenSession);
+  const runProviderAction = useCallback(async (action: ProviderAction) => {
+    if (actionBusy) return;
+    setSaveError(null);
+    setActionBusy(true);
+    try {
+      const message = providerActionPrompt(action);
+      let targetSessionId = sessionId;
+      const targetCwd = cwd;
+      if (!targetSessionId) {
+        if (!targetCwd) throw new Error(t("models.providerActionNoProject"));
+        const res = await fetch("/api/agent/new", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cwd: targetCwd, type: "ensure_session" }),
+        });
+        const created = await readJsonOrThrow<{ sessionId?: string }>(res);
+        if (!created.sessionId) throw new Error(t("models.providerActionFailed"));
+        targetSessionId = created.sessionId;
+      } else {
+        // The open chat may be Chat only or lack the extension: ask before sending, so a
+        // missing command is an error here instead of a prompt to the model.
+        const data = await sendAgentCommand<{ commands?: { name: string; source?: string }[] }>(targetSessionId, { type: "get_commands" });
+        const commandName = providerActionCommandName(action);
+        if (!data?.commands?.some((command) => command.name === commandName && command.source === "extension")) {
+          throw new Error(t("models.providerActionCommandMissing", { command: action.command }));
+        }
+      }
+      // A new session is opened before the prompt: its page shows a session_start dialog,
+      // while `get_commands` would wait for that same dialog to finish.
+      if (!sessionId) onOpenSession?.(targetSessionId, targetCwd!);
+      onClose();
+      // An extension command's prompt can stay open until its card or panel closes:
+      // waiting here would hold Settings over the UI the command opens.
+      void sendAgentCommand(targetSessionId, { type: "prompt", message }).catch((error) => {
+        console.error("[pi-web] provider action failed:", error);
+      });
+    } catch (e) {
+      setSaveError(errorMessage(e));
+    } finally {
+      setActionBusy(false);
+    }
+  }, [actionBusy, cwd, onClose, onOpenSession, sessionId, t]);
 
   const contextSettings = (providerId: string): ModelContextSettings => ({
     overrides: config.providers?.[providerId]?.modelOverrides,
@@ -2626,12 +2700,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} providerAction={canRunProviderActions ? providerActions[p.id] : undefined} onRunProviderAction={runProviderAction} actionBusy={actionBusy} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} providerAction={canRunProviderActions ? providerActions[p.id] : undefined} onRunProviderAction={runProviderAction} actionBusy={actionBusy} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];
@@ -2650,6 +2724,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           onDelete={() => deleteProvider(selection.name)}
           onAddModels={(models) => addDiscoveredModels(selection.name, models)}
           enabledModels={enabledModels}
+          providerAction={canRunProviderActions ? providerActions[selection.name] : undefined}
+          onRunProviderAction={runProviderAction}
+          actionBusy={actionBusy}
         />
       );
     }

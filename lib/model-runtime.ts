@@ -1,5 +1,6 @@
 import {
   createAgentSessionServices,
+  createEventBus,
   getAgentDir,
   SettingsManager,
   type ModelRuntime,
@@ -11,6 +12,21 @@ import { rememberProviderModels } from "./deferred-provider-models";
 import { serializeByKey } from "./key-serializer";
 import { llamaCppExtension } from "./pi-sdk-internals";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
+import { collectProviderActions, type ProviderAction } from "./provider-actions";
+
+/** Provider settings entries declared by the extensions loaded into each runtime (ADR 0008). */
+const providerActionsByRuntime = new WeakMap<ModelRuntime, ReadonlyMap<string, ProviderAction>>();
+
+/** The provider settings entries the extensions loaded into `runtime` declared. */
+export function providerActionsForRuntime(runtime: ModelRuntime): ReadonlyMap<string, ProviderAction> {
+  return providerActionsByRuntime.get(runtime) ?? new Map();
+}
+
+/** A bus and the provider actions registered on it, which it hears before extensions load. */
+function extensionProviderActions(): { eventBus: ReturnType<typeof createEventBus>; actions: Map<string, ProviderAction> } {
+  const eventBus = createEventBus();
+  return { eventBus, actions: collectProviderActions(eventBus) };
+}
 
 /**
  * ModelRuntime that also includes providers registered by extensions (an
@@ -27,10 +43,13 @@ import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trus
  */
 export async function createModelRuntimeWithExtensions(): Promise<ModelRuntime> {
   const agentDir = getAgentDir();
+  const { eventBus, actions } = extensionProviderActions();
   const services = await createAgentSessionServices({
     cwd: agentDir,
     agentDir,
     resourceLoaderOptions: {
+      // Provider actions are heard before the extension factories run (ADR 0008).
+      eventBus,
       extensionFactories: [llamaCppExtension],
       // Only ModelRuntime is needed here; skip scanning skills/prompts/themes/context files.
       noSkills: true,
@@ -39,6 +58,7 @@ export async function createModelRuntimeWithExtensions(): Promise<ModelRuntime> 
       noContextFiles: true,
     },
   });
+  providerActionsByRuntime.set(services.modelRuntime, actions);
   await rememberProviderModels(services.modelRuntime);
   return services.modelRuntime;
 }
@@ -83,11 +103,13 @@ export async function getModelRuntimeForCwd(
     return getModelRuntimeWithExtensions();
   }
   const trustReloadOptions = projectTrustReloadOptions(cwd, agentDir);
+  const { eventBus, actions } = extensionProviderActions();
   const services = await createAgentSessionServices({
     cwd,
     agentDir,
     settingsManager,
     resourceLoaderOptions: {
+      eventBus,
       extensionFactories: [llamaCppExtension],
       noSkills: true,
       noPromptTemplates: true,
@@ -96,6 +118,7 @@ export async function getModelRuntimeForCwd(
     },
     ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
   });
+  providerActionsByRuntime.set(services.modelRuntime, actions);
   await rememberProviderModels(services.modelRuntime);
   return services.modelRuntime;
 }

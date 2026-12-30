@@ -1,6 +1,6 @@
 import { buildApiKeyProviderList, buildOAuthProviderList } from "@/lib/provider-listing";
 import { collectProviderListingInputs } from "@/lib/provider-listing-runtime";
-import { getModelRuntimeWithExtensions } from "@/lib/model-runtime";
+import { getModelRuntimeWithExtensions, providerActionsForRuntime } from "@/lib/model-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -15,5 +15,7 @@ export async function GET() {
   // sidebar also labels a configured provider with no models (e.g. a
   // classifier-only built-in such as TypeSafe).
   const providerNames = Object.fromEntries(inputs.map((provider) => [provider.id, provider.name]));
-  return Response.json({ providers: oauthProviders, oauthProviders, apiKeyProviders, providerNames });
+  // Provider settings entries the extensions loaded into this runtime declared (ADR 0008).
+  const providerActions = Object.fromEntries(providerActionsForRuntime(modelRuntime));
+  return Response.json({ providers: oauthProviders, oauthProviders, apiKeyProviders, providerNames, providerActions });
 }

@@ -16,6 +16,10 @@ card", implemented).
 Amended 2026-12-29: a command's card can open a binary channel to its extension
 (see "A card's binary channel", implemented).
 
+Amended 2026-12-30: an extension can declare one settings entry for a provider it
+registered (`pi-web/v1/provider-action`), drawn as a button in that provider's
+detail pane (see "A provider's settings entry", implemented).
+
 ## Context
 
 - **Forks carry their changes in the core files.** On 2026-11-28, 58 of the 150
@@ -86,15 +90,17 @@ Amended 2026-12-29: a command's card can open a binary channel to its extension
    }
    ```
 
-2. **Two messages on pi's event bus are the only pi-web convention in the
-   extension.**
+2. **The `pi-web/v1/*` messages on pi's event bus are the only pi-web
+   convention in the extension.**
    - `pi-web/v1/tool-card` `{ tool, entry }` registers a card for a tool.
    - `pi-web/v1/claim-ui` `{ toolCallId }` hands one `ctx.ui.custom` request to
      that card (point 7). From a command,
      `{ entry, placement, props, onMessage, onConnect }` names the card itself (see
      "A command's card" and "A card's binary channel").
+   - `pi-web/v1/provider-action` `{ provider, label, command }` names one button
+     in that provider's detail pane (see "A provider's settings entry").
 
-   Both use pi's public `pi.events`, which the CLI ignores. No `ctx.ui` option, no
+   All use pi's public `pi.events`, which the CLI ignores. No `ctx.ui` option, no
    `extension_ui_request` field and no tool-definition field is added. The version
    is in the channel name. An optional helper package may give their TypeScript
    types and wrap the claim (`ctx.ui.custom(webCustom(pi, toolCallId, factory))`),
@@ -329,6 +335,30 @@ several rounds through one `custom()`.
 - **What it changes in this ADR.** Point 8's "panels or tabs" becomes one tab,
   opened only by an extension's own `custom()`. CONTRIBUTING's out-of-scope line
   names UI slots beyond an extension's web card.
+
+## A provider's settings entry
+
+An extension that registered a provider can give that provider's detail pane in
+Settings › Models one button, which runs one of the extension's commands. It is the
+third message, `pi-web/v1/provider-action { provider, label, command }` on the same
+bus: `label` is the extension's own text and `command` is its command line without
+the leading `/`.
+
+- It is read from the extension-loaded model runtime when a listing builds
+  (`/api/auth/providers`), not from a session's event bus, so the provider and its
+  entry appear together wherever Settings lists providers.
+- The click sends `/<command>` to the open chat as a prompt and closes Settings, so
+  the command's own panel or card shows. With no chat open, a session starts in the
+  current folder and the command runs there. Pi Web asks `get_commands` first, so a
+  command that session does not have (Chat only loads no extensions) is an error,
+  never a model prompt.
+- `command` is deliberately the dumbest form: Pi Web does not know what a
+  "settings" screen is; the extension's command decides. The last registration for
+  a provider wins, and a malformed message is ignored.
+- It adds no field to pi's `registerProvider()` and no Pi Web-only configuration; a
+  provider without the message looks as before. This is not a Settings section
+  (point 8): Pi Web draws one button in an existing detail, and the UI behind it is
+  still the extension's own command card.
 
 ## A card's binary channel
 
