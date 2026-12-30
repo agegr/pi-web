@@ -254,6 +254,15 @@ test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT
   assert.equal(parseFloat(gutterStyle.lineHeight), Number((codeStyle.fontSize * codeStyle.lineHeight).toFixed(1)));
 });
 
+test("a recording of an hour or more shows its hours, as the player under it does", async () => {
+  const { formatDuration } = await jiti.import("./FileViewer.tsx");
+  assert.equal(formatDuration(7.4), "0:07");
+  assert.equal(formatDuration(3599.4), "59:59");
+  assert.equal(formatDuration(3599.6), "1:00:00");
+  assert.equal(formatDuration(5405), "1:30:05");
+  assert.equal(formatDuration(Infinity), "");
+});
+
 test("the split diff sets each old line beside the line that replaced it", () => {
   const patch = [
     "--- a/app.ts",
