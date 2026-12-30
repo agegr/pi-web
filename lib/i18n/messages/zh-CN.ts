@@ -97,6 +97,7 @@ export const zhCNLocale: LocalePlugin = {
     "skills.scope.global": "全局",
     "skills.scope.project": "项目",
     "skills.scope.path": "路径",
+    "skills.installLocation": "新版使用 {path}（与其他 Agent 共享）；实际位置取决于 skills CLI 的版本。",
     "skills.groupSwitchOff": "在模型提示词中显示「{group}」中的所有技能",
     "skills.groupSwitchOn": "在模型提示词中隐藏「{group}」中的所有技能，仍可手动调用。",
     "skills.bulkFailed": "{total} 个技能中有 {count} 个未能更改：",
