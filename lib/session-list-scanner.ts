@@ -19,14 +19,13 @@ import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isRecord } from "./is-record";
-import { skillExpansionToCommand } from "./slash-display";
-import { sessionReferencesAsMentions } from "./session-reference-block";
+import { userMessageLabel } from "./session-reference-block";
 
 // Collapse skills and quoted sessions before cutting: their closing tags can
 // be far beyond the title. Never split a surrogate pair at the boundary.
 const CATALOG_FIRST_MESSAGE_MAX = 500;
 export function catalogFirstMessage(text: string): string {
-	const display = skillExpansionToCommand(text) ?? sessionReferencesAsMentions(text);
+	const display = userMessageLabel(text);
 	if (display.length <= CATALOG_FIRST_MESSAGE_MAX) return display;
 	const last = display.charCodeAt(CATALOG_FIRST_MESSAGE_MAX - 1);
 	return display.slice(0, last >= 0xd800 && last <= 0xdbff ? CATALOG_FIRST_MESSAGE_MAX - 1 : CATALOG_FIRST_MESSAGE_MAX);

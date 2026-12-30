@@ -1,4 +1,5 @@
 import type { AssistantContentBlock, ToolResultMessage } from "./types";
+import { HOME_FOLDER } from "./display-path";
 import { resolveLocalFilePath } from "./file-links";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "./tool-names";
 import {
@@ -17,6 +18,16 @@ export interface WrittenFile {
 
 function isFileWritingToolName(toolName: string): boolean {
   return isWriteToolName(toolName) || isEditToolName(toolName);
+}
+
+/**
+ * pi's tools read `~/x` from the home folder, which the page knows from the cwd when that lies in it.
+ * Null when it does not: joined to the cwd, the path would name a file that is not there.
+ */
+function expandHome(filePath: string, cwd: string | undefined): string | null {
+  if (!/^~(?:\/|$)/.test(filePath)) return filePath;
+  const home = cwd?.match(HOME_FOLDER)?.[0];
+  return home ? home + filePath.slice(1) : null;
 }
 
 function readToolPath(input: Record<string, unknown> | undefined): string | null {
@@ -114,7 +125,7 @@ export function extractTurnWrittenFiles(
 
       // Tool arguments are filesystem paths, not hrefs: preserve characters such
       // as #, ?, and :digits that have special meaning in links and source refs.
-      const filePath = resolveLocalFilePath(rawPath, cwd);
+      const filePath = resolveLocalFilePath(expandHome(rawPath, cwd) ?? undefined, cwd);
       if (!filePath) continue;
 
       if (seen.has(filePath)) continue;

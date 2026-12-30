@@ -9,6 +9,7 @@
 // as body text inside the outer one.
 
 import { SESSION_REFERENCE_TAG } from "./session-reference";
+import { skillExpansionToCommand } from "./slash-display";
 
 export interface SessionReferenceView {
   kind: "reference";
@@ -96,6 +97,12 @@ export function sessionReferencesAsMentions(text: string): string {
       ? segment.text
       : `#${segment.title.trim() || segment.id.slice(0, 8)}`)
     .join("\n\n");
+}
+
+/** A user message's text as any label reads it: a skill as the `/skill:` command
+ *  that was typed, a quoted session as `#title`. */
+export function userMessageLabel(text: string): string {
+  return skillExpansionToCommand(text) ?? sessionReferencesAsMentions(text);
 }
 
 /** Split a message's text at its reference blocks: what the user typed around

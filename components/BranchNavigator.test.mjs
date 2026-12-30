@@ -201,8 +201,12 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
   assert.match(unlocked, /second answer/);
   assert.equal((unlocked.match(/cursor:pointer/g) ?? []).length, 3);
   assert.doesNotMatch(unlocked, new RegExp(lockedNotice));
+  // Each branch is a button, so Tab reaches it and Enter switches to it.
+  assert.equal((unlocked.match(/<button/g) ?? []).length, 3);
+  assert.doesNotMatch(unlocked, /disabled/);
 
   const locked = render(true);
+  assert.equal((locked.match(/disabled/g) ?? []).length, 2);
   assert.match(locked, /second answer/);
   assert.match(locked, new RegExp(lockedNotice));
   // Only the panel header stays clickable; branch rows are not.

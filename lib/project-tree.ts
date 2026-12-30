@@ -1,6 +1,7 @@
 import type { BranchPreview } from "@/lib/types";
 import { withoutMessageSignatures } from "./message-signatures";
 import { isRecord } from "./is-record";
+import { userMessageLabel } from "./session-reference-block";
 import { sliceText } from "./text-cut";
 
 // BranchNavigator still traverses recursively, so keep the response tree shallow.
@@ -113,16 +114,17 @@ function previewForEntry(entry: ProjectableEntry): BranchPreview | undefined {
   // Transcript system messages (Pi >= 0.86) carry the prompt text, not a turn.
   if (entry.message.role === "system") return undefined;
 
-  const content = entry.message.content;
+  const { content, role: messageRole } = entry.message;
+  const label = (value: unknown) => (messageRole === "user" && typeof value === "string" ? userMessageLabel(value) : value);
   let text = "";
   let hasImage = false;
   if (typeof content === "string") {
-    text = appendPreviewText(text, content);
+    text = appendPreviewText(text, label(content));
   } else if (Array.isArray(content)) {
     for (const block of content) {
       if (!isRecord(block)) continue;
       if (block.type === "image") hasImage = true;
-      if (block.type === "text") text = appendPreviewText(text, block.text);
+      if (block.type === "text") text = appendPreviewText(text, label(block.text));
       if (text.length > MAX_BRANCH_PREVIEW_LENGTH) break;
     }
   }
