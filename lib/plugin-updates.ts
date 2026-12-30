@@ -41,26 +41,27 @@ export function toPluginScope(scope: unknown): PluginScope {
   return scope === "project" ? "project" : "global";
 }
 
-function hasGitRef(source: string): boolean {
+/** The ref a git source is pinned to, after the first `@` of its path as pi reads it: it may hold a `/`. */
+export function gitSourceRef(source: string): string | undefined {
   const value = source.startsWith("git:") ? source.slice(4).trim() : source.trim();
-  const scpPath = value.match(/^git@[^:]+:(.+)$/)?.[1];
-  if (scpPath) return scpPath.includes("@");
-  if (value.includes("://")) {
+  let path = value.match(/^git@[^:]+:(.+)$/)?.[1];
+  if (path === undefined && value.includes("://")) {
     try {
-      return new URL(value).pathname.replace(/^\/+/, "").includes("@");
+      path = new URL(value).pathname;
     } catch {
-      return false;
+      return undefined;
     }
   }
-  const slash = value.indexOf("/");
-  return slash >= 0 && value.slice(slash + 1).includes("@");
+  path ??= value.slice(value.indexOf("/") + 1);
+  const at = path.indexOf("@");
+  return at < 0 ? undefined : path.slice(at + 1) || undefined;
 }
 
 export function isPluginSourceCheckable(source: string): boolean {
   const npm = parseNpmSource(source);
   if (npm) return valid(npm.version ?? "") === null;
   if (source.startsWith("git:") || /^(https?|ssh|git):\/\//i.test(source)) {
-    return !hasGitRef(source);
+    return gitSourceRef(source) === undefined;
   }
   return false;
 }

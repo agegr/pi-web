@@ -75,6 +75,15 @@ interface CachedSession {
 }
 
 const RESUME_SAMPLE_BYTES = 512;
+/** Read this much at a time: at the default 64 KB, a library of 870 MB took 14,000 trips through the event loop. */
+const READ_CHUNK_BYTES = 512 * 1024;
+/** The role comes right after the entry's ids and time. */
+const ROLE_WINDOW_BYTES = 512;
+const ROLE_KEY = Buffer.from('"message":{"role":"');
+const USER_ROLE = Buffer.from('user"');
+const ASSISTANT_ROLE = Buffer.from('assistant"');
+const REPLY_CONTENT = Buffer.from('assistant","content":[');
+const TEXT_BLOCK = Buffer.from('"type":"text"');
 
 // 32 Mi units of text plus the flat per-message and per-block allowance below, about
 // three times the largest library measured (10.4 M text units), and the cap the issue
@@ -244,11 +253,27 @@ function sessionMatcher(session: SessionInfo, matchers: readonly RegExp[]) {
   };
 }
 
+/**
+ * Whether a line holds nothing to search, from its bytes alone: another role's message (a tool's
+ * result), or a reply of nothing but thinking and tool calls. Together that is most of a session
+ * file, and decoding and parsing it was most of a first search. The quotes inside any text are
+ * escaped, so these bytes are only ever the keys themselves. A line written in another order is parsed.
+ */
+function holdsNoText(line: Buffer): boolean {
+  const key = line.subarray(0, ROLE_WINDOW_BYTES).indexOf(ROLE_KEY);
+  if (key === -1) return false;
+  const rest = line.subarray(key + ROLE_KEY.length);
+  if (rest.subarray(0, USER_ROLE.length).equals(USER_ROLE)) return false;
+  if (rest.subarray(0, REPLY_CONTENT.length).equals(REPLY_CONTENT)) return !rest.includes(TEXT_BLOCK);
+  return !rest.subarray(0, ASSISTANT_ROLE.length).equals(ASSISTANT_ROLE);
+}
+
 /** The searchable message on one line of a session file, or null; `scan` learns of the boundary. */
-function lineMessage(line: string, scan: { pastBoundary: boolean }): SessionMessage | null {
+function lineMessage(line: Buffer, scan: { pastBoundary: boolean }): SessionMessage | null {
   if (!scan.pastBoundary && !line.includes(SIDE_BOUNDARY_MESSAGE_TYPE)) return null;
+  if (holdsNoText(line)) return null;
   let entry;
-  try { entry = JSON.parse(line); } catch { return null; }
+  try { entry = JSON.parse(line.toString("utf8")); } catch { return null; }
   // The boundary itself is boilerplate, never a hit.
   if (entry?.type === "custom_message" && entry?.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
     scan.pastBoundary = true;
@@ -275,7 +300,7 @@ async function readOn(
   step: (message: SessionMessage) => boolean,
 ): Promise<{ scan: SessionScan; found: boolean; truncated: boolean }> {
   const scan: SessionScan = { ...from, messages: [...from.messages] };
-  const stream = createReadStream(path, { start: scan.offset, end: MAX_FILE_BYTES - 1, signal });
+  const stream = createReadStream(path, { start: scan.offset, end: MAX_FILE_BYTES - 1, signal, highWaterMark: READ_CHUNK_BYTES });
   let pending: Buffer[] = [];
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {
@@ -286,9 +311,12 @@ async function readOn(
         const line = pending.length === 1 ? pending[0] : Buffer.concat(pending);
         pending = [];
         start = newline + 1;
-        const message = lineMessage(line.toString("utf8"), scan);
+        const message = lineMessage(line, scan);
         scan.offset += line.length;
-        scan.sample = Buffer.concat([scan.sample, line.subarray(-RESUME_SAMPLE_BYTES)]).subarray(-RESUME_SAMPLE_BYTES);
+        // A long line is the whole sample; copied out of its chunk once the read stops.
+        scan.sample = line.length >= RESUME_SAMPLE_BYTES
+          ? line.subarray(-RESUME_SAMPLE_BYTES)
+          : Buffer.concat([scan.sample, line]).subarray(-RESUME_SAMPLE_BYTES);
         if (!message) continue;
         scan.messages.push(message);
         if (step(message)) return { scan, found: true, truncated: false };
@@ -300,10 +328,11 @@ async function readOn(
     return { scan, found: false, truncated: true };
   } finally {
     stream.destroy();
+    scan.sample = Buffer.from(scan.sample);
   }
   if (pending.length) {
     if (signal.aborted || Date.now() >= deadline) return { scan, found: false, truncated: true };
-    scan.unterminated = lineMessage(Buffer.concat(pending).toString("utf8"), scan) ?? undefined;
+    scan.unterminated = lineMessage(Buffer.concat(pending), scan) ?? undefined;
   }
   scan.complete = true;
   scan.capped = from.offset + stream.bytesRead >= MAX_FILE_BYTES;

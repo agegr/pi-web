@@ -7,7 +7,7 @@ const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconf
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { DiffView, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
+const { DiffView, PreviewHeader, SplitDiffView, highlightedSourceView, lightweightSourceRows } = await jiti.import("./FileViewer.tsx");
 const {
   FILE_CODE_STYLE,
   FILE_LINE_NUMBER_STYLE,
@@ -205,6 +205,13 @@ test("partly loaded HTML previews up to the HTML cap; partly loaded markdown doe
   assert.equal(hasPreview({ ...partial, size: cap + 1 }, false, false, true, cap), true);
 });
 
+test("a partly loaded file's line count says there are more", async () => {
+  const { lineCountLabel } = await jiti.import("./FileViewer.tsx");
+  assert.equal(lineCountLabel(4100, true), "4100+ lines");
+  assert.equal(lineCountLabel(48000, false), "48000 lines");
+  assert.match(source, /lineCountLabel\(lines\.length, data\.truncated\)/);
+});
+
 test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT_MAX_LINES rows", () => {
   // Use the module's own style constants (the numbers in the highlighted, plain
   // and diff views all come from these), the highlighted and lightweight source
@@ -254,6 +261,15 @@ test("the line-number gutter is pinned only in views of at most SOURCE_HIGHLIGHT
   assert.equal(parseFloat(gutterStyle.lineHeight), Number((codeStyle.fontSize * codeStyle.lineHeight).toFixed(1)));
 });
 
+test("a recording of an hour or more shows its hours, as the player under it does", async () => {
+  const { formatDuration } = await jiti.import("./FileViewer.tsx");
+  assert.equal(formatDuration(7.4), "0:07");
+  assert.equal(formatDuration(3599.4), "59:59");
+  assert.equal(formatDuration(3599.6), "1:00:00");
+  assert.equal(formatDuration(5405), "1:30:05");
+  assert.equal(formatDuration(Infinity), "");
+});
+
 test("the split diff sets each old line beside the line that replaced it", () => {
   const patch = [
     "--- a/app.ts",
@@ -295,6 +311,23 @@ test("the diff takes two columns only where the viewer's own box has room for th
   // 538px at 1280) splits; a phone's 390px panel does not.
   const minWidth = SPLIT_DIFF_MIN_WIDTH;
   assert.ok(minWidth <= 0.42 * 1280 && minWidth > 390);
+});
+
+test("a media preview's long path gives way to its Download button, as the text viewer's does", () => {
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(PreviewHeader, {
+    filePath: "/work/docs/screenshots/settings.png",
+    cwd: "/work",
+    watching: true,
+    metadata: ["png", null, "1.2 MB"],
+  })));
+  assert.match(html, /<span class="file-viewer-path"[^>]*>docs\/screenshots\/settings\.png<\/span>/);
+  assert.match(html, /<span class="file-viewer-meta"[^>]*>png \u00b7 1\.2 MB<\/span>/);
+  assert.match(html, /download="settings\.png"/);
+  const path = cssRule(".file-viewer-path");
+  assert.equal(path["white-space"], "nowrap");
+  assert.equal(path["text-overflow"], "ellipsis");
+  // The image, audio, video and document viewers all use it.
+  assert.equal(source.match(/<PreviewHeader\s/g)?.length, 4);
 });
 
 test("a Markdown preview is parsed again only for its own changes", () => {

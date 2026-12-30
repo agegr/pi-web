@@ -61,6 +61,11 @@ function normalizePluginSourceInput(value: string): string {
   return match?.[1] ?? value;
 }
 
+export function packageLabels({ source, packageName }: Pick<PluginPackageInfo, "source" | "packageName">) {
+  const title = packageName?.trim() || source;
+  return { title, showSource: source !== title && source !== `npm:${title}` };
+}
+
 function packageKey(pkg: Pick<PluginPackageInfo, "source" | "scope">): string {
   return `${pkg.scope}\0${pkg.source}`;
 }
@@ -353,6 +358,7 @@ function PackageDetail({
   const canCheckForUpdates = pkg.canCheckForUpdates;
   const updateAvailable = updateStatus?.state === "update-available";
   const description = pkg.description?.trim();
+  const { title, showSource } = packageLabels(pkg);
   const reloadReasonId = useId();
 
   return (
@@ -385,7 +391,7 @@ function PackageDetail({
                 whiteSpace: "nowrap",
               }}
             >
-              {pkg.source}
+              {title}
             </span>
           </ConfigDetailHeaderInfo>
 
@@ -487,10 +493,14 @@ function PackageDetail({
             <span style={{ fontSize: 12, color: "var(--danger)" }}>{updateError}</span>
           )}
         </ConfigDetailGridRow>
-        {/* The title is the source; npm:<name> already names the package. */}
-        {!(pkg.packageName && pkg.source.endsWith(pkg.packageName)) && (
+        {showSource && (
+          <ConfigDetailGridRow label={t("config.source")} mono>
+            {pkg.source}
+          </ConfigDetailGridRow>
+        )}
+        {!pkg.packageName?.trim() && (
           <ConfigDetailGridRow label={t("i18n.package")} mono>
-            {pkg.packageName ?? t("i18n.unknown")}
+            {t("i18n.unknown")}
           </ConfigDetailGridRow>
         )}
         {/* A disabled package loads nothing: the Status row says so, and no resource list follows. */}
@@ -1028,7 +1038,7 @@ export function PluginsConfig({
                             <ConfigSidebarItem
                               key={key}
                               active={isSelected}
-                              title={pkg.description ?? pkg.source}
+                              title={pkg.description ? `${pkg.source}\n${pkg.description}` : pkg.source}
                               onClick={() => {
                                 setSelected(key);
                                 setAddMode(false);
@@ -1038,7 +1048,7 @@ export function PluginsConfig({
                             >
                               <ConfigStatusDot active={!pkg.disabled} color={statusColor(pkg.status)} />
                               <ConfigSidebarText className={`is-grow${pkg.disabled ? " is-muted" : ""}`}>
-                                {pkg.source}
+                                {packageLabels(pkg).title}
                               </ConfigSidebarText>
                               {updateStatuses[packageKey(pkg)]?.state === "update-available" && (
                                 <span title={t("i18n.updateAvailable")} className="skill-update-indicator">

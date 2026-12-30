@@ -95,7 +95,10 @@ const STACKED_MENU_MIN_WIDTH = 220;
 
 /** Substitute the home dir prefix with ~ (display only; the boxes cut the path at its left). */
 function displayPath(path: string, homeDir?: string): string {
-  return homeDir && path.startsWith(homeDir) ? `~${path.slice(homeDir.length)}` : path;
+  if (!homeDir || !path.startsWith(homeDir)) return path;
+  const rest = path.slice(homeDir.length);
+  // `/home/me2` is another folder, not one in `/home/me`.
+  return !rest || /^[\\/]/.test(rest) ? `~${rest}` : path;
 }
 
 function worktreeLabel(worktree: WorktreeChoice): string {

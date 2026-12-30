@@ -109,7 +109,7 @@ test("a single-skill toggle keeps its original response shape", async () => {
 test("a skill linked in from outside every allowed root can be toggled (#2003)", async () => {
   const target = join(root, "app-install", "bundled");
   const targetFile = await writeSkill(join(root, "app-install"), "bundled");
-  await symlink(target, join(skillsDir, "bundled"));
+  await symlink(target, join(skillsDir, "bundled"), "junction");
   // The path the loader lists, and the panel sends, is the link's.
   const listed = join(skillsDir, "bundled", "SKILL.md");
 

@@ -900,6 +900,8 @@ export const ruLocale: LocalePlugin = {
     "chat.followUpHint": "Поставить сообщение в очередь после завершения работы агента",
     "chat.inputHistory": "История ввода",
     "chat.modelError": "Ошибка модели",
+    "chat.disconnected": "Соединение прервано",
+    "chat.reconnecting": "Повторное подключение…",
     "chat.cwdMissingTitle": "Папка проекта не найдена",
     "chat.cwdMissingBody": "{cwd} больше не существует. Если проект был перемещён или переименован, начните новый сеанс в новом расположении.",
     "chat.cwdMissingFork": "Разветвление в другую папку…",

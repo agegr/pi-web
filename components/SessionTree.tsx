@@ -642,7 +642,10 @@ const SessionRowView = memo(function SessionRowView({
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
-  const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
+  // The tree's clock ticks once a minute: a session used since the last tick is
+  // ahead of it, and would read "in 40 seconds".
+  const tooltipNow = new Date(Math.max(now, Date.parse(root.modified) || now));
+  const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, tooltipNow)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
   // running, else unread, else when (a pinned or recent row names its project

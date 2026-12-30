@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { createJiti } from "jiti";
 
 const agentDir = await mkdtemp(join(tmpdir(), "pi-web-http-proxy-route-"));
 const settingsPath = join(agentDir, "settings.json");
+const switchedOffPath = join(agentDir, "pi-web-http-proxy.json");
 const proxyKeys = ["http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"];
 const originalEnv = new Map(["PI_CODING_AGENT_DIR", ...proxyKeys].map((key) => [key, process.env[key]]));
 for (const key of proxyKeys) delete process.env[key];
@@ -79,7 +80,7 @@ test("saving and clearing the proxy changes the next fetch and preserves other s
   const on = await put({ enabled: true, httpProxy: ` ${proxyUrl} ` });
   assert.equal(on.status, 200);
   assert.deepEqual(await on.json(), { enabled: true, displayAddress: proxyUrl, sources: { http: "settings", https: "settings" } });
-  for (const [address, reason] of [[undefined, "proxy-required"], [" ", "proxy-required"], ["broken", "invalid-proxy"]]) {
+  for (const [address, reason] of [["", "proxy-required"], [" ", "proxy-required"], ["broken", "invalid-proxy"]]) {
     const refused = await put({ enabled: true, httpProxy: address });
     assert.equal(refused.status, 400);
     assert.equal((await refused.json()).reason, reason);
@@ -95,6 +96,37 @@ test("saving and clearing the proxy changes the next fetch and preserves other s
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { theme: "dark" });
   await request();
   assert.equal(targets.length, 1, "the request after disabling goes direct");
+});
+
+test("switching back on restores the address it was switched off with (#2473)", async () => {
+  const proxyUrl = "http://user:password@file.example:8080";
+  const displayAddress = "http://file.example:8080";
+  await rm(switchedOffPath, { force: true });
+  // Set by hand, or by the CLI's user: switching off keeps it all the same.
+  await writeFile(settingsPath, JSON.stringify({ theme: "dark", httpProxy: proxyUrl }));
+
+  const off = await (await put({ enabled: false })).json();
+  assert.equal(off.enabled, false);
+  assert.equal(off.displayAddress, displayAddress);
+  assert.equal(off.sources.http, "direct", "a remembered address is not in use");
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { theme: "dark" });
+  if (process.platform !== "win32") assert.equal((await stat(switchedOffPath)).mode & 0o777, 0o600);
+  // A second switch-off, from a page opened before, does not forget it.
+  await put({ enabled: false });
+  assert.equal((await (await GET()).json()).displayAddress, displayAddress);
+
+  const on = await (await put({ enabled: true })).json();
+  assert.deepEqual(on, { enabled: true, displayAddress, sources: { http: "settings", https: "settings" } });
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { theme: "dark", httpProxy: proxyUrl });
+  await assert.rejects(readFile(switchedOffPath), { code: "ENOENT" });
+  // A second page that still shows it off switches it on too.
+  assert.deepEqual(await (await put({ enabled: true })).json(), on);
+
+  await writeFile(settingsPath, "{}");
+  await writeFile(switchedOffPath, "{ not json");
+  assert.equal((await (await GET()).json()).displayAddress, null);
+  assert.equal((await (await put({ enabled: true })).json()).reason, "proxy-required");
+  await rm(switchedOffPath);
 });
 
 test("rejects malformed requests and leaves a broken settings file untouched", async () => {

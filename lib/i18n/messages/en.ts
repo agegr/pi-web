@@ -900,6 +900,8 @@ export const enMessages = {
   "chat.followUpHint": "Queue this message after the agent finishes",
   "chat.inputHistory": "Input history",
   "chat.modelError": "Model error",
+  "chat.disconnected": "Connection lost",
+  "chat.reconnecting": "Reconnecting…",
   "chat.cwdMissingTitle": "Project folder not found",
   "chat.cwdMissingBody": "{cwd} no longer exists. If the project was moved or renamed, start a new session in its new location.",
   "chat.cwdMissingFork": "Fork into another folder…",
