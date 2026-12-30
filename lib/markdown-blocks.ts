@@ -1,4 +1,4 @@
-import { parseFenceOpener, readFenceLine, type CodeFence } from "./markdown";
+import { parseFenceOpener, readFenceLine, type CodeFence } from "./code-fence";
 
 const LIST_ITEM = /^(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/;
 const HTML_TAG = /<[A-Za-z!/?]/;
