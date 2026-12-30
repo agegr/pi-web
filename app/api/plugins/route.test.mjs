@@ -277,7 +277,7 @@ test("switches a global standalone extension as pi config does", async () => {
   // Every override of the same pattern goes; the others stay in place.
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
     packages: [],
-    extensions: ["-extensions/other.ts", "-extensions/rtk.ts"],
+    extensions: ["-extensions/other.ts", `-${join("extensions", "rtk.ts")}`],
   });
   assert.equal(listedExtension(disabledBody, path).enabled, false);
 
@@ -286,9 +286,23 @@ test("switches a global standalone extension as pi config does", async () => {
   assert.equal(enabled.status, 200, enabledBody.error);
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), {
     packages: [],
-    extensions: ["-extensions/other.ts", "+extensions/rtk.ts"],
+    extensions: ["-extensions/other.ts", `+${join("extensions", "rtk.ts")}`],
   });
   assert.equal(listedExtension(enabledBody, path).enabled, true);
+});
+
+test("switches an extension back on however its entry spells the path", async () => {
+  const path = join(agentDir, "extensions", "rtk.ts");
+  for (const entry of ["-extensions/rtk.ts", `-${join("extensions", "rtk.ts")}`]) {
+    await writeFile(settingsPath, JSON.stringify({ packages: [], extensions: [entry] }));
+
+    const response = await postPlugins({ action: "enable-extension", path, scope: "global" });
+    const body = await response.json();
+
+    assert.equal(response.status, 200, body.error);
+    assert.equal(listedExtension(body, path).enabled, true, entry);
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, [`+${join("extensions", "rtk.ts")}`]);
+  }
 });
 
 test("switches a project standalone extension in the project's settings", async () => {
@@ -305,7 +319,7 @@ test("switches a project standalone extension in the project's settings", async 
 
   assert.equal(response.status, 200, body.error);
   assert.deepEqual(JSON.parse(await readFile(join(project, ".pi", "settings.json"), "utf8")), {
-    extensions: ["-extensions/local.ts"],
+    extensions: [`-${join("extensions", "local.ts")}`],
   });
   assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")), { packages: [] });
   assert.equal(listedExtension(body, path).enabled, false);
