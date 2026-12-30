@@ -784,6 +784,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.operationAborted": "已中止",
     "chat.truncatedByOutputLimit": "回覆因達到模型輸出長度上限而被截斷。傳送一則後續訊息以繼續。",
     "chat.truncatedWithoutAnswer": "輸出在產生正文前就達到了上限：額度被思考或接近佔滿的上下文耗盡。再傳訊息很可能再次截斷。請先壓縮上下文，或降低思考檔位。",
+    "chat.truncatedByThinking": "輸出在產生正文前就達到了上限，通常是思考耗盡了額度。再傳訊息很可能再次截斷。請降低思考檔位，或調高模型的最大輸出 Token 數。",
     "chat.runningNamedTool": "正在執行 {name}...",
     "chat.runningTools": "正在執行 {names}...",
     "chat.runningToolsMore": "正在執行 {names}（另有 {count} 個）...",

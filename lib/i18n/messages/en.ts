@@ -784,6 +784,7 @@ export const enMessages = {
   "chat.operationAborted": "Stopped",
   "chat.truncatedByOutputLimit": "This response was cut off after reaching the model’s output limit. Send a follow-up to continue.",
   "chat.truncatedWithoutAnswer": "The output limit was reached before an answer was produced: thinking or a nearly full context used it up. Sending another message will likely be cut off again. Compact the context first, or lower the thinking level.",
+  "chat.truncatedByThinking": "The output limit was reached before an answer was produced, usually because thinking used it up. Sending another message will likely be cut off again. Lower the thinking level, or raise the model’s max output tokens.",
   "chat.runningNamedTool": "Running {name}...",
   "chat.runningTools": "Running {names}...",
   "chat.runningToolsMore": "Running {names} (+{count})...",

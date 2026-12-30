@@ -784,6 +784,7 @@ export const arLocale: LocalePlugin = {
     "chat.operationAborted": "تم الإيقاف",
     "chat.truncatedByOutputLimit": "تم اقتطاع هذا الرد بعد بلوغ حد المخرجات للنموذج. أرسل رسالة متابعة للاستمرار.",
     "chat.truncatedWithoutAnswer": "تم بلوغ حد المخرجات قبل إنتاج إجابة: استنفدها التفكير أو سياق شبه ممتلئ. من المرجح أن تُقتطع أي رسالة أخرى مجددًا. نفّذ ضغط السياق أولًا، أو خفّض مستوى التفكير.",
+    "chat.truncatedByThinking": "تم بلوغ حد المخرجات قبل إنتاج إجابة، وغالبًا لأن التفكير استنفده. من المرجح أن تُقتطع أي رسالة أخرى مجددًا. اخفض مستوى التفكير، أو ارفع الحد الأقصى لـ Tokens الإخراج للنموذج.",
     "chat.runningNamedTool": "جارٍ تشغيل {name}...",
     "chat.runningTools": "جارٍ تشغيل {names}...",
     "chat.runningToolsMore": "جارٍ تشغيل {names} (+{count})...",

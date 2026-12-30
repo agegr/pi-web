@@ -34,6 +34,7 @@ import { DirectoryPicker } from "./DirectoryPicker";
 import { GetStarted } from "./GetStarted";
 import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, minimapHasRows } from "./ChatMinimap";
+import { ContextWindowContext } from "./context-window";
 import { TranscriptRows, type TranscriptContext } from "./TranscriptRows";
 import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
@@ -1323,23 +1324,25 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
                 {t("chat.loadEarlier")}
               </div>
             )}
-            <TranscriptRows
-              context={transcriptContext}
-              messages={messages}
-              entryIds={entryIds}
-              messageKeys={messageKeys}
-              labels={messageLabels}
-              toolResults={toolResultsMap}
-              toolClocks={toolClocks}
-              from={rowsFrom}
-              turnAnchors={rowAnchors}
-              boundaryIndex={sideHistory.boundaryIndex}
-              live={openTail}
-              isStreaming={isStreaming}
-              recovery={recovery}
-              lastUserRowRef={lastUserMsgRef}
-              attachRows={attachTranscriptRows}
-            />
+            <ContextWindowContext.Provider value={contextUsage?.contextWindow}>
+              <TranscriptRows
+                context={transcriptContext}
+                messages={messages}
+                entryIds={entryIds}
+                messageKeys={messageKeys}
+                labels={messageLabels}
+                toolResults={toolResultsMap}
+                toolClocks={toolClocks}
+                from={rowsFrom}
+                turnAnchors={rowAnchors}
+                boundaryIndex={sideHistory.boundaryIndex}
+                live={openTail}
+                isStreaming={isStreaming}
+                recovery={recovery}
+                lastUserRowRef={lastUserMsgRef}
+                attachRows={attachTranscriptRows}
+              />
+            </ContextWindowContext.Provider>
             <RowsAboveAnchor from={rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
             <TurnScrollAnchor scroll={transcriptScroll} live={openTail} streaming={isStreaming && hasStreamingContent} />
             {isStreaming && hasStreamingContent && (

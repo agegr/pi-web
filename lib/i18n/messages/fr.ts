@@ -784,6 +784,7 @@ export const frLocale: LocalePlugin = {
     "chat.operationAborted": "Arrêté",
     "chat.truncatedByOutputLimit": "Cette réponse a été coupée après avoir atteint la limite de sortie du modèle. Envoyez un message de suivi pour continuer.",
     "chat.truncatedWithoutAnswer": "La limite de sortie a été atteinte avant qu'une réponse ne soit produite : la réflexion ou un contexte presque complet l'a utilisée. L'envoi d'un autre message sera probablement coupé à nouveau. Compactez d'abord le contexte ou réduisez le niveau de réflexion.",
+    "chat.truncatedByThinking": "La limite de sortie a été atteinte avant qu'une réponse ne soit produite, le plus souvent parce que la réflexion l'a utilisée. L'envoi d'un autre message sera probablement coupé à nouveau. Réduisez le niveau de réflexion ou augmentez les tokens de sortie max. du modèle.",
     "chat.runningNamedTool": "Exécution de {name}...",
     "chat.runningTools": "Exécution de {names}...",
     "chat.runningToolsMore": "Exécution de {names} (+{count})...",
