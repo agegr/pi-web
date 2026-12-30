@@ -132,3 +132,30 @@ test("argument completion accepts an empty first argument and rejects command-na
   });
   assert.equal(getArgumentCompletionTarget("/deploy", 7), null);
 });
+
+test("argument completion stays on the first line and keeps later lines intact", () => {
+  for (const draft of [
+    "/deploy\nhello world",
+    "/deploy prod\nmore text",
+    "/deploy prod\r\nmore text",
+    "\n/deploy sta",
+    "hello\n/deploy sta",
+  ]) {
+    assert.equal(getArgumentCompletionTarget(draft, draft.length), null, draft);
+  }
+
+  // Editing line 1 of a multiline draft still completes line 1 without touching line 2+.
+  const multiline = "/deploy sta\nkeep second line";
+  const caret = "/deploy sta".length;
+  const target = getArgumentCompletionTarget(multiline, caret);
+  assert.deepEqual(target, {
+    commandName: "deploy",
+    prefix: "sta",
+    start: 8,
+    end: caret,
+  });
+  assert.equal(
+    multiline.slice(0, target.start) + "staging" + multiline.slice(target.end),
+    "/deploy staging\nkeep second line",
+  );
+});

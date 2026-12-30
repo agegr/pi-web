@@ -97,6 +97,7 @@ interface ResourceLoaderLike {
     errors?: readonly { path: string; error: string }[];
     warnings?: readonly { path: string; warning: string }[];
   };
+  getPrompts?(): { diagnostics?: readonly { type: string; message: string; path?: string }[] };
   getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
 }
 
