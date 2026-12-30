@@ -125,6 +125,10 @@ import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSessionUiState } from "@/hooks/useSessionUiState";
 import { archiveViewState, filesFoldState, useSidebarMotion } from "@/hooks/useSidebarMotion";
 import { DirectoryPicker } from "./DirectoryPicker";
+import { RemoteControl, type RemoteStatus } from "./RemoteControl";
+import { RemoteLocationPicker } from "./RemoteLocationPicker";
+import { pendingRemoteSessionId } from "@/lib/remote-pending";
+import { notifyRemoteStatus, postRemoteAction } from "@/lib/remote-client";
 import { FileExplorer, type FileExplorerHandle, type FileExplorerToast } from "./FileExplorer";
 import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
@@ -274,7 +278,10 @@ interface Props {
   /** The explorer moved or renamed an entry (lexical paths, as tabs hold them). */
   onFileEntryMoved?: (from: string, to: string) => void;
   onFileEntryDeleted?: (path: string) => void;
-  onOpenTerminal?: (cwd: string) => void;
+  onOpenTerminal?: (cwd: string, sessionId?: string | null) => void;
+  onRemoteStatusChange?: (status: RemoteStatus | null) => void;
+  /** The connected remote's git branch, fetched once by the parent so sidebar and composer agree. */
+  remoteBranch?: string | null;
   explorerRefreshKey?: number;
   onExplorerRefresh?: () => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
@@ -546,7 +553,7 @@ export { sameIdsOr };
 
 // memo(): the page re-renders per chat and toolbar change, which leave the sidebar's props alone.
 export const SessionSidebar = memo(SessionSidebarView);
-function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
+function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, onRemoteStatusChange, remoteBranch: remoteBranchProp, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -587,6 +594,39 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
   const previousSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
   const explorerRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileExplorerRef = useRef<FileExplorerHandle>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
+  const remoteBranch = remoteBranchProp ?? null;
+  const [remotePickerOpen, setRemotePickerOpen] = useState(false);
+  const [remotePickerBusy, setRemotePickerBusy] = useState(false);
+  const [remotePickerError, setRemotePickerError] = useState<string | null>(null);
+  const pendingRemoteId = pendingRemoteSessionId(selectedCwd ?? selectedCwdProp);
+  const remoteControlSessionId = pendingRemoteId ?? selectedSessionId;
+  const activeRemoteSessionId = remoteStatus?.connected ? remoteControlSessionId : selectedSessionId;
+  const remoteCwd = remoteStatus?.connected && remoteStatus.state?.cwd ? remoteStatus.state.cwd : null;
+  useEffect(() => {
+    setRemoteStatus(null);
+    setRemotePickerOpen(false);
+    setRemotePickerError(null);
+    setRemotePickerBusy(false);
+  }, [remoteControlSessionId]);
+  const selectRemoteDirectory = useCallback(async (selectedPath: string) => {
+    if (!remoteControlSessionId) return;
+    setRemotePickerBusy(true);
+    setRemotePickerError(null);
+    try {
+      const next = await postRemoteAction(remoteControlSessionId, "chdir", { cwd: selectedPath });
+      setRemoteStatus(next);
+      notifyRemoteStatus(remoteControlSessionId, next);
+      setRemotePickerOpen(false);
+    } catch (failure) {
+      setRemotePickerError(errorMessage(failure));
+    } finally {
+      setRemotePickerBusy(false);
+    }
+  }, [remoteControlSessionId]);
+  const onRemoteStatusChangeRef = useRef(onRemoteStatusChange);
+  onRemoteStatusChangeRef.current = onRemoteStatusChange;
+  useEffect(() => { onRemoteStatusChangeRef.current?.(remoteStatus); }, [remoteStatus]);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
 
   // The files below the sessions (desktop, by default: both in view, a
@@ -2619,7 +2659,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     onMoveGroup: moveProject,
   } as const;
 
-  const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
+  const explorerCwd = remoteCwd ?? selectedCwd ?? selectedCwdProp ?? null;
   const changedFilesTitle = explorerCwd && changesCount > 0 ? t("sidebar.changedFiles", { count: changesCount }) : undefined;
   // The changes view's key turns disabled once nothing is changed (a
   // commit, a revert), under a keyboard user too. The browser blurs it to
@@ -2660,7 +2700,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
   const keyIconSize = stacked ? 13 : 14;
   const terminalButton = (
     <ToolbarIconButton
-      onClick={() => { if (explorerCwd) onOpenTerminal?.(explorerCwd); }}
+      onClick={() => { if (explorerCwd) onOpenTerminal?.(explorerCwd, remoteStatus?.connected ? activeRemoteSessionId : null); }}
       disabled={!explorerCwd || !onOpenTerminal}
       title={t("terminal.open")}
     >
@@ -2766,6 +2806,16 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
           error={customPathError}
           onCancel={cancelCustomPath}
           onSelect={(path) => void commitCustomPath(path)}
+        />
+      )}
+      {remotePickerOpen && (
+        <DirectoryPicker
+          sessionId={remoteControlSessionId}
+          initialPath={remoteCwd ?? undefined}
+          busy={remotePickerBusy}
+          error={remotePickerError}
+          onCancel={() => { setRemotePickerOpen(false); setRemotePickerError(null); }}
+          onSelect={(path) => void selectRemoteDirectory(path)}
         />
       )}
       {/* One toolbar row, in the cells of the chat's top bar beside it (its
@@ -3042,24 +3092,34 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
                 none. The list comes from the loaded project
                 (not just its forCwd), so switching between worktrees of one
                 project keeps the box instead of flickering while it refetches. */}
-            <ProjectWorktreePicker
-              handleRef={filesPickerRef}
-              layout={stacked ? "row" : "stacked"}
-              context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
-              mobile={isMobile}
-              label={t("sidebar.projectAndWorktree")}
-              placeholder={initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
-              homeDir={homeDir}
-              projectActivity={projectActivity}
-              worktreeHint={inactiveWorktreeSelector}
-              newWorktreeTitle={t("sidebar.createWorktreeTitle")}
-              onPick={handleFilesPick}
-              onUseDefaultDirectory={() => { void openDefaultDirectory(); }}
-              onOpenFolder={handleCustomPathClick}
-              onRefreshWorktrees={reloadWorktrees}
-              onCreateWorktree={createWorktree}
-              onRemoveWorktree={handleRemoveWorktree}
-            />
+            {remoteCwd ? (
+              <RemoteLocationPicker
+                cwd={remoteCwd}
+                branch={remoteBranch}
+                layout={stacked ? "row" : "stacked"}
+                label={t("sidebar.projectAndWorktree")}
+                onPick={() => { setRemotePickerError(null); setRemotePickerOpen(true); }}
+              />
+            ) : (
+              <ProjectWorktreePicker
+                handleRef={filesPickerRef}
+                layout={stacked ? "row" : "stacked"}
+                context={newSessionContext ?? { project: null, worktrees: null, currentWorktreePath: null, projects: projectChoiceList }}
+                mobile={isMobile}
+                label={t("sidebar.projectAndWorktree")}
+                placeholder={initialSessionId && !restoredRef.current ? "" : t("sidebar.selectProject")}
+                homeDir={homeDir}
+                projectActivity={projectActivity}
+                worktreeHint={inactiveWorktreeSelector}
+                newWorktreeTitle={t("sidebar.createWorktreeTitle")}
+                onPick={handleFilesPick}
+                onUseDefaultDirectory={() => { void openDefaultDirectory(); }}
+                onOpenFolder={handleCustomPathClick}
+                onRefreshWorktrees={reloadWorktrees}
+                onCreateWorktree={createWorktree}
+                onRemoveWorktree={handleRemoveWorktree}
+              />
+            )}
             {/* The files tab's keys, under the picker. Always the same
                 buttons in the same places: the changes view stays (disabled)
                 while there is nothing changed, so nothing moves as an agent
@@ -3081,12 +3141,17 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
           {/* Mounted whenever there is a cwd, also while the tab or the folded
               section hides it, so the expanded tree, a search and an upload in
               progress survive a switch. */}
+          <RemoteControl key={remoteControlSessionId ?? "none"} sessionId={remoteControlSessionId} onChange={setRemoteStatus} />
           <div ref={explorerScrollRef} className="sidebar-files-scroll scrollbar-subtle">
             {explorerCwd && (
               <FileExplorer
                 ref={fileExplorerRef}
                 cwd={explorerCwd}
-                onOpenFile={onOpenFile ?? (() => {})}
+                sessionId={activeRemoteSessionId}
+                onOpenFile={(filePath, fileName, options) => onOpenFile?.(filePath, fileName, {
+                  ...options,
+                  sourceSessionId: options?.sourceSessionId ?? activeRemoteSessionId,
+                })}
                 onToast={showFileToast}
                 fileManager={fileManagerReveal}
                 mobile={isMobile}

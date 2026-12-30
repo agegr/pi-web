@@ -59,7 +59,7 @@ function fileETag(stat: fs.Stats): string | null {
 }
 
 /** Whether an `If-None-Match` list names `etag`, by the weak comparison the header asks for. */
-function namesETag(ifNoneMatch: string | null, etag: string): boolean {
+export function namesETag(ifNoneMatch: string | null, etag: string): boolean {
   return ifNoneMatch?.split(",").some((item) => item.trim().replace(/^W\//, "") === etag) ?? false;
 }
 

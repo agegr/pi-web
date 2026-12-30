@@ -72,6 +72,7 @@ export function uploadFiles(
   items: readonly UploadItem[],
   strategy: UploadConflictStrategy,
   onProgress?: (progress: number) => void,
+  sessionId?: string | null,
 ): Promise<{ status: number; data: UploadResponse }> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
@@ -81,7 +82,7 @@ export function uploadFiles(
     const xhr = new XMLHttpRequest();
     xhr.open(
       "POST",
-      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}`,
+      `/api/files/${encodeFilePathForApi(targetDirectory)}?type=upload&conflict=${strategy}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`,
     );
     xhr.upload.onprogress = (event) => {
       if (onProgress && event.lengthComputable && event.total > 0) {

@@ -207,6 +207,16 @@ export function TerminalIcon(props: SidebarIconProps) {
   );
 }
 
+export function RemoteIcon(props: SidebarIconProps) {
+  return (
+    <SidebarIcon {...props}>
+      <rect x="3" y="4" width="18" height="6" rx="2" />
+      <rect x="3" y="14" width="18" height="6" rx="2" />
+      <path d="M7 7h.01M7 17h.01" />
+    </SidebarIcon>
+  );
+}
+
 export function ClockIcon(props: SidebarIconProps) {
   return (
     <SidebarIcon {...props}>

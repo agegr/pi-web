@@ -49,6 +49,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["mermaid", "@mermaid-js/parser"],
   serverExternalPackages: [
     "node-pty",
+    "ssh2",
     "undici",
     "web-push",
     "@earendil-works/pi-coding-agent",

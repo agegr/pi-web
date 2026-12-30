@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { NewSessionContext, NewSessionTarget, ProjectChoice } from "@/lib/new-session-context";
 import { focusIfLost } from "@/lib/stacked-dialog";
+import { errorMessage } from "@/lib/errors";
+import { notifyRemoteStatus, postRemoteAction } from "@/lib/remote-client";
+import { DirectoryPicker } from "./DirectoryPicker";
+import { RemoteLocationPicker } from "./RemoteLocationPicker";
 import { ProjectWorktreePicker, type ProjectWorktreeControl, type ProjectWorktreePickerHandle } from "./ProjectWorktreePicker";
 
 /** The bar's two controls. A move names the one it came from, which takes focus in the bar that replaces this one. */
@@ -24,6 +28,8 @@ interface Props {
   onOpenFolder: (opener: HTMLElement | null) => void;
   onRefreshWorktrees: () => void;
   onCreateWorktree: (project: ProjectChoice, branch: string) => Promise<{ path: string } | { error: string }>;
+  sessionId?: string | null;
+  remote?: { cwd: string; branch: string | null } | null;
 }
 
 // The home folder the paths (the menus', a detached checkout's in the
@@ -65,13 +71,42 @@ export function NewSessionContextBar({
   onOpenFolder,
   onRefreshWorktrees,
   onCreateWorktree,
+  sessionId = null,
+  remote = null,
 }: Props) {
   const { t } = useI18n();
   const [homeDir, setHomeDir] = useState(() => homeDirFound);
+  const [remotePickerOpen, setRemotePickerOpen] = useState(false);
+  const [remotePickerBusy, setRemotePickerBusy] = useState(false);
+  const [remotePickerError, setRemotePickerError] = useState<string | null>(null);
   const pickerRef = useRef<ProjectWorktreePickerHandle>(null);
   const initialFocusRef = useRef(initialFocus);
   const onInitialFocusDoneRef = useRef(onInitialFocusDone);
   onInitialFocusDoneRef.current = onInitialFocusDone;
+
+  useEffect(() => {
+    setRemotePickerOpen(false);
+    setRemotePickerError(null);
+    setRemotePickerBusy(false);
+  }, [sessionId]);
+
+  const selectRemoteDirectory = useCallback(async (selectedPath: string) => {
+    if (!sessionId) {
+      setRemotePickerError(t("remote.sessionUnavailable"));
+      return;
+    }
+    setRemotePickerBusy(true);
+    setRemotePickerError(null);
+    try {
+      const next = await postRemoteAction(sessionId, "chdir", { cwd: selectedPath });
+      notifyRemoteStatus(sessionId, next);
+      setRemotePickerOpen(false);
+    } catch (failure) {
+      setRemotePickerError(errorMessage(failure));
+    } finally {
+      setRemotePickerBusy(false);
+    }
+  }, [sessionId, t]);
 
   useEffect(() => {
     if (homeDirFound) return;
@@ -94,6 +129,32 @@ export function NewSessionContextBar({
     const picker = pickerRef.current;
     focusIfLost(document, (from === "worktree" ? picker?.button("worktree") : null) ?? picker?.button("project") ?? null);
   }, []);
+
+  if (remote) {
+    return (
+      <>
+        <div className="new-session-context">
+          <RemoteLocationPicker
+            cwd={remote.cwd}
+            branch={remote.branch}
+            layout="inline"
+            label={t("workspace.newSessionContext")}
+            onPick={() => { setRemotePickerError(null); setRemotePickerOpen(true); }}
+          />
+        </div>
+        {remotePickerOpen && (
+          <DirectoryPicker
+            sessionId={sessionId}
+            initialPath={remote.cwd}
+            busy={remotePickerBusy}
+            error={remotePickerError}
+            onCancel={() => { setRemotePickerOpen(false); setRemotePickerError(null); }}
+            onSelect={(path) => void selectRemoteDirectory(path)}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="new-session-context">

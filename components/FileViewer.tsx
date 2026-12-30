@@ -1222,6 +1222,7 @@ function TextFileViewer({
 
     try {
       const params = new URLSearchParams({ cwd, path: targetPath });
+      if (sourceSessionId) params.set("sessionId", sourceSessionId);
       const response = await fetch(`/api/git/diff?${params.toString()}`);
       const next = await response.json() as GitFileDiffResponse & { error?: string };
       if (requestId !== gitDiffRequestRef.current) return;
@@ -1234,7 +1235,7 @@ function TextFileViewer({
         setGitDiffResolved(true);
       }
     }
-  }, [cwd]);
+  }, [cwd, sourceSessionId]);
 
   // In-place editing (ADR 0009). The draft lives in a page-wide store, so a
   // remount (an evicted tab, a workspace switched back) finds it again.
@@ -1294,7 +1295,7 @@ function TextFileViewer({
     setSaving(true);
     setSaveError(null);
     try {
-      const result = await saveTextFile(filePath, text, base);
+      const result = await saveTextFile(filePath, text, base, sourceSessionId);
       // The answer belongs to the draft it was sent from, found by its revision:
       // cancelled and started again meanwhile, the path has a new draft it must
       // not touch; renamed meanwhile, the draft (and its tab, in another viewer)
@@ -1321,7 +1322,7 @@ function TextFileViewer({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [fetchContent, filePath, finishEditing]);
+  }, [fetchContent, filePath, finishEditing, sourceSessionId]);
 
   // Back to the file as it is on disk, dropping the draft (after asking).
   const reloadDraft = useCallback(async () => {

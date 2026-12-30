@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import path from "path";
 import { stat } from "fs/promises";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import {
@@ -10,11 +11,42 @@ import {
   resolveDirectory,
   shouldShowWindowsDrivePicker,
 } from "@/lib/directory-browser";
+import { getRemoteRuntime, getRemoteStateWithStatus } from "@/lib/remote-connection";
+import {
+  createRemoteBrowseDirectory,
+  listRemoteBrowseDirectories,
+  remoteBrowseErrorResponse,
+  resolveRemoteBrowseDirectory,
+} from "@/lib/remote-browse";
 
 // GET /api/cwd/browse?path=...：列出文件系统中的可读子目录。
 export async function GET(request: NextRequest) {
   try {
     const requested = request.nextUrl.searchParams.get("path")?.trim();
+    const sessionId = request.nextUrl.searchParams.get("sessionId")?.trim();
+    if (sessionId) {
+      const remoteStatus = await getRemoteStateWithStatus(sessionId);
+      if (remoteStatus.connected) {
+        const runtime = await getRemoteRuntime(sessionId);
+        if (!runtime) return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+        try {
+          const resolved = await resolveRemoteBrowseDirectory(runtime, requested);
+          const directories = await listRemoteBrowseDirectories(runtime, resolved);
+          const parent = path.posix.dirname(resolved);
+          return NextResponse.json({
+            path: resolved,
+            parentPath: parent === resolved ? null : parent,
+            directories,
+          });
+        } catch (error) {
+          const failure = remoteBrowseErrorResponse(error);
+          return NextResponse.json({ error: failure.error }, { status: failure.status });
+        }
+      }
+      if (remoteStatus.configured) {
+        return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+      }
+    }
 
     if (shouldShowWindowsDrivePicker(requested)) {
       return NextResponse.json({
@@ -62,9 +94,34 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json() as { path?: unknown; name?: unknown };
+    const body = await request.json() as { path?: unknown; name?: unknown; sessionId?: unknown };
     const parentPath = typeof body.path === "string" ? body.path.trim() : "";
     const name = typeof body.name === "string" ? body.name.trim() : "";
+    const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
+
+    if (sessionId) {
+      const remoteStatus = await getRemoteStateWithStatus(sessionId);
+      if (remoteStatus.configured) {
+        if (!remoteStatus.connected) {
+          return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+        }
+        const runtime = await getRemoteRuntime(sessionId);
+        if (!runtime) return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+        if (!parentPath) {
+          return NextResponse.json({ error: "Parent path is required" }, { status: 400 });
+        }
+        if (!name) {
+          return NextResponse.json({ error: "Directory name is required" }, { status: 400 });
+        }
+        try {
+          const createdPath = await createRemoteBrowseDirectory(runtime, parentPath, name);
+          return NextResponse.json({ success: true, path: createdPath });
+        } catch (error) {
+          const failure = remoteBrowseErrorResponse(error);
+          return NextResponse.json({ error: failure.error }, { status: failure.status });
+        }
+      }
+    }
 
     if (!parentPath) {
       return NextResponse.json({ error: "Parent path is required" }, { status: 400 });

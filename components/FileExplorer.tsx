@@ -71,6 +71,7 @@ interface FileNode {
 
 interface Props {
   cwd: string;
+  sessionId?: string | null;
   onOpenFile: (filePath: string, fileName: string, options?: OpenFileOptions) => void;
   refreshKey?: number;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
@@ -362,9 +363,10 @@ async function responseError(res: Response, fallback: string): Promise<Error> {
   return new Error(message);
 }
 
-async function fetchEntries(dirPath: string, showHidden = false): Promise<FileNode[]> {
+async function fetchEntries(dirPath: string, showHidden = false, sessionId: string | null = null): Promise<FileNode[]> {
   const encoded = encodeFilePathForApi(dirPath);
-  const res = await fetch(`/api/files/${encoded}?type=list${showHidden ? "&hidden=1" : ""}`);
+  const sessionQuery = sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : "";
+  const res = await fetch(`/api/files/${encoded}?type=list${showHidden ? "&hidden=1" : ""}${sessionQuery}`);
   if (!res.ok) throw await responseError(res, "Failed to load files");
   const data = await res.json() as { entries?: FileEntry[] };
   return (data.entries ?? []).map((e) => ({
@@ -393,8 +395,8 @@ export function listingOnRefresh(folder: { open: boolean; loaded: boolean; loadi
 
 // Sends the target the operator was shown, so a link pointed elsewhere since
 // the listing is refused instead of granting a directory nobody looked at.
-async function allowOutsideLink(linkPath: string, target: string): Promise<void> {
-  const res = await fetch(`/api/files/${encodeFilePathForApi(linkPath)}?type=allow-link`, {
+async function allowOutsideLink(linkPath: string, target: string, sessionId: string | null = null): Promise<void> {
+  const res = await fetch(`/api/files/${encodeFilePathForApi(linkPath)}?type=allow-link${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target }),
@@ -402,8 +404,9 @@ async function allowOutsideLink(linkPath: string, target: string): Promise<void>
   if (!res.ok) throw await responseError(res, "Failed to allow the linked folder");
 }
 
-async function fetchGitStatus(cwd: string, signal: AbortSignal): Promise<GitStatusResponse> {
+async function fetchGitStatus(cwd: string, signal: AbortSignal, sessionId: string | null = null): Promise<GitStatusResponse> {
   const params = new URLSearchParams({ cwd });
+  if (sessionId) params.set("sessionId", sessionId);
   const res = await fetch(`/api/git/status?${params.toString()}`, { signal });
   if (!res.ok) throw new Error(`Failed to load Git status (HTTP ${res.status})`);
   return res.json() as Promise<GitStatusResponse>;
@@ -472,6 +475,7 @@ export function TreeNode({
   node,
   depth,
   cwd,
+  sessionId,
   onOpenFile,
   onAtMention,
   expandedPaths,
@@ -490,6 +494,7 @@ export function TreeNode({
   node: FileNode;
   depth: number;
   cwd: string;
+  sessionId?: string | null;
   onOpenFile: (filePath: string, fileName: string, options?: OpenFileOptions) => void;
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   expandedPaths: Set<string>;
@@ -541,7 +546,7 @@ export function TreeNode({
     if (loaded && !force) return;
     setLoading(true);
     try {
-      const entries = await fetchEntries(node.fullPath, showHidden);
+      const entries = await fetchEntries(node.fullPath, showHidden, sessionId ?? null);
       setChildren(entries);
       setLoaded(true);
       // Cleared only now, so a retry that fails again keeps its line in place.
@@ -551,7 +556,7 @@ export function TreeNode({
     } finally {
       setLoading(false);
     }
-  }, [loaded, node.fullPath, showHidden]);
+  }, [loaded, node.fullPath, sessionId, showHidden]);
 
   // The switch changes what every listing holds: reload an open directory now
   // and a collapsed one when it next opens.
@@ -614,7 +619,7 @@ export function TreeNode({
     setAllowingLink(true);
     setAllowLinkError(null);
     try {
-      await allowOutsideLink(node.fullPath, pendingLinkTarget);
+      await allowOutsideLink(node.fullPath, pendingLinkTarget, sessionId ?? null);
       setAllowedLinkTarget(pendingLinkTarget);
       await loadChildren(true);
     } catch (error) {
@@ -622,7 +627,7 @@ export function TreeNode({
     } finally {
       setAllowingLink(false);
     }
-  }, [node.fullPath, node.outsideLinkEncloses, pendingLinkTarget, loadChildren, t]);
+  }, [node.fullPath, node.outsideLinkEncloses, pendingLinkTarget, loadChildren, sessionId, t]);
 
   return (
     <div>
@@ -875,6 +880,7 @@ export function TreeNode({
                 node={child}
                 depth={depth + 1}
                 cwd={cwd}
+                sessionId={sessionId}
                 onOpenFile={onOpenFile}
                 onAtMention={onAtMention}
                 expandedPaths={expandedPaths}
@@ -1181,6 +1187,7 @@ function ChangesViewToggleIcon({ mode }: { mode: ChangesViewMode }) {
 
 export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileExplorer({
   cwd,
+  sessionId = null,
   onOpenFile,
   refreshKey,
   onAtMention,
@@ -1254,7 +1261,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setSearchLoading(true);
     setSearchError(false);
     const timer = setTimeout(() => {
-      fetch(`/api/file-index?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}`, { signal: controller.signal })
+      fetch(`/api/file-index?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`, { signal: controller.signal })
         .then((response) => response.ok ? response.json() as Promise<{ matches?: FileIndexEntry[] }> : Promise.reject(new Error("Search failed")))
         .then((data) => {
           searchPathsQueryRef.current = query;
@@ -1270,7 +1277,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         .finally(() => { if (!controller.signal.aborted) setSearchLoading(false); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [cwd, fileSearchOpen, searchQuery]);
+  }, [cwd, fileSearchOpen, searchQuery, sessionId]);
 
   // Focus the search input whenever the search panel opens.
   useEffect(() => {
@@ -1407,7 +1414,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setUploadPhase("uploading");
 
     try {
-      const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress);
+      const { status, data } = await uploadFiles(directory, items, strategy, setUploadProgress, sessionId);
       if (status === 409 && data.conflicts?.length) {
         askConflictRef.current({ directory, items, conflicts: data.conflicts, nonReplaceable: data.nonReplaceable ?? [], notes });
         return;
@@ -1422,7 +1429,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     } finally {
       setUploadPhase("idle");
     }
-  }, [applyUploadResult, notify]);
+  }, [applyUploadResult, notify, sessionId]);
 
   askConflictRef.current = ({ directory, items, conflicts, nonReplaceable, notes }) => {
     const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
@@ -1469,7 +1476,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       }
 
       const res = await fetch(
-        `/api/files/${encodeFilePathForApi(directory)}?type=upload-check`,
+        `/api/files/${encodeFilePathForApi(directory)}?type=upload-check${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1490,7 +1497,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     } finally {
       setUploadPhase("idle");
     }
-  }, [notify, performUpload, t, uploadBusy]);
+  }, [notify, performUpload, sessionId, t, uploadBusy]);
 
   const handleUploadInput = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -1538,7 +1545,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const performMove = useCallback(async (from: string, directory: string, name: string, renamed: boolean, undo = false) => {
     const to = joinFilePath(directory, name);
     try {
-      await moveFileEntry(from, directory, name);
+      await moveFileEntry(from, directory, name, sessionId);
       remapExpanded(from, to);
       onEntryMoved?.(from, to);
       setTreeRefreshKey((key) => key + 1);
@@ -1556,7 +1563,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     } catch (failure) {
       notify({ message: errorMessage(failure) });
     }
-  }, [cwd, notify, onEntryMoved, remapExpanded, t]);
+  }, [cwd, notify, onEntryMoved, remapExpanded, sessionId, t]);
   const performMoveRef = useRef(performMove);
   performMoveRef.current = performMove;
 
@@ -1575,7 +1582,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     },
     submitCreateFolder: (directory, name) => {
       setCreatingIn(null);
-      createFolder(directory, name)
+      createFolder(directory, name, sessionId)
         .then(() => {
           if (directory !== cwd) handleToggleExpanded(directory, true);
           setTreeRefreshKey((key) => key + 1);
@@ -1601,17 +1608,17 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       setDropTargetPath(null);
       if (from) void performMove(from, directory, getFileName(from), false);
     },
-  }), [creatingIn, cwd, draggingPath, handleToggleExpanded, menuPath, mobile, notify, performMove, renamingPath]);
+  }), [creatingIn, cwd, draggingPath, handleToggleExpanded, menuPath, mobile, notify, performMove, renamingPath, sessionId]);
 
   const deleteNode = useCallback((node: FileNode) => {
-    deleteFileEntry(node.fullPath, node.isDir)
+    deleteFileEntry(node.fullPath, node.isDir, sessionId)
       .then(() => {
         onEntryDeleted?.(node.fullPath);
         setTreeRefreshKey((key) => key + 1);
         notify({ message: t("files.deletedEntry", { name: node.name }) });
       })
       .catch((failure) => notify({ message: errorMessage(failure) }));
-  }, [notify, onEntryDeleted, t]);
+  }, [notify, onEntryDeleted, sessionId, t]);
 
   const menuItems = useMemo<SidebarMenuItem[] | undefined>(() => {
     if (!menu) return undefined;
@@ -1632,7 +1639,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       },
       onDownload: change ? undefined : (target) => {
         const link = document.createElement("a");
-        link.href = `/api/files/${encodeFilePathForApi(target.fullPath)}?type=download`;
+        link.href = `/api/files/${encodeFilePathForApi(target.fullPath)}?type=download${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`;
         link.download = target.name;
         link.click();
       },
@@ -1657,7 +1664,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         setMenu((current) => (current ? { ...current, askDelete: true } : current));
       },
     });
-  }, [cwd, deleteNode, fileManager, handleToggleExpanded, menu, notify, onAtMention, t]);
+  }, [cwd, deleteNode, fileManager, handleToggleExpanded, menu, notify, onAtMention, sessionId, t]);
 
 
   const resetFileDrag = useCallback(() => {
@@ -1773,12 +1780,12 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     setLoading(cwdChanged);
     setError(null);
     let cancelled = false;
-    fetchEntries(cwd, showHidden)
+    fetchEntries(cwd, showHidden, sessionId)
       .then((entries) => { if (!cancelled) setRoots(entries); })
       .catch((e) => { if (!cancelled) setError(errorMessage(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [cwd, refreshKey, treeRefreshKey, showHidden]);
+  }, [cwd, refreshKey, sessionId, treeRefreshKey, showHidden]);
 
   // Files changed outside pi-web (an editor, a terminal) show up once the
   // window is back in front (#1144), and a listing that failed offline once
@@ -1797,7 +1804,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
     let cancelled = false;
     // Aborting a replaced request also stops its scan on the server (#1584).
     const controller = new AbortController();
-    fetchGitStatus(cwd, controller.signal)
+    fetchGitStatus(cwd, controller.signal, sessionId)
       .then((status) => {
         if (!cancelled) {
           setGitFiles(status.isGitRepository ? status.files : []);
@@ -1816,7 +1823,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       cancelled = true;
       controller.abort();
     };
-  }, [cwd, refreshKey, treeRefreshKey]);
+  }, [cwd, refreshKey, sessionId, treeRefreshKey]);
 
   useEffect(() => {
     onChangesCountChange?.(gitFiles.length);
@@ -2055,6 +2062,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
                   node={node}
                   depth={0}
                   cwd={cwd}
+                  sessionId={sessionId}
                   onOpenFile={onOpenFile}
                   onAtMention={onAtMention}
                   expandedPaths={expandedPaths}

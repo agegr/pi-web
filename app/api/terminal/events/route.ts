@@ -1,5 +1,6 @@
 import { pageStreamLabel, registerPageStream } from "@/lib/page-stream-registry";
 import { subscribeTerminal, type TerminalEvent } from "@/lib/terminal-manager";
+import { hasRemoteTerminal, subscribeRemoteTerminal } from "@/lib/remote-terminal-manager";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -62,7 +63,7 @@ export async function GET(req: Request) {
       closeStream = cleanup;
       controller.enqueue(encoder.encode(":\n\n"));
       for (const [id, after] of terminals) {
-        const subscription = subscribeTerminal(id, (event) => send({ ...event, id }), after);
+        const subscription = (hasRemoteTerminal(id) ? subscribeRemoteTerminal : subscribeTerminal)(id, (event) => send({ ...event, id }), after);
         if (!subscription) {
           send({ type: "missing", id });
           continue;

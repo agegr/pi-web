@@ -241,7 +241,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
         await terminalRequest("/api/terminal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, cwd, cols: terminal.cols, rows: terminal.rows }),
+          body: JSON.stringify({ id, cwd, cols: terminal.cols, rows: terminal.rows, sessionId: tab.sessionId ?? undefined }),
         });
       }
       connect();
@@ -267,7 +267,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
       terminalRef.current = null;
       refitRef.current = () => {};
     };
-  }, [id, cwd, restored, reconnectKey, consumeModifiers]);
+  }, [id, cwd, restored, reconnectKey, consumeModifiers, tab.sessionId]);
 
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = TERMINAL_XTERM_THEMES[theme];

@@ -6,7 +6,14 @@ import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
 import { sanitizeProjectCommandEnvironment } from "./project-command-env";
-import { clearTerminalInputWriters, orderedTerminalInput, type TerminalInputState } from "./terminal-input-order";
+import { clearTerminalInputWriters, type TerminalInputState } from "./terminal-input-order";
+import {
+  appendTerminalOutput,
+  replayTerminalOutput,
+  terminalDimension,
+  TERMINAL_RECONNECT_MS,
+  writeTerminalInOrder as writeTerminalInputInOrder,
+} from "./terminal-session";
 import type { DebugServerGlobal } from "./debug-types";
 
 export type TerminalEvent =
@@ -40,8 +47,7 @@ declare global {
 }
 
 // ponytail: bounded replay; use terminal serialization if full-screen snapshots become necessary.
-const MAX_BACKLOG = 128 * 1024;
-export const TERMINAL_RECONNECT_MS = 120_000;
+export { TERMINAL_RECONNECT_MS };
 
 /**
  * Whether the shell is running a program in the foreground: a pty's foreground process group
@@ -147,10 +153,6 @@ async function expire(id: string, record: TerminalRecord): Promise<void> {
   else killTerminal(id);
 }
 
-function dimension(value: number, fallback: number): number {
-  return Math.min(1000, Math.max(2, Number.isFinite(value) ? Math.floor(value) : fallback));
-}
-
 export function createTerminal(cwd: string, cols: number, rows: number, id: string = randomUUID()): string {
   const existing = registry().get(id);
   if (existing) {
@@ -175,8 +177,8 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
   const shell = terminalShell();
   const pty = spawn(shell.file, shell.args, {
     name: "xterm-256color",
-    cols: dimension(cols, 80),
-    rows: dimension(rows, 24),
+    cols: terminalDimension(cols, 80),
+    rows: terminalDimension(rows, 24),
     cwd: cwd || homedir(),
     env: shellEnvironment(),
   });
@@ -196,10 +198,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
   scheduleCleanup(id, record);
 
   pty.onData((data) => {
-    record.backlog += data;
-    // Cut back once it has doubled, not on every chunk: each cut copies the whole replay.
-    if (record.backlog.length > 2 * MAX_BACKLOG) record.backlog = record.backlog.slice(-MAX_BACKLOG);
-    record.offset += data.length;
+    appendTerminalOutput(record, data);
     emit(record, { type: "output", data, offset: record.offset });
   });
   pty.onExit(({ exitCode }) => {
@@ -258,16 +257,9 @@ export function subscribeTerminal(
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupTimer = null;
   record.cleanupAt = null;
-  const backlog = record.backlog.slice(-MAX_BACKLOG);
-  const start = record.offset - backlog.length;
-  const reset = after === undefined || after < start || after > record.offset;
+  const replay = replayTerminalOutput(record.backlog, record.offset, after);
   return {
-    output: {
-      type: "output",
-      data: reset ? backlog : backlog.slice(after - start),
-      offset: record.offset,
-      reset,
-    },
+    output: { type: "output", ...replay },
     exited: record.exited,
     exitCode: record.exitCode,
     unsubscribe: () => {
@@ -287,17 +279,14 @@ export function writeTerminal(id: string, data: string): boolean {
 /** `writeTerminal()` for input that waits its turn: false when it was refused, null when there is no shell to type into. */
 export async function writeTerminalInOrder(id: string, writerId: string, seq: number, data: string): Promise<boolean | null> {
   const record = registry().get(id);
-  if (!record || record.exited) return null;
-  record.inputWriters ??= new Map();
-  if (await orderedTerminalInput(record.inputWriters, writerId, seq, data, (input) => record.pty.write(input))) return true;
-  // The shell may have ended, or the terminal been closed, while this was held.
-  return record.exited || !hasTerminal(id) ? null : false;
+  if (!record) return null;
+  return writeTerminalInputInOrder(record, (input) => record.pty.write(input), writerId, seq, data, () => hasTerminal(id));
 }
 
 export function resizeTerminal(id: string, cols: number, rows: number): boolean {
   const record = registry().get(id);
   if (!record || record.exited) return false;
-  record.pty.resize(dimension(cols, 80), dimension(rows, 24));
+  record.pty.resize(terminalDimension(cols, 80), terminalDimension(rows, 24));
   return true;
 }
 

@@ -12,6 +12,69 @@ import {
 import { readOnlyGitEnvironment } from "@/lib/git-environment";
 import { buildEntriesFromFiles, filterFileEntries, type FileIndexEntry } from "@/lib/file-fuzzy";
 import { isHiddenOutsideGit } from "@/lib/file-tree-visibility";
+import { getRemoteRuntime, getRemoteStateWithStatus } from "@/lib/remote-connection";
+import { canonicalRemotePath, isWithinRoot, resolveRemoteRoot } from "@/lib/remote-paths";
+
+const REMOTE_MAX_FILES = 5000;
+const REMOTE_MAX_DEPTH = 8;
+
+async function listRemoteWithWalk(runtime: NonNullable<Awaited<ReturnType<typeof getRemoteRuntime>>>, cwd: string): Promise<FileListing> {
+  const files: string[] = [];
+  let level: Array<{ abs: string; rel: string }> = [{ abs: cwd, rel: "" }];
+  for (let depth = 0; level.length > 0; depth++) {
+    const next: typeof level = [];
+    for (let start = 0; start < level.length; start += 4) {
+      const batch = level.slice(start, start + 4);
+      const listings = await Promise.all(batch.map(({ abs }) => runtime.client.readdir(abs).catch(() => [])));
+      for (const [index, { abs, rel }] of batch.entries()) {
+        for (const entry of listings[index]) {
+          if (isHiddenOutsideGit(entry.name)) continue;
+          const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+          if (entry.stat.isDirectory) {
+            if (depth + 1 <= REMOTE_MAX_DEPTH) next.push({ abs: path.posix.join(abs, entry.name), rel: childRel });
+          } else if (entry.stat.isFile || entry.stat.isSymbolicLink) {
+            if (files.length >= REMOTE_MAX_FILES) return { files, hardTruncated: true };
+            files.push(childRel);
+          }
+        }
+      }
+    }
+    level = next;
+  }
+  return { files, hardTruncated: false };
+}
+
+async function remoteFileIndex(req: NextRequest, cwd: string, query: string, sessionId: string) {
+  const runtime = await getRemoteRuntime(sessionId);
+  if (!runtime) return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+  const normalizedCwd = path.posix.normalize(cwd.replace(/\\/g, "/"));
+  const { canonicalRoot } = await resolveRemoteRoot(runtime);
+  const canonicalCwd = await canonicalRemotePath(runtime.client, normalizedCwd);
+  if (!isWithinRoot(canonicalCwd, canonicalRoot)) return NextResponse.json({ error: "Access denied" }, { status: 403 });
+  let stat;
+  try {
+    stat = await runtime.client.stat(normalizedCwd);
+  } catch {
+    return NextResponse.json({ error: "Directory not found" }, { status: 404 });
+  }
+  if (!stat.isDirectory) return NextResponse.json({ error: "Not a directory" }, { status: 400 });
+  const cacheKey = `remote:${sessionId}:${normalizedCwd}`;
+  const cache = getIndexCache();
+  let cached = cache.get(cacheKey);
+  if (!cached || cached.expiresAt <= Date.now()) {
+    const listing = await listRemoteWithWalk(runtime, normalizedCwd);
+    const now = Date.now();
+    if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
+    cached = { listing, expiresAt: now + CACHE_TTL_MS };
+    cache.set(cacheKey, cached);
+  }
+  if (query) {
+    cached.entries ??= buildEntriesFromFiles(cached.listing.files);
+    return NextResponse.json({ matches: filterFileEntries(cached.entries, query) });
+  }
+  const { files, hardTruncated } = cached.listing;
+  return NextResponse.json({ files: files.slice(0, MAX_FILES), truncated: hardTruncated || files.length > MAX_FILES });
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -132,7 +195,6 @@ async function listWithWalk(cwd: string): Promise<FileListing> {
           if (d.isDirectory()) {
             if (depth + 1 <= MAX_WALK_DEPTH) next.push({ abs: path.join(abs, d.name), rel: childRel });
           } else if (d.isFile() || d.isSymbolicLink()) {
-            // A link by its own name, not followed, as `git ls-files` lists one.
             if (files.length >= WALK_HARD_CAP) return { files, hardTruncated: true };
             files.push(childRel);
           }
@@ -171,6 +233,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "cwd must be an absolute path" }, { status: 400 });
     }
     const query = req.nextUrl.searchParams.get("q")?.slice(0, MAX_QUERY_LENGTH) ?? "";
+
+    const sessionId = req.nextUrl.searchParams.get("sessionId");
+    if (sessionId && (await getRemoteStateWithStatus(sessionId)).connected) return await remoteFileIndex(req, cwd, query, sessionId);
 
     const allowedRoots = await getAllowedFileRoots();
     if (!isFilePathAllowed(cwd, allowedRoots)) {

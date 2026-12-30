@@ -18,6 +18,11 @@ export function parseUploadConflictStrategy(value: string | null): UploadConflic
     : null;
 }
 
+export function parseUploadPaths(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+  return value;
+}
+
 /**
  * `.git` is never listed, so nothing the explorer shows is it or inside it.
  * Matched as Git's own `is_ntfs_dotgit()` does, on every platform: a

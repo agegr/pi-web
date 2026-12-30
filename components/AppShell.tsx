@@ -91,6 +91,8 @@ import {
 import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
+import type { RemoteStatus } from "./RemoteControl";
+import { pendingRemoteSessionId } from "@/lib/remote-pending";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
@@ -281,6 +283,8 @@ export function AppShell() {
   // draft to the composer that replaces it, which takes them once.
   const sidebarControlRef = useRef<SessionSidebarControl | null>(null);
   const [sidebarNewSessionContext, setSidebarNewSessionContext] = useState<NewSessionContext | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
+  const [remoteBranch, setRemoteBranch] = useState<string | null>(null);
   // The bar's last move until the sidebar reports that cwd (a commit later),
   // so the bar of the new composer shows the target's project, and a worktree
   // it just created, from its first frame.
@@ -1533,9 +1537,10 @@ export function AppShell() {
     handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: selectedSession?.id ?? null, target });
   }, [handleOpenFile, selectedSession?.id]);
 
-  const handleOpenTerminal = useCallback((cwd: string) => {
-    const existing = terminalTabs.find((tab) => tab.cwd === cwd);
-    const tab = existing ?? newTerminalTab(cwd);
+  const handleOpenTerminal = useCallback((cwd: string, sessionIdOverride?: string | null) => {
+    const sessionId = sessionIdOverride ?? null;
+    const existing = terminalTabs.find((tab) => tab.cwd === cwd && (tab.sessionId ?? null) === sessionId);
+    const tab = existing ?? newTerminalTab(cwd, 1, sessionId);
     if (!existing) setTerminalTabs((tabs) => [...tabs, tab]);
     setActiveFileTabId(tab.id);
     setRightPanelOpen(true);
@@ -1543,8 +1548,8 @@ export function AppShell() {
   }, [terminalTabs, isMobile]);
 
   // A terminal's + button: another shell in the same folder, in a tab of its own.
-  const handleNewTerminal = useCallback((cwd: string) => {
-    const tab = newTerminalTab(cwd);
+  const handleNewTerminal = useCallback((cwd: string, sessionId?: string | null) => {
+    const tab = newTerminalTab(cwd, 1, sessionId ?? null);
     // Numbered from the tabs as the update finds them, so two quick clicks get different numbers.
     setTerminalTabs((tabs) => [...tabs, { ...tab, n: nextTerminalNumber(tabs, cwd) }]);
     setActiveFileTabId(tab.id);
@@ -1710,7 +1715,7 @@ export function AppShell() {
   }, [runningSideTabs]);
 
   const handleTerminalClosed = (tab: TerminalTab) => {
-    const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.n) : null;
+    const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.n, tab.sessionId ?? null) : null;
     const next = panelTabAfterClosing(panelStripIds, [tab.id], replacement?.id);
     setTerminalTabs((tabs) => tabs.flatMap((item) => item.id !== tab.id ? [item] : replacement ? [replacement] : []));
     setActiveFileTabId((current) => current !== tab.id ? current : next);
@@ -1896,6 +1901,31 @@ export function AppShell() {
   // One element while its inputs hold: ChatWindow is memo() and takes it as a prop.
   const newSessionBarFocus = newSessionBarFocusRef.current;
   const freshComposer = selectedSession === null;
+  const remoteCwdValue = remoteStatus?.connected && remoteStatus.state?.cwd ? remoteStatus.state.cwd : null;
+  const remoteWorkspaceCwd = selectedSession?.cwd ?? newSessionCwd ?? effectiveNewSessionCwd ?? sidebarNewSessionContext?.cwd ?? null;
+  const activeRemoteSessionId = pendingRemoteSessionId(remoteWorkspaceCwd) ?? selectedSession?.id ?? null;
+  useEffect(() => {
+    if (!remoteCwdValue || !activeRemoteSessionId) {
+      setRemoteBranch(null);
+      return;
+    }
+    const controller = new AbortController();
+    const params = new URLSearchParams({ cwd: remoteCwdValue, sessionId: activeRemoteSessionId });
+    fetch(`/api/git/status?${params.toString()}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setRemoteBranch(data?.isGitRepository && typeof data.branch === "string" ? data.branch : null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRemoteBranch(null);
+      });
+    return () => controller.abort();
+  }, [remoteCwdValue, activeRemoteSessionId]);
+  const onSidebarRemoteStatusChange = useCallback((status: RemoteStatus | null) => {
+    setRemoteStatus(status);
+    if (!status?.connected) setRemoteBranch(null);
+  }, []);
   const newSessionContextBar = useMemo(() => freshComposer && chatContext ? (
     <NewSessionContextBar
       context={chatContext}
@@ -1907,8 +1937,10 @@ export function AppShell() {
       onOpenFolder={handleOpenFolderForNewSession}
       onRefreshWorktrees={handleRefreshNewSessionWorktrees}
       onCreateWorktree={handleCreateNewSessionWorktree}
+      sessionId={activeRemoteSessionId}
+      remote={remoteCwdValue ? { cwd: remoteCwdValue, branch: remoteBranch } : null}
     />
-  ) : null, [freshComposer, chatContext, isMobile, newSessionBarFocus, handleNewSessionBarFocusDone, handlePickNewSessionContext, handleDefaultDirectoryForNewSession, handleOpenFolderForNewSession, handleRefreshNewSessionWorktrees, handleCreateNewSessionWorktree]);
+  ) : null, [freshComposer, chatContext, isMobile, newSessionBarFocus, remoteCwdValue, remoteBranch, activeRemoteSessionId, handleNewSessionBarFocusDone, handlePickNewSessionContext, handleDefaultDirectoryForNewSession, handleOpenFolderForNewSession, handleRefreshNewSessionWorktrees, handleCreateNewSessionWorktree]);
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
   // Read where the chat mounts: positions saved while it scrolls must not re-render it (memo()).
   const initialScrollPosition = useMemo(
@@ -2049,6 +2081,8 @@ export function AppShell() {
         onFileEntryMoved={handleFileEntryMoved}
         onFileEntryDeleted={handleFileEntryDeleted}
         onOpenTerminal={handleOpenTerminal}
+        onRemoteStatusChange={onSidebarRemoteStatusChange}
+        remoteBranch={remoteBranch}
         explorerRefreshKey={explorerRefreshKey}
         onExplorerRefresh={handleExplorerRefresh}
         onAtMention={handleAtMention}
@@ -3058,7 +3092,10 @@ export function AppShell() {
                        ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
                        ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
-                    const projectRows = [
+                    const projectRows = remoteCwdValue ? [
+                      { label: translate("session.projectDir"), value: remoteCwdValue, copyField: "projectDir" as const },
+                      ...(remoteBranch ? [{ label: translate("session.gitBranch"), value: remoteBranch, copyField: "gitBranch" as const }] : []),
+                    ] : [
                       ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
                       ...(ws?.branch ? [{ label: translate("session.gitBranch"), value: ws.branch, copyField: "gitBranch" as const }] : []),
                       ...(ws?.isWorktree ? [{ label: translate("session.gitWorktree"), value: ws.cwd, copyField: "gitWorktree" as const }] : []),
@@ -3513,7 +3550,7 @@ export function AppShell() {
               <TerminalPanel
                 tab={tab}
                 active={rightPanelOpen && tab.id === activeFileTabId}
-                onNew={() => handleNewTerminal(tab.cwd)}
+                onNew={() => handleNewTerminal(tab.cwd, tab.sessionId ?? null)}
                 onRestart={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: "restart" } : item))}
                 onClosed={() => handleTerminalClosed(tab)}
                 onCloseError={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: undefined } : item))}

@@ -25,6 +25,7 @@ import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security"
 import {
   inspectUploadTargets,
   parseUploadConflictStrategy,
+  parseUploadPaths,
   prepareUploadDestination,
   replaceFileContents,
   validateUploadPaths,
@@ -45,6 +46,8 @@ import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManage
 import { MAX_TEXT_EDIT_REQUEST_BYTES, TextEditError } from "@/lib/text-edit";
 import { resolveEditableFile, writeEditedTextFile } from "@/lib/text-edit-write";
 import { compareFileNames } from "@/lib/search-tree";
+import { getRemoteStateWithStatus } from "@/lib/remote-connection";
+import { handleRemoteFileGet, handleRemoteFilePost } from "@/lib/remote-files";
 
 const FILE_REQUEST_TYPES = ["list", "read", "download", "meta", "preview", "watch", "html-preview"] as const;
 type FileRequestType = typeof FILE_REQUEST_TYPES[number];
@@ -164,11 +167,6 @@ async function writeTextFile(request: NextRequest, segments: string[]): Promise<
   }
 }
 
-function parseUploadPaths(value: unknown): string[] | null {
-  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
-  return value;
-}
-
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
@@ -180,6 +178,15 @@ export async function POST(
   try {
     const { path: segments } = await params;
     const type = request.nextUrl.searchParams.get("type") ?? "upload";
+    const filePath = filePathFromApiSegments(segments);
+    const sessionId = request.nextUrl.searchParams.get("sessionId");
+    const remoteStatus = await getRemoteStateWithStatus(sessionId);
+    if (remoteStatus.connected) {
+      return await handleRemoteFilePost(request, filePath, type, sessionId);
+    }
+    if (remoteStatus.configured) {
+      return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+    }
     if (type === "allow-link") return await allowLinkedDirectory(request, segments);
     if (MANAGE_TYPES.has(type)) return await manageEntry(request, segments, type);
     if (type === "write") return await writeTextFile(request, segments);
@@ -406,6 +413,13 @@ export async function GET(
       return NextResponse.json({ error: "Invalid file request type" }, { status: 400 });
     }
     const sessionId = request.nextUrl.searchParams.get("sessionId");
+    const remoteStatus = await getRemoteStateWithStatus(sessionId);
+    if (remoteStatus.connected) {
+      return await handleRemoteFileGet(request, filePath, type, sessionId);
+    }
+    if (remoteStatus.configured) {
+      return NextResponse.json({ error: "Remote is disconnected" }, { status: 409 });
+    }
 
     const allowedRoots = await getAllowedFileRoots();
     const allowedByRoot = isFilePathAllowed(filePath, allowedRoots);

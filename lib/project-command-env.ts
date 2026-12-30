@@ -9,6 +9,7 @@ import {
   type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
+import { remoteBashOps, remoteForExtension } from "./remote-extension";
 
 const HOST_EXTENSION_NAME = "pi-web-project-command-environment";
 const HOST_EXTENSION_PATH = `<inline:${HOST_EXTENSION_NAME}>`;
@@ -164,7 +165,12 @@ export function createProjectCommandBashExtension(options: {
         // pi turns it on at every start and reload, as it does any extension tool, whatever
         // `defaultTools` leaves out (#1235).
         defaultActive: false,
-        execute(toolCallId, params, signal, onUpdate, context) {
+        async execute(toolCallId, params, signal, onUpdate, context) {
+          const runtime = await remoteForExtension(context);
+          if (runtime) {
+            const executionDefinition = createBashToolDefinition(runtime.state.cwd ?? "/", { operations: remoteBashOps(runtime) });
+            return executionDefinition.execute(toolCallId, params, signal, onUpdate, context);
+          }
           const path = options.settings.getShellPath();
           if (!shell || shell.path !== path) shell = { path, operations: createProjectCommandBashOperations({ shellPath: path }) };
           const executionDefinition = createBashToolDefinition(options.cwd, {

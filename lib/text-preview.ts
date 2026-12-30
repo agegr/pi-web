@@ -17,14 +17,14 @@ export interface TextPreviewChunk {
 // Invalid UTF-8 alone stays text, so a Latin-1 file still shows as before.
 const BINARY_SNIFF_BYTES = 8000;
 
-function utf8SequenceLength(byte: number): number {
+export function utf8SequenceLength(byte: number): number {
   if ((byte & 0xe0) === 0xc0) return 2;
   if ((byte & 0xf0) === 0xe0) return 3;
   if ((byte & 0xf8) === 0xf0) return 4;
   return 1;
 }
 
-function looksBinary(buffer: Buffer, length: number): boolean {
+export function looksBinary(buffer: Buffer, length: number): boolean {
   // UTF-16 text is full of NULs; a byte order mark keeps it the text view it had.
   if (length >= 2 && ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff))) {
     return false;

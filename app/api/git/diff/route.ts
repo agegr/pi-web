@@ -3,6 +3,8 @@ import { lstatSync } from "fs";
 import path from "path";
 import { getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed, isWindowsAbsolutePath } from "@/lib/file-access";
 import { getGitFileDiff } from "@/lib/git-changes";
+import { handleRemoteGitDiff } from "@/lib/remote-git";
+import { getRemoteStateWithStatus } from "@/lib/remote-connection";
 import { hasParentDirectorySegment } from "@/lib/path-security";
 import { errorMessage } from "@/lib/errors";
 
@@ -34,6 +36,11 @@ export async function GET(request: NextRequest) {
     }
     if (!filePath || (!filePath.startsWith("/") && !isWindowsAbsolutePath(filePath))) {
       return NextResponse.json({ error: "path must be an absolute path" }, { status: 400 });
+    }
+
+    const sessionId = request.nextUrl.searchParams.get("sessionId");
+    if (sessionId && (await getRemoteStateWithStatus(sessionId)).connected) {
+      return await handleRemoteGitDiff(cwd, filePath, sessionId);
     }
 
     const allowedRoots = await getAllowedFileRoots();

@@ -1,8 +1,8 @@
 import { encodeFilePathForApi } from "./file-paths";
 
 /** Browser side of the explorer's `mkdir`, `move` and `delete` (`lib/file-manage.ts`). */
-async function post(target: string, type: string, body: object): Promise<{ path?: string }> {
-  const res = await fetch(`/api/files/${encodeFilePathForApi(target)}?type=${type}`, {
+async function post(target: string, type: string, body: object, sessionId?: string | null): Promise<{ path?: string }> {
+  const res = await fetch(`/api/files/${encodeFilePathForApi(target)}?type=${type}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -13,18 +13,18 @@ async function post(target: string, type: string, body: object): Promise<{ path?
 }
 
 /** @returns The new folder's path */
-export async function createFolder(parent: string, name: string): Promise<string> {
-  return (await post(parent, "mkdir", { name })).path ?? "";
+export async function createFolder(parent: string, name: string, sessionId?: string | null): Promise<string> {
+  return (await post(parent, "mkdir", { name }, sessionId)).path ?? "";
 }
 
 /** Moves `source` into `destination` as `name`; returns where it landed. */
-export async function moveFileEntry(source: string, destination: string, name: string): Promise<string> {
-  return (await post(source, "move", { destination, name })).path ?? "";
+export async function moveFileEntry(source: string, destination: string, name: string, sessionId?: string | null): Promise<string> {
+  return (await post(source, "move", { destination, name }, sessionId)).path ?? "";
 }
 
 /** `isDir`: what the user was asked about; a folder is not deleted as a file. */
-export async function deleteFileEntry(source: string, isDir: boolean): Promise<void> {
-  await post(source, "delete", { isDir });
+export async function deleteFileEntry(source: string, isDir: boolean, sessionId?: string | null): Promise<void> {
+  await post(source, "delete", { isDir }, sessionId);
 }
 
 /**
@@ -64,10 +64,10 @@ export type SaveTextFileResult =
  * bytes the editor started from. A conflict means the file changed on disk
  * and nothing was written.
  */
-export async function saveTextFile(filePath: string, text: string, base: string): Promise<SaveTextFileResult> {
+export async function saveTextFile(filePath: string, text: string, base: string, sessionId?: string | null): Promise<SaveTextFileResult> {
   let res: Response;
   try {
-    res = await fetch(`/api/files/${encodeFilePathForApi(filePath)}?type=write`, {
+    res = await fetch(`/api/files/${encodeFilePathForApi(filePath)}?type=write${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, base }),

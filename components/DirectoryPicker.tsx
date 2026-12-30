@@ -67,18 +67,21 @@ const secondaryActionStyle: CSSProperties = {
   color: "var(--text-muted)",
 };
 
-async function loadDirectories(directory?: string): Promise<BrowseResponse> {
-  const query = directory ? `?path=${encodeURIComponent(directory)}` : "";
+async function loadDirectories(directory?: string, sessionId?: string | null): Promise<BrowseResponse> {
+  const params = new URLSearchParams();
+  if (directory) params.set("path", directory);
+  if (sessionId) params.set("sessionId", sessionId);
+  const query = params.toString() ? `?${params.toString()}` : "";
   const response = await fetch(`/api/cwd/browse${query}`);
   const data = await readJsonOrThrow<BrowseResponse>(response);
   return data;
 }
 
-async function createDirectory(parentPath: string, name: string): Promise<string> {
+async function createDirectory(parentPath: string, name: string, sessionId?: string | null): Promise<string> {
   const response = await fetch("/api/cwd/browse", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path: parentPath, name }),
+    body: JSON.stringify({ path: parentPath, name, ...(sessionId ? { sessionId } : {}) }),
   });
   const data = await readJsonOrThrow<CreateDirectoryResponse>(response);
   if (!data.path) throw new Error(`HTTP ${response.status}`);
@@ -113,9 +116,10 @@ interface Props {
   initialPath?: string;
   busy?: boolean;
   error?: string | null;
+  sessionId?: string | null;
 }
 
-export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false, error }: Props) {
+export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false, error, sessionId = null }: Props) {
   const { t } = useI18n();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [currentPath, setCurrentPath] = useState("");
@@ -149,7 +153,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     setLoading(true);
     setLoadError(null);
     try {
-      const data = await loadDirectories(directory);
+      const data = await loadDirectories(directory, sessionId);
       if (browse !== browseRef.current) return null;
       const nextPath = data.path ?? directory ?? "/";
       setCurrentPath(nextPath);
@@ -164,7 +168,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     } finally {
       if (browse === browseRef.current) setLoading(false);
     }
-  }, []);
+  }, [sessionId]);
 
   useEffect(() => {
     setPortalTarget(document.body);
@@ -205,7 +209,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     setCreating(true);
     setCreateError(null);
     try {
-      const createdPath = await createDirectory(currentPath, name);
+      const createdPath = await createDirectory(currentPath, name, sessionId);
       setCreateOpen(false);
       setDirectoryName("");
       await navigateTo(createdPath);

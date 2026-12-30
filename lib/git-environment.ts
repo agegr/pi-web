@@ -19,3 +19,17 @@ export function projectGitEnvironment(base: NodeJS.ProcessEnv = process.env): No
 export function readOnlyGitEnvironment(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...projectGitEnvironment(base), GIT_OPTIONAL_LOCKS: "0" };
 }
+
+function shellQuoteValue(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The variables `readOnlyGitEnvironment()` pins, written as POSIX shell
+ * assignments. Remote git runs in a shell on another machine that does not
+ * inherit this process's environment, so only those pinned variables are sent.
+ * The empty base keeps the host's own variables out of the prefix.
+ */
+export const readOnlyGitShellPrefix = Object.entries(readOnlyGitEnvironment({} as NodeJS.ProcessEnv))
+  .map(([key, value]) => `${key}=${shellQuoteValue(String(value ?? ""))}`)
+  .join(" ");

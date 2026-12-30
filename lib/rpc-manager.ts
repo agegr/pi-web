@@ -26,6 +26,8 @@ import type {
   SubagentSessionStatus,
 } from "./types";
 import { WebPluginHost } from "./web-plugins";
+import { createRemoteExtension } from "./remote-extension";
+import { rememberRemoteSessionWorkspace } from "./remote-connection";
 import {
   createSubagentExtension,
   preferPiWebSubagentExtension,
@@ -1021,6 +1023,7 @@ export async function startRpcSession(
                 () => listSubagentProfiles(sessionCwd),
                 isBuiltInSubagentsEnabled,
               ),
+              createRemoteExtension(),
             ],
             extensionsOverride: (base) => preferUserPowerShellExtension(
               preferUserBashExtension(preferPiWebSubagentExtension(base)),
@@ -1221,6 +1224,7 @@ export async function startRpcSession(
         : {}),
     });
     const realSessionId = inner.sessionId as string;
+    rememberRemoteSessionWorkspace(realSessionId, sessionCwd);
     forgetStartingManager();
     registerRpcWrapper(wrapper);
     recordStartRegisteredId(sessionId, realSessionId);
