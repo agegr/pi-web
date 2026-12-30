@@ -24,7 +24,7 @@ test("the panel lists the prompt's sections beside the whole text", () => {
     ["preamble", "rules", "project_context", "./AGENTS.md", "cwd"]);
   assert.match(html, /title="\/repo\/AGENTS\.md"/);
   // Only the context file has a key that opens it.
-  assert.deepEqual([...html.matchAll(/class="system-info-open" aria-label="([^"]*)"/g)].map((match) => match[1]),
+  assert.deepEqual([...html.matchAll(/class="open-file-key" aria-label="([^"]*)"/g)].map((match) => match[1]),
     ["chat.openWrittenFile ./AGENTS.md"]);
   assert.equal(html.match(/aria-current/g).length, 1);
   assert.match(html, /You are pi\./);

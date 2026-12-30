@@ -64,32 +64,13 @@
 .system-info-item.nested code {
   font-weight: 400;
 }
+
 /* A context file's row: the jump, and the key that opens the file over its right end. */
 .system-info-file {
   position: relative;
 }
 .system-info-file .system-info-item {
   padding-right: 34px;
-}
-.system-info-open {
-  position: absolute;
-  top: 5px;
-  right: 4px;
-  display: flex;
-  width: 28px;
-  height: 28px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.system-info-open:hover {
-  background: var(--bg-hover);
-  color: var(--text);
 }
 
 /* the Tools panel (components/ToolDefinitionsPanel.tsx) */

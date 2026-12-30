@@ -86,7 +86,7 @@ export function SystemPromptPanel({ cwd, loading, onOpenFile, prompt, translate 
                   {item}
                   <button
                     type="button"
-                    className="system-info-open"
+                    className="open-file-key"
                     aria-label={openLabel}
                     title={openLabel}
                     onClick={() => onOpenFile(part.name)}

@@ -71,6 +71,15 @@ export function submitsSlashCommandOnEnter(message: string, command: SlashComman
   return isBuiltinMcpCommand(command) && isBareMcpCommand(message);
 }
 
+/**
+ * The file of a prompt template the file viewer can open and edit: one in the user's or the
+ * project's `prompts/` folder. A package's is not the user's to change, and one listed by a
+ * settings path may lie where Pi Web reads nothing.
+ */
+export function editableTemplatePath(command: SlashCommandPaletteItem): string | undefined {
+  return command.source === "prompt" && command.sourceInfo?.source === "auto" ? command.sourceInfo.path : undefined;
+}
+
 export const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
 
 export const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, MessageKey> = {
