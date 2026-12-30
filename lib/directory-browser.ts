@@ -26,7 +26,24 @@ export function getWindowsDriveCandidates(): BrowsableDirectory[] {
   }));
 }
 
+const DRIVE_CACHE_MS = 5_000;
+let driveCache: { drives: BrowsableDirectory[]; expires: number } | undefined;
+let driveScan: Promise<BrowsableDirectory[]> | undefined;
+
 export async function listWindowsDrives(): Promise<BrowsableDirectory[]> {
+  if (driveCache && Date.now() < driveCache.expires) return driveCache.drives;
+  if (driveScan) return driveScan;
+  driveScan = scanWindowsDrives();
+  try {
+    const drives = await driveScan;
+    driveCache = { drives, expires: Date.now() + DRIVE_CACHE_MS };
+    return drives;
+  } finally {
+    driveScan = undefined;
+  }
+}
+
+async function scanWindowsDrives(): Promise<BrowsableDirectory[]> {
   const candidates = await Promise.all(getWindowsDriveCandidates().map(async (drive) => {
     try {
       const driveStat = await stat(drive.path);
@@ -86,27 +103,29 @@ export async function createDirectory(parentDirectory: string, name: string): Pr
 
 export async function listDirectories(directory: string): Promise<BrowsableDirectory[]> {
   const entries = await readdir(directory, { withFileTypes: true });
-  // 忽略损坏、不可访问或不指向目录的符号链接。
-  const candidates = await Promise.all(entries.map(async (entry) => {
+  const directories: BrowsableDirectory[] = [];
+  const links: BrowsableDirectory[] = [];
+  for (const entry of entries) {
     if (entry.isDirectory()) {
-      return { name: entry.name, path: path.join(directory, entry.name) };
+      directories.push({ name: entry.name, path: path.join(directory, entry.name) });
+    } else if (entry.isSymbolicLink()) {
+      links.push({ name: entry.name, path: path.join(directory, entry.name) });
     }
-    if (!entry.isSymbolicLink()) return null;
+  }
 
-    try {
-      const entryPath = path.join(directory, entry.name);
-      const realEntryPath = await realpath(entryPath);
-      const entryStat = await stat(realEntryPath);
-      if (!entryStat.isDirectory()) return null;
-      return { name: entry.name, path: entryPath };
-    } catch {
-      return null;
+  // stat follows links. Bound outstanding reads even for link-heavy folders.
+  async function checkLinks() {
+    for (let link = links.pop(); link; link = links.pop()) {
+      try {
+        if ((await stat(link.path)).isDirectory()) directories.push(link);
+      } catch {
+        // Skip broken or inaccessible links.
+      }
     }
-  }));
+  }
+  await Promise.all(Array.from({ length: Math.min(4, links.length) }, checkLinks));
 
   // Hidden folders last: a home folder has dozens, and the projects stood below them all.
   const isHidden = (entry: BrowsableDirectory) => Number(entry.name.startsWith("."));
-  return candidates
-    .filter((entry): entry is BrowsableDirectory => entry !== null)
-    .sort((left, right) => isHidden(left) - isHidden(right) || compareFileNames(left.name, right.name));
+  return directories.sort((left, right) => isHidden(left) - isHidden(right) || compareFileNames(left.name, right.name));
 }

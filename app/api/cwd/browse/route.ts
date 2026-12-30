@@ -27,12 +27,7 @@ export async function GET(request: NextRequest) {
 
     const candidate = getBrowseStartDirectory(requested);
 
-    let resolved: string;
-    try {
-      resolved = await resolveDirectory(candidate);
-    } catch {
-      return NextResponse.json({ error: "Directory does not exist" }, { status: 404 });
-    }
+    const resolved = await resolveDirectory(candidate);
 
     const directoryStat = await stat(resolved);
     if (!directoryStat.isDirectory()) {
@@ -47,7 +42,22 @@ export async function GET(request: NextRequest) {
       directories,
     });
   } catch (error) {
-    return NextResponse.json({ error: String(error) }, { status: 500 });
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    switch (code) {
+      case "EACCES":
+      case "EPERM":
+        return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+      case "ENOENT":
+        return NextResponse.json({ error: "Directory does not exist" }, { status: 404 });
+      case "ENOTDIR":
+        return NextResponse.json({ error: "Path is not a directory" }, { status: 400 });
+      case "EINVAL":
+      case "ERR_INVALID_ARG_VALUE":
+      case "ENAMETOOLONG":
+        return NextResponse.json({ error: "Invalid directory path" }, { status: 400 });
+      default:
+        return NextResponse.json({ error: "Failed to read directory" }, { status: 500 });
+    }
   }
 }
 
@@ -61,10 +71,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   }
 
+  let body: unknown;
   try {
-    const body = await request.json() as { path?: unknown; name?: unknown };
-    const parentPath = typeof body.path === "string" ? body.path.trim() : "";
-    const name = typeof body.name === "string" ? body.name.trim() : "";
+    body = await request.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    }
+    throw error;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Expected a JSON object" }, { status: 400 });
+  }
+
+  try {
+    const parentPath = "path" in body && typeof body.path === "string" ? body.path.trim() : "";
+    const name = "name" in body && typeof body.name === "string" ? body.name.trim() : "";
 
     if (!parentPath) {
       return NextResponse.json({ error: "Parent path is required" }, { status: 400 });
