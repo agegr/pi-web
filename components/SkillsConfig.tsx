@@ -121,6 +121,17 @@ export function skillDiagnosticText(
   return `${type}: ${path ? `${displayPathWithin(path, cwd)}: ` : ""}${message}`;
 }
 
+/** A failed action's message and the skill it was about; a `null` key is about every skill. */
+export interface SkillError {
+  key: string | null;
+  message: string;
+}
+
+/** The message to show in one skill's detail: another skill's failure is not its own. */
+export function skillErrorFor(error: SkillError | null, key: string | null): string | null {
+  return error && (error.key === null || error.key === key) ? error.message : null;
+}
+
 function updateKey(skill: Skill): string | null {
   return skill.install
     ? `${skill.install.scope}\0${skill.install.package}`
@@ -676,7 +687,8 @@ export function SkillsConfig({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => getLastSettingsSelection("skills", cwd));
   const [toggling, setToggling] = useState<Set<string>>(new Set());
-  const [saveError, setSaveError] = useState<string | null>(null);
+  /** Keyed by the skill's file. */
+  const [saveError, setSaveError] = useState<SkillError | null>(null);
   // The group switch that is running, and what the last one left undone.
   const [bulkGroup, setBulkGroup] = useState<string | null>(null);
   const [groupStatus, setGroupStatus] = useState<{ group: string; error: string } | null>(null);
@@ -685,7 +697,8 @@ export function SkillsConfig({
   const [checkingUpdates, setCheckingUpdates] = useState<Set<string>>(new Set());
   const [checkingAll, setCheckingAll] = useState(false);
   const [updatingSkill, setUpdatingSkill] = useState<string | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
+  /** Keyed by `updateKey()`. */
+  const [updateError, setUpdateError] = useState<SkillError | null>(null);
   const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
 
   const loadSkills = useCallback(async () => {
@@ -765,7 +778,7 @@ export function SkillsConfig({
         return next;
       });
     } catch (e) {
-      setUpdateError(errorMessage(e));
+      setUpdateError({ key: skill ? updateKey(skill) : null, message: errorMessage(e) });
     } finally {
       setCheckingUpdates((current) => {
         const next = new Set(current);
@@ -812,7 +825,7 @@ export function SkillsConfig({
         },
       }));
     } catch (e) {
-      setUpdateError(errorMessage(e));
+      setUpdateError({ key, message: errorMessage(e) });
     } finally {
       setUpdatingSkill(null);
     }
@@ -835,7 +848,7 @@ export function SkillsConfig({
       });
       const d = (await res.json()) as { success?: boolean } & Pick<SkillToggleResult, "error" | "code">;
       if (!res.ok || d.error) {
-        setSaveError(skillToggleError(d, t) ?? `HTTP ${res.status}`);
+        setSaveError({ key: skill.filePath, message: skillToggleError(d, t) ?? `HTTP ${res.status}` });
         return;
       }
       setSkills((prev) =>
@@ -846,7 +859,7 @@ export function SkillsConfig({
         ),
       );
     } catch (e) {
-      setSaveError(String(e));
+      setSaveError({ key: skill.filePath, message: String(e) });
     } finally {
       setToggling((s) => {
         const n = new Set(s);
@@ -1067,7 +1080,7 @@ export function SkillsConfig({
                 cwd={cwd}
                 onToggle={toggle}
                 toggling={toggling.has(selectedSkill.filePath)}
-                saveError={saveError}
+                saveError={skillErrorFor(saveError, selectedSkill.filePath)}
                 updateStatus={
                   updateKey(selectedSkill)
                     ? updateStatuses[updateKey(selectedSkill)!]
@@ -1079,7 +1092,7 @@ export function SkillsConfig({
                     : false
                 }
                 updating={updatingSkill === updateKey(selectedSkill)}
-                updateError={updateError}
+                updateError={skillErrorFor(updateError, updateKey(selectedSkill))}
                 onCheckUpdate={() => void checkForUpdates(selectedSkill)}
                 onUpdate={() => void updateInstalledSkill(selectedSkill)}
               />
