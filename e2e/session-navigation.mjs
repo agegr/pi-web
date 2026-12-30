@@ -47,7 +47,10 @@ export async function checkSearchKeys(page, a, b, sessions) {
     assert.equal(await input.inputValue(), "needle");
     await input.press("Escape");
     assert.equal(await input.inputValue(), "");
+    // The same query shows its old rows for a moment before it is searched again.
+    const searched = page.waitForResponse(route);
     await input.fill("needle");
+    await searched;
     await hits.first().waitFor();
     await input.press("ArrowDown");
     await page.keyboard.press("ArrowDown");

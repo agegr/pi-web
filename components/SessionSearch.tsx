@@ -75,8 +75,10 @@ export function SessionSearch({ open, query, onQueryChange, children, selectedSe
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented
       || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (event.key === "Escape") {
-      event.preventDefault();
       event.stopPropagation();
+      // With nothing to clear, Escape still closes the phone's drawer.
+      if (index < 0 && !query) return;
+      event.preventDefault();
       if (index < 0) onQueryChange("");
       else input.current?.focus();
       return;
@@ -127,8 +129,7 @@ export function SessionSearch({ open, query, onQueryChange, children, selectedSe
 
   if (!open || !search) return <>{field}{children}</>;
   return <>{field}
-    <div ref={results} id="session-search-results" role="region" aria-label={t("sidebar.searchSessions")}
-      className="min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
+    <div ref={results} id="session-search-results" className="min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
       <div role="status" className="px-3 py-2 text-xs text-text-muted">
         {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
           : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
