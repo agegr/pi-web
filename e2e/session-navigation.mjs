@@ -7,6 +7,62 @@ import { join } from "node:path";
 
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
 
+export async function checkSearchKeys(page, a, b, sessions) {
+  const toggle = page.locator('[aria-controls="session-search-input"]');
+  const input = page.locator("#session-search-input");
+  const hits = page.locator("#session-search-results button");
+  const route = "**/api/sessions/search?*";
+  // Selecting a hit also loads its project. Keep the real catalogue rows for
+  // both selectable fixtures; only pad the list to exercise scrolling.
+  const first = sessions.find((session) => session.id === a.id);
+  const second = sessions.find((session) => session.id === b.id);
+  assert.ok(first && second, "both navigation fixtures are listed");
+  const rows = Array.from({ length: 30 }, (_, index) => ({
+    session: index === 0 ? first : index === 1 ? second : { ...first, id: `extra-${index}`, name: `Match ${index}` },
+    before: "before ", match: "needle", after: " after", blockIndex: 0,
+  }));
+  const reply = (request) => request.fulfill({ json: { results: rows, truncated: true } });
+  await page.route(route, reply);
+  try {
+    await toggle.click();
+    await input.fill("needle");
+    await hits.last().waitFor();
+    const focused = (locator) => locator.evaluate((el) => document.activeElement === el);
+    assert.ok(await focused(input), "results must not steal focus");
+    await input.dispatchEvent("keydown", { key: "ArrowDown", isComposing: true });
+    await input.press("Shift+ArrowUp");
+    assert.ok(await focused(input), "composition and selection stay in the field");
+    await input.press("ArrowDown");
+    assert.ok(await focused(hits.first()));
+    await page.keyboard.press("End");
+    assert.ok(await focused(hits.last()));
+    assert.ok(await hits.last().evaluate((el) => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom + 1));
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowUp");
+    assert.ok(await focused(input));
+    await input.press("ArrowUp");
+    assert.ok(await focused(hits.last()));
+    await page.keyboard.press("Escape");
+    assert.ok(await focused(input));
+    assert.equal(await input.inputValue(), "needle");
+    await input.press("Escape");
+    assert.equal(await input.inputValue(), "");
+    // The same query shows its old rows for a moment before it is searched again.
+    const searched = page.waitForResponse(route);
+    await input.fill("needle");
+    await searched;
+    await hits.first().waitFor();
+    await input.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    assert.ok(await focused(hits.nth(1)));
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((id) => new URLSearchParams(location.search).get("session") === id, b.id);
+    if (await input.isVisible()) await toggle.click();
+  } finally {
+    await page.unroute(route, reply);
+  }
+}
+
 export async function checkSessionNavigation({ browser, base, artifacts, a, b, api, deleteSession }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   await context.tracing.start({ screenshots: true, snapshots: true });
@@ -37,7 +93,8 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   page.setDefaultTimeout(30_000);
   watch(page);
   const sessionIds = async () => (await api("/api/sessions")).sessions.map((session) => session.id).sort();
-  const initialIds = await sessionIds();
+  const { sessions } = await api("/api/sessions");
+  const initialIds = sessions.map((session) => session.id).sort();
 
   const panel = (target) => target.locator("#session-sidebar-panel-sessions");
   const row = (target, id, where = "group") => panel(target).locator(`[data-row-key="session:${where}:${id}"]`);
@@ -105,6 +162,10 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
 
   try {
     await page.goto(`${base}/?session=${a.id}`, { waitUntil: "domcontentloaded" });
+    await expectShows(page, a.id);
+    await checkSearchKeys(page, a, b, sessions);
+    await expectShows(page, b.id);
+    await link(page, a.id).click();
     await expectShows(page, a.id);
     for (const id of [a.id, b.id]) {
       assert.equal(await link(page, id).getAttribute("href"), `?session=${id}`);
