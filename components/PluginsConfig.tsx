@@ -56,9 +56,13 @@ type PluginScope = PluginPackageInfo["scope"];
 type PluginAction = "install" | "remove" | "update" | "disable" | "enable";
 const PLUGIN_SOURCE_EXAMPLES = ["npm:@scope/pi-plugin", "git:https://github.com/user/repo", "/absolute/path/to/plugin"];
 
-function normalizePluginSourceInput(value: string): string {
-  const match = value.trim().match(/^\$?\s*pi\s+install\s+(\S+)\s*$/);
-  return match?.[1] ?? value;
+/** The source of a pasted `pi install` command, and whether its `-l` asks for the project scope. */
+export function parsePluginSourceInput(value: string): { source: string; local: boolean } {
+  const command = value.trim().match(/^\$?\s*pi\s+install\s+(.+)$/)?.[1].split(/\s+/) ?? [];
+  const sources = command.filter((word) => word !== "-l" && word !== "--local");
+  return sources.length === 1
+    ? { source: sources[0], local: command.length > 1 }
+    : { source: value, local: false };
 }
 
 export function packageLabels({ source, packageName }: Pick<PluginPackageInfo, "source" | "packageName">) {
@@ -304,7 +308,11 @@ function AddPluginPanel({
       placeholder="npm:@scope/package"
       value={source}
       canSubmit={!busy && Boolean(source.trim())}
-      normalizeValue={normalizePluginSourceInput}
+      normalizeValue={(value) => {
+        const parsed = parsePluginSourceInput(value);
+        if (parsed.local) onScopeChange("project");
+        return parsed.source;
+      }}
       onValueChange={onSourceChange}
       onSubmit={onInstall}
       examplesLabel={t("config.examples")}
@@ -908,10 +916,13 @@ export function PluginsConfig({
   }, [cwd, sessionId, t]);
 
   const installPlugin = useCallback(async () => {
-    const source = normalizePluginSourceInput(installSource).trim();
+    const parsed = parsePluginSourceInput(installSource);
+    const source = parsed.source.trim();
     if (!source) return;
+    const scope = parsed.local ? "project" : installScope;
     setInstallSource(source);
-    const key = `${installScope}\0${source}`;
+    setInstallScope(scope);
+    const key = `${scope}\0${source}`;
     setBusyKey(`install:${key}`);
     setActionError(null);
     setActionMessage(null);
@@ -920,11 +931,11 @@ export function PluginsConfig({
       const res = await fetch("/api/plugins", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "install", source, scope: installScope, cwd }),
+        body: JSON.stringify({ action: "install", source, scope, cwd }),
       });
       const next = await readJsonOrThrow<PluginsResponse>(res);
       setData(next);
-      const installed = findInstalledPackage(next.packages, source, installScope);
+      const installed = findInstalledPackage(next.packages, source, scope);
       setSelected(installed ? packageKey(installed) : key);
       setAddMode(false);
       setInstallSource("");

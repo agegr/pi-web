@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { filteredPackagesKeptOn, packageLabels, packagesToSwitch } = await jiti.import("./PluginsConfig.tsx");
+const { filteredPackagesKeptOn, packageLabels, packagesToSwitch, parsePluginSourceInput } = await jiti.import("./PluginsConfig.tsx");
 
 test("a git package shows its name and keeps the source even when it ends in that name", () => {
   for (const source of ["git:github.com/team/calendar", "git:https://github.com/other/repo@v3"]) {
@@ -31,6 +31,19 @@ const packages = [
   { source: "npm:global-off", scope: "global", disabled: true, filtered: true },
   { source: "npm:project-on", scope: "project", disabled: false, filtered: false },
 ];
+
+test("a pasted pi install command gives its source, and the project scope for -l", () => {
+  const global = { source: "npm:pi-tools", local: false };
+  const project = { source: "npm:pi-tools", local: true };
+  assert.deepEqual(parsePluginSourceInput("npm:pi-tools"), global);
+  assert.deepEqual(parsePluginSourceInput("$ pi install npm:pi-tools\n"), global);
+  assert.deepEqual(parsePluginSourceInput("pi install -l npm:pi-tools"), project);
+  assert.deepEqual(parsePluginSourceInput("pi install npm:pi-tools --local"), project);
+  // Nothing pi install would take as one source: left as typed.
+  for (const value of ["pi install -l", "pi install npm:a npm:b", "/plugins/my plugin"]) {
+    assert.deepEqual(parsePluginSourceInput(value), { source: value, local: false });
+  }
+});
 
 test("a group switch targets the packages that would change", () => {
   assert.deepEqual(packagesToSwitch(packages, true).map((pkg) => pkg.source), ["npm:global-off"]);
