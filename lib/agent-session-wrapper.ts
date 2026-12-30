@@ -408,8 +408,8 @@ export class AgentSessionWrapper {
   private nestedToolCalls = new Map<string, NestedToolCall>();
   private completedToolEvents = new Map<string, SdkEvent<"tool_execution_end">>();
   private pendingParallelToolCalls = new Set<string>();
-  /** `fullOutputPath`s of `!` commands recorded during a run before pi flushes them to `sessionManager`. */
-  private readonly pendingBashOutputPaths = new Set<string>();
+  /** Where this wrapper's `!` commands spilled their output: pi holds one run beside a run until the run settles, while its card already links the file. */
+  private readonly bashOutputPaths = new Set<string>();
   /** Extension dialogs, custom UIs, widgets, statuses and web cards (`lib/extension-ui-host.ts`). */
   readonly ui: ExtensionUiHost;
   private pendingPromptCount = 0;
@@ -615,14 +615,9 @@ export class AgentSessionWrapper {
     return this.inner.isStreaming;
   }
 
-  /** Whether `filePath` is the spilled output of a `!` command pi still holds until the active run settles. */
-  hasPendingBashOutputPath(filePath: string): boolean {
-    if (this.pendingBashOutputPaths.size === 0) return false;
-    if (this.inner.hasPendingBashMessages === false) {
-      this.pendingBashOutputPaths.clear();
-      return false;
-    }
-    return this.pendingBashOutputPaths.has(filePath);
+  /** Whether a `!` command run through this wrapper spilled its output to `filePath`. */
+  hasBashOutputPath(filePath: string): boolean {
+    return this.bashOutputPaths.has(filePath);
   }
 
   /**
@@ -811,10 +806,7 @@ export class AgentSessionWrapper {
         this.lastRunFailed = false;
       }
       if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunFailed = event.message.stopReason === "error";
-      if (event.type === "agent_settled") {
-        this.lastRunAborted = event.aborted === true;
-        if (!this.inner.hasPendingBashMessages) this.pendingBashOutputPaths.clear();
-      }
+      if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
       if (event.type === "agent_end") {
         invalidateSessionListCache();
         // Every tool call of the run has finished; nothing is left to replay.
@@ -2438,10 +2430,7 @@ export class AgentSessionWrapper {
           }),
         });
       }
-      const fullOutputPath = (result as { fullOutputPath?: unknown } | undefined)?.fullOutputPath;
-      if (typeof fullOutputPath === "string" && fullOutputPath && (this.inner.hasPendingBashMessages ?? this.inner.isStreaming)) {
-        this.pendingBashOutputPaths.add(fullOutputPath);
-      }
+      if (result.fullOutputPath) this.bashOutputPaths.add(result.fullOutputPath);
       this.persistBashOnlySession();
       return result;
     } finally {
@@ -2490,7 +2479,6 @@ export class AgentSessionWrapper {
     this.nestedToolCalls.clear();
     this.completedToolEvents.clear();
     this.pendingParallelToolCalls.clear();
-    this.pendingBashOutputPaths.clear();
     this.ui.clearExtensionWidgets(false);
     this.ui.disposeExtensionFrames();
 

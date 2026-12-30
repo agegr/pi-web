@@ -22,10 +22,6 @@ const PATH_REPORTING_TOOL_NAMES = new Set<string>([...CODING_TOOL_NAMES, ...SUBA
 // script saved, often straight from MCP results.
 const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";
 
-// Content-block provider signatures (`lib/message-signatures.ts`) never render in the chat.
-const CONTENT_SIGNATURE_BLOCK_TYPES = new Set<string>(["thinking", "text", "toolCall"]);
-const CONTENT_SIGNATURE_KEYS = new Set<string>(["thinkingSignature", "textSignature", "thoughtSignature", "signature"]);
-
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isValidSessionId(sessionId: string | null): sessionId is string {
@@ -60,62 +56,42 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
   return !isPathChar(ch);
 }
 
-function haystackHasTarget(haystack: string, target: string): boolean {
-  let index = haystack.indexOf(target);
-  while (index !== -1) {
-    const before = index === 0 ? "" : haystack[index - 1];
-    const afterIndex = index + target.length;
-    if ((index === 0 || !isPathChar(before)) && hasReferenceBoundaryAfter(haystack, afterIndex)) {
-      return true;
-    }
-    index = haystack.indexOf(target, index + 1);
-  }
-  return false;
-}
-
-function haystackReferencesTarget(haystack: string, target: string, fileUrlTarget: string | null): boolean {
-  return haystackHasTarget(haystack, target)
-    || (fileUrlTarget !== null && haystackHasTarget(haystack, fileUrlTarget));
-}
-
-function containsExactPathReference(text: string, target: string, fileUrlTarget: string | null): boolean {
-  // Percent-decoding only shortens or preserves length, and `fileUrlTarget` is longer than `target`.
-  if (text.length < target.length) return false;
-  if (haystackReferencesTarget(normalizeSlashes(text), target, fileUrlTarget)) return true;
+function containsExactPathReference(text: string, filePath: string): boolean {
+  const target = normalizeSlashes(filePath);
+  const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
   // One check reads every string of the session: text that is the same decoded is searched once,
   // as it is, and never copied.
   const decoded = safeDecode(text);
-  return decoded !== text && haystackReferencesTarget(normalizeSlashes(decoded), target, fileUrlTarget);
-}
+  const haystacks = decoded === text ? [text] : [text, decoded];
 
-function makePathMatcher(filePath: string): (text: string) => boolean {
-  const target = normalizeSlashes(filePath);
-  const fileUrlTarget = target.startsWith("/") ? `file://${target}` : null;
-  return (text) => containsExactPathReference(text, target, fileUrlTarget);
-}
-
-function isSkippedPayloadField(record: Record<string, unknown>, key: string): boolean {
-  if (key === "data" && (record.type === "image" || record.type === "base64")) return true;
-  return CONTENT_SIGNATURE_KEYS.has(key)
-    && typeof record.type === "string"
-    && CONTENT_SIGNATURE_BLOCK_TYPES.has(record.type);
-}
-
-function collectStrings(value: unknown, match: (text: string) => boolean): boolean {
-  if (typeof value === "string") return match(value);
-  if (!value || typeof value !== "object") return false;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (collectStrings(item, match)) return true;
+  for (const haystack of haystacks.map(normalizeSlashes)) {
+    for (const t of targets) {
+      let index = haystack.indexOf(t);
+      while (index !== -1) {
+        const before = index === 0 ? "" : haystack[index - 1];
+        const afterIndex = index + t.length;
+        if ((index === 0 || !isPathChar(before)) && hasReferenceBoundaryAfter(haystack, afterIndex)) {
+          return true;
+        }
+        index = haystack.indexOf(t, index + 1);
+      }
     }
-    return false;
   }
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (isSkippedPayloadField(record, key)) continue;
-    if (collectStrings(record[key], match)) return true;
-  }
+
   return false;
+}
+
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+    return;
+  }
+  for (const item of Object.values(value)) collectStrings(item, out);
 }
 
 function recordField(value: unknown, key: string): unknown {
@@ -132,60 +108,54 @@ function recordField(value: unknown, key: string): unknown {
  * out: script code passes one MCP result straight into the next MCP call without
  * the model reading it, so their arguments are as remote-controlled as the result.
  */
-function collectUntrustedToolResultStrings(message: ToolResultMessage, match: (text: string) => boolean): boolean {
+function collectUntrustedToolResultStrings(message: ToolResultMessage, out: string[]): void {
   const fullOutputPath = recordField(message.details, "fullOutputPath");
-  if (typeof fullOutputPath === "string" && match(fullOutputPath)) return true;
+  if (typeof fullOutputPath === "string") out.push(fullOutputPath);
   const nestedCalls = recordField(recordField(message, "nestedCalls"), "calls");
-  if (!Array.isArray(nestedCalls)) return false;
+  if (!Array.isArray(nestedCalls)) return;
   for (const call of nestedCalls) {
     const name = recordField(call, "name");
     if (typeof name === "string" && CODING_TOOL_NAMES.has(name)) {
-      if (collectStrings(recordField(call, "arguments"), match)) return true;
+      collectStrings(recordField(call, "arguments"), out);
     }
   }
-  return false;
 }
 
-function collectMessageStrings(message: SessionMessageEntry["message"], match: (text: string) => boolean): boolean {
-  // Provider input: the prompt sections and every tool's schema, never a link.
-  if ((message as { role?: unknown }).role === "system") return false;
-  if (message.role === "toolResult" && !PATH_REPORTING_TOOL_NAMES.has(message.toolName ?? "")) {
-    return collectUntrustedToolResultStrings(message, match);
-  }
-  return collectStrings(message, match);
-}
-
-function collectEntryStrings(entry: SessionEntry, match: (text: string) => boolean): boolean {
-  if (entry.type === "custom" && entry.customType === CODEMODE_STORE_ENTRY_TYPE) return false;
+function collectEntryStrings(entry: SessionEntry, out: string[]): void {
+  if (entry.type === "custom" && entry.customType === CODEMODE_STORE_ENTRY_TYPE) return;
   // Replaces an earlier entry's model context, often with a trimmed tool result. The UI
   // never renders it, so counting it could only re-admit text the rules below refuse.
-  if (entry.type === "context_edit") return false;
-  if (entry.type === "message") return collectMessageStrings(entry.message, match);
-  return collectStrings(entry, match);
-}
-
-export function isFilePathReferencedByMessage(
-  filePath: string,
-  message: SessionMessageEntry["message"] | null | undefined,
-): boolean {
-  if (!message) return false;
-  return collectMessageStrings(message, makePathMatcher(filePath));
+  if (entry.type === "context_edit") return;
+  if (entry.type === "message") {
+    const { message } = entry;
+    // Provider input: the prompt sections and every tool's schema, never a link.
+    if (message.role === "system") return;
+    if (message.role === "toolResult" && !PATH_REPORTING_TOOL_NAMES.has(message.toolName ?? "")) {
+      collectUntrustedToolResultStrings(message, out);
+      return;
+    }
+  }
+  collectStrings(entry, out);
 }
 
 export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
-  const match = makePathMatcher(filePath);
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    if (collectEntryStrings(entries[index], match)) return true;
+  for (const entry of entries) {
+    const strings: string[] = [];
+    collectEntryStrings(entry, strings);
+    if (strings.some((text) => containsExactPathReference(text, filePath))) return true;
   }
   return false;
 }
 
+/** The same rules for one message that is not an entry yet: the reply being streamed. */
+export function isFilePathReferencedByMessage(filePath: string, message: SessionMessageEntry["message"] | undefined): boolean {
+  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }]);
+}
+
 export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index];
-    if (entry.type === "message" && entry.message.role === "bashExecution" && entry.message.fullOutputPath === filePath) {
-      return true;
-    }
-  }
-  return false;
+  return entries.some((entry) => (
+    entry.type === "message"
+    && entry.message.role === "bashExecution"
+    && entry.message.fullOutputPath === filePath
+  ));
 }
