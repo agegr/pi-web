@@ -6,7 +6,13 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { resolveSkillLink, skillInstructionsBody } = await jiti.import("./SkillsConfig.tsx");
+const { resolveSkillLink, scrollSkillInstructions, skillInstructionsBody } = await jiti.import("./SkillsConfig.tsx");
+const React = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
+const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
+const { loadHtmlParser } = await jiti.import("@/lib/markdown");
+await loadHtmlParser();
 
 test("skill instructions omit frontmatter and preserve the Markdown body", () => {
   assert.equal(
@@ -69,3 +75,44 @@ for (const [name, from, cases] of [
     }
   });
 }
+
+test("skill document links scroll to headings, HTML anchors, and footnotes, or the top when empty or missing", () => {
+  globalThis.CSS ??= { escape: (value) => value.replace(/["\\]/g, "\\$&") };
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null,
+      React.createElement(MarkdownBody, { onNavigateLink() {} },
+        '# Setup\n\nSee note[^1] and [Section 2](#s2).\n\n<a id="s2"></a>\n\n[^1]: Footnote',
+      ),
+    ),
+  );
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const headings = new Set([...html.matchAll(/data-heading-anchor="([^"]+)"/g)].map((m) => m[1]));
+
+  const navigate = (href) => {
+    const { anchor } = resolveSkillLink(href, "SKILL.md");
+    let scrolled = null;
+    const root = {
+      scrollIntoView: () => { scrolled = "root"; },
+      querySelector(selector) {
+        for (const [, id] of selector.matchAll(/\[id="([^"]+)"\]/g)) {
+          if (ids.has(id)) return { parentElement: root, scrollIntoView: () => { scrolled = `id:${id}`; } };
+        }
+        for (const [, slug] of selector.matchAll(/\[data-heading-anchor="([^"]+)"\]/g)) {
+          if (headings.has(slug)) return { parentElement: root, scrollIntoView: () => { scrolled = `heading:${slug}`; } };
+        }
+        return null;
+      },
+    };
+    scrollSkillInstructions(root, anchor);
+    return scrolled;
+  };
+
+  assert.equal(navigate("#setup"), "heading:setup");
+  assert.equal(navigate("#s2"), "id:user-content-s2");
+  assert.equal(navigate("guides/intro.md#s2"), "id:user-content-s2");
+  assert.equal(navigate("#user-content-fn-1"), "id:user-content-user-content-fn-1");
+  assert.equal(navigate("#user-content-fnref-1"), "id:user-content-user-content-fnref-1");
+  assert.equal(navigate("#"), "root");
+  assert.equal(navigate("guides/intro.md"), "root");
+  assert.equal(navigate("#missing"), "root");
+});
