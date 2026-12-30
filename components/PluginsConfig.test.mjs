@@ -45,6 +45,22 @@ test("a pasted pi install command gives its source, and the project scope for -l
   }
 });
 
+test("a quoted path, pasted alone or in a pi install command, gives the path without its quotes", () => {
+  const windows = String.raw`C:\Users\me\My Plugins\pi-tools`;
+  // Explorer's "Copy as path" puts the path in quotes.
+  assert.deepEqual(parsePluginSourceInput(`"${windows}"`), { source: windows, local: false });
+  assert.deepEqual(parsePluginSourceInput(`pi install "${windows}"`), { source: windows, local: false });
+  assert.deepEqual(parsePluginSourceInput(`pi install -l "${windows}"`), { source: windows, local: true });
+  assert.deepEqual(parsePluginSourceInput(String.raw`pi install C:\Users\me\pi-tools`), { source: String.raw`C:\Users\me\pi-tools`, local: false });
+  assert.deepEqual(parsePluginSourceInput(`pi install -l "/Users/me/My Plugins/pi-tools"`), { source: "/Users/me/My Plugins/pi-tools", local: true });
+  assert.deepEqual(parsePluginSourceInput(String.raw`pi install /Users/me/My\ Plugins/pi-tools`), { source: "/Users/me/My Plugins/pi-tools", local: false });
+  assert.deepEqual(parsePluginSourceInput("$ pi install 'npm:@scope/pkg' --local"), { source: "npm:@scope/pkg", local: true });
+  // A variable the browser cannot expand, or a quote never closed: left as typed.
+  for (const value of ["pi install $HOME/pi-tools", `pi install "/Users/me/pi-tools`]) {
+    assert.deepEqual(parsePluginSourceInput(value), { source: value, local: false });
+  }
+});
+
 test("a group switch targets the packages that would change", () => {
   assert.deepEqual(packagesToSwitch(packages, true).map((pkg) => pkg.source), ["npm:global-off"]);
   assert.deepEqual(packagesToSwitch(packages, false).map((pkg) => pkg.source), ["npm:global-on", "npm:project-on"]);
