@@ -231,11 +231,65 @@ export function diffGapLabel(count: number, t: Translate): string {
   return count === 1 ? t("diff.unchangedLine") : t("diff.unchangedLines", { count });
 }
 
+const C_ESCAPES: Record<string, number> = {
+  a: 0x07,
+  b: 0x08,
+  t: 0x09,
+  n: 0x0a,
+  v: 0x0b,
+  f: 0x0c,
+  r: 0x0d,
+  '"': 0x22,
+  "\\": 0x5c,
+};
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+// Git's core.quotePath and GNU diff -u wrap paths with non-ASCII bytes, quotes,
+// backslashes or control characters in "..." with C escapes and octal UTF-8 bytes.
+function unquotePatchPath(raw: string): string | null {
+  const trimmed = raw.trimStart();
+  if (!trimmed.startsWith('"')) return null;
+  const bytes: number[] = [];
+  for (let i = 1; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"') {
+      const rest = trimmed.slice(i + 1);
+      return rest === "" || rest.startsWith("\t") || /^\s+$/.test(rest)
+        ? utf8Decoder.decode(Uint8Array.from(bytes))
+        : null;
+    }
+    if (ch !== "\\") {
+      const cp = trimmed.codePointAt(i)!;
+      const piece = String.fromCodePoint(cp);
+      if (piece.length === 2) i++;
+      bytes.push(...utf8Encoder.encode(piece));
+      continue;
+    }
+    if (++i >= trimmed.length) return null;
+    const esc = trimmed[i];
+    if (esc >= "0" && esc <= "7") {
+      const maxDigits = esc <= "3" ? 3 : 2;
+      let octal = esc;
+      while (octal.length < maxDigits && i + 1 < trimmed.length && trimmed[i + 1] >= "0" && trimmed[i + 1] <= "7") {
+        octal += trimmed[++i];
+      }
+      bytes.push(Number.parseInt(octal, 8));
+      continue;
+    }
+    const mapped = C_ESCAPES[esc];
+    if (mapped !== undefined) bytes.push(mapped);
+    else bytes.push(...utf8Encoder.encode(esc));
+  }
+  return null;
+}
+
 // /dev/null has no file on that side: the path is left out, as apply_patch
 // previews leave out an added file's old path and a deleted file's new path.
 // gitPrefix is git's a/ (old side) or b/ (new side), not part of the path.
 function cleanPatchPath(path: string, gitPrefix: "a/" | "b/"): string | undefined {
-  const cleaned = path.split("\t")[0].trim();
+  const cleaned = unquotePatchPath(path) ?? path.split("\t")[0].trim();
   if (cleaned === "/dev/null") return undefined;
   return cleaned.startsWith(gitPrefix) ? cleaned.slice(gitPrefix.length) : cleaned;
 }
