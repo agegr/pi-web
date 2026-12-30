@@ -397,7 +397,12 @@ function SkillDetail({
   );
 }
 
-function AddSkillPanel({
+/** Where `skills add --agent pi` writes: the folder pi shares with other agents. */
+export function skillInstallLocation(scope: SkillInstallScope, cwd: string): string {
+  return scope === "global" ? "~/.agents/skills/" : `${shortenPath(cwd)}/.agents/skills/`;
+}
+
+export function AddSkillPanel({
   cwd,
   installedPackages,
   projectResourcesLoaded,
@@ -481,10 +486,7 @@ function AddSkillPanel({
     [onInstalled, scope, cwd],
   );
 
-  const installPath =
-    scope === "global"
-      ? "~/.pi/agent/skills/"
-      : `${shortenPath(cwd)}/.pi/skills/`;
+  const installPath = skillInstallLocation(scope, cwd);
 
   return (
     <ConfigDetailStack className="is-full-height">
