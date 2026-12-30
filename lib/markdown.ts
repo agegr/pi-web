@@ -187,6 +187,13 @@ const listMarkerStepPattern = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))( +)/;
 
 type FenceContainer = "quote" | number;
 
+/** An open code fence, and the quotes and list items around it from the outside in. */
+export interface CodeFence {
+  marker: string;
+  size: number;
+  containers: FenceContainer[];
+}
+
 /** Whether a line is indented less than a list item's text, which ends the item and a fence in it. */
 function leavesListItem(line: string, indent: number): boolean {
   return line.trim() !== "" && !/^ *\t/.test(line) && line.search(/[^ ]/) < indent;
@@ -212,7 +219,7 @@ function stripListItemIndent(line: string, indent: number): string {
 }
 
 /** Parse a fenced code opener, recording any enclosing blockquote and list containers in order. */
-function parseFenceOpener(line: string): { marker: string; size: number; containers: FenceContainer[] } | null {
+export function parseFenceOpener(line: string): CodeFence | null {
   let rest = line;
   const containers: FenceContainer[] = [];
 
@@ -256,11 +263,23 @@ function stripFenceContainers(line: string, containers: FenceContainer[]): strin
   return rest;
 }
 
+/**
+ * What a line does to the open fence: it leaves the fence's quote or list item,
+ * closes it, or is code in it. splitMarkdownBlocks() keeps the \r of a CRLF line.
+ */
+export function readFenceLine(line: string, fence: CodeFence): "outside" | "close" | "code" {
+  const inner = stripFenceContainers(line, fence.containers);
+  if (inner === null) return "outside";
+  const close = inner.match(codeFencePattern);
+  return close && close[1][0] === fence.marker && close[1].length >= fence.size
+    && /^[ \t]*\r?$/.test(inner.slice(close[0].length)) ? "close" : "code";
+}
+
 export function normalizeDisplayMath(markdown: string): string {
   const lineBreak = markdown.includes("\r\n") ? "\r\n" : "\n";
   const lines = markdown.split(/\r?\n/);
   const normalized: string[] = [];
-  let fence: { marker: string; size: number; containers: FenceContainer[] } | null = null;
+  let fence: CodeFence | null = null;
   let inlineCodeMarkerSize = 0;
   let rawCodeTag: string | null = null;
   const unmatchedDisplayMathUntil = new Map<string, number>();
@@ -277,19 +296,9 @@ export function normalizeDisplayMath(markdown: string): string {
     // Leaving any enclosing quote or list item ends its fence. Extra `>` markers
     // inside it are literal code, not another level at which a closing fence can match.
     if (fence) {
-      const innerLine = stripFenceContainers(line, fence.containers);
-      if (innerLine === null) {
-        fence = null;
-      } else {
-        const closeMatch = innerLine.match(codeFencePattern);
-        if (
-          closeMatch &&
-          closeMatch[1][0] === fence.marker &&
-          closeMatch[1].length >= fence.size &&
-          /^[ \t]*$/.test(innerLine.slice(closeMatch[0].length))
-        ) {
-          fence = null;
-        }
+      const role = readFenceLine(line, fence);
+      if (role !== "code") fence = null;
+      if (role !== "outside") {
         inlineCodeMarkerSize = 0;
         normalized.push(line);
         continue;
