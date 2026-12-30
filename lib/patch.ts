@@ -231,17 +231,7 @@ export function diffGapLabel(count: number, t: Translate): string {
   return count === 1 ? t("diff.unchangedLine") : t("diff.unchangedLines", { count });
 }
 
-const C_ESCAPES: Record<string, number> = {
-  a: 0x07,
-  b: 0x08,
-  t: 0x09,
-  n: 0x0a,
-  v: 0x0b,
-  f: 0x0c,
-  r: 0x0d,
-  '"': 0x22,
-  "\\": 0x5c,
-};
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
@@ -249,40 +239,15 @@ const utf8Decoder = new TextDecoder();
 // Git's core.quotePath and GNU diff -u wrap paths with non-ASCII bytes, quotes,
 // backslashes or control characters in "..." with C escapes and octal UTF-8 bytes.
 function unquotePatchPath(raw: string): string | null {
-  const trimmed = raw.trimStart();
-  if (!trimmed.startsWith('"')) return null;
+  const quoted = raw.match(/^\s*"((?:[^"\\]|\\.)*)"(?:\t.*|\s*)$/)?.[1];
+  if (quoted === undefined) return null;
   const bytes: number[] = [];
-  for (let i = 1; i < trimmed.length; i++) {
-    const ch = trimmed[i];
-    if (ch === '"') {
-      const rest = trimmed.slice(i + 1);
-      return rest === "" || rest.startsWith("\t") || /^\s+$/.test(rest)
-        ? utf8Decoder.decode(Uint8Array.from(bytes))
-        : null;
-    }
-    if (ch !== "\\") {
-      const cp = trimmed.codePointAt(i)!;
-      const piece = String.fromCodePoint(cp);
-      if (piece.length === 2) i++;
-      bytes.push(...utf8Encoder.encode(piece));
-      continue;
-    }
-    if (++i >= trimmed.length) return null;
-    const esc = trimmed[i];
-    if (esc >= "0" && esc <= "7") {
-      const maxDigits = esc <= "3" ? 3 : 2;
-      let octal = esc;
-      while (octal.length < maxDigits && i + 1 < trimmed.length && trimmed[i + 1] >= "0" && trimmed[i + 1] <= "7") {
-        octal += trimmed[++i];
-      }
-      bytes.push(Number.parseInt(octal, 8));
-      continue;
-    }
-    const mapped = C_ESCAPES[esc];
-    if (mapped !== undefined) bytes.push(mapped);
-    else bytes.push(...utf8Encoder.encode(esc));
+  for (const [, octal, escaped, text] of quoted.matchAll(/\\([0-3][0-7]{2})|\\(.)|([^\\]+)/gu)) {
+    if (octal) bytes.push(Number.parseInt(octal, 8));
+    else if (escaped && escaped in C_ESCAPES) bytes.push(C_ESCAPES[escaped]);
+    else bytes.push(...utf8Encoder.encode(escaped ?? text));
   }
-  return null;
+  return utf8Decoder.decode(Uint8Array.from(bytes));
 }
 
 // /dev/null has no file on that side: the path is left out, as apply_patch
