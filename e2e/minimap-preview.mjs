@@ -48,6 +48,13 @@ export async function checkMinimapPreviewOpensAtReadingTurn(page, { url, lastAns
     await page.mouse.move(x, first.y + first.height / 2);
     await preview.locator('[data-located][data-turn-index="0"]').waitFor();
     assert.ok(await answer.evaluate((element) => element.isConnected), "Moving the highlight replaced the answer");
+
+    await page.mouse.move(0, 0);
+    await preview.waitFor({ state: "detached" });
+    assert.ok(await answer.evaluate((element) => element.isConnected && !element.getClientRects().length));
+    await page.mouse.move(x, y);
+    await preview.locator(`[data-located][data-turn-index="${readingIndex}"]`).waitFor();
+    assert.ok(await answer.evaluate((element) => element.getClientRects().length > 0), "Reopening replaced the answer");
   } finally {
     await answer.dispose();
   }

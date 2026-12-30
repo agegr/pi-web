@@ -43,6 +43,13 @@ const MINIMAP_PADDING = 12;
 // above it so the last turn stays visible and clickable.
 const MINIMAP_BOTTOM_PADDING = 36 + MINIMAP_PADDING;
 const PREVIEW_HIDE_DELAY = 250;
+const PREVIEW_RELEASE_DELAY = 5000;
+
+// Keep the last visible tree for a quick return to the rail. While hidden,
+// ignore measurements and streaming updates; on reopen use the latest nodes.
+const PreviewContents = memo(function PreviewContents({ children }: { hidden: boolean; children: React.ReactNode }) {
+  return children;
+}, (_, next) => next.hidden);
 
 interface OutlineActions {
   onHeadingClick?: (headingIndex: number) => void;
@@ -397,7 +404,8 @@ export const ChatMinimap = memo(function ChatMinimap({
     messageLabels,
   });
   const [minimapHeight, setMinimapHeight] = useState(600);
-  const [minimapHovered, setMinimapHovered] = useState(false);
+  const [previewState, setPreviewState] = useState<"closed" | "open" | "hidden">("closed");
+  const minimapHovered = previewState === "open";
   const [locked, setLocked] = useState(loadMinimapPreviewLocked);
   const [mouseYRatio, setMouseYRatio] = useState<number | null>(null);
   const draggingRef = useRef(false);
@@ -458,7 +466,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   const showPreview = useCallback(() => {
     if (locked) return;
     cancelPreviewHide();
-    setMinimapHovered(true);
+    setPreviewState("open");
   }, [cancelPreviewHide, locked]);
 
   const toggleLock = useCallback(() => {
@@ -467,7 +475,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     saveMinimapPreviewLocked(next);
     if (next) {
       cancelPreviewHide();
-      setMinimapHovered(false);
+      setPreviewState("closed");
       setMouseYRatio(null);
     }
   }, [cancelPreviewHide, locked]);
@@ -476,12 +484,18 @@ export const ChatMinimap = memo(function ChatMinimap({
     cancelPreviewHide();
     previewHideTimerRef.current = setTimeout(() => {
       previewHideTimerRef.current = null;
-      setMinimapHovered(false);
+      setPreviewState((state) => state === "open" ? "hidden" : state);
       setMouseYRatio(null);
     }, PREVIEW_HIDE_DELAY);
   }, [cancelPreviewHide]);
 
   useEffect(() => () => cancelPreviewHide(), [cancelPreviewHide]);
+
+  useEffect(() => {
+    if (previewState !== "hidden") return;
+    const timer = setTimeout(() => setPreviewState("closed"), PREVIEW_RELEASE_DELAY);
+    return () => clearTimeout(timer);
+  }, [previewState]);
 
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (!visible) return;
@@ -659,25 +673,28 @@ export const ChatMinimap = memo(function ChatMinimap({
         }}
       />
 
-      {minimapHovered && minimapHasRows(allNodes.length, turnsBefore) && (
+      {previewState !== "closed" && minimapHasRows(allNodes.length, turnsBefore) && (
         <div
           ref={previewBoxRef}
           className={styles.preview}
-          data-minimap-preview-box=""
+          data-minimap-preview-box={minimapHovered ? "" : undefined}
+          style={minimapHovered ? undefined : { display: "none" }}
           onMouseEnter={showPreview}
           onMouseDown={(event) => event.stopPropagation()}
           onMouseMove={(event) => event.stopPropagation()}
         >
-          <ChatMinimapTurnsList
-            nodes={allNodes}
-            turnsBefore={turnsBefore}
-            activeIndex={nearestNodeIndex ?? activeIndex}
-            // The chat's top sentinel pages the older history in.
-            onEarlier={showEarlier}
-            onSelectTurn={selectTurn}
-            onSelectAssistant={scrollToAssistant}
-            onSelectHeading={scrollToHeading}
-          />
+          <PreviewContents hidden={!minimapHovered}>
+            <ChatMinimapTurnsList
+              nodes={allNodes}
+              turnsBefore={turnsBefore}
+              activeIndex={nearestNodeIndex ?? activeIndex}
+              // The chat's top sentinel pages the older history in.
+              onEarlier={showEarlier}
+              onSelectTurn={selectTurn}
+              onSelectAssistant={scrollToAssistant}
+              onSelectHeading={scrollToHeading}
+            />
+          </PreviewContents>
         </div>
       )}
     </div>
