@@ -1,0 +1,3 @@
+# Tests read source files as text: a Windows checkout with core.autocrlf on gets LF too.
+* text=auto eol=lf
+*.cmd text eol=crlf

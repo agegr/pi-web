@@ -11,6 +11,7 @@ import { ThinkingIcon } from "./ThinkingIcon";
 import { FileText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
+import type { Locale } from "@/lib/i18n/types";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useFoldInPlace } from "@/hooks/useFoldInPlace";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
@@ -59,6 +60,7 @@ import type {
 } from "@/lib/types";
 import { isRecord } from "@/lib/is-record";
 import { errorMessage } from "@/lib/errors";
+import { formatClock } from "@/lib/clock-format";
 
 // CJK chars ~1 token each (GLM/DeepSeek/GPT-o200k); other chars ~4 chars/token.
 const CJK_PATTERN = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}\uac00-\ud7af]/u;
@@ -274,17 +276,8 @@ export function getModelDisplayName(
     ?? `${provider}/${responseModel}`;
 }
 
-function formatTime(ts?: number): string | null {
-  if (!ts) return null;
-  const d = new Date(ts);
-  const now = new Date();
-  const isToday = d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (isToday) return time;
-  const date = d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
-  return `${date} ${time}`;
+function formatTime(ts: number | undefined, locale: Locale): string | null {
+  return ts ? formatClock(ts, locale) : null;
 }
 
 const MESSAGE_ACTION_STYLE: React.CSSProperties = {
@@ -452,7 +445,7 @@ function UserMessageView({ message, cwd, sessionId, onOpenFile, entryId, onFork,
   onCancelEdit?: () => void;
   isEditing?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [hovered, setHovered] = useState(false);
 
   // Session files can hold `\r\n` or lone `\r` line endings (#680). Chrome renders
@@ -483,7 +476,7 @@ function UserMessageView({ message, cwd, sessionId, onOpenFile, entryId, onFork,
       ? []
       : message.content.filter((b): b is ImageContent => b.type === "image");
 
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const canFork = !!forkEntryId && !!onFork;
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
@@ -746,8 +739,8 @@ function AssistantMessageView({
   isCompacting?: boolean;
   compactError?: string | null;
 }) {
-  const { t } = useI18n();
-  const time = showTimestamp ? formatTime(message.timestamp) : null;
+  const { t, locale } = useI18n();
+  const time = showTimestamp ? formatTime(message.timestamp, locale) : null;
   const blockItems = useMemo(() => (message.content ?? [])
     .map((block, originalIndex) => ({ block, originalIndex }))
     .filter(({ block }) => !isEmptyThinkingBlock(block, { isStreaming })), [message.content, isStreaming]);
@@ -1042,7 +1035,7 @@ export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, 
   entryId?: string;
   blockIndex: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [expanded, setExpanded] = useState(isThinkingExpandedByDefault);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1162,7 +1155,7 @@ export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, 
         </div>
       )}
       {duration !== undefined && (
-        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt, locale) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );
@@ -1211,7 +1204,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
 function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; onOpenSubagent?: OpenSubagent; resultFooter?: ReactNode }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
   const [webCardFailed, setWebCardFailed] = useState(false);
@@ -1364,7 +1357,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
             </span>
           )}
           {duration !== undefined ? (
-            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
+            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt, locale) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
           ) : clock && (
             // Keyed by the start: a reconnect's replayed start gives a new one, and a stale tick would count from it.
             <ToolClockTime key={"startedAt" in clock ? clock.startedAt : "ended"} clock={clock} />
@@ -1966,12 +1959,12 @@ function PairedResult({ text, isEmpty, isError, pending = false, filePath = null
 }
 
 function CompactionMessageView({ message, sessionId }: { message: CustomMessage; sessionId?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Collapsed by default, as in pi's TUI: a summary can run to pages.
   const [expanded, setExpanded] = useState(false);
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLButtonElement>(expanded);
   const summary = getMessageText(message.content);
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const tokensBefore = (message.details as { tokensBefore?: unknown } | undefined)?.tokensBefore;
   // pi's notices.compactionCosts (#1265): what the compaction billed, in its card.
   const costNotice = getTranscriptNotices(message).find((notice) => notice.kind === "summary_cost" && notice.source === "compaction");
@@ -2039,7 +2032,7 @@ function CompactionMessageView({ message, sessionId }: { message: CustomMessage;
               </span>
               {typeof tokensBefore === "number" && Number.isFinite(tokensBefore) && (
                 <span style={{ display: "block", marginTop: 3, color: "var(--text-muted)", fontSize: "calc(13px + var(--chat-font-size-offset, 0px))", lineHeight: 1.5 }}>
-                  {t("i18n.compactedFromTokens", { tokens: tokensBefore.toLocaleString() })}
+                  {t("i18n.compactedFromTokens", { tokens: tokensBefore.toLocaleString(locale) })}
                 </span>
               )}
               {costNotice && (
@@ -2111,7 +2104,7 @@ export function customMessagePreview(text: string): string {
 }
 
 function CustomMessageView({ message, cwd, sessionId, onOpenFile }: { message: CustomMessage; cwd?: string; sessionId?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
   const [contentExpanded, setContentExpanded] = useState(true);
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(contentExpanded);
@@ -2122,7 +2115,7 @@ function CustomMessageView({ message, cwd, sessionId, onOpenFile }: { message: C
   const hasDetails = message.details !== undefined;
   const detailsText = hasDetails ? safeJson(message.details) : "";
   const title = formatCustomType(message.customType);
-  const time = formatTime(message.timestamp);
+  const time = formatTime(message.timestamp, locale);
   const copyTarget = text || detailsText;
 
   return (

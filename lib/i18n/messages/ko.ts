@@ -900,6 +900,8 @@ export const koLocale: LocalePlugin = {
     "chat.followUpHint": "에이전트가 이번 작업을 완전히 끝낸 뒤에 이어서 보낼 메시지로 대기열에 추가합니다",
     "chat.inputHistory": "보낸 메시지 기록",
     "chat.modelError": "모델 오류",
+    "chat.disconnected": "연결이 끊어졌습니다",
+    "chat.reconnecting": "다시 연결하는 중…",
     "chat.cwdMissingTitle": "작업 폴더를 찾을 수 없음",
     "chat.cwdMissingBody": "{cwd} 폴더가 존재하지 않습니다. 폴더를 옮겼거나 이름을 바꿨다면 새 위치에서 세션을 시작하거나 아래 버튼으로 복제하세요.",
     "chat.cwdMissingFork": "다른 폴더로 세션 포크…",

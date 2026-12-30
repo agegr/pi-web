@@ -116,6 +116,7 @@ interface Props {
   modelError?: string | null;
   /** The session's folder, when it no longer exists (moved or renamed): said instead of a model error (#1422). */
   missingCwd?: string | null;
+  showReconnectNotice?: boolean;
   /** Fork the session into another folder: offered while `missingCwd` is shown and the session can be forked. */
   onForkMissingCwd?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
@@ -462,7 +463,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, showReconnectNotice, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1888,6 +1889,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         onChange={handleFilePick}
       />}
       <div style={{ ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }), maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+        {showReconnectNotice && (
+          <ModelNoticeBanner tone="warning" title={t("chat.disconnected")} body={t("chat.reconnecting")} />
+        )}
         <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
@@ -2390,9 +2394,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       const active = index === atActiveIndex;
                       const name = entry.path.slice(lastPathSeparator(entry.path) + 1) || entry.path;
                       const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
+                      const fullPath = entry.isDir ? `${entry.path}/` : entry.path;
                       return (
                         <button
                           key={`${entry.isDir ? "d" : "f"}:${entry.path}`}
+                          title={fullPath}
+                          aria-label={fullPath}
                           ref={(node) => {
                             atItemRefs.current[index] = node;
                           }}
@@ -2421,10 +2428,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                           <span style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
                             {entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14)}
                           </span>
-                          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
-                            {name}
-                            {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                          <span dir="ltr" style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0, flex: 1, whiteSpace: "nowrap" }}>
+                            <span style={{ display: "flex", minWidth: 0, flexShrink: 0, maxWidth: dirPrefix ? "70%" : "100%" }}>
+                              <bdi style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{name}</bdi>
+                              {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                            </span>
+                            {dirPrefix && (
+                              <span dir="rtl" style={{ overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-dim)", fontSize: 11.5 }}>
+                                <bdi dir="ltr">{dirPrefix}</bdi>
+                              </span>
+                            )}
                           </span>
                         </button>
                       );

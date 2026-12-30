@@ -13,7 +13,7 @@ import {
 import { cwdAccessRefusal, getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import { getProjectTrustStatus } from "@/lib/project-trust";
-import { isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
+import { gitSourceRef, isPluginSourceCheckable, toPluginScope } from "@/lib/plugin-updates";
 import { invalidateModelRuntimeWithExtensions } from "@/lib/model-runtime";
 import type {
   PluginDiagnostic,
@@ -204,8 +204,12 @@ async function setStandaloneExtensionEnabled(
   // overrides (as the TUI's user-scope toggle does) would drop the extension
   // itself, leaving nothing to switch back on. Only overrides go, as in pi's
   // project-scope override (`setProjectTopLevelOverride()`).
+  // pi reads `/` and `\` alike on Windows: an entry left for its other spelling
+  // would still count, and a `-` wins over the `+` added here.
+  const toSlashes = (target: string) => target.split(sep).join("/");
   const next = (settings.extensions ?? []).filter((entry) => (
-    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")) || entry.slice(1) !== pattern
+    !(entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-"))
+    || toSlashes(entry.slice(1)) !== toSlashes(pattern)
   ));
   next.push(`${enabled ? "+" : "-"}${pattern}`);
   if (scope === "project") settingsManager.setProjectExtensionPaths(next);
@@ -317,13 +321,7 @@ function getConfiguredVersion(source: string): string | undefined {
     return undefined;
   }
 
-  if (source.startsWith("git:") || /^[a-z]+:\/\//.test(source)) {
-    const lastAt = source.lastIndexOf("@");
-    const lastSlash = source.lastIndexOf("/");
-    const lastColon = source.lastIndexOf(":");
-    if (lastAt > Math.max(lastSlash, lastColon)) return source.slice(lastAt + 1) || undefined;
-  }
-  return undefined;
+  return source.startsWith("git:") || /^[a-z]+:\/\//.test(source) ? gitSourceRef(source) : undefined;
 }
 
 function readPackageMetadata(installedPath?: string): { packageName?: string; version?: string; description?: string } {
