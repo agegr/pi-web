@@ -539,7 +539,6 @@ function isDisplayMathBlockBoundary(line: string): boolean {
   return (
     /^ {0,3}(`{3,}|~{3,})/.test(line) ||
     /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/.test(line) ||
-    /^ {0,3}(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})[ \t]*$/.test(line) ||
     /^ {0,3}#{1,6}(?:[ \t]+|$)/.test(line) ||
     /^ {0,3}>/.test(line) ||
     /<(code|pre|script|style)\b/i.test(line)
