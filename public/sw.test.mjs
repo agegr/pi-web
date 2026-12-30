@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
+import { createJiti } from "jiti";
 
 const listeners = new Map();
 globalThis.self = {
@@ -131,6 +132,27 @@ test("push alerts when the browser cannot list notifications", async () => {
 
   assert.equal(event.shown.length, 1);
   assert.equal(event.shown[0].options.renotify, true);
+});
+
+test("push for the session in front of the person is shown without a sound", async (t) => {
+  const { createFrontSession } = await createJiti(import.meta.url, { tsconfigPaths: true }).import("../lib/front-session.ts");
+  const held = [];
+  const locks = { query: async () => ({ held }), request: async (name, _options, run) => { held.push({ name }); await run(); } };
+  self.navigator = { locks };
+  t.after(() => { delete self.navigator; });
+  createFrontSession(locks, () => true).show("session-1");
+
+  const event = dispatchPush(completionPush, []);
+  await event.pending;
+  assert.equal(event.shown.length, 1, "iOS wants every push shown");
+  assert.equal(event.shown[0].options.silent, true);
+  assert.equal(event.shown[0].options.renotify, undefined);
+  assert.equal(event.shown[0].options.tag, completionPush.tag);
+
+  const other = dispatchPush({ ...completionPush, url: "/?session=session-2", tag: "pi-session-complete:session-2" }, []);
+  await other.pending;
+  assert.equal(other.shown[0].options.silent, undefined);
+  assert.equal(other.shown[0].options.renotify, true);
 });
 
 test("push ignores malformed payloads", async () => {
