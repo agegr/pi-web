@@ -105,8 +105,11 @@ test("the Pi Web app's code names the computer and stays short enough to scan", 
   const login = "a".repeat(22);
   const code = phoneCode({ ...network, ...newKey() }, { port: "30141", computer: "张三的 MacBook Pro\n", login });
   const { piweb, name, id, port, gate, pin, nodes, login: given } = JSON.parse(code);
-  assert.deepEqual({ piweb, name, id, port, gate, pin, nodes, given }, { piweb: 2, name: "张三的 MacBook Pro", id: network.id, port: 30141, gate: 20123, pin: gatePin(network.gateKey), nodes: DEFAULT_NODES, given: login });
+  assert.deepEqual({ piweb, name, id, port, gate, pin, nodes, given }, { piweb: 2, name: "张三的 MacBook Pro", id: network.id, port: 30141, gate: 20123, pin: gatePin(network.gateKey), nodes: ["tcp://etpub01.665000.xyz", "tcp://etpub02.665000.xyz", "tcp://etpub03.665000.xyz"], given: login });
+  // A code of 61 by 61 holds no more.
   assert.ok(Buffer.byteLength(code) <= 321, `${Buffer.byteLength(code)} bytes`);
+  const own = ["tcp://[2001:db8::1]:11010", "tcp://node.example.com:443", "udp://node.example.com:11010"];
+  assert.deepEqual(JSON.parse(phoneCode({ ...network, nodes: own }, { port: "1", computer: "x" })).nodes, ["tcp://[2001:db8::1]", ...own.slice(1)]);
   assert.equal([...JSON.parse(phoneCode(network, { port: "1", computer: "🥧".repeat(99) })).name].length, 40);
 
   assert.match(loadNetwork(join(dir, "b", "network.json")).id, /^[0-9a-f]{12}$/);

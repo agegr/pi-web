@@ -10,12 +10,13 @@ import { gatePin, newGateKey } from "./gate.mjs";
 
 /**
  * Where the computer and the phone find each other. Both connect to every
- * node, so one is enough and another may be down. They introduce the two and
- * relay no traffic. Every phone keeps the names it was set up with: a server
- * may move behind its name, but a name changed here reaches only phones set up
- * afterwards.
+ * node, so one is enough and another may be down. They introduce the two; the
+ * second and third also relay for those that find no direct way, and only for
+ * networks named as newKey() does. Every phone keeps the names it was set up
+ * with: a server may move behind its name, but a name changed here reaches only
+ * phones set up afterwards.
  */
-export const DEFAULT_NODES = ["tcp://etpub01.665000.xyz:11010", "tcp://etpub02.665000.xyz:11010"];
+export const DEFAULT_NODES = ["tcp://etpub01.665000.xyz:11010", "tcp://etpub02.665000.xyz:11010", "tcp://etpub03.665000.xyz:11010"];
 
 /** The computer's address inside the network; no interface on either side carries it. */
 export const COMPUTER_ADDRESS = "10.177.170.1";
@@ -131,13 +132,14 @@ relay_network_whitelist = ""
 
 /**
  * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
- * since a dense code is hard to scan: how to connect is the app's to know.
+ * since a dense code is hard to scan: how to connect is the app's to know, and
+ * a node's port goes without saying where it is EasyTier's own for TCP.
  * `pin` is how it knows this computer from another device with the network's
  * key, and `login` signs the phone in (login.mjs).
  */
 export function phoneCode(network, { port, computer, login }) {
   const name = [...computer.trim()].slice(0, 40).join("");
-  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network), login });
+  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network).map((node) => node.replace(/^(tcp:.*):11010$/, "$1")), login });
 }
 
 /**
