@@ -91,8 +91,8 @@ export interface FileLinkTarget {
 
 // `:42`, `:42:7` (line and column) or `:10-20` (a range), at the end of a path.
 const LINE_SUFFIX = /:(\d+)(?:([:-])(\d+))?$/;
-// `#L42`, `#L10-L20` or `#L10-20`.
-const LINE_FRAGMENT = /^L(\d+)(?:-L?(\d+))?$/i;
+// `#L42`, `#L10-L20` or `#L10-20`, and GitHub's with columns: `#L10C5`, `#L10C5-L12C8`.
+const LINE_FRAGMENT = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i;
 
 function parseFileLineRange(startText: string, endText = startText): FileLineRange | undefined {
   const start = Number(startText);
