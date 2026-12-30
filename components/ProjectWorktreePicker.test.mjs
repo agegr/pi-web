@@ -64,6 +64,14 @@ test("inline: the project's name and the branch as text, no path and no notes", 
   assert.doesNotMatch(render({ homeDir: "/home/me" }) + render({ layout: "row" }), /project-picker-name|<svg width="12"/);
 });
 
+test("only the home folder itself is shown as ~, not a folder whose name begins with it", () => {
+  const shown = (root) => render({ homeDir: "/home/me", context: { ...context, project: { key: "k", root }, worktrees: null } })
+    .match(/<span class="project-picker-path"><span>([^<]*)</)[1];
+  assert.equal(shown("/home/me/work/app"), "~/work/app");
+  assert.equal(shown("/home/me"), "~");
+  assert.equal(shown("/home/me2/app"), "/home/me2/app");
+});
+
 test("row: the files' boxes below the sessions, side by side, with everything the stacked ones have", () => {
   const activity = new Map([["lib-key", { running: 1, unread: 0 }]]);
   const hint = { label: "Open repo root", title: "Open the repository root to manage worktrees." };
