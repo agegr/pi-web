@@ -56,6 +56,7 @@ import { notificationAllowed, type NotificationKind } from "@/lib/notification-p
 import { sessionNotificationTitle } from "@/lib/session-fork-name";
 import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { usePushStream } from "@/hooks/usePushStream";
+import { isSessionInFront, useFrontSession } from "@/hooks/useFrontSession";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
@@ -882,8 +883,11 @@ export function AppShell() {
 
   // What the server pushes also comes straight to this page: for every session, not only the one
   // it shows, and where the browser has no push or cannot reach its vendor's service.
-  usePushStream(locale, notificationPreferences, useCallback((notice) => {
+  useFrontSession(selectedSession?.id ?? null);
+  usePushStream(locale, notificationPreferences, useCallback(async (notice) => {
     if (!notificationAllowed(getNotificationPreferences(), notice.kind) || !shouldShowBrowserNotification()) return;
+    const sessionId = new URL(notice.url, window.location.origin).searchParams.get("session");
+    if (sessionId && await isSessionInFront(sessionId)) return;
     void showBrowserNotification({
       title: notice.title,
       body: notice.body,
@@ -892,7 +896,6 @@ export function AppShell() {
       once: notice.renotify === false,
       onClick: () => {
         window.focus();
-        const sessionId = new URL(notice.url, window.location.origin).searchParams.get("session");
         if (!sessionId || !openSessionInPage(sessionId)) window.location.assign(notice.url);
       },
     });
@@ -1295,7 +1298,9 @@ export function AppShell() {
     // Switched off: no notification, and no permission prompt for one.
     if (!notificationAllowed(notificationPreferences, kind)) return;
 
-    const fire = () => {
+    const fire = async () => {
+      // This page is behind, but another one may have the same session in front.
+      if (targetSession && await isSessionInFront(targetSession.id)) return;
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
       void showBrowserNotification({
         title,
@@ -1311,12 +1316,12 @@ export function AppShell() {
     };
 
     if (Notification.permission === "granted") {
-      fire();
+      void fire();
       void setupPushSubscription(locale, notificationPreferences);
     } else if (Notification.permission === "default") {
       void Notification.requestPermission().then((p) => {
         if (p === "granted") {
-          fire();
+          void fire();
           void setupPushSubscription(locale, notificationPreferences);
         }
       });

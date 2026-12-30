@@ -52,6 +52,8 @@ export function createPushStream(onNotice: (notice: PushNotice) => void, {
   const stop = () => {
     close();
     locale = null;
+    // Told nothing meanwhile, on purpose: switched on again, it does not go through what it missed.
+    after = null;
   };
   const open = () => {
     close();

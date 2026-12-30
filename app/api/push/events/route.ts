@@ -24,7 +24,10 @@ export async function GET(req: Request) {
     start(controller) {
       const encoder = new TextEncoder();
       let closed = false;
-      const releasePage = registerPageStream(pageStreamLabel("notifications", req));
+      const releasePage = registerPageStream(pageStreamLabel("notifications", req), (error) => {
+        controller.error(error);
+        closeStream(false);
+      });
       const write = (text: string) => {
         if (closed) return;
         // A page that reads nothing for this long is gone, or reconnects and gets what it missed.

@@ -8,9 +8,11 @@ interface WindowNotificationLike {
   close: () => void;
 }
 
+type ShownNotification = Pick<Notification, "body" | "data">;
+
 interface ServiceWorkerRegistrationLike {
   showNotification: (title: string, options?: NotificationOptions) => Promise<void>;
-  getNotifications?: (filter: { tag: string }) => Promise<Pick<Notification, "data">[]>;
+  getNotifications?: (filter: { tag: string }) => Promise<ShownNotification[]>;
 }
 
 export interface BrowserNotificationEnvironment {
@@ -84,15 +86,12 @@ export function showBrowserNotification(
   return oneAtATime(() => show(options, environment));
 }
 
-/** Whether this page is the first with the event: no page claimed it, and the service worker shows no push of it. */
-async function claim(
-  tag: string,
-  once: boolean,
-  registration: ServiceWorkerRegistrationLike | undefined,
-  storage: DoneChimeStorage | null,
-): Promise<boolean> {
+/** What this page showed last, by tag: the browser lists nothing once it is cleared, Android's WebView never. */
+const shownHere = new Map<string, ShownNotification>();
+
+/** Whether this page is the first with the event: no page claimed it, and nothing shown is of it. */
+function claim(tag: string, once: boolean, listed: ShownNotification[], storage: DoneChimeStorage | null): boolean {
   const since = once ? 0 : Date.now() - SAME_EVENT_MS;
-  const listed = await registration?.getNotifications?.({ tag }).catch(() => []) ?? [];
   if (listed.some(({ data }) => typeof data?.shownAt === "number" && data.shownAt > since)) return false;
   return claimDoneChime([tag], since + 1, Date.now(), storage, SHOWN_NOTIFICATIONS_STORAGE_KEY);
 }
@@ -102,9 +101,21 @@ async function show(
   environment: BrowserNotificationEnvironment,
 ): Promise<NotificationDelivery> {
   const registration = await environment.getServiceWorkerRegistration?.().catch(() => undefined);
-  if (tag && !(await claim(tag, once, registration, environment.storage))) return "shown";
+  let renotify = true;
+  if (tag) {
+    const own = shownHere.get(tag);
+    let listed = await registration?.getNotifications?.({ tag }).catch(() => []) ?? [];
+    if (!listed.length && own) listed = [own];
+    if (!claim(tag, once, listed, environment.storage)) {
+      // The same event again. Unless it says something else: the session's next task, done or
+      // failed within moments, takes the place of the last without a second alert, as in public/sw.js.
+      if (once || !listed.length || listed.some((entry) => entry.body === body)) return "shown";
+      renotify = false;
+    }
+  }
   // shownAt lets the service worker tell this completion's push from a later task's (#1515).
-  const options: NotificationOptions = { body, data: { url: sessionUrl, shownAt: Date.now() }, ...(tag ? { tag, renotify: true } : {}) };
+  const options: NotificationOptions = { body, data: { url: sessionUrl, shownAt: Date.now() }, ...(tag ? { tag, renotify } : {}) };
+  if (tag && !once) shownHere.set(tag, { body, data: options.data });
 
   if (registration) {
     try {
