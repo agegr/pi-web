@@ -900,6 +900,8 @@ export const arLocale: LocalePlugin = {
     "chat.followUpHint": "إضافة هذه الرسالة إلى قائمة الانتظار بعد انتهاء Agent",
     "chat.inputHistory": "سجل الإدخال",
     "chat.modelError": "خطأ في النموذج",
+    "chat.disconnected": "انقطع الاتصال",
+    "chat.reconnecting": "جارٍ إعادة الاتصال…",
     "chat.cwdMissingTitle": "لم يتم العثور على مجلد المشروع",
     "chat.cwdMissingBody": "{cwd} لم يعد موجودًا. إذا نُقل المشروع أو أُعيدت تسميته، فابدأ جلسة جديدة في موقعه الجديد.",
     "chat.cwdMissingFork": "تفريع إلى مجلد آخر…",

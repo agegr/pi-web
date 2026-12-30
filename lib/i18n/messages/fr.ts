@@ -900,6 +900,8 @@ export const frLocale: LocalePlugin = {
     "chat.followUpHint": "Mettre ce message en file d'attente après la fin de l'agent",
     "chat.inputHistory": "Historique des entrées",
     "chat.modelError": "Erreur du modèle",
+    "chat.disconnected": "Connexion interrompue",
+    "chat.reconnecting": "Reconnexion en cours…",
     "chat.cwdMissingTitle": "Dossier de projet introuvable",
     "chat.cwdMissingBody": "{cwd} n'existe plus. Si le projet a été déplacé ou renommé, démarrez une nouvelle session à son nouvel emplacement.",
     "chat.cwdMissingFork": "Forker dans un autre dossier…",

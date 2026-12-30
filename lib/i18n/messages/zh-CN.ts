@@ -900,6 +900,8 @@ export const zhCNLocale: LocalePlugin = {
     "chat.followUpHint": "在 Agent 完成后排队此消息",
     "chat.inputHistory": "输入历史",
     "chat.modelError": "模型错误",
+    "chat.disconnected": "连接已断开",
+    "chat.reconnecting": "正在重新连接…",
     "chat.cwdMissingTitle": "找不到项目文件夹",
     "chat.cwdMissingBody": "{cwd} 已不存在。如果项目已移动或重命名，请在新位置新建会话。",
     "chat.cwdMissingFork": "分叉到其他文件夹…",
