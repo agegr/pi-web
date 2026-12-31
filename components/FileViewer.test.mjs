@@ -150,6 +150,20 @@ test("a diff past SOURCE_HIGHLIGHT_MAX_CHARS shown characters stays plain, as th
   assert.equal(splitText(over), over);
 });
 
+test("a changed word is marked inside its token, in the token's colors, in both layouts", async () => {
+  await loadPrismLanguage("javascript");
+  const patch = ["--- a/a.js", "+++ b/a.js", "@@ -1,2 +1,2 @@", " keep();", '-const value = "old";', '+const value = "new";'].join("\n");
+  for (const layout of ["stacked", "split"]) {
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(DiffView, {
+      patch, layout, language: "javascript", prismReady: true, isDark: false, wrapLines: false,
+    })));
+    // The string stays one token; the mark is inside it and adds only its class.
+    assert.match(html, /<span class="token"[^>]*>&quot;<span class="diff-word-removed">old<\/span>&quot;<\/span>/, layout);
+    assert.match(html, /<span class="token"[^>]*>&quot;<span class="diff-word-added">new<\/span>&quot;<\/span>/, layout);
+    assert.equal(html.split("diff-word-").length - 1, 2, layout);
+  }
+});
+
 test("the diff view wraps when the viewer wraps, and the key reaches the diff", () => {
   const diffView = source.slice(source.indexOf("function DiffView"), source.indexOf("function ImageViewer"));
   assert.notEqual(source.indexOf("function DiffView"), -1);

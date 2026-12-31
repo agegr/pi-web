@@ -41,7 +41,10 @@ test("a diff fence renders as the two-column view used by tool results", () => {
   assert.ok(html.includes("var(--diff-removed-bg)"), "the removed line has no red background");
   assert.ok(html.includes(">10<") || html.includes(">11<"), "no line numbers");
   // react-markdown escapes the markup inside the cell, so match the escaped form.
-  assert.ok(html.includes("useState(&quot;x&quot;)"), "the added line's text is missing");
+  assert.ok(html.replace(/<[^>]*>/g, "").includes("useState(&quot;x&quot;)"), "the added line's text is missing");
+  // One removed line replaced by one added line: the added word is marked, nothing else.
+  assert.ok(html.includes('useState(&quot;<span class="diff-word-added">x</span>&quot;)'), "the changed word is not marked");
+  assert.ok(!html.includes("diff-word-removed"), "nothing was removed inside the line");
 });
 
 test("a one-file diff fence names the file above both columns", () => {

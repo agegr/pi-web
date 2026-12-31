@@ -1379,7 +1379,7 @@ test("an edit card draws the applied patch in two columns while there is room", 
       { toolResults: new Map([[block.toolCallId, result]]) },
     );
     assert.ok(html.includes(TWO_COLUMN_GRID), "the card reaches the patch view");
-    assert.ok(html.includes("const value = &quot;new&quot;;"));
+    assert.ok(textOf(html).includes('const value = "new";'));
   } finally {
     clearExpandedToolCalls();
   }
@@ -1387,17 +1387,33 @@ test("an edit card draws the applied patch in two columns while there is room", 
 
 test("the same patch in one column: no line twice, the removed line above what replaces it", () => {
   const stacked = renderPatchFiles(parseUnifiedPatch(EDIT_PATCH), "stacked");
+  const stackedText = textOf(stacked);
 
   assert.ok(!stacked.includes("grid-template-columns"), "nothing stands beside anything");
-  assert.equal(countIn(stacked, "const keep = true;"), 1);
-  assert.equal(countIn(stacked, "const value = &quot;old&quot;;"), 1);
-  assert.equal(countIn(stacked, "const value = &quot;new&quot;;"), 1);
-  assert.ok(stacked.indexOf("&quot;old&quot;;") < stacked.indexOf("&quot;new&quot;;"));
+  assert.equal(countIn(stackedText, "const keep = true;"), 1);
+  assert.equal(countIn(stackedText, 'const value = "old";'), 1);
+  assert.equal(countIn(stackedText, 'const value = "new";'), 1);
+  assert.ok(stackedText.indexOf('"old";') < stackedText.indexOf('"new";'));
 
   // The two columns pay for themselves by printing every context line twice.
   const split = renderPatchFiles(parseUnifiedPatch(EDIT_PATCH), "split");
   assert.ok(split.includes(TWO_COLUMN_GRID));
   assert.equal(countIn(split, "const keep = true;"), 2);
+});
+
+test("a changed line paired with one other marks its changed words, in both layouts", () => {
+  for (const layout of ["split", "stacked"]) {
+    const html = renderPatchFiles(parseUnifiedPatch(EDIT_PATCH), layout);
+    assert.equal(countIn(html, '<span class="diff-word-removed">old</span>'), 1, layout);
+    assert.equal(countIn(html, '<span class="diff-word-added">new</span>'), 1, layout);
+    // Only the word: the rest of the line and the context stay as they were.
+    assert.equal(countIn(html, "diff-word-"), 2, layout);
+  }
+  // An apply_patch call whose input still streams marks nothing until it is complete.
+  const streaming = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(PatchDiffFiles, { files: parseUnifiedPatch(EDIT_PATCH), layout: "split", markWords: false })),
+  );
+  assert.equal(countIn(streaming, "diff-word-"), 0);
 });
 
 test("one column names a file section by the file's own path, not by Before and After", () => {
