@@ -11,7 +11,7 @@ const { SessionSidebar, nearestEnabledKey, handOffDisabledKeyFocus, sameIdsOr } 
 const { buildSessionTree, getRowOffsets, getVisibleRowIndices } = await jiti.import("@/lib/session-tree.ts");
 const { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH } = await jiti.import("@/lib/panel-layout.ts");
 
-const source = await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8");
+const source = (await readFile(new URL("./SessionSidebar.tsx", import.meta.url), "utf8")).replaceAll("\r\n", "\n");
 const globalStyles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 const sidebarStyles = await readFile(new URL("../app/sidebar.css", import.meta.url), "utf8");
 const explorerSource = await readFile(new URL("./FileExplorer.tsx", import.meta.url), "utf8");
@@ -113,25 +113,38 @@ test("subagents fold into their main session row, which carries their running, u
 
 test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {
   const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
-  const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
+  const { clearDraft, getDraft, setDraft } = await jiti.import("../lib/draft-store.ts");
   const ids = ["main", "side", "worker", "other"];
   for (const ok of [true, false]) {
     for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
     const deleted = [];
-    await deleteSessionFamily(
+    const deletion = deleteSessionFamily(
       { root: session("main"), subagents: [session("side"), session("worker")] },
-      async () => ({ ok }),
+      async () => ok ? Response.json({ ok }) : Response.json({ error: "refused" }, { status: 500 }),
       (id) => deleted.push(id),
     );
+    if (ok) await deletion;
+    else await assert.rejects(deletion, /refused/);
     const cleared = ids.filter((id) => getDraft(id) === null);
     ids.forEach(clearDraft);
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ["main"]);
+    assert.deepEqual(deleted, ok ? ["main"] : []);
   }
   // The row's Delete goes through it.
   assert.match(callbackBody("performDelete"), /await deleteSessionFamily\(family, fetch, onSessionDeleted\);/);
   // A project's Delete all sessions clears what the server says it deleted.
   assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);
+});
+
+test("rename surfaces HTTP errors and allows clearing the stored name", async () => {
+  const { renameSession } = await jiti.import("../lib/sidebar-actions.ts");
+  await assert.rejects(renameSession("s", "new", async () => Response.json({ error: "gone" }, { status: 404 })), /gone/);
+  await renameSession("s", "", async (url, init) => {
+    assert.equal(url, "/api/sessions/s");
+    assert.equal(init.method, "PATCH");
+    assert.deepEqual(JSON.parse(init.body), { name: "" });
+    return Response.json({ ok: true });
+  });
 });
 
 test("only Shift skips the session deletion confirmation", () => {
