@@ -26,6 +26,14 @@ The app is not notarized by Apple, so macOS stops the first launch with a messag
 
 The button appears for about an hour after the blocked launch; if it is gone, open Pi Web again and repeat. Updates from the app itself skip this step.
 
+Or, in place of these steps, run this in Terminal after dragging Pi Web into Applications and before opening it:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Pi Web.app"
+```
+
+It removes the mark a browser puts on a download, for Pi Web only, so macOS does not check who made the app. Use it only for a zip from the links above.
+
 If macOS says Pi Web **is damaged**, the download is incomplete. Download it again.
 
 ## Using It

@@ -26,6 +26,14 @@ Pi Web.app 会启动 Pi Web 服务，并在浏览器中打开 Pi Web。
 
 这个按钮在被拦下后大约一小时内有效；如果找不到了，再打开一次 Pi Web，重复以上步骤。之后通过 App 自身更新时不会再出现这一步。
 
+也可以不走上面的步骤：把 Pi Web 拖进“应用程序”后，先别打开，在“终端”里运行：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Pi Web.app"
+```
+
+它只去掉浏览器给 Pi Web 加的下载标记，macOS 就不再检查这个 App 的来源。只用于从上面的链接下载的 zip。
+
 如果 macOS 提示 Pi Web **已损坏**，说明下载不完整，请重新下载。
 
 ## 使用

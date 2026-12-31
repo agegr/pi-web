@@ -22,12 +22,12 @@
 
 ### デスクトップアプリ
 
-| | ダウンロード | 動作環境 |
-| --- | --- | --- |
-| **Mac** | [Apple シリコン](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 以降 |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 または 11 |
+| | ダウンロード | 動作環境 | 初回のブロックを省略（任意） |
+| --- | --- | --- | --- |
+| **Mac** | [Apple シリコン](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 以降 | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 または 11 | — |
 
-- **Mac**：zip を開き、**Pi Web** を「アプリケーション」にドラッグして開きます。初回は「システム設定」→「プライバシーとセキュリティ」で**このまま開く**を一度クリックします。詳しくは [Pi Web for Mac](./macos-app.md) を参照してください。
+- **Mac**：zip を開き、**Pi Web** を「アプリケーション」にドラッグして開きます。初回は「システム設定」→「プライバシーとセキュリティ」で**このまま開く**を一度クリックするか、開く前に「ターミナル」で表のコマンドを実行します。詳しくは [Pi Web for Mac](./macos-app.md) を参照してください。
 - **Windows**：zip を残しておくフォルダー（Program Files 以外）に展開し、**Pi Web.exe** を実行します。SmartScreen に「Windows によって PC が保護されました」と表示されたら、**詳細情報**、**実行**の順に一度クリックします。詳しくは [Pi Web for Windows](./windows-app.md) を参照してください。
 
 ### npm から

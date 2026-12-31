@@ -22,12 +22,12 @@
 
 ### Настольное приложение
 
-| | Скачать | Требования |
-| --- | --- | --- |
-| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 или новее |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 или 11 |
+| | Скачать | Требования | Без блокировки при первом запуске (по желанию) |
+| --- | --- | --- | --- |
+| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 или новее | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 или 11 | — |
 
-- **Mac**: откройте zip, перетащите **Pi Web** в «Программы» и откройте. При первом запуске один раз нажмите **Всё равно открыть** в «Системные настройки» → «Конфиденциальность и безопасность». Подробнее в [Pi Web for Mac](./macos-app.md).
+- **Mac**: откройте zip, перетащите **Pi Web** в «Программы» и откройте. При первом запуске один раз нажмите **Всё равно открыть** в «Системные настройки» → «Конфиденциальность и безопасность» либо заранее выполните в «Терминале» команду из таблицы. Подробнее в [Pi Web for Mac](./macos-app.md).
 - **Windows**: распакуйте zip в постоянную папку (не в Program Files) и запустите **Pi Web.exe**. Если SmartScreen сообщит «Система Windows защитила ваш компьютер», один раз нажмите **Подробнее**, затем **Выполнить в любом случае**. Подробнее в [Pi Web for Windows](./windows-app.md).
 
 ### Из npm

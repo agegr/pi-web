@@ -22,12 +22,12 @@
 
 ### 桌面版應用程式
 
-| | 下載 | 系統需求 |
-| --- | --- | --- |
-| **Mac** | [Apple 晶片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更新版本 |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 |
+| | 下載 | 系統需求 | 略過首次打開的攔截（選用） |
+| --- | --- | --- | --- |
+| **Mac** | [Apple 晶片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更新版本 | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 | — |
 
-- **Mac**：打開 zip，將 **Pi Web** 拖到「應用程式」後打開。第一次打開時，請到「系統設定 → 隱私權與安全性」按一下**強制打開**。詳見 [Pi Web for Mac](./macos-app.md)。
+- **Mac**：打開 zip，將 **Pi Web** 拖到「應用程式」後打開。第一次打開時，請到「系統設定 → 隱私權與安全性」按一下**強制打開**；也可以在打開前，先在「終端機」執行表格中的指令。詳見 [Pi Web for Mac](./macos-app.md)。
 - **Windows**：將 zip 解壓縮到要長期保留的資料夾（不要放在 Program Files），然後執行 **Pi Web.exe**。如果 SmartScreen 顯示「Windows 已保護您的電腦」，請按一下**其他資訊**，再按**仍要執行**，只需一次。詳見 [Pi Web for Windows](./windows-app.md)。
 
 ### 透過 npm
