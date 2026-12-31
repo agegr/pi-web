@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Implemented in `packaging/phone-access` and both launchers.
-Amended 2026-12-30: three of the four default nodes relay.
+Amended 2026-12-30: three of the four default nodes relay. Amended 2026-12-31:
+the computer tells the Pi Web app its nodes and EasyTier's flags.
 
 ## Context
 
@@ -41,6 +42,15 @@ Web at the phone's own `127.0.0.1`.
   get neither in nor through (`private_mode`, an empty relay list); the
   management port stays on `127.0.0.1`, where EasyTier's default is every
   interface.
+- **The computer keeps the Pi Web app up to date**, so that a change needs no
+  scan and seldom a new app. After it has connected, and when it sees another
+  `easytier-core` on the computer, the app asks the gate for the computer's name,
+  the nodes and EasyTier's flags (`phoneSettings()`), keeps them if they are new, and
+  uses them from its next connection on. It takes no flag that would open a network
+  interface or turn encryption off, and does without the flags if its EasyTier
+  does not know one. The network's key is not among them: every user of the
+  computer reaches the gate's port. The computer stays at nodes it no longer
+  uses for 30 days, where phones still look for it.
 - **Nothing on the phone is open** to other devices of the network: its
   whitelists allow no port.
 - **No tunnel outlives its server.** The helper ends `easytier-core` however it
@@ -70,7 +80,7 @@ Web at the phone's own `127.0.0.1`.
 
 - About 10 MB more per zip.
 - Two devices behind strict NATs go through a node, which is slower. The page
-  then says that no phone is connected directly, since it counts only those;
+  shows which node, asked of `easytier-core`'s management port (`peers.mjs`);
   the docs name the alternatives.
 - The npm package and the Docker image do not have it: there, a VPN or a
   reverse proxy stays the answer.

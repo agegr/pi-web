@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 import { gatePin, newGateKey } from "./gate.mjs";
-import { Connections, DEFAULT_NODES, computerConfig, loadNetwork, newKey, parseNode, parseNodes, phoneCode, phoneConfig } from "./network.mjs";
+import { DEFAULT_NODES, computerConfig, loadNetwork, newKey, nodeAt, parseNode, parseNodes, phoneCode, phoneConfig, phoneSettings, saveNetwork, withNodes } from "./network.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-network-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -87,29 +87,29 @@ test("both sides know every default node, over TCP and UDP", () => {
   }
 });
 
-const added = (id, remote) => `2026-12-26T13:36:45.353Z INFO  CORE::INSTANCE::CONNECTION: [x] new peer connection added conn_info=PeerConnInfo { my_peer_id: 1, dst_peer_id: ${id}, tunnel_info: Some(TunnelInfo { tunnel_type: "tcp", local_addr: Some(Url { url: "tcp://192.0.2.1:54421" }), remote_addr: Some(Url { url: "${remote}" }), resolved_remote_addr: Some(Url { url: "tcp://192.0.2.9:1" }) }) }`;
-const removed = (id) => `2026-12-26T13:37:08.962Z INFO  CORE::INSTANCE: [x] peer removed peer_id=${id}`;
+test("a node is found by any of its URLs", () => {
+  const at = nodeAt({ nodes: ["node.example.com", "wss://other.example.com:443"] });
+  assert.deepEqual(["udp://node.example.com", "tcp://node.example.com:11010", "wss://other.example.com/", "udp://192.0.2.9:4000", ""].map(at),
+    ["node.example.com", "node.example.com", "wss://other.example.com:443", undefined, undefined]);
+});
 
-test("easytier-core's lines tell the node from phones", () => {
-  const connections = new Connections(["wss://node.example.com:443", "tcp://192.0.2.77:11010"]);
-  const both = new Connections(["node.example.com"]);
-  both.read(added(5, "udp://node.example.com"));
-  assert.deepEqual([both.node, both.phones], [true, 0]);
-  assert.equal(connections.read("2026 INFO new listener added listener=tcp://0.0.0.0:1"), false);
-  assert.equal(connections.read(added(7, "wss://node.example.com/")), true);
-  assert.deepEqual([connections.node, connections.phones], [true, 0]);
-  connections.read(added(7, "udp://192.0.2.9:4000"));
-  assert.equal(connections.phones, 0, "a second way to the node is still the node");
-  connections.read(added(8, "udp://198.51.100.4:39945"));
-  connections.read(added(8, "tcp://198.51.100.4:39946"));
-  assert.equal(connections.phones, 1);
-  assert.equal(connections.read(removed(8)), true);
-  assert.equal(connections.read(removed(8)), false);
-  connections.read(added(9, "tcp://192.0.2.77:11010"));
-  connections.read(removed(7));
-  assert.deepEqual([connections.node, connections.phones], [true, 0], "the other node is enough");
-  connections.read(removed(9));
-  assert.deepEqual([connections.node, connections.phones], [false, 0]);
+test("with other nodes the computer stays where its phones look for it, for a month", () => {
+  const day = 24 * 60 * 60_000, now = Date.now();
+  const peers = (config) => [...config.matchAll(/uri = "([^"]*)"/g)].map((match) => match[1]);
+  const typo = withNodes(network, ["tcp://typo.example.com:1"], now);
+  const moved = withNodes(typo, ["tcp://node.example.com:1"], now + day);
+  assert.deepEqual(peers(computerConfig(moved, "30141")), ["tcp://node.example.com:1", ...DEFAULT_NODES.flatMap((node) => [`tcp://${node}`, `udp://${node}`]), "tcp://typo.example.com:1"]);
+  assert.deepEqual(peers(phoneConfig(moved, "30141")), ["tcp://node.example.com:1"], "a phone set up now needs the new one alone");
+  assert.deepEqual(phoneSettings(moved, "Mac\n"), { name: "Mac", nodes: ["tcp://node.example.com:1"], flags: { enable_quic_proxy: true } });
+  const back = withNodes(moved, null, now + 2 * day);
+  assert.deepEqual(Object.keys(back.formerNodes), ["tcp://typo.example.com:1", "tcp://node.example.com:1"]);
+  assert.deepEqual(Object.keys(withNodes(back, ["tcp://last.example.com:1"], now + 40 * day).formerNodes), DEFAULT_NODES);
+
+  const file = join(dir, "moved.json");
+  saveNetwork(file, moved);
+  assert.deepEqual(loadNetwork(file), moved);
+  saveNetwork(file, { ...moved, formerNodes: { "tcp://node.example.com:2": now - 1, 'tcp://a:1"': now + day, "tcp://node.example.com:1": now + day, "tcp://node.example.com:3": now + day } });
+  assert.deepEqual(Object.keys(loadNetwork(file).formerNodes), ["tcp://node.example.com:3"]);
 });
 
 test("the Pi Web app's code names the computer and stays short enough to scan", () => {

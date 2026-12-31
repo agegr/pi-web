@@ -75,6 +75,34 @@ const nodeUrls = (nodes) => nodes.flatMap((node) => (node.includes("://") ? [nod
 /** One spelling for a URL, without the default port. */
 const comparable = (url) => (URL.canParse(url) ? short(new URL(url).href.replace(/\/$/, "")) : null);
 
+/** Finds the node, as the user knows it, that EasyTier is connected to at a URL. */
+export function nodeAt(network) {
+  const names = new Map(nodesOf(network).flatMap((node) => nodeUrls([node]).map((url) => [comparable(url), node])));
+  return (url) => names.get(comparable(url));
+}
+
+/** How long the computer stays at nodes it no longer uses. */
+const FORMER_MS = 30 * 24 * 60 * 60_000;
+
+/** The former nodes of a network that still count, by when they no longer do. */
+function formerNodes(network, now) {
+  const kept = Object.entries(network.formerNodes ?? {})
+    .filter(([node, until]) => parseNode(node) === node && until > now && !nodesOf(network).includes(node));
+  // Every change adds some, and each is a connection: the last ones do.
+  return Object.fromEntries(kept.slice(-8));
+}
+
+/**
+ * The network with other nodes, null for the default ones. A phone knows only
+ * the nodes it was told of, so the computer stays at the former ones too: the
+ * Pi Web app finds it there and gets the new ones (phoneSettings).
+ */
+export function withNodes(network, nodes, now = Date.now()) {
+  const left = Object.fromEntries(nodesOf(network).map((node) => [node, now + FORMER_MS]));
+  const changed = { ...network, nodes };
+  return { ...changed, formerNodes: formerNodes({ ...changed, formerNodes: { ...network.formerNodes, ...left } }, now) };
+}
+
 /** Easy to type: no capitals, and none of 0, 1, l and o. 5 bits each. */
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
 const letters = (count) => Array.from(randomBytes(count), (byte) => LETTERS[byte % 32]).join("");
@@ -88,7 +116,8 @@ export function newKey() {
  * The stored network, or a new one. The id tells a phone with several computers
  * which one this is, and stays when the key changes. The gate is the Pi Web
  * app's way in (gate.mjs): its port, null before the first start, and its key.
- * `nodes` is null while they are the default.
+ * `nodes` is null while they are the default; `formerNodes` is what
+ * withNodes() leaves.
  */
 export function loadNetwork(file) {
   let kept = {};
@@ -108,6 +137,7 @@ export function loadNetwork(file) {
     gatePort: gatePort ?? null,
     gateKey: gateKey ?? newGateKey(),
   };
+  network.formerNodes = formerNodes({ ...network, formerNodes: kept.formerNodes }, Date.now());
   if (JSON.stringify(network) !== JSON.stringify(kept)) saveNetwork(file, network);
   return network;
 }
@@ -124,7 +154,7 @@ export function saveNetwork(file, network) {
 // A JSON string is a TOML basic string.
 const quote = JSON.stringify;
 
-const common = (network) => `peer = [${nodeUrls(nodesOf(network)).map((url) => `{ uri = ${quote(url)} }`).join(", ")}]
+const common = (network, nodes = nodesOf(network)) => `peer = [${nodeUrls(nodes).map((url) => `{ uri = ${quote(url)} }`).join(", ")}]
 
 [network_identity]
 network_name = ${quote(network.networkName)}
@@ -147,13 +177,32 @@ listeners = ["tcp://0.0.0.0:0", "udp://0.0.0.0:0"]
 tcp_whitelist = [${[port, network.gatePort].map((p) => `"${p}"`).join(", ")}]
 udp_whitelist = ["0"]
 
-${common(network)}
+${common(network, [...nodesOf(network), ...Object.keys(network.formerNodes ?? {})])}
 [flags]
 no_tun = true
 private_mode = true
 relay_network_whitelist = ""
 `;
 }
+
+/**
+ * EasyTier's flags on a phone. Over QUIC, since EasyTier's own TCP has 16 KB on
+ * the way at most: about 1 Mbit/s for a connection at 110 ms. The computer's
+ * side takes it as it is.
+ */
+const PHONE_FLAGS = { enable_quic_proxy: true };
+
+/** Short enough for the code. */
+const shortName = (computer) => [...computer.trim()].slice(0, 40).join("");
+
+/**
+ * What the Pi Web app asks for whenever it has connected, and uses from its next
+ * connection on, so that a change here needs no new app and no scan. The flags
+ * are as in EasyTier's configuration; the app keeps to itself the ones that
+ * its safety rests on (Pairing.parse()). Not the key: this computer's other users
+ * reach the port that answers, and the file with the key is private.
+ */
+export const phoneSettings = (network, computer) => ({ name: shortName(computer), nodes: nodesOf(network), flags: PHONE_FLAGS });
 
 /**
  * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
@@ -164,8 +213,8 @@ relay_network_whitelist = ""
  * Pairing.VERSION there, so that they ask for an update.
  */
 export function phoneCode(network, { port, computer, login }) {
-  const name = [...computer.trim()].slice(0, 40).join("");
-  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes: nodesOf(network), login });
+  const { name, nodes } = phoneSettings(network, computer);
+  return JSON.stringify({ piweb: 2, id: network.id, name, network: network.networkName, key: network.networkSecret, port: Number(port), gate: network.gatePort, pin: gatePin(network.gateKey), nodes, login });
 }
 
 /**
@@ -174,9 +223,6 @@ export function phoneCode(network, { port, computer, login }) {
  * port is the same on both sides, as Pi Web's Host check and the page expect.
  * Nothing comes in the other way: the whitelists keep other devices of the
  * network from what listens on the phone.
- *
- * Over QUIC, since EasyTier's own TCP has 16 KB on the way at most: about
- * 1 Mbit/s for a connection at 110 ms. The computer's side takes it as it is.
  *
  * This is for the EasyTier app; the Pi Web app makes its own from phoneCode().
  */
@@ -196,8 +242,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${port}"
 
 [flags]
 no_tun = true
-enable_quic_proxy = true
-`;
+${Object.entries(PHONE_FLAGS).map(([name, value]) => `${name} = ${quote(value)}\n`).join("")}`;
 }
 
 /**
@@ -212,41 +257,5 @@ export async function coreArguments() {
   await new Promise((resolve, reject) => probe.once("error", reject).listen(0, "127.0.0.1", resolve));
   const { port } = probe.address();
   await new Promise((resolve) => probe.close(resolve));
-  return ["-c", "-", "--rpc-portal", `127.0.0.1:${port}`];
-}
-
-/**
- * Follows easytier-core's event lines. A connection the computer has is a
- * direct one: to a node, or to a phone. (A phone that only a node can
- * reach makes no line, so it does not count.)
- */
-export class Connections {
-  #nodes;
-  #peers = new Map();
-
-  constructor(nodes) {
-    this.#nodes = nodeUrls(nodes).map(comparable);
-  }
-
-  /** Whether the line changed anything. */
-  read(line) {
-    const added = /new peer connection added .*?\bdst_peer_id: (\d+)\b.*?\bremote_addr: Some\(Url \{ url: "([^"]*)"/.exec(line);
-    if (added) {
-      const [, id, remote] = added;
-      const isNode = this.#peers.get(id) === "node" || this.#nodes.includes(comparable(remote));
-      this.#peers.set(id, isNode ? "node" : "phone");
-      return true;
-    }
-    const removed = /\bpeer removed peer_id=(\d+)/.exec(line);
-    return removed ? this.#peers.delete(removed[1]) : false;
-  }
-
-  /** Whether any node is connected. */
-  get node() {
-    return [...this.#peers.values()].includes("node");
-  }
-
-  get phones() {
-    return [...this.#peers.values()].filter((kind) => kind === "phone").length;
-  }
+  return { port, args: ["-c", "-", "--rpc-portal", `127.0.0.1:${port}`] };
 }
