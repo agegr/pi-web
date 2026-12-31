@@ -1,5 +1,6 @@
 // Takes out of the desktop apps' node_modules the parts of Next.js that only
-// `next build` and `next dev` use (about 150 MB), shared by both build-app.sh.
+// `next build` and `next dev` use (about 150 MB), shared by both build-app.sh
+// and the Docker image, whose app is not a package in node_modules.
 //
 //   node packaging/slim-next.mjs <payload>/app/node_modules
 //
@@ -52,8 +53,7 @@ function matching(dir, test) {
   return existsSync(dir) ? readdirSync(dir).filter(test).map((name) => join(dir, name)) : [];
 }
 
-export async function slimNext(mods) {
-  const app = join(mods, "@agegr/pi-web");
+export async function slimNext(mods, app = join(mods, "@agegr/pi-web")) {
   const config = await writeNextConfigMjs(app);
   const compiled = join(mods, "next/dist/compiled");
 
