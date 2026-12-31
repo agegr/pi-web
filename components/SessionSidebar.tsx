@@ -164,6 +164,7 @@ import {
 } from "./SidebarIcons";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
+import { readJsonOrThrow } from "@/lib/fetch-json";
 
 interface FileManagerAvailability {
   supported: boolean;
@@ -1835,16 +1836,16 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     // skill-invoked session stays a no-op instead of persisting raw XML.)
     if (renameValue === title || name === (session.name ?? "")) return;
     try {
-      await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, {
+      await readJsonOrThrow(await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
-      });
-      void loadSessions();
-    } catch {
-      // ignore
+      }));
+    } catch (error) {
+      showToast(t("sidebar.uiStateFailed", { error: errorMessage(error) }));
     }
-  }, [loadSessions]);
+    void loadSessions();
+  }, [loadSessions, showToast, t]);
 
   // A project's display name is pi-web's own (the UI state file): renaming
   // it never selects the project, nor moves, pins or folds its group. The
@@ -1870,11 +1871,11 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     setConfirmDeleteRootId((current) => (current === session.id ? null : current));
     try {
       await deleteSessionFamily(family, fetch, onSessionDeleted);
-      void loadSessions();
-    } catch {
-      // The row stays; the next refresh shows what happened.
+    } catch (error) {
+      showToast(t("sidebar.deleteFailed", { error: errorMessage(error) }));
     }
-  }, [loadSessions, onSessionDeleted]);
+    void loadSessions();
+  }, [loadSessions, onSessionDeleted, showToast, t]);
 
   // Only Shift skips the confirmation (Shift+click, Shift+Enter or Shift+D in the menu).
   const requestDelete = useCallback((family: SessionFamily, shiftKey: boolean) => {

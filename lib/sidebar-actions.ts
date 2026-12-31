@@ -21,6 +21,7 @@ import type { SessionFamily } from "./session-family";
 import { projectNameOf, type SidebarFamilyStatus, type SidebarProject, type SidebarRow } from "./session-tree";
 import type { SessionUiStateRequest } from "./session-ui-state-shared";
 import { errorMessage } from "./errors";
+import { readJsonOrThrow } from "./fetch-json";
 
 export type SessionMenuActionId =
   | "open-new-tab"
@@ -171,7 +172,8 @@ export interface ProjectSessionsDeleteOutcome {
 /**
  * Deletes one session family: the server deletes its subagent sessions with it.
  * Drafts are kept in this browser's storage: they go with their sessions, only
- * once the server deleted them. `onDeleted` hears of the root either way.
+ * once the server deleted them, as does the open chat (`onDeleted`). A session
+ * already gone counts as deleted; any other refusal throws and changes nothing.
  */
 export async function deleteSessionFamily(
   family: SessionFamily,
@@ -180,7 +182,8 @@ export async function deleteSessionFamily(
 ): Promise<void> {
   const session = family.root;
   const res = await fetchImpl(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
-  if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
+  if (res.status !== 404) await readJsonOrThrow(res);
+  [session, ...family.subagents].forEach((member) => clearDraft(member.id));
   onDeleted?.(session.id);
 }
 

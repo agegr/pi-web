@@ -111,22 +111,25 @@ test("subagents fold into their main session row, which carries their running, u
   assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, selected: true, transient: false });
 });
 
-test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {
+test("a deleted family's stored drafts and open chat go with it, only once the server deleted it", async () => {
   const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
   const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
   const ids = ["main", "side", "worker", "other"];
-  for (const ok of [true, false]) {
+  // Already gone (404) is what Delete asked for.
+  for (const [status, gone] of [[200, true], [404, true], [500, false]]) {
     for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
     const deleted = [];
-    await deleteSessionFamily(
+    const run = deleteSessionFamily(
       { root: session("main"), subagents: [session("side"), session("worker")] },
-      async () => ({ ok }),
+      async () => Response.json(status === 200 ? { ok: true } : { error: "refused" }, { status }),
       (id) => deleted.push(id),
     );
+    if (gone) await run;
+    else await assert.rejects(run, /refused/);
     const cleared = ids.filter((id) => getDraft(id) === null);
     ids.forEach(clearDraft);
-    assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ["main"]);
+    assert.deepEqual(cleared, gone ? ["main", "side", "worker"] : []);
+    assert.deepEqual(deleted, gone ? ["main"] : []);
   }
   // The row's Delete goes through it.
   assert.match(callbackBody("performDelete"), /await deleteSessionFamily\(family, fetch, onSessionDeleted\);/);
