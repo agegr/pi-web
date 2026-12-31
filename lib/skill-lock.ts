@@ -63,13 +63,13 @@ function findLockEntry(
 }
 
 function normalizeSource(source: string, sourceType?: string): string {
-  if (sourceType !== "github") return source.replace(/\/+$/, "");
+  if (sourceType !== "github") return source.replace(/\/$/, "");
   return source
-    .replace(/^git\+/i, "")
-    .replace(/^(?:(?:https?|git):\/\/(?:www\.)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github:)/i, "")
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "")
-    .replace(/\/+$/, "");
+    .replace(/^git\+/, "")
+    .replace(/^https?:\/\/github\.com\//, "")
+    .replace(/^git@github\.com:/, "")
+    .replace(/\.git$/, "")
+    .replace(/\/$/, "");
 }
 
 function buildSkillsShUrl(source: string, skillName: string): string | undefined {
