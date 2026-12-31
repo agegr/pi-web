@@ -130,16 +130,16 @@ npx @agegr/pi-web@latest
 
 ## Plugins
 
-Pi Web's own plugins, kept in this repository. Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session:
+Pi Web runs [pi's plugins](./docs/extensions.md) as they are. A plugin can also do more here than in a terminal: draw interactive [web cards](./docs/integrations.md#web-cards-for-extension-tools-and-commands) in the chat or in a side tab. Pi Web's own plugins show what that makes possible:
 
-| Plugin | What it does |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](./examples/pi-remote-desktop/README.md) | `/desktop`: see, hear and control the Mac or Windows PC that runs Pi Web, from a phone or another computer |
-| [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
-| [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: a board you play against the agent |
+| What Pi Web adds | Example | What it does |
+| --- | --- | --- |
+| A tool call becomes an interactive card in the chat | [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions. Try `/ask-user-demo` |
+| You and the agent act on the same card, beside the chat | [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: play against the agent |
+| 3D graphics in a side tab, following the agent live | [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot that reacts to the agent |
+| Live video, sound and touch input in a card | [`npm:@agegr/pi-remote-desktop`](./examples/pi-remote-desktop/README.md) | `/desktop`: see and control the Mac or PC running Pi Web from your phone |
 
-Plugins written for the pi CLI work as they are. More plugins, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md). Writing your own with a card like these: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
+Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session.
 
 ## Development
 

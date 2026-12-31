@@ -130,16 +130,16 @@ npx @agegr/pi-web@latest
 
 ## 外掛
 
-這些是 Pi Web 自己的外掛，原始碼就在本儲存庫。在 **設定 › 外掛** 中填入表格裡的名稱即可安裝，也可以執行 `pi install <名稱>`，然後新增一個工作階段：
+Pi Web 可以直接使用 [pi 的外掛](./extensions.md)。除此之外，外掛在這裡還能做到比終端機更多的事：在聊天中或側邊分頁中顯示可操作的[網頁卡片](./integrations.md#web-cards-for-extension-tools-and-commands)。以下這些 Pi Web 自己的外掛，展示了卡片能做什麼：
 
-| 外掛 | 功能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手機或另一台電腦上檢視和控制執行 Pi Web 的 Mac 或 Windows 電腦，也能聽到聲音 |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Agent 在卡片中向你提出選擇題。可以先試試 `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右側分頁中的 3D 機器人，會隨 Agent 的狀態做出反應 |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：與 Agent 對弈的井字棋棋盤 |
+| 額外的能力 | 範例外掛 | 功能 |
+| --- | --- | --- |
+| 工具呼叫變成聊天中可操作的卡片 | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Agent 向你提出選擇題，可以先試試 `/ask-user-demo` |
+| 你和 Agent 在聊天旁操作同一張卡片 | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：與 Agent 下井字棋 |
+| 側邊分頁中的 3D 畫面，即時跟隨 Agent 的狀態 | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：會對 Agent 狀態做出反應的 3D 機器人 |
+| 卡片中可以有即時畫面、聲音和觸控操作 | [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：用手機檢視和控制執行 Pi Web 的電腦（Mac 或 Windows） |
 
-為 pi CLI 撰寫的外掛也可直接使用。更多外掛、顯示位置，以及與終端機版本的差異，請參閱 [Using pi Plugins in Pi Web](./extensions.md)。若要自行撰寫帶有卡片的外掛，請參閱 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
+安裝時，在 **設定 › 外掛** 中填入表格裡的名稱，或執行 `pi install <名稱>`，然後新增一個工作階段。
 
 ## 開發
 

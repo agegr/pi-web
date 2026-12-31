@@ -130,16 +130,16 @@ npx @agegr/pi-web@latest
 
 ## プラグイン
 
-Pi Web 独自のプラグインで、ソースはこのリポジトリにあります。**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行してインストールし、新しいセッションを開いてください：
+Pi Web では [pi のプラグイン](./extensions.md)がそのまま使えます。さらに、ターミナルではできない表示もできます。チャット内やサイドのタブに、操作できる[Web カード](./integrations.md#web-cards-for-extension-tools-and-commands)を描けます。Pi Web 独自の次のプラグインが、その例です：
 
-| プラグイン | 機能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：Pi Web を実行している Mac や Windows PC の画面を、スマートフォンや別のコンピューターから見て操作できます。音声も聞けます |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントがカードで選択式の質問をします。まず `/ask-user-demo` をお試しください |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントの動きに合わせて反応する 3D ロボットを右側のタブに表示します |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと対戦する三目並べの盤面を開きます |
+| Pi Web で加わる機能 | プラグインの例 | 内容 |
+| --- | --- | --- |
+| ツール呼び出しがチャット内の操作できるカードに | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントが選択式の質問をします。まず `/ask-user-demo` をお試しください |
+| チャットの横で、あなたとエージェントが同じカードを操作 | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと三目並べで対戦 |
+| サイドのタブの 3D 表示が、エージェントの状態にリアルタイムで追従 | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントに反応する 3D ロボット |
+| カード内のライブ映像、音声、タッチ操作 | [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：Pi Web を実行している Mac や PC をスマートフォンから見て操作 |
 
-pi CLI 向けのプラグインもそのまま使えます。ほかのプラグイン、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を、カードを使うプラグインの自作は [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands) を参照してください。
+インストールするには、**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行し、新しいセッションを開いてください。
 
 ## 開発
 

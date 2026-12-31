@@ -130,16 +130,16 @@ npx @agegr/pi-web@latest
 
 ## Плагины
 
-Собственные плагины Pi Web, их исходный код — в этом репозитории. Установите нужный по имени из таблицы — в разделе **Настройки › Плагины** или командой `pi install <имя>` — и откройте новую сессию:
+[Плагины pi](./extensions.md) работают в Pi Web без изменений. Кроме того, здесь плагин может больше, чем в терминале: показывать интерактивные [веб-карточки](./integrations.md#web-cards-for-extension-tools-and-commands) в чате или в боковой вкладке. Собственные плагины Pi Web показывают, что это даёт:
 
-| Плагин | Что делает |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop` — экран Mac или ПК с Windows, на котором работает Pi Web: смотрите, слушайте и управляйте им с телефона или другого компьютера |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Агент задаёт вам вопросы с вариантами ответа в карточке. Попробуйте `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy` — 3D-робот во вкладке справа, который реагирует на действия агента |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe` — доска для игры в крестики-нолики против агента |
+| Что добавляет Pi Web | Пример | Что делает |
+| --- | --- | --- |
+| Вызов инструмента становится интерактивной карточкой в чате | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Агент задаёт вопросы с вариантами ответа. Попробуйте `/ask-user-demo` |
+| Вы и агент действуете в одной карточке рядом с чатом | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe` — крестики-нолики против агента |
+| 3D-графика в боковой вкладке, которая следует за агентом в реальном времени | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy` — 3D-робот, который реагирует на агента |
+| Живое видео, звук и касания в карточке | [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop` — экран Mac или ПК, на котором работает Pi Web, и управление им с телефона |
 
-Плагины, написанные для pi CLI, тоже работают без изменений. Другие плагины, где они отображаются и чем отличаются от терминала: [Using pi Plugins in Pi Web](./extensions.md). Как написать свой плагин с карточкой: [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands).
+Чтобы установить плагин, введите его имя из таблицы в разделе **Настройки › Плагины** или выполните `pi install <имя>`, затем откройте новую сессию.
 
 ## Разработка
 

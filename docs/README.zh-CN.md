@@ -132,16 +132,16 @@ npx @agegr/pi-web@latest
 
 ## 插件
 
-这些是 Pi Web 自己的插件，源码就在本仓库。在 **设置 › 插件** 里填表中的名称安装，或运行 `pi install <名称>`，再开一个新会话：
+Pi Web 可以直接使用 [pi 的插件](./extensions.zh-CN.md)。除此之外，插件在这里还能做到比终端更多的事：在聊天里或侧边标签页里显示可以操作的[网页卡片](./integrations.md#web-cards-for-extension-tools-and-commands)。下面这些 Pi Web 自己的插件，展示了卡片能做什么：
 
-| 插件 | 功能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手机或另一台电脑上查看和控制运行 Pi Web 的 Mac 或 Windows 电脑，也能听到声音 |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
+| 额外的能力 | 示例插件 | 功能 |
+| --- | --- | --- |
+| 工具调用变成聊天里可以操作的卡片 | [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | AI 向你提选择题，可以先试 `/ask-user-demo` |
+| 你和 AI 在聊天旁边操作同一张卡片 | [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：和 AI 下井字棋 |
+| 侧边标签页里的 3D 画面，实时跟随 AI 的状态 | [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：会对 AI 状态作出反应的 3D 机器人 |
+| 卡片里可以有实时画面、声音和触控操作 | [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：用手机查看和控制运行 Pi Web 的电脑（Mac 或 Windows） |
 
-为 pi CLI 写的插件也可以直接用。更多插件、显示在哪里、和终端有什么区别，见 [在 Pi Web 里使用 pi 插件](./extensions.zh-CN.md)。自己写一个带卡片的插件，见 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
+安装时，在 **设置 › 插件** 里填表中的名称，或运行 `pi install <名称>`，再开一个新会话。
 
 ## 开发
 
