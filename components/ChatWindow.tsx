@@ -2,7 +2,7 @@
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation } from "@/lib/session-family";
 import Image from "next/image";
-import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { Component, Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type {
   AgentMessage,
   BashExecutionMessage,
@@ -72,6 +72,7 @@ import {
   getPromptAnchorSpacerHeight,
   isScrollAtTail,
   loadOlderHistoryPage,
+  messagesAddedAbove,
   onHistorySentinel,
   restoreScrollAnchor,
   transcriptEntryRow,
@@ -272,7 +273,7 @@ interface RowsAboveProps {
   rows: RefObject<HTMLElement | null>;
 }
 
-/** Keeps the reader's place as the rows above the chat's first paint land. A class: only one can look at the page just before the commit. */
+/** Keeps the reader's place as the rows above the chat's first paint, or an older page's, land. A class: only one can look at the page just before the commit. */
 class RowsAboveAnchor extends Component<RowsAboveProps> {
   getSnapshotBeforeUpdate(prev: RowsAboveProps): ScrollAnchor | null {
     const { from, container, rows } = this.props;
@@ -941,6 +942,18 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     }
     return map;
   }, [activeToolResults, messages]);
+  // An older page's rows land in a transition too: rendered at once, they held the page still.
+  // Until then the rows stay as they were, all they are made of together. Not while a run goes:
+  // its updates would keep starting the transition over.
+  const { boundaryIndex } = sideHistory;
+  const rows = useMemo(
+    () => ({ messages, entryIds, messageKeys, labels: messageLabels, toolResults: toolResultsMap, from: rowsFrom, turnAnchors: rowAnchors, boundaryIndex }),
+    [messages, entryIds, messageKeys, messageLabels, toolResultsMap, rowsFrom, rowAnchors, boundaryIndex],
+  );
+  const settledRows = useDeferredValue(openTail ? null : rows);
+  const olderRowsLanding = settledRows && !tailFirst && !pendingScrollRestore && !searchTarget && boundaryIndex < 0
+    ? messagesAddedAbove(settledRows, rows) : 0;
+  const shownRows = olderRowsLanding > 0 && settledRows ? settledRows : rows;
   const inputHistory = useMemo(() => {
     const seen = new Set<string>();
     const history: string[] = [];
@@ -1319,24 +1332,18 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={messageContentRef} className="chat-transcript" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {/* An extension's header stands where pi's does: above the session's first message. */}
-            {!hasEarlierMessages && !sideHistory.collapsed && <ExtensionHeader lines={extensionHeader} />}
-            {hasEarlierMessages && !sideHistory.collapsed && rowsFrom === sideHistory.displayOffset && (
-              <div ref={setSentinel} className="py-3 text-center text-xs text-text-muted">
+            {!hasEarlierMessages && !sideHistory.collapsed && olderRowsLanding === 0 && <ExtensionHeader lines={extensionHeader} />}
+            {/* While a page's rows land the line keeps its place, or the rows below would jump, but asks for no other page. */}
+            {(olderRowsLanding > 0 || (hasEarlierMessages && !sideHistory.collapsed && rowsFrom === sideHistory.displayOffset)) && (
+              <div ref={olderRowsLanding > 0 ? null : setSentinel} className="py-3 text-center text-xs text-text-muted">
                 {t("chat.loadEarlier")}
               </div>
             )}
             <ContextWindowContext.Provider value={contextUsage?.contextWindow}>
               <TranscriptRows
                 context={transcriptContext}
-                messages={messages}
-                entryIds={entryIds}
-                messageKeys={messageKeys}
-                labels={messageLabels}
-                toolResults={toolResultsMap}
+                {...shownRows}
                 toolClocks={toolClocks}
-                from={rowsFrom}
-                turnAnchors={rowAnchors}
-                boundaryIndex={sideHistory.boundaryIndex}
                 live={openTail}
                 isStreaming={isStreaming}
                 recovery={recovery}
@@ -1344,7 +1351,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
                 attachRows={attachTranscriptRows}
               />
             </ContextWindowContext.Provider>
-            <RowsAboveAnchor from={rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
+            <RowsAboveAnchor from={olderRowsLanding || rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
             <TurnScrollAnchor scroll={transcriptScroll} live={openTail} streaming={isStreaming && hasStreamingContent} />
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} sessionId={rowsSessionId} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
