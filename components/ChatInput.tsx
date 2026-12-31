@@ -119,6 +119,8 @@ interface Props {
   /** The session's folder, when it no longer exists (moved or renamed): said instead of a model error (#1422). */
   missingCwd?: string | null;
   showReconnectNotice?: boolean;
+  /** Link the old path to where the project went: offered with the Fork below, not for a removed worktree. */
+  onLinkMissingCwd?: () => void;
   /** Fork the session into another folder: offered while `missingCwd` is shown and the session can be forked. */
   onForkMissingCwd?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
@@ -294,7 +296,8 @@ function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "er
         display: "flex",
         alignItems: "flex-start",
         gap: 8,
-        maxHeight: 120,
+        // Buttons come last: on a phone the text alone takes the lower cap.
+        maxHeight: children ? 200 : 120,
         marginBottom: 8,
         padding: "7px 10px",
         overflowY: "auto",
@@ -353,31 +356,43 @@ function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "er
 
 /**
  * The session's folder no longer exists: nothing was sent, and no model was asked (#1422).
- * `onFork` offers pi's Fork (pi 1.5.2): the session copied into a folder that exists.
+ * `onLink` offers a link at the old path to where the project went (#2569), and `onFork` pi's
+ * Fork (pi 1.5.2): the session copied into a folder that exists.
  */
-export function MissingCwdBanner({ cwd, onFork }: { cwd?: string | null; onFork?: () => void }) {
+export function MissingCwdBanner({ cwd, onLink, onFork }: { cwd?: string | null; onLink?: () => void; onFork?: () => void }) {
   const { t } = useI18n();
   if (!cwd) return null;
+  const actions = [
+    { label: t("chat.cwdMissingLink"), onClick: onLink },
+    { label: t("chat.cwdMissingFork"), onClick: onFork },
+  ].filter((action) => action.onClick);
   return (
-    <ModelNoticeBanner tone="error" title={t("chat.cwdMissingTitle")} body={t("chat.cwdMissingBody", { cwd })}>
-      {onFork && (
-        <button
-          type="button"
-          onClick={onFork}
-          style={{
-            display: "block",
-            marginTop: 6,
-            padding: "2px 8px",
-            border: "1px solid currentColor",
-            borderRadius: 5,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          {t("chat.cwdMissingFork")}
-        </button>
+    <ModelNoticeBanner
+      tone="error"
+      title={t("chat.cwdMissingTitle")}
+      body={t(onLink ? "chat.cwdMissingLinkBody" : "chat.cwdMissingBody", { cwd })}
+    >
+      {actions.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {actions.map(({ label, onClick }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={onClick}
+              style={{
+                padding: "2px 8px",
+                border: "1px solid currentColor",
+                borderRadius: 5,
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+                font: "inherit",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
     </ModelNoticeBanner>
   );
@@ -470,7 +485,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, showReconnectNotice, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onLinkMissingCwd, onForkMissingCwd, showReconnectNotice, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1919,7 +1934,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         {showReconnectNotice && (
           <ModelNoticeBanner tone="warning" title={t("chat.disconnected")} body={t("chat.reconnecting")} />
         )}
-        <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
+        <MissingCwdBanner cwd={missingCwd} onLink={onLinkMissingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
         {showImageUnsupportedWarning && (() => {

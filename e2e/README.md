@@ -107,6 +107,10 @@ Coverage:
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
+- A renamed project's session links its old path to the new folder from that
+  banner (Link to new location…): the session keeps its id, draft and file, and
+  the project's other session is back too (`missing-cwd-link.mjs`, 1280 and
+  390px).
 - A new session never starts in a folder the sidebar knows is gone
   (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
   `<repo>-worktrees/` worktree's session, New starts in the repository at
