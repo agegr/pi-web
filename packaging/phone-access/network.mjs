@@ -12,11 +12,13 @@ import { gatePin, newGateKey } from "./gate.mjs";
  * Where the computer and the phone find each other. Both connect to every
  * node, so one is enough and another may be down. They introduce the two; all
  * but the first also relay for those that find no direct way, and only for
- * networks named as newKey() does. Every phone keeps the names it was set up
- * with: a server may move behind its name, but a name changed here reaches only
- * phones set up afterwards. Up to 0.26.1 the first two were etpub01 and etpub02
- * under 665000.xyz, which have to lead to the same servers for as long as such
- * phones are around.
+ * networks named as newKey() does. A server may move behind its name. A name
+ * changed here reaches phones with the Pi Web app that connect within the month
+ * the computer stays at the former ones (loadNetwork); a phone with the EasyTier
+ * app, or one that comes later, has to be set up again once none of its names
+ * leads anywhere. Up to 0.26.1 the first two were etpub01 and etpub02 under
+ * 665000.xyz, and nothing told phones of others: those two have to lead to the
+ * same servers for as long as such phones are around.
  */
 export const DEFAULT_NODES = ["a.xdde.de", "b.xdde.de", "c.xdde.de", "d.xdde.de"];
 
@@ -117,7 +119,8 @@ export function newKey() {
  * which one this is, and stays when the key changes. The gate is the Pi Web
  * app's way in (gate.mjs): its port, null before the first start, and its key.
  * `nodes` is null while they are the default; `formerNodes` is what
- * withNodes() leaves.
+ * withNodes() leaves. `defaultNodes` are the default ones as of the last start:
+ * another version's may differ, which is a change of nodes like the user's own.
  */
 export function loadNetwork(file) {
   let kept = {};
@@ -129,15 +132,18 @@ export function loadNetwork(file) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
   // An earlier version's file has less in it: what it has stays.
-  const { id, networkName, networkSecret, nodes, gatePort, gateKey } = kept;
-  const network = {
+  const { id, networkName, networkSecret, gatePort, gateKey } = kept;
+  const list = (nodes) => (Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null);
+  const nodes = list(kept.nodes);
+  const network = withNodes({
     id: id ?? randomBytes(6).toString("hex"),
     ...(networkName && networkSecret ? { networkName, networkSecret } : newKey()),
-    nodes: Array.isArray(nodes) ? parseNodes(nodes.join(" ")) : null,
+    nodes: nodes ?? list(kept.defaultNodes),
+    defaultNodes: DEFAULT_NODES,
     gatePort: gatePort ?? null,
     gateKey: gateKey ?? newGateKey(),
-  };
-  network.formerNodes = formerNodes({ ...network, formerNodes: kept.formerNodes }, Date.now());
+    formerNodes: kept.formerNodes,
+  }, nodes);
   if (JSON.stringify(network) !== JSON.stringify(kept)) saveNetwork(file, network);
   return network;
 }

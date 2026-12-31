@@ -50,7 +50,8 @@ Web at the phone's own `127.0.0.1`.
   interface or turn encryption off, and does without the flags if its EasyTier
   does not know one. The network's key is not among them: every user of the
   computer reaches the gate's port. The computer stays at nodes it no longer
-  uses for 30 days, where phones still look for it.
+  uses for 30 days, where phones still look for it, whether the user changed them
+  or a new version's default ones are others.
 - **Nothing on the phone is open** to other devices of the network: its
   whitelists allow no port.
 - **No tunnel outlives its server.** The helper ends `easytier-core` however it
