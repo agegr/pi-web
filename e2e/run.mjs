@@ -48,7 +48,7 @@ import { checkThemes } from "./themes.mjs";
 import { checkManyTabs } from "./many-tabs.mjs";
 import { checkBackButton } from "./back-button.mjs";
 import { checkPublishedPreviewId } from "./proxy-bypass.mjs";
-import { checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
+import { checkMathSelection, checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -936,6 +936,7 @@ try {
   await checkThemes({ browser, base, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
+  await checkMathSelection({ browser, base, project, sessionId: BRANCH });
   await checkMarkdownContents({ browser, base, project, sessionId: BRANCH, artifacts });
   await checkBackButton({
     browser,

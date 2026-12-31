@@ -121,3 +121,59 @@ export async function checkQuoteFilePreview({ browser, base, project, sessionId 
   }
   console.log("PASS: text selected in a Markdown preview is quoted with its file");
 }
+
+// A selection holding KaTeX formulas is copied and quoted with each formula's
+// TeX once, not KaTeX's hidden MathML plus its glyphs; text without math is
+// left to the browser.
+export async function checkMathSelection({ browser, base, project, sessionId }) {
+  const file = join(project, "quote-math.md");
+  writeFileSync(file, "Energy is $E=mc^2$ here.\n\n$$\n\\frac{1}{2}\n$$\n\n- one\n- two\n");
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  await context.addInitScript(() => {
+    localStorage.setItem("pi-quote-selection-enabled", "true");
+    window.addEventListener("copy", (event) => {
+      window.copied = { text: event.clipboardData.getData("text/plain"), html: event.clipboardData.getData("text/html"), own: event.defaultPrevented };
+    });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  try {
+    await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+    await openPreview(page, file);
+    const preview = page.locator("#file-panel .markdown-file-preview");
+    await preview.locator(".katex-display").waitFor();
+    // Selects from the start of `from` (its `offset`th glyph when it is a formula) to `to`'s end, and copies.
+    const copy = (from, to, offset = 0) => page.evaluate(({ from, to, offset }) => {
+      const root = document.querySelector("#file-panel .markdown-file-preview");
+      const range = document.createRange();
+      const start = root.querySelector(from);
+      const glyph = start.matches(".katex") && start.querySelectorAll(".katex-html .mord")[offset];
+      if (glyph) range.setStart(glyph.firstChild, 0);
+      else range.setStartBefore(start);
+      range.setEndAfter(root.querySelector(to));
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      window.copied = null;
+      document.execCommand("copy");
+      return window.copied;
+    }, { from, to, offset });
+    const paragraph = await copy("p", "p");
+    assert.deepEqual([paragraph.text, paragraph.own], ["Energy is $E=mc^2$ here.", true]);
+    assert.ok(paragraph.html.includes("$E=mc^2$") && !paragraph.html.includes("katex"), paragraph.html);
+    assert.equal((await copy(".katex", "p", 2)).text, "$E=mc^2$ here.", "A selection starting inside a formula takes all of it");
+    assert.equal((await copy("p", "ul")).text, "Energy is $E=mc^2$ here.\n\n$$\n\\frac{1}{2}\n$$\none\ntwo");
+    assert.equal((await copy("ul", "ul")).own, false, "Text without math is the browser's own copy");
+
+    const line = await preview.locator("p").first().boundingBox();
+    await page.mouse.move(line.x + 1, line.y + line.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(line.x + line.width - 1, line.y + line.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const popover = page.getByRole("toolbar", { name: "Selected text actions" });
+    await popover.getByRole("button", { name: "Quote", exact: true }).click();
+    assert.equal(await page.locator(".chat-input-textarea").inputValue(), "quote-math.md:\n\n> Energy is $E=mc^2$ here.\n\n");
+  } finally {
+    await context.close();
+  }
+  console.log("PASS: a selection with formulas is copied and quoted with their TeX once");
+}

@@ -6,6 +6,7 @@ import { buildQuotedSelection, isQuoteKey } from "@/lib/quoted-selection";
 import { useI18n } from "@/hooks/useI18n";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
+import { selectedText } from "@/lib/math-selection";
 
 export interface QuoteSelectionPopoverProps {
   /** The transcript or file preview a selection must sit in for the popover to offer it. */
@@ -89,7 +90,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
         setQuotedSelection(null);
         return;
       }
-      const text = selection.toString().trim();
+      const text = selectedText(selection).trim();
       if (!text) {
         setQuotedSelection(null);
         return;

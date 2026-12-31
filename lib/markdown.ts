@@ -10,6 +10,7 @@ import remarkMath from "remark-math";
 import type { Plugin } from "unified";
 import type { Extension } from "micromark-util-types";
 import { parseFenceOpener, readFenceLine, type CodeFence } from "./code-fence";
+import { installMathCopy } from "./math-selection";
 
 // Link schemes of desktop apps that open a note, a file or a meeting (#1108).
 // A fixed list, not "any scheme but javascript:": the text comes from the model
@@ -990,6 +991,7 @@ export function loadKatex(): Promise<void> {
     (katex) => {
       // The plugin sets `throwOnError` itself: a formula KaTeX rejects shows as its error text.
       renderMath = katex.default({ strict: false });
+      installMathCopy();
     },
     (error: unknown) => {
       loading = null;
