@@ -7,6 +7,16 @@ export async function checkComposerFocus(page, { base, sessionId }) {
   // A page load puts the caret in the composer on a desktop, never on a phone (#1973).
   if (page.viewportSize().width > 640) {
     await page.waitForFunction(() => document.activeElement?.classList.contains("chat-input-textarea"));
+    const draft = "review @preview.ht";
+    const suggestion = page.getByRole("button", { name: "preview.html", exact: true });
+    for (const button of ["right", "middle", "left"]) {
+      await input.fill("");
+      await input.pressSequentially(draft);
+      await suggestion.click({ button });
+      assert.equal(await input.inputValue(), button === "left" ? "review preview.html " : draft, button);
+      await page.keyboard.press("Escape");
+    }
+    await input.fill("");
   } else {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await input.evaluate(el => document.activeElement === el), false, "A phone's composer must not take focus on load");
