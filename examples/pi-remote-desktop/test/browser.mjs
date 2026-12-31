@@ -122,8 +122,7 @@ async function card(page) {
 async function phone(url) {
   const options = { viewport: { width: 412, height: 860 }, deviceScaleFactor: 2.6, isMobile: true, hasTouch: true, locale: "zh-CN" };
   let page = await open(url, options);
-  await page.locator("textarea").first().fill("/desktop");
-  await page.getByRole("button", { name: "发送" }).first().tap();
+  await page.getByRole("button", { name: "Desktop (/desktop)" }).tap();
   let { frame, width, middle, heard } = await card(page);
   await until(async () => (await width()) === WIDTH, "the picture");
   await until(() => news().some((line) => /^drawn [1-9]/.test(line)), "word that it is drawn");
@@ -135,7 +134,7 @@ async function phone(url) {
     return seen.size;
   });
   assert.ok(colours > 1, "the picture is blank");
-  step("/desktop shows the picture");
+  step("the button under the message box shows the picture");
 
   assert.ok(!log().includes("sound start"), "nothing is recorded that nobody can hear");
   assert.ok(await frame.getByRole("button", { name: "打开声音" }).isVisible());
@@ -271,7 +270,7 @@ async function computer(url, port) {
   }
   const here = await card(page);
   await until(async () => (await here.width()) === WIDTH, "the picture");
-  step("the picture shows");
+  step(only === "computer" ? "/desktop shows the picture" : "the picture shows");
 
   const [x, y] = await here.middle();
   fresh();

@@ -5,16 +5,21 @@ import { hostname, platform } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Connection, Viewer } from "./desktop";
 
+const isSupported = platform() === "darwin" || platform() === "win32";
+
 export default function remoteDesktop(pi: ExtensionAPI) {
   let isOpen = false;
+
+  // Pi Web makes a button of a status with a command in its key. Pi's terminal shows the label.
+  pi.on("session_start", (_event, ctx) => {
+    if (isSupported && ctx.hasUI && ctx.mode === "tui") ctx.ui.setStatus("command:/desktop", "Desktop");
+  });
 
   pi.registerCommand("desktop", {
     description: "See and control this computer's screen",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui") return ctx.ui.notify("The remote desktop needs an interactive session.", "warning");
-      if (platform() !== "darwin" && platform() !== "win32") {
-        return ctx.ui.notify("The remote desktop requires macOS or Windows.", "warning");
-      }
+      if (!isSupported) return ctx.ui.notify("The remote desktop requires macOS or Windows.", "warning");
       if (isOpen) return ctx.ui.notify("The remote desktop is already open.", "info");
       isOpen = true;
       try {

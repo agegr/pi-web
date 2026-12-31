@@ -12,13 +12,16 @@ making it reachable by others. Windows shows no indicator that someone is watchi
 pi install npm:@agegr/pi-remote-desktop
 ```
 
-Or add `npm:@agegr/pi-remote-desktop` under Settings › Plugins. Then send `/desktop` in a new session.
+Or add `npm:@agegr/pi-remote-desktop` under Settings › Plugins. Then click **Desktop** below the
+message box in a new session, or send `/desktop`.
+
 It needs a Pi Web newer than 0.26.1, on macOS 14 or later, Windows 10 22H2 or Windows 11, signed in at
 the computer's desktop. The programs it runs come with the package: nothing is compiled or downloaded.
 
 On a Mac, allow **Screen & System Audio Recording** and **Accessibility** for the app that starts Pi
-Web. The tab names what is missing, and shows the screen once both are given. The programs are not signed by a known developer. Where an antivirus or a company's policy
-blocks one, the tab says why the driver did not start.
+Web. The tab names what is missing, and shows the screen once both are given. The programs are not
+signed by a known developer. Where an antivirus or a company's policy blocks one, the tab says why the
+driver did not start.
 
 ## On a phone
 
