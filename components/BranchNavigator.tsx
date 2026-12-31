@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { BranchPreview, SessionEntry, SessionTreeNode } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import type { EntryLabels } from "@/lib/entry-labels";
@@ -22,26 +22,6 @@ interface Props {
   locked?: boolean;
   /** pi's entry labels: a row shows those of the entries it stands for, as `/tree` shows them */
   labels?: EntryLabels;
-}
-
-// Find the visible entry IDs on the path from root to activeLeafId.
-// Iterative DFS: a linear session degrades into a chain whose depth equals the
-// entry count, so a recursive search overflows the call stack. Walk with an
-// explicit stack instead (paths accumulate depth, not the call stack).
-export function buildActivePath(nodes: SessionTreeNode[], targetId: string | null): Set<string> {
-  if (!targetId) return new Set();
-  const target = targetId;
-  const stack: { node: SessionTreeNode; path: string[] }[] = nodes.map((n) => ({ node: n, path: [n.entry.id] }));
-  while (stack.length > 0) {
-    const { node, path } = stack.pop()!;
-    if (node.entry.id === target || node.compressedEntryIds?.includes(target)) {
-      return new Set(path);
-    }
-    for (const child of node.children) {
-      stack.push({ node: child, path: [...path, child.entry.id] });
-    }
-  }
-  return new Set();
 }
 
 // Transcript system messages hold the prompt, not a turn, so they never label a branch.
@@ -139,23 +119,110 @@ export function hasSessionBranches(nodes: SessionTreeNode[]): boolean {
   return false;
 }
 
-interface TreeNodeProps {
-  node: SessionTreeNode;
-  activePathIds: Set<string>;
-  depth: number;
-  isLast: boolean;
-  parentLines: boolean[]; // whether ancestor at each depth has more siblings after
-  /** Absent while switching is locked */
+// Reserve space for the preview even on a phone. Only the drawing is capped:
+// parent/child navigation follows the actual tree at every depth.
+const MAX_GUIDES = 6;
+
+export function branchRows(roots: SessionTreeNode[]) {
+  type Position = { node: SessionTreeNode; parent: number; isLast: boolean; parentLines: boolean[] };
+  const rows: Array<Omit<Position, "node"> & ReturnType<typeof compressChain>> = [];
+  const stack: Position[] = [];
+  function push(nodes: SessionTreeNode[], parent: number, parentLines: boolean[]) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      stack.push({ node: nodes[i], parent, isLast: i === nodes.length - 1, parentLines });
+    }
+  }
+  push(roots, -1, []);
+  while (stack.length) {
+    const { node, parent, isLast, parentLines } = stack.pop()!;
+    const chain = compressChain(node);
+    const index = rows.push({ ...chain, parent, isLast, parentLines }) - 1;
+    if (chain.node.children.length) {
+      push(chain.node.children, index, [...parentLines, !isLast].slice(-MAX_GUIDES));
+    }
+  }
+  return rows;
+}
+
+type BranchRow = ReturnType<typeof branchRows>[number];
+
+export function branchKeyTarget(rows: readonly BranchRow[], index: number, key: string, rtl: boolean): number | null {
+  if (!rows[index]) return null;
+  switch (key) {
+    case "ArrowDown": return Math.min(index + 1, rows.length - 1);
+    case "ArrowUp": return Math.max(index - 1, 0);
+    case "Home": return 0;
+    case "End": return rows.length - 1;
+    case "ArrowLeft":
+    case "ArrowRight":
+      if (key === (rtl ? "ArrowLeft" : "ArrowRight")) return rows[index + 1]?.parent === index ? index + 1 : index;
+      return rows[index].parent < 0 ? index : rows[index].parent;
+    default: return null;
+  }
+}
+
+function BranchList({ roots, activeLeafId, onLeafChange, locked, labels }: Pick<Props, "activeLeafId" | "onLeafChange" | "locked" | "labels"> & { roots: SessionTreeNode[] }) {
+  const { t } = useI18n();
+  const list = useRef<HTMLDivElement>(null);
+  const rows = useMemo(() => branchRows(roots), [roots]);
+  const current = activeLeafId ? rows.findIndex((row) => row.entryIds.includes(activeLeafId)) : -1;
+  const path = new Set<number>();
+  for (let i = current; i >= 0; i = rows[i].parent) path.add(i);
+
+  // Reveal once on open, not on every streaming update. Do not move focus or
+  // scroll the chat behind the panel.
+  useLayoutEffect(() => {
+    const panel = list.current;
+    const selected = panel?.querySelector<HTMLButtonElement>('[aria-current="true"]');
+    if (!panel || !selected || selected.disabled) return;
+    const bounds = panel.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) panel.scrollTop += Math.ceil(row.bottom - bounds.bottom);
+  }, []);
+
+  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (locked || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+      || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    const rtl = horizontal && getComputedStyle(event.currentTarget).direction === "rtl";
+    const next = branchKeyTarget(rows, index, event.key, rtl);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = list.current?.querySelector<HTMLButtonElement>(`[data-branch-row="${next}"]`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }
+
+  return (
+    <div ref={list} style={{ padding: "4px 12px 8px", maxHeight: 260, overflowY: "auto" }}>
+      {locked && (
+        <div style={{ padding: "2px 0 4px", fontSize: 11, color: "var(--text-dim)", fontStyle: "italic" }}>
+          {t("i18n.branchesLockedWhileRunning")}
+        </div>
+      )}
+      {rows.map((row, index) => (
+        <BranchButton key={row.node.entry.id} row={row} index={index} current={index === current}
+          onPath={path.has(index)} labels={labels} onSelect={locked ? undefined : onLeafChange} navigate={navigate} />
+      ))}
+    </div>
+  );
+}
+
+interface BranchButtonProps {
+  row: BranchRow;
+  index: number;
+  current: boolean;
+  onPath: boolean;
   onSelect?: (id: string) => void;
+  navigate: (event: KeyboardEvent<HTMLButtonElement>, index: number) => void;
   labels?: EntryLabels;
 }
 
-function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelect, labels }: TreeNodeProps) {
+function BranchButton({ row, index, current, onPath, onSelect, navigate, labels }: BranchButtonProps) {
   const { t } = useI18n();
-  const { node: rep, skipped, branchPreview, labelEntry, entryIds } = compressChain(node);
+  const { node: rep, skipped, branchPreview, labelEntry, entryIds, parentLines, isLast } = row;
   const entryLabels = rowEntryLabels(entryIds, labels);
-  const isActive = activePathIds.has(rep.entry.id);
-  const isOnPath = activePathIds.has(node.entry.id) || activePathIds.has(rep.entry.id);
   const label = branchPreview?.text ?? getLabel(labelEntry);
   const role = branchPreview
     ? branchPreview.role ?? null
@@ -164,10 +231,12 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
       : null;
 
   return (
-    <div>
-      {/* This node row */}
       <button
         type="button"
+        data-branch-row={index}
+        aria-current={current ? "true" : undefined}
+        onKeyDown={(event) => navigate(event, index)}
+        className="rounded-sm enabled:hover:bg-bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         disabled={!onSelect}
         style={{
           display: "flex",
@@ -176,7 +245,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           height: 24,
           padding: 0,
           border: "none",
-          background: "none",
+          backgroundColor: current ? "var(--bg-selected)" : undefined,
           font: "inherit",
           textAlign: "start",
           cursor: onSelect ? "pointer" : "default",
@@ -189,7 +258,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
             {hasLine && (
               <div style={{
                 position: "absolute",
-                left: 7,
+                insetInlineStart: 7,
                 top: 0,
                 bottom: 0,
                 width: 1,
@@ -204,7 +273,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           {/* vertical line up (to parent) */}
           <div style={{
             position: "absolute",
-            left: 7,
+            insetInlineStart: 7,
             top: 0,
             bottom: isLast ? "50%" : 0,
             width: 1,
@@ -213,7 +282,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           {/* horizontal line to node */}
           <div style={{
             position: "absolute",
-            left: 7,
+            insetInlineStart: 7,
             top: "50%",
             width: 9,
             height: 1,
@@ -227,9 +296,9 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           height: 7,
           borderRadius: "50%",
           flexShrink: 0,
-          background: isActive ? "var(--accent)" : isOnPath ? "var(--text-muted)" : "var(--border)",
-          border: isActive ? "none" : "1px solid var(--text-dim)",
-          marginRight: 6,
+          background: current ? "var(--accent)" : onPath ? "var(--text-muted)" : "var(--border)",
+          border: onPath ? "none" : "1px solid var(--text-dim)",
+          marginInlineEnd: 6,
           transition: "background 0.12s",
         }} />
 
@@ -239,11 +308,11 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
             fontSize: 9,
             fontFamily: "var(--font-mono)",
             color: role === "user" ? "var(--accent)" : "var(--text-dim)",
-            background: role === "user" ? "rgba(37,99,235,0.08)" : "var(--bg-hover)",
-            border: `1px solid ${role === "user" ? "rgba(37,99,235,0.2)" : "var(--border)"}`,
+            background: "var(--bg-hover)",
+            border: "1px solid var(--border)",
             borderRadius: 3,
             padding: "0 4px",
-            marginRight: 5,
+            marginInlineEnd: 5,
             flexShrink: 0,
             lineHeight: "16px",
           }}>
@@ -253,7 +322,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
 
         {/* Skipped indicator */}
         {skipped > 0 && (
-          <span style={{ fontSize: 10, color: "var(--text-dim)", marginRight: 5, flexShrink: 0 }}>
+          <span style={{ fontSize: 10, color: "var(--text-dim)", marginInlineEnd: 5, flexShrink: 0 }}>
             +{skipped}
           </span>
         )}
@@ -269,7 +338,7 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
               gap: 3,
               minWidth: 0,
               maxWidth: "50%",
-              marginRight: 6,
+              marginInlineEnd: 6,
               fontSize: 11,
               color: "var(--accent)",
             }}
@@ -282,10 +351,10 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
         )}
 
         {/* Label */}
-        <span style={{
+        <span dir="auto" title={label} style={{
           fontSize: 11,
-          color: isActive ? "var(--text)" : isOnPath ? "var(--text-muted)" : "var(--text-dim)",
-          fontWeight: isActive ? 500 : 400,
+          color: current ? "var(--text)" : onPath ? "var(--text-muted)" : "var(--text-dim)",
+          fontWeight: current ? 500 : 400,
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
@@ -295,21 +364,6 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
           {label}
         </span>
       </button>
-
-      {/* Children */}
-      {rep.children.map((child, idx) => (
-        <TreeNodeView
-          key={child.entry.id}
-          node={child}
-          activePathIds={activePathIds}
-          depth={depth + 1}
-          isLast={idx === rep.children.length - 1}
-          parentLines={[...parentLines, !isLast]}
-          onSelect={onSelect}
-          labels={labels}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -333,30 +387,21 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
     return () => ro.disconnect();
   }, [open, inline, containerRef]);
 
-  const activePathIds = useMemo(
-    () => buildActivePath(tree, activeLeafId),
-    [tree, activeLeafId]
-  );
-
-  const handleSelect = useCallback((id: string) => {
-    onLeafChange(id);
-  }, [onLeafChange]);
-  const selectBranch = locked ? undefined : handleSelect;
-
-  const lockedNotice = locked && (
-    <div style={{ padding: "2px 0 4px", fontSize: 11, color: "var(--text-dim)", fontStyle: "italic" }}>
-      {t("i18n.branchesLockedWhileRunning")}
-    </div>
-  );
-
+  const topLevel = useMemo(() => hasSession && (open || !inline) ? selectTopLevelBranches(tree) : [], [open, inline, hasSession, tree]);
   const noBranchReason = !hasSession
     ? t("i18n.noActiveSession")
-    : !hasSessionBranches(tree)
+    : !topLevel.length
       ? t("i18n.noBranches")
       : null;
 
-  const topLevel = selectTopLevelBranches(tree);
   const hasContent = !noBranchReason && topLevel.length > 0;
+  const panel = hasContent ? (
+    <BranchList roots={topLevel} activeLeafId={activeLeafId} onLeafChange={onLeafChange} locked={locked} labels={labels} />
+  ) : (
+    <div style={{ padding: "10px 16px", fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
+      {noBranchReason}
+    </div>
+  );
 
   const branchIcon = (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: hasContent ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }}>
@@ -386,27 +431,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
         borderBottom: "1px solid var(--border)",
         zIndex: 500,
       }}>
-        {hasContent ? (
-          <div style={{ padding: "4px 12px 8px 12px", maxHeight: 260, overflowY: "auto" }}>
-            {lockedNotice}
-            {topLevel.map((child, idx) => (
-              <TreeNodeView
-                key={child.entry.id}
-                node={child}
-                activePathIds={activePathIds}
-                depth={0}
-                isLast={idx === topLevel.length - 1}
-                parentLines={[]}
-                onSelect={selectBranch}
-                labels={labels}
-              />
-            ))}
-          </div>
-        ) : (
-          <div style={{ padding: "10px 16px", fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
-            {noBranchReason}
-          </div>
-        )}
+        {panel}
       </div>
     );
   }
@@ -415,6 +440,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
     <div style={{ borderBottom: "1px solid var(--border)", background: "var(--bg)", flexShrink: 0, position: "relative" }}>
       {/* Header toggle */}
       <button
+        aria-expanded={open}
         onClick={() => setOpenInternal((v) => !v)}
         style={{
           display: "flex",
@@ -447,27 +473,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, cont
           boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
           zIndex: 100,
         }}>
-          {hasContent ? (
-            <div style={{ padding: "4px 12px 8px 12px", maxHeight: 260, overflowY: "auto" }}>
-              {lockedNotice}
-              {topLevel.map((child, idx) => (
-                <TreeNodeView
-                  key={child.entry.id}
-                  node={child}
-                  activePathIds={activePathIds}
-                  depth={0}
-                  isLast={idx === topLevel.length - 1}
-                  parentLines={[]}
-                  onSelect={selectBranch}
-                  labels={labels}
-                />
-              ))}
-            </div>
-          ) : (
-            <div style={{ padding: "10px 16px", fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
-              {noBranchReason ?? t("i18n.noBranches")}
-            </div>
-          )}
+          {panel}
         </div>
       )}
     </div>
