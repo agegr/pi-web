@@ -106,6 +106,8 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
+  /** The session's missing folder is a link to its new place now: what was read without it is read again. */
+  onMissingFolderLinked?: () => void;
   /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */
   panel?: boolean;
   /** The phone minimap is open from the top bar. */
@@ -359,7 +361,7 @@ const noop = () => {};
 
 // memo(): the page re-renders for its sidebar and toolbar, which leave the chat's props alone.
 export const ChatWindow = memo(ChatWindowView);
-function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -434,7 +436,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
   const {
     data: sessionData,
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, canLinkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
@@ -448,7 +450,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     isNew,
     editEntryId,
     sessionIdRef, agentRunningRef,
-    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
+    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, linkMissingCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
@@ -456,7 +458,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
     loadContext, activeLeafId,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
+    session, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, onSideSession,
     modelsRefreshKey, chatInputRef, onSessionStatsPanelOpen, onOpenSettings, t,
     ...toolbarReports,
     onPromptSent: anchorSentPrompt,
@@ -527,22 +529,24 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     if (!agentRunning || !holdAudio) return;
     return holdAudio();
   }, [agentRunning, holdAudio]);
-  // The folder picker of the missing-folder banner's Fork, and its refusal.
-  const [forkPickerOpen, setForkPickerOpen] = useState(false);
-  const [forkPickerBusy, setForkPickerBusy] = useState(false);
-  const [forkPickerError, setForkPickerError] = useState<string | null>(null);
-  const openForkPicker = useCallback(() => {
-    setForkPickerError(null);
-    setForkPickerOpen(true);
+  // The folder picker of the missing-folder banner's actions, and a refusal.
+  const [folderPickerFor, setFolderPickerFor] = useState<"link" | "fork" | null>(null);
+  const [folderPickerBusy, setFolderPickerBusy] = useState(false);
+  const [folderPickerError, setFolderPickerError] = useState<string | null>(null);
+  const openFolderPicker = useCallback((action: "link" | "fork") => {
+    setFolderPickerError(null);
+    setFolderPickerFor(action);
   }, []);
-  const handleForkPick = useCallback(async (cwd: string) => {
-    setForkPickerError(null);
-    setForkPickerBusy(true);
-    const error = await forkIntoCwd(cwd);
-    setForkPickerBusy(false);
-    if (error) setForkPickerError(error);
-    else setForkPickerOpen(false);
-  }, [forkIntoCwd]);
+  const openLinkPicker = useCallback(() => openFolderPicker("link"), [openFolderPicker]);
+  const openForkPicker = useCallback(() => openFolderPicker("fork"), [openFolderPicker]);
+  const handleFolderPick = useCallback(async (cwd: string) => {
+    setFolderPickerError(null);
+    setFolderPickerBusy(true);
+    const error = await (folderPickerFor === "link" ? linkMissingCwd(cwd) : forkIntoCwd(cwd));
+    setFolderPickerBusy(false);
+    if (error) setFolderPickerError(error);
+    else setFolderPickerFor(null);
+  }, [folderPickerFor, forkIntoCwd, linkMissingCwd]);
 
   // The composer's Side chat button: its draft goes back on a refusal, as a failed send's does.
   const askInSideChat = useCallback(async (message: string) => {
@@ -1178,6 +1182,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
       modelError={modelError}
       missingCwd={missingCwd}
       showReconnectNotice={showReconnectNotice}
+      onLinkMissingCwd={canLinkMissingCwd ? openLinkPicker : undefined}
       onForkMissingCwd={canForkMissingCwd ? openForkPicker : undefined}
       modelScopeWarnings={modelScopeWarnings}
       allModelList={allModelList}
@@ -1535,15 +1540,15 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           messageLabels={displayMessageLabels}
         />
       )}
-      {forkPickerOpen && (
+      {folderPickerFor && (
         <DirectoryPicker
-          busy={forkPickerBusy}
-          error={forkPickerError}
+          busy={folderPickerBusy}
+          error={folderPickerError}
           onCancel={() => {
-            setForkPickerOpen(false);
-            setForkPickerError(null);
+            setFolderPickerFor(null);
+            setFolderPickerError(null);
           }}
-          onSelect={(path) => void handleForkPick(path)}
+          onSelect={(path) => void handleFolderPick(path)}
         />
       )}
     </div>

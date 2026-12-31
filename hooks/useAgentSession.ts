@@ -22,7 +22,7 @@ import { normalizeToolCalls } from "@/lib/normalize";
 import { AgentCommandError, agentStatusUrl, EXTENSION_REPORTED_CODE, isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { createSideChat, SIDE_REFUSAL_MESSAGES } from "@/lib/side-chat-client";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
-import { forkFailureMessage } from "@/lib/sidebar-actions";
+import { forkFailureMessage, linkFolderFailureMessage } from "@/lib/sidebar-actions";
 import {
   deleteSessionViewSnapshot,
   getSessionViewSnapshot,
@@ -243,6 +243,7 @@ export interface UseAgentSessionOptions {
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   /** A fork to open. `session` is its row when it may belong to another project (a fork into another folder). */
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
+  onMissingFolderLinked?: () => void;
   /** `/side`: a side chat was forked from this session; open its tab. The
    *  prompt argument, if any, seeds the new chat's composer. */
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
@@ -385,7 +386,7 @@ type SessionLoad =
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
+    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput, isReadingHistory,
   } = opts;
@@ -2343,6 +2344,34 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const canForkMissingCwd = Boolean(missingCwd) && !isNew && Boolean(session?.id)
     && session?.relation?.kind !== "subagent" && session?.relation?.kind !== "side";
 
+  /**
+   * The project was moved to `cwd`: its old path becomes a link there (POST
+   * /api/sessions/[id]/moved-folder), so every session of the project goes on
+   * under its own id (#2569). Resolves to an error to show, or null.
+   */
+  const linkMissingCwd = useCallback(async (cwd: string): Promise<string | null> => {
+    const sid = sessionIdRef.current;
+    if (!sid) return translate("sidebar.forkNotFound");
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/moved-folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cwd }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { code?: string; error?: string; path?: string };
+        const { key, params } = linkFolderFailureMessage(data, `HTTP ${res.status}`);
+        return translate(key, params);
+      }
+      onMissingFolderLinked?.();
+      return null;
+    } catch (e) {
+      return translate("chat.cwdMissingLinkFailed", { error: e instanceof Error ? e.message : String(e) });
+    }
+  }, [onMissingFolderLinked, translate]);
+  // A removed worktree was not moved: only Fork is for it.
+  const canLinkMissingCwd = canForkMissingCwd && !session?.isWorktree;
+
   const handleNavigate = useCallback(async (entryId: string): Promise<boolean> => {
     if (bashRunningRef.current) return false;
     const sid = sessionIdRef.current;
@@ -2912,7 +2941,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   return {
     // State
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
+    agentRunning, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, canLinkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
@@ -2928,7 +2957,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // Refs
     sessionIdRef, agentRunningRef,
     // Actions
-    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
+    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, linkMissingCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,

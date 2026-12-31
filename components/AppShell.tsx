@@ -321,6 +321,8 @@ export function AppShell() {
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
+  /** Counts missing project folders linked to their new place: their trust status is read again. */
+  const [linkedFolderKey, setLinkedFolderKey] = useState(0);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   // Right from the first render, which is the browser's own (the page waits for
   // its language, app/page.tsx), so the width is known: a phone's drawer starts
@@ -1462,6 +1464,15 @@ export function AppShell() {
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
   }, [handleSelectSession, invalidateWorkspaceRestore, router]);
 
+  // The chat, its models, the sidebar, the files and the trust status were all
+  // read without the folder. Remounted, as after trusting a project; the draft stays.
+  const handleMissingFolderLinked = useCallback(() => {
+    setLinkedFolderKey((key) => key + 1);
+    setRefreshKey((key) => key + 1);
+    setExplorerRefreshKey((key) => key + 1);
+    setSessionKey((key) => key + 1);
+  }, []);
+
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
     setInitialSessionRestored(true);
@@ -1995,7 +2006,7 @@ export function AppShell() {
         console.error("Failed to load project trust:", error);
       });
     return () => controller.abort();
-  }, [projectTrustCwd]);
+  }, [projectTrustCwd, linkedFolderKey]);
 
   const handleTrustProject = useCallback(async () => {
     if (!projectTrustCwd || projectTrustBusy) return;
@@ -3328,6 +3339,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onMissingFolderLinked={handleMissingFolderLinked}
               onSideSession={handleSideSession}
               mobileMinimapOpen={mobileMinimapOpen}
               onMobileMinimapClose={closeMobileMinimap}
