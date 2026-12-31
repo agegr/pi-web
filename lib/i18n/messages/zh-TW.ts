@@ -883,6 +883,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.referencedSession": "引用對話：",
     "chat.skillBlock": "技能：",
     "chat.removeReference": "移除這個引用",
+    "chat.removeImage": "移除第 {index} 張圖片",
     "chat.referencedMessages": "（{count} 條訊息）",
     "chat.referencedOmitted": "· 含 {count} 條已省略",
     "chat.searching": "搜尋中…",

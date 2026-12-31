@@ -883,6 +883,7 @@ export const enMessages = {
   "chat.referencedSession": "Referenced session: ",
   "chat.skillBlock": "Skill: ",
   "chat.removeReference": "Remove this reference",
+  "chat.removeImage": "Remove image {index}",
   "chat.referencedMessages": "({count} messages)",
   "chat.referencedOmitted": "· {count} omitted",
   "chat.searching": "Searching…",

@@ -883,6 +883,7 @@ export const ruLocale: LocalePlugin = {
     "chat.referencedSession": "Ссылка на сеанс: ",
     "chat.skillBlock": "Навык: ",
     "chat.removeReference": "Удалить эту ссылку",
+    "chat.removeImage": "Удалить изображение {index}",
     "chat.referencedMessages": "({count} сообщений)",
     "chat.referencedOmitted": "· {count} опущен",
     "chat.searching": "Поиск…",

@@ -883,6 +883,7 @@ export const arLocale: LocalePlugin = {
     "chat.referencedSession": "الجلسة المُشار إليها: ",
     "chat.skillBlock": "المهارة: ",
     "chat.removeReference": "إزالة هذه الإشارة",
+    "chat.removeImage": "إزالة الصورة {index}",
     "chat.referencedMessages": "(الرسائل: {count})",
     "chat.referencedOmitted": "· المستبعدة: {count}",
     "chat.searching": "جارٍ البحث…",

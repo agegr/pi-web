@@ -86,7 +86,7 @@ import {
 } from "@/lib/composer-slash-commands";
 import {
   attachPickedFiles,
-  readImageFile,
+  readImageFiles,
   imageToDraftImage,
   draftImagesToAttachedImages,
   canRestoreUserMessage,
@@ -589,7 +589,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const valueRef = useRef(value);
   const attachedImagesRef = useRef(attachedImages);
   const attachedReferencesRef = useRef(attachedReferences);
-  const pendingImageCountRef = useRef(0);
+  // The image reads under way, one object per draft: a read that ends after the
+  // draft was sent, cleared or switched finds another one here and is dropped.
+  const imageReadsRef = useRef({ pending: 0 });
+  const [readingImages, setReadingImages] = useState(false);
+  const [failedImages, setFailedImages] = useState<string[]>([]);
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
   attachedReferencesRef.current = attachedReferences;
@@ -668,7 +672,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceMessage(message: UserMessage) {
       const ta = textareaRef.current;
       const current = ta ? ta.value : value;
-      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current)) return;
+      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, imageReadsRef.current.pending)) return;
 
       const restoredText = getUserMessageText(message);
       const restoredImages = draftImagesToAttachedImages(getUserMessageDraftImages(message));
@@ -718,6 +722,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const currentDraft = {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
       };
       const moved = rekeyStoredDraft(previousKey, nextKey, currentDraft) ?? { value: "", images: [] };
       const unchanged = moved.value === currentDraft.value
@@ -844,34 +849,38 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     },
   }));
 
+  const resetImageReads = useCallback(() => {
+    imageReadsRef.current = { pending: 0 };
+    setReadingImages(false);
+    setFailedImages([]);
+  }, []);
+
   const processImageFiles = useCallback(async (files: File[]) => {
     if (compact) return;
+    const reads = imageReadsRef.current;
     const remaining = Math.max(
       0,
-      MAX_ATTACHED_IMAGES - attachedImagesRef.current.length - pendingImageCountRef.current,
+      MAX_ATTACHED_IMAGES - attachedImagesRef.current.length - reads.pending,
     );
     const imageFiles = files
       .filter((f) => f.type.startsWith("image/") && f.size <= MAX_ATTACHED_IMAGE_BYTES)
       .slice(0, remaining);
     if (!imageFiles.length) return;
-    pendingImageCountRef.current += imageFiles.length;
-    try {
-      const newImages = await Promise.all(
-        imageFiles.map(async (file) => ({
-          ...await readImageFile(file, file.type),
-          previewUrl: URL.createObjectURL(file),
-        }))
-      );
-      setAttachedImages((prev) => {
-        const accepted = newImages.slice(0, Math.max(0, MAX_ATTACHED_IMAGES - prev.length));
-        newImages.slice(accepted.length).forEach(revokeImagePreview);
-        const next = [...prev, ...accepted];
-        attachedImagesRef.current = next;
-        return next;
-      });
-    } finally {
-      pendingImageCountRef.current -= imageFiles.length;
-    }
+    reads.pending += imageFiles.length;
+    setReadingImages(true);
+    const { images, failed } = await readImageFiles(imageFiles);
+    if (reads !== imageReadsRef.current) return;
+    reads.pending -= imageFiles.length;
+    setReadingImages(reads.pending > 0);
+    setFailedImages(failed);
+    const newImages = images.map(({ file, ...image }) => ({ ...image, previewUrl: URL.createObjectURL(file) }));
+    setAttachedImages((prev) => {
+      const accepted = newImages.slice(0, Math.max(0, MAX_ATTACHED_IMAGES - prev.length));
+      newImages.slice(accepted.length).forEach(revokeImagePreview);
+      const next = [...prev, ...accepted];
+      attachedImagesRef.current = next;
+      return next;
+    });
   }, [compact]);
 
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -930,12 +939,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
     clearImages();
+    resetImageReads();
     attachedReferencesRef.current = [];
     setAttachedReferences([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [clearImages, draftKey]);
+  }, [clearImages, resetImageReads, draftKey]);
 
   useEffect(() => {
     if (!draftKey || draftKeyRef.current !== draftKey) return;
@@ -949,11 +959,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   useEffect(() => {
     const previousDraftKey = draftKeyRef.current;
     if (previousDraftKey === draftKey) return;
+    resetImageReads();
 
     if (previousDraftKey) {
       setDraft(previousDraftKey, {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
       });
     }
 
@@ -981,7 +993,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       prev.forEach(revokeImagePreview);
       return nextImages;
     });
-  }, [draftKey]);
+  }, [draftKey, resetImageReads]);
 
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
@@ -1044,6 +1056,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   useEffect(() => {
     return () => {
+      imageReadsRef.current = { pending: 0 };
       attachedImagesRef.current.forEach(revokeImagePreview);
     };
   }, []);
@@ -1064,16 +1077,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     holdStoredDraft,
   }), [attachedImages.length, clearInput, onBuiltinCommand]);
 
-  const handleSend = useCallback(() => sendDraft({
-    value,
-    attachedImages,
-    attachedReferencesRef,
-    onAudioUnlock,
-    isStreaming,
-    runBuiltinCommand,
-    clearInput,
-    onSend,
-  }), [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+  const handleSend = useCallback(async () => {
+    // An image still being read would miss its message and land in the next one.
+    if (imageReadsRef.current.pending) return;
+    await sendDraft({
+      value,
+      attachedImages,
+      attachedReferencesRef,
+      onAudioUnlock,
+      isStreaming,
+      runBuiltinCommand,
+      clearInput,
+      onSend,
+    });
+  }, [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   // `/Users/` from the @ menu starts the draft with a slash while that menu goes on inside it.
   const slashQuery = !compact && !atQuery?.folder && value.startsWith("/") && !/\s/.test(value.slice(1))
@@ -1115,7 +1132,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     const ta = textareaRef.current;
     if (ta && !ta.value) autoGrowTextarea(ta);
   }, [shownSuggestion]);
-  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
+  const canQueueStreamingMessage = !holdsMessages && !readingImages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
+  const canSend = !readingImages && (hasInputText || attachedImages.length > 0);
+  const canSendToSideChat = !readingImages && hasInputText && !attachedImages.length;
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // A phone has no Esc, and its controls strip is folded (and gone with the
   // keyboard up), so its Stop sits in the run's row instead.
@@ -1519,25 +1538,30 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const sendToSideChat = useCallback(() => {
     const text = value.trim();
-    if (!text || attachedImages.length || !onSideChat) return;
+    if (!text || attachedImages.length || imageReadsRef.current.pending || !onSideChat) return;
+    // Before clearInput(), which drops the chips.
+    const message = withSessionReferences(text, attachedReferencesRef.current);
     clearInput();
-    onSideChat(withSessionReferences(text, attachedReferencesRef.current));
+    onSideChat(message);
   }, [value, attachedImages, onSideChat, clearInput]);
 
-  const sendQueued = useCallback((mode: "steer" | "followup") => queueDraft(mode, {
-    value,
-    attachedImages,
-    attachedReferencesRef,
-    onAudioUnlock,
-    runBuiltinCommand,
-    clearInput,
-    handleSend,
-    onBuiltinCommand,
-    onPromptWithStreamingBehavior,
-    onSteer,
-    onFollowUp,
-    awaitsAnswer: holdsMessages,
-  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+  const sendQueued = useCallback((mode: "steer" | "followup") => {
+    if (imageReadsRef.current.pending) return;
+    queueDraft(mode, {
+      value,
+      attachedImages,
+      attachedReferencesRef,
+      onAudioUnlock,
+      runBuiltinCommand,
+      clearInput,
+      handleSend,
+      onBuiltinCommand,
+      onPromptWithStreamingBehavior,
+      onSteer,
+      onFollowUp,
+      awaitsAnswer: holdsMessages,
+    });
+  }, [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1937,6 +1961,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         <MissingCwdBanner cwd={missingCwd} onLink={onLinkMissingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
+        {failedImages.length > 0 && (
+          <ModelNoticeBanner tone="warning" title={t("files.imageLoadFailed")} body={failedImages.join(", ")} onClose={() => setFailedImages([])} />
+        )}
         {showImageUnsupportedWarning && (() => {
           const entry = modelList?.find((m) => m.provider === model?.provider && m.id === model?.modelId);
           return (
@@ -2132,9 +2159,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <button
                   type="button"
                   onClick={() => removeImage(i)}
+                  aria-label={t("chat.removeImage", { index: i + 1 })}
+                  title={t("chat.removeImage", { index: i + 1 })}
                   style={{
                     position: "absolute", top: -4, right: -4,
-                    width: 16, height: 16, borderRadius: "50%",
+                    width: isMobile ? 24 : 16, height: isMobile ? 24 : 16, borderRadius: "50%",
                     background: "var(--bg-panel)", border: "1px solid var(--border)",
                     display: "flex", alignItems: "center", justifyContent: "center",
                     cursor: "pointer", padding: 0, color: "var(--text-muted)",
@@ -2741,10 +2770,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 <button
                   type="button"
                   onClick={sendToSideChat}
-                  disabled={!value.trim() || attachedImages.length > 0}
+                  disabled={!canSendToSideChat}
                   title={t("chat.sideChatHint")}
                   aria-label={t("chat.sideChat")}
-                  className={`bg-transparent ${value.trim() && !attachedImages.length ? "cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text" : "cursor-not-allowed text-text-dim"}`}
+                  className={`bg-transparent ${canSendToSideChat ? "cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text" : "cursor-not-allowed text-text-dim"}`}
                   style={{
                     flexShrink: 0,
                     width: 38,
@@ -2838,7 +2867,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             )}
             <button
               onClick={handleSend}
-              disabled={!value.trim() && !attachedImages.length}
+              disabled={!canSend}
               title={t("chat.send")}
               aria-label={t("chat.send")}
               style={{
@@ -2847,15 +2876,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                 // Mobile: icon-only so the placeholder and draft keep the width.
                 ...(isMobile ? { width: 36, height: 36, padding: 0 } : { padding: "7px 14px" }),
-                background: (value.trim() || attachedImages.length) ? "var(--accent)" : "var(--bg-panel)",
+                background: canSend ? "var(--accent)" : "var(--bg-panel)",
                 border: "none",
                 borderRadius: 8,
-                color: (value.trim() || attachedImages.length) ? "var(--accent-contrast)" : "var(--text-dim)",
-                cursor: (value.trim() || attachedImages.length) ? "pointer" : "not-allowed",
+                color: canSend ? "var(--accent-contrast)" : "var(--text-dim)",
+                cursor: canSend ? "pointer" : "not-allowed",
                 fontSize: 13,
                 fontWeight: 600,
                 letterSpacing: "-0.01em",
-                boxShadow: (value.trim() || attachedImages.length) ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
+                boxShadow: canSend ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
                 transition: "background 0.15s, box-shadow 0.15s",
               }}
             >

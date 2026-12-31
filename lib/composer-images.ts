@@ -30,6 +30,18 @@ export function readImageFile(file: Blob, mimeType: string): Promise<{ data: str
   });
 }
 
+/** Reads each file on its own, in order: one that cannot be read is named in `failed`, the others stay. */
+export async function readImageFiles(files: readonly File[]): Promise<{
+  images: { file: File; data: string; mimeType: string }[];
+  failed: string[];
+}> {
+  const read = await Promise.all(files.map((file) => readImageFile(file, file.type).then((image) => ({ file, ...image }), () => null)));
+  return {
+    images: read.filter((image) => image !== null),
+    failed: files.filter((_, index) => read[index] === null).map((file) => file.name),
+  };
+}
+
 export function imageToDraftImage(image: AttachedImage): ChatDraftImage {
   return { data: image.data, mimeType: image.mimeType };
 }

@@ -883,6 +883,7 @@ export const frLocale: LocalePlugin = {
     "chat.referencedSession": "Session référencée : ",
     "chat.skillBlock": "Skill : ",
     "chat.removeReference": "Supprimer cette référence",
+    "chat.removeImage": "Supprimer l'image {index}",
     "chat.referencedMessages": "({count} messages)",
     "chat.referencedOmitted": "· {count} omis",
     "chat.searching": "Recherche…",

@@ -11,7 +11,7 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
 const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
-const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
+const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile, readImageFiles } = await jiti.import("../lib/composer-images.ts");
 const { BUILTIN_SLASH_COMMANDS, canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
 const { cycleListIndex, getUpwardMenuMaxHeight, showCompletionMenu } = await jiti.import("../lib/composer-menus.ts");
 const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
@@ -109,6 +109,24 @@ test("pasted non-image files take the chat attach path, images stay prompt image
   // A file item the browser refuses to expose has no effect.
   const nullFile = { kind: "file", type: "application/pdf", getAsFile: () => null };
   assert.deepEqual(paste([nullFile]), { images: [], attached: [], prevented: false });
+});
+
+test("an image that cannot be read is named, and the others keep their order", async (t) => {
+  const readers = [];
+  t.after(replaceGlobals({ FileReader: class {
+    readAsDataURL() { readers.push(this); }
+  } }));
+  const files = ["a.png", "b.png", "c.png"].map((name) => ({ name, type: "image/png" }));
+  const batch = readImageFiles(files);
+  readers[2].result = "data:image/png;base64,Yw==";
+  readers[2].onload();
+  readers[1].onerror(new Error("gone"));
+  readers[0].result = "data:image/png;base64,YQ==";
+  readers[0].onload();
+  assert.deepEqual(await batch, {
+    images: [{ file: files[0], data: "YQ==", mimeType: "image/png" }, { file: files[2], data: "Yw==", mimeType: "image/png" }],
+    failed: ["b.png"],
+  });
 });
 
 test("a phone stacks the streaming buttons under the draft instead of beside it", () => {

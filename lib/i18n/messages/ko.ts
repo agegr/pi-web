@@ -883,6 +883,7 @@ export const koLocale: LocalePlugin = {
     "chat.referencedSession": "참조 세션: ",
     "chat.skillBlock": "스킬: ",
     "chat.removeReference": "참조 제거",
+    "chat.removeImage": "이미지 {index} 제거",
     "chat.referencedMessages": "(메시지 {count}개)",
     "chat.referencedOmitted": "· {count}개 생략됨",
     "chat.searching": "검색 중…",
