@@ -33,6 +33,7 @@
     "!.next/trace-build",
     "!.next/types",
     "!.next/**/*.js.map",
+    "!.next/**/*.nft.json",
     "public",
     "next.config.ts",
     "package.json"
