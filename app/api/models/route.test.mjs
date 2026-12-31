@@ -301,3 +301,35 @@ export default function (pi: any) {
   assert.equal(overrideRes.status, 200);
   assert.deepEqual(overrideRes.body.modelList.map((m) => `${m.provider}:${m.id}`), ["acme:one"]);
 });
+
+test("a model's label reaches the list, and one without a label has no such field", async () => {
+  // Only an extension or llama.cpp sets it; models.json cannot.
+  const extensions = join(agentDir, "extensions");
+  await mkdir(extensions, { recursive: true });
+  const file = join(extensions, "labelled.js");
+  const model = (id, label) => ({
+    id, name: id, ...(label ? { label } : {}), api: "openai-completions", provider: "labelled", baseUrl: "http://127.0.0.1:9",
+    reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000, maxTokens: 100,
+  });
+  await writeFile(file, `export default function (pi) {
+    const models = ${JSON.stringify([model("main", "preset"), model("plain")])};
+    pi.registerProvider({
+      id: "labelled", name: "Labelled", baseUrl: "http://127.0.0.1:9",
+      auth: { apiKey: { name: "key", resolve: async () => ({ auth: { apiKey: "k" }, source: "test" }) } },
+      getModels: () => models,
+      stream() { throw new Error("unused"); },
+      streamSimple() { throw new Error("unused"); },
+    });
+  }`);
+  invalidateModelRuntimeWithExtensions();
+  invalidateModelsCache();
+  try {
+    const { body } = await models(repo, "all");
+    const rows = body.modelList.filter((row) => row.provider === "labelled");
+    assert.deepEqual(rows.map((row) => [row.id, row.label, "label" in row]), [["main", "preset", true], ["plain", undefined, false]]);
+  } finally {
+    await rm(file, { force: true });
+    invalidateModelRuntimeWithExtensions();
+    invalidateModelsCache();
+  }
+});

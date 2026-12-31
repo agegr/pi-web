@@ -13,6 +13,8 @@ export interface ModelSelectorOption {
   providerName?: string;
   modelId: string;
   name: string;
+  /** What pi's `/model` says after the name, such as where a llama.cpp model comes from. */
+  label?: string;
 }
 
 export interface ModelSelectorGroup {
@@ -54,7 +56,7 @@ export function filterModelOptions(options: ModelSelectorOption[], query: string
   if (words.length === 0) return options;
 
   return options.filter((option) => {
-    const text = `${option.name} ${option.providerName ?? ""} ${option.modelId} ${option.provider}/${option.modelId}`.toLocaleLowerCase();
+    const text = `${option.name} ${option.label ?? ""} ${option.providerName ?? ""} ${option.modelId} ${option.provider}/${option.modelId}`.toLocaleLowerCase();
     return words.every((word) => text.includes(word));
   });
 }
@@ -482,7 +484,7 @@ export function ModelSelector({
                             onSave: () => saveDefault(option),
                           } : undefined}
                         >
-                          <OptionLabel label={option.name} />
+                          <OptionLabel label={option.name} detail={option.label} />
                         </SelectorRow>
                       );
                     })}
@@ -497,6 +499,11 @@ export function ModelSelector({
   );
 }
 
-function OptionLabel({ label }: { label: string }) {
-  return <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
+function OptionLabel({ label, detail }: { label: string; detail?: string }) {
+  return (
+    <span title={detail ? `${label} \u00b7 ${detail}` : label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+      {label}
+      {detail && <span style={{ color: "var(--text-dim)", fontWeight: 400 }}>{` \u00b7 ${detail}`}</span>}
+    </span>
+  );
 }

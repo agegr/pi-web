@@ -40,6 +40,15 @@ test("filters model options by model name, id, provider, and provider/id", () =>
   assert.deepEqual(filterModelOptions(options, "nonexistent"), []);
 });
 
+test("filters by a model's label, what pi's /model says after the name", () => {
+  const options = [
+    { provider: "llama.cpp", modelId: "qwen", name: "qwen", label: "preset" },
+    { provider: "llama.cpp", modelId: "org/qwen:Q4", name: "org/qwen:Q4", label: "hf cache \u00b7 draft for qwen" },
+  ];
+  assert.deepEqual(filterModelOptions(options, "preset"), [options[0]]);
+  assert.deepEqual(filterModelOptions(options, "draft qwen"), [options[1]]);
+});
+
 test("groups models by provider and labels each group with the provider's display name", () => {
   const options = [
     { provider: "aiflashapi", providerName: "AI Flash API", modelId: "one", name: "One" },
