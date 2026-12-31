@@ -368,11 +368,12 @@ export class ScreenSession {
 
   /** There are no pictures, because of `problem`: it stands where only a person can change it, else it is tried again. */
   #trouble(problem: Problem): void {
+    // view() had set it for a picture that never comes.
+    clearTimeout(this.#timers.again);
     // Of a view that never was nobody hears an unlock either: it is asked for again and again.
     if (problem.code === "locked") this.#change({ locked: true });
     else this.#change({ locked: false, ...(FINAL.has(problem.code) && { problem }) });
     if (problem.code === "locked") {
-      clearTimeout(this.#timers.again);
       this.#timers.again = setTimeout(() => { if (!document.hidden && this.#state.locked) void this.view(); }, 5000);
     } else if (!FINAL.has(problem.code)) this.#askAgain(AGAIN_MS[Math.min(this.#state.tries, AGAIN_MS.length - 1)], problem.message);
   }
