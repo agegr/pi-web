@@ -1,11 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
-import { measureColumnWidths, parseDelimitedTable, visibleRowRange } from "@/lib/delimited-table";
+import { columnOffsets, measureColumnWidths, parseDelimitedTable, visibleColumnRange, visibleRowRange } from "@/lib/delimited-table";
 
 const ROW_HEIGHT = 26;
 const GUTTER_WIDTH = 56;
 const OVERSCAN_ROWS = 20;
+const OVERSCAN_COLUMNS = 3;
+
+function tableRange(rowCount: number, offsets: number[], element?: HTMLElement) {
+  const rows = visibleRowRange(rowCount, ROW_HEIGHT, (element?.scrollTop ?? 0) - ROW_HEIGHT,
+    element?.clientHeight ?? 0, OVERSCAN_ROWS);
+  // The sticky gutter takes space in both the viewport and the underlying row.
+  const width = element?.clientWidth ? Math.max(1, element.clientWidth - GUTTER_WIDTH) : 0;
+  const columns = visibleColumnRange(offsets, element?.scrollLeft ?? 0, width, OVERSCAN_COLUMNS);
+  return { start: rows.start, end: rows.end, first: columns.start, last: columns.end };
+}
 
 const ROW: CSSProperties = {
   display: "flex",
@@ -68,9 +78,10 @@ export function DelimitedTable({
 }) {
   const table = useMemo(() => parseDelimitedTable(content, filePath, complete), [complete, content, filePath]);
   const widths = useMemo(() => measureColumnWidths(table.columns, table.rows), [table]);
-  const totalWidth = useMemo(() => widths.reduce((sum, width) => sum + width, GUTTER_WIDTH), [widths]);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(0);
+  const offsets = useMemo(() => columnOffsets(widths), [widths]);
+  const totalWidth = GUTTER_WIDTH + offsets[widths.length];
+  const rowCount = table.rows.length;
+  const [range, setRange] = useState(() => tableRange(rowCount, offsets));
 
   // A passive effect: the scroll box's ref is attached only after this
   // component's layout effects have run.
@@ -78,9 +89,13 @@ export function DelimitedTable({
     const element = scrollRef.current;
     if (!element) return;
     let frame: number | null = null;
+    let previous: ReturnType<typeof tableRange> | undefined;
     const sync = () => {
-      setScrollTop(element.scrollTop);
-      setViewportHeight(element.clientHeight);
+      const next = tableRange(rowCount, offsets, element);
+      if (previous && previous.start === next.start && previous.end === next.end &&
+          previous.first === next.first && previous.last === next.last) return;
+      previous = next;
+      setRange(next);
     };
     const handleScroll = () => {
       if (frame !== null) return;
@@ -98,20 +113,25 @@ export function DelimitedTable({
       observer?.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [scrollRef]);
+  }, [scrollRef, rowCount, offsets]);
 
   if (table.columns.length === 0) return null;
 
-  // The header row sits above the first body row.
-  const { start, end } = visibleRowRange(
-    table.rows.length,
-    ROW_HEIGHT,
-    scrollTop - ROW_HEIGHT,
-    viewportHeight,
-    OVERSCAN_ROWS,
-  );
+  // A refreshed file may shrink before the passive effect measures it again.
+  const { start, end, first, last } = range;
+  const visibleWidths = widths.slice(first, last);
+  const cells = (values: string[], role: "columnheader" | "cell") => visibleWidths.map((width, index) => {
+    const column = first + index;
+    const value = values[column] ?? "";
+    return (
+      <div key={column} role={role} aria-colindex={column + 2} title={value || undefined}
+        style={{ ...CELL, width, marginLeft: index === 0 ? offsets[first] : 0 }}>
+        {value}
+      </div>
+    );
+  });
   const rows = [];
-  for (let index = start; index < end; index += 1) {
+  for (let index = start; index < Math.min(end, rowCount); index += 1) {
     const row = table.rows[index];
     rows.push(
       <div
@@ -120,15 +140,8 @@ export function DelimitedTable({
         aria-rowindex={index + 2}
         style={{ ...ROW, position: "absolute", top: index * ROW_HEIGHT, left: 0, width: totalWidth }}
       >
-        <div role="rowheader" style={GUTTER}>{table.rowLines[index]}</div>
-        {widths.map((width, cellIndex) => {
-          const value = row[cellIndex] ?? "";
-          return (
-            <div key={cellIndex} role="cell" style={{ ...CELL, width }} title={value || undefined}>
-              {value}
-            </div>
-          );
-        })}
+        <div role="rowheader" aria-colindex={1} style={GUTTER}>{table.rowLines[index]}</div>
+        {cells(row, "cell")}
       </div>,
     );
   }
@@ -137,7 +150,7 @@ export function DelimitedTable({
     <div
       role="table"
       aria-rowcount={table.rows.length + 1}
-      aria-colcount={table.columns.length}
+      aria-colcount={table.columns.length + 1}
       style={{
         width: totalWidth,
         minWidth: "100%",
@@ -162,12 +175,8 @@ export function DelimitedTable({
           fontWeight: 600,
         }}
       >
-        <div role="rowheader" style={GUTTER}>{table.headerLine}</div>
-        {table.columns.map((column, index) => (
-          <div key={index} role="columnheader" style={{ ...CELL, width: widths[index] }} title={column || undefined}>
-            {column}
-          </div>
-        ))}
+        <div role="rowheader" aria-colindex={1} style={GUTTER}>{table.headerLine}</div>
+        {cells(table.columns, "columnheader")}
       </div>
       <div style={{ position: "relative", height: table.rows.length * ROW_HEIGHT }}>
         {rows}
