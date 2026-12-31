@@ -1,4 +1,4 @@
-import { skillExpansionToCommand } from "./slash-display";
+import { userMessageLabel } from "./session-reference-block";
 
 /**
  * The name the sidebar's Fork gives its copy: the title the sidebar shows for
@@ -15,15 +15,16 @@ export const FORK_NAME_BASE_MAX = 40;
 const FORK_SUFFIX_RE = / · [0-9a-f]{4}$/;
 
 /**
- * A session's title: its stored name, else its first user message with an SDK
- * skill expansion shown as the /skill:name command, else its id. `name` and
+ * A session's title: its stored name, else its first user message as a label
+ * reads it (userMessageLabel(): a skill as its /skill:name command, a quoted
+ * session as #title), else its id. `name` and
  * `firstMessage` are the session list's own (scanSessionFileInfo()). The sidebar
  * row and the top bar cut it to 50 code points (sessionRowTitle() in
  * components/SessionTree.tsx calls this), the Fork's name to 40 with an ellipsis.
  */
 export function sessionDisplayTitle(session: { id: string; name?: string; firstMessage: string }): string {
   return session.name
-    || (skillExpansionToCommand(session.firstMessage) ?? session.firstMessage)
+    || userMessageLabel(session.firstMessage)
     || session.id.slice(0, 12);
 }
 
@@ -41,7 +42,7 @@ const NO_USER_TEXT = "(no messages)";
  */
 export function sessionNotificationTitle(session: { name?: string; firstMessage?: string }): string | undefined {
   const firstMessage = session.firstMessage === NO_USER_TEXT ? "" : session.firstMessage ?? "";
-  const title = (session.name || (skillExpansionToCommand(firstMessage) ?? firstMessage)).replace(/\s+/g, " ").trim();
+  const title = (session.name || userMessageLabel(firstMessage)).replace(/\s+/g, " ").trim();
   return title ? shortenToCodePoints(title, NOTIFICATION_TITLE_MAX) : undefined;
 }
 

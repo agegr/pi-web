@@ -19,6 +19,7 @@ import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isRecord } from "./is-record";
+import { messageRoleBytes, SESSION_READ_CHUNK_BYTES } from "./session-line";
 import { userMessageLabel } from "./session-reference-block";
 
 const CATALOG_FIRST_MESSAGE_MAX = 500;
@@ -94,6 +95,10 @@ const INDEX_FORMAT_VERSION = 2;
 const INDEX_PERSIST_DELAY_MS = 5_000;
 const RESUME_SAMPLE_BYTES = 512;
 const NEWLINE = Buffer.from("\n");
+const MESSAGE_ENTRY = Buffer.from('{"type":"message",');
+const MESSAGE_ENTRY_END = Buffer.from("}}");
+const USER_ROLE = Buffer.from('user"');
+const ASSISTANT_ROLE = Buffer.from('assistant"');
 
 declare global {
 	var __piWebScanIndex: Map<string, IndexEntry> | undefined;
@@ -301,6 +306,22 @@ function foldEntry(totals: ScanTotals, entry: RawEntry, formatFirstMessage: (tex
 	totals.firstMessage = formatFirstMessage(extractTextContent(message));
 }
 
+/**
+ * Whether a line is the message of neither the user nor the model, from its bytes alone. All
+ * foldEntry() takes from one is that it is there, and tool results are most of a session file:
+ * decoding and parsing them was a third of a first list. A line in another order, cut off or
+ * holding a lone \r is parsed.
+ */
+function isOtherRoleMessage(line: Buffer): boolean {
+	if (!line.subarray(0, MESSAGE_ENTRY.length).equals(MESSAGE_ENTRY)) return false;
+	const role = messageRoleBytes(line);
+	return role !== undefined
+		&& !role.subarray(0, USER_ROLE.length).equals(USER_ROLE)
+		&& !role.subarray(0, ASSISTANT_ROLE.length).equals(ASSISTANT_ROLE)
+		&& line.subarray(-MESSAGE_ENTRY_END.length).equals(MESSAGE_ENTRY_END)
+		&& !line.includes(0x0d);
+}
+
 function sampleCheck(head: Buffer, tail: Buffer): string {
 	return createHash("sha1").update(head).update(tail).digest("base64");
 }
@@ -352,7 +373,7 @@ async function readLines(
 	// The bytes read up to `offset`, as views, trimmed to what the sample needs
 	// once per chunk (not per line: a full scan of short lines stays as fast).
 	let read = [sample];
-	for await (const chunk of createReadStream(filePath, { start }) as AsyncIterable<Buffer>) {
+	for await (const chunk of createReadStream(filePath, { start, highWaterMark: SESSION_READ_CHUNK_BYTES }) as AsyncIterable<Buffer>) {
 		let newline = chunk.indexOf(0x0a);
 		if (newline === -1) {
 			pending.push(chunk);
@@ -443,6 +464,10 @@ async function scanSessionFile(
 
 		let restCounted = false;
 		const parseLines = (bytes: Buffer, end: number | null): boolean => {
+			if (header && end !== null && isOtherRoleMessage(bytes)) {
+				totals.messageCount++;
+				return true;
+			}
 			for (const line of linesOf(bytes)) {
 				const entry = parseLine(line);
 				if (!entry) continue;

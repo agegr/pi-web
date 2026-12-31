@@ -7,6 +7,7 @@ import {
   normalizeDisplayMath,
   rehypeMath,
 } from "@/lib/markdown";
+import { outlineBlocks } from "@/lib/markdown-blocks";
 import { isHiddenCustomMessage } from "@/lib/message-display";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
 import type { AgentMessage, CustomMessage } from "@/lib/types";
@@ -172,7 +173,7 @@ export const AssistantOutline = memo(function AssistantOutline({
 });
 
 const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const outlineMarkdown = useMemo(() => outlineBlocks(normalizeDisplayMath(markdown)), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
@@ -198,7 +199,7 @@ const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: 
           code: ({ children }) => <>{children}</>,
         }}
       >
-        {normalizedMarkdown}
+        {outlineMarkdown}
       </ReactMarkdown>
     </div>
   );
