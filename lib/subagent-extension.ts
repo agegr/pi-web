@@ -24,10 +24,10 @@ const TERMINAL_SUBAGENT_STATUSES = new Set<SubagentRunInfo["status"]>(["complete
 export const SUBAGENT_WAIT_TIMEOUT_MS = 30 * 60_000;
 // Node timers overflow above a signed 32-bit millisecond delay.
 const MAX_SUBAGENT_WAIT_SECONDS = Math.floor(2_147_483_647 / 1000);
-const waitTimeoutParameter = () => Type.Optional(Type.Integer({
+const waitTimeoutParameter = (description: string) => Type.Optional(Type.Integer({
   minimum: 1,
   maximum: MAX_SUBAGENT_WAIT_SECONDS,
-  description: "Seconds to wait for completion. Default: 1800 (30 minutes). Use a longer budget for long tasks. Applies only to a foreground Agent or get_subagent_result with wait: true; expiry returns status without cancelling the child.",
+  description,
 }));
 
 function waitTimeoutMs(seconds?: number): number {
@@ -311,13 +311,13 @@ export function createSubagentExtension(
       // an omitted type would name a profile the call cannot start, so a new subagent must name one
       // (#1833). The schema keeps the key optional because a `resume` call omits it.
       const defaultType = defaultSubagentType(profileNames);
-      const subagentTypeDescription = `Configured agent profile. Available types: ${availableTypesText(profileNames)}. ${
+      const subagentTypeDescription = `Available types: ${availableTypesText(profileNames)}. ${
         defaultType ? `Default: ${defaultType}.` : "Required for a new subagent."
       }`;
       pi.registerTool(defineTool({
         name: "Agent",
         label: "Agent",
-        description: `Delegate a focused task to a configured subagent. Each subagent runs as a full, inspectable Pi session. Use background mode for independent work and foreground mode when the result is needed immediately. Foreground completion waits default to 30 minutes; set wait_timeout (seconds) for longer tasks. If the wait budget is exhausted, the child keeps running and reports its completion automatically.\n\nAvailable agent types:\n${agentTypeDescription(profiles)}`,
+        description: `Delegate a focused task to a subagent. Run it in the background for independent work, or in the foreground when you need the result right away.\n\nAvailable agent types:\n${agentTypeDescription(profiles)}`,
         promptSnippet: "Delegate a focused task to an inspectable subagent session",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         promptGuidelines: [
@@ -329,16 +329,16 @@ export function createSubagentExtension(
         parameters: Type.Object({
           subagent_type: Type.Optional(Type.String({ description: subagentTypeDescription })),
           prompt: Type.String({ description: "The complete task for the subagent." }),
-          resume: Type.Optional(Type.String({ description: "Existing session ID to continue with its current profile, model, thinking, and context. Omit new-session options." })),
+          resume: Type.Optional(Type.String({ description: "Session ID of a subagent to continue with its profile, model, thinking level and context. Omit model, input_files and isolation." })),
           input_files: Type.Optional(Type.Array(Type.String(), {
-            description: `UTF-8 text files under the session cwd to include with the task. Together they may fill about a tenth of the subagent model's context window, at most ${MAX_SUBAGENT_INPUT_BYTES / 1024} KB. Pass fewer or smaller files, or name the paths in prompt if the subagent can read them.`,
+            description: `UTF-8 text files under the session cwd to include with the task, together at most about a tenth of the subagent model's context window and ${MAX_SUBAGENT_INPUT_BYTES / 1024} KB. For more, name the paths in prompt if the subagent can read them.`,
             maxItems: MAX_SUBAGENT_INPUT_FILES,
           })),
           description: Type.String({ description: "Short activity label shown in the UI." }),
           run_in_background: Type.Optional(Type.Boolean({ description: "Return immediately and notify this session when complete." })),
-          wait_timeout: waitTimeoutParameter(),
-          model: Type.Optional(Type.String({ description: 'Optional provider/modelId override. Append ":<level>" (off, minimal, low, medium, high, xhigh, max) to also set the thinking level for this run, e.g. "provider/model:high".' })),
-          isolation: Type.Optional(Type.String({ description: 'Set to "worktree" to run the subagent in an isolated git worktree.' })),
+          wait_timeout: waitTimeoutParameter("Seconds a foreground call waits (default 1800; set more for long tasks). After that the subagent keeps running and reports on its own."),
+          model: Type.Optional(Type.String({ description: 'Optional provider/modelId, instead of the profile\'s. Append ":<level>" (off, minimal, low, medium, high, xhigh, max) to also set this run\'s thinking level.' })),
+          isolation: Type.Optional(Type.String({ description: 'Set to "worktree" to run in an isolated git worktree.' })),
         }),
         async execute(toolCallId, params, signal, onUpdate, ctx) {
           // Runtime cancellation follows this signal only while the Agent call is attached.
@@ -441,12 +441,12 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "get_subagent_result",
         label: "Get agent result",
-        description: "Retrieve a subagent session's latest result, such as a report no longer in the conversation. For a subagent of this session that is still running, returns its progress so far: latest text, tool call counts and the tools running now. A background run's report arrives on its own when it completes, so do not poll for it.",
+        description: "Get a subagent's latest result, such as a report no longer in the conversation. For a running subagent of this session, returns its latest text, tool call counts and running tools. A background run's report arrives on its own when it completes, so do not poll for it.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
-          wait: Type.Optional(Type.Boolean({ description: "Wait for completion within the wait_timeout budget (default 30 minutes). If still active, return status without cancelling the child." })),
-          wait_timeout: waitTimeoutParameter(),
+          wait: Type.Optional(Type.Boolean({ description: "Wait for completion, up to wait_timeout." })),
+          wait_timeout: waitTimeoutParameter("Seconds to wait with wait: true (default 1800; set more for long tasks). After that the subagent keeps running."),
         }),
         async execute(_toolCallId, params, signal, _onUpdate, ctx) {
           let run: SubagentRunInfo | null | undefined;
@@ -487,7 +487,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "steer_subagent",
         label: "Steer agent",
-        description: "Send a steering message to a currently running subagent session.",
+        description: "Send a steering message to a running subagent.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
@@ -506,7 +506,7 @@ export function createSubagentExtension(
       pi.registerTool(defineTool({
         name: "stop_subagent",
         label: "Stop agent",
-        description: "Stop a queued or running subagent this session started, when its work is no longer needed. Its session is kept and can be continued later with Agent resume.",
+        description: "Stop a queued or running subagent this session started, when its work is no longer needed. Its session is kept; Agent resume can continue it.",
         exposure: SUBAGENT_TOOL_EXPOSURE,
         parameters: Type.Object({
           agent_id: Type.String({ description: "Subagent session ID." }),
