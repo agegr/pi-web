@@ -33,7 +33,7 @@ export function createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp }
   writeChat(repoChatId, repo, "E2E chat in the worktree's repo", "2026-08-22T00-00-00-000Z");
   const worktreeId = "e2e-missing-worktree";
   writeChat(worktreeId, goneWorktree, "E2E chat in a removed worktree", "2026-08-22T00-00-01-000Z");
-  return { id, gone, moved, worktreeId, goneWorktree, repoChatId };
+  return { id, gone, moved, worktreeId, goneWorktree, repo, repoChatId };
 }
 
 export async function checkMissingCwdFork({ browser, base, artifacts, fixture, api, deleteSession }) {
@@ -58,7 +58,7 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       await input.fill("E2E draft for the moved project");
       await page.screenshot({ path: join(artifacts, `missing-cwd-fork-${viewport.width}.png`) });
 
-      await banner.getByRole("button", { name: "Fork into another folder…", exact: true }).click();
+      await banner.getByRole("button", { name: "Copy to another project…", exact: true }).click();
       const picker = page.getByRole("dialog", { name: "Select directory" });
       await picker.waitFor();
       const path = picker.locator("input").first();
@@ -94,7 +94,7 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       const worktreeBanner = page.getByRole("alert").filter({ hasText: "Project folder not found" });
       await worktreeBanner.waitFor();
       assert.ok((await worktreeBanner.textContent()).includes(`${fixture.goneWorktree} no longer exists`));
-      await worktreeBanner.getByRole("button", { name: "Fork into another folder…", exact: true }).waitFor();
+      await worktreeBanner.getByRole("button", { name: "Copy to another project…", exact: true }).waitFor();
       assert.equal(await worktreeBanner.getByRole("button", { name: "Link to new location…", exact: true }).count(), 0, "a removed worktree was not moved");
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a chat whose worktree was removed shows the banner before a prompt`);

@@ -4,7 +4,9 @@
  * (nothing disk-backed for a transient session, archive disabled while a
  * family runs) are testable without a DOM. Fork leaves the source untouched
  * (it copies the finished entries of its current branch), so it is offered
- * everywhere: while the family runs and from the archive too. Insert into chat
+ * everywhere: while the family runs and from the archive too. So is Copy to
+ * another project, which copies the whole session into a folder the user picks.
+ * Insert into chat
  * only adds a chip to the open composer (nothing is written), so it is offered
  * everywhere a saved session is, and so is Copy session ID, which only fills
  * the clipboard; both sit beside Open in new tab. Open in new tab only
@@ -31,6 +33,7 @@ export type SessionMenuActionId =
   | "unpin"
   | "rename"
   | "fork"
+  | "copy-to-project"
   | "mark-read"
   | "mark-unread"
   | "archive"
@@ -54,12 +57,14 @@ export function sessionMenuEntries(
   if (status.transient) return [];
   const openNewTab: SessionMenuEntry = { kind: "action", id: "open-new-tab", shortcut: "T" };
   const copyId: SessionMenuEntry = { kind: "action", id: "copy-id", shortcut: "C" };
+  const copyToProject: SessionMenuEntry = { kind: "action", id: "copy-to-project", shortcut: "O" };
   if (context === "archive") {
     return [
       { kind: "action", id: "unarchive", shortcut: "A" },
       { kind: "action", id: "pin", shortcut: "P" },
       { kind: "action", id: "rename", shortcut: "R" },
       { kind: "action", id: "fork", shortcut: "F" },
+      copyToProject,
       { kind: "action", id: "insert-into-chat", shortcut: "I" },
       copyId,
       openNewTab,
@@ -71,6 +76,7 @@ export function sessionMenuEntries(
     { kind: "action", id: context === "pinned" ? "unpin" : "pin", shortcut: "P" },
     { kind: "action", id: "rename", shortcut: "R" },
     { kind: "action", id: "fork", shortcut: "F" },
+    copyToProject,
     { kind: "action", id: status.unread ? "mark-read" : "mark-unread", shortcut: "U" },
     // A running family would come straight back: archiving waits for the run.
     status.running
@@ -122,6 +128,15 @@ export function forkFailureMessage(code: string | undefined, error: string): { k
     case "request-denied":
       return { key: "sidebar.forkUnavailable" };
     default: return { key: "sidebar.forkFailed", params: { error } };
+  }
+}
+
+/** A refused copy into another project: the same route with `{ cwd }`, from the row menu or the missing-folder banner. */
+export function copyFailureMessage(code: string | undefined, error: string): { key: MessageKey; params?: { error: string } } {
+  switch (code) {
+    case "not_found": return { key: "sidebar.forkNotFound" };
+    case "cwd-same": return { key: "sidebar.copySameProject" };
+    default: return { key: "sidebar.copyFailed", params: { error } };
   }
 }
 

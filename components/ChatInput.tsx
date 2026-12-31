@@ -364,7 +364,7 @@ export function MissingCwdBanner({ cwd, onLink, onFork }: { cwd?: string | null;
   if (!cwd) return null;
   const actions = [
     { label: t("chat.cwdMissingLink"), onClick: onLink },
-    { label: t("chat.cwdMissingFork"), onClick: onFork },
+    { label: t("sidebar.copyToProject"), onClick: onFork },
   ].filter((action) => action.onClick);
   return (
     <ModelNoticeBanner

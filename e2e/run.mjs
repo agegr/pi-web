@@ -41,6 +41,7 @@ import { checkSessionSwipe } from "./session-swipe.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
+import { checkCopyToProject } from "./copy-to-project.mjs";
 import { checkMissingCwdLink, createMissingCwdLinkFixtures } from "./missing-cwd-link.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
@@ -925,6 +926,7 @@ try {
   await checkSessionSwipe({ browser, base, session: BRANCH });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+  await checkCopyToProject({ browser, base, artifacts, source: missingCwdFork.repoChatId, sourceCwd: missingCwdFork.repo, project, target: missingCwdFork.moved, api, deleteSession });
   await checkMissingCwdLink({ browser, base, artifacts, fixture: missingCwdLink });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });

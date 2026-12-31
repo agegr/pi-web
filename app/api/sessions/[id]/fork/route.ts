@@ -37,8 +37,9 @@ function refusal(status: number, code: string, error: string) {
 }
 
 // POST /api/sessions/[id]/fork - body {}, { side: true, name? } for a side
-// chat (`/side`, ADR 0007), or { cwd } for pi's Fork of a session whose folder
-// is gone (pi 1.5.2): the whole file copied into a new session of `cwd`.
+// chat (`/side`, ADR 0007), or { cwd } for a copy of the whole file as a new
+// session of `cwd`: the row menu's "Copy to another project…", and pi's Fork of
+// a session whose folder is gone (pi 1.5.2).
 // Answers with the new session.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isApiRequestAllowed(req)) return refusal(403, "request-denied", "Untrusted API request");
@@ -109,7 +110,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 }
 
 /**
- * pi's Fork into another folder (`forkSessionIntoCwd()`): the copy keeps the
+ * The whole session copied into another folder (`forkSessionIntoCwd()`): the copy keeps the
  * source's name and history, so it needs no name of its own.
  */
 async function forkIntoCwd(id: string, sourcePath: string, cwd: string) {

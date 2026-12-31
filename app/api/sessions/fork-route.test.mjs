@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -203,16 +203,15 @@ test("{ cwd } forks a session whose folder is gone into that folder, as pi 1.5.2
   assert.ok(list.sessions.some((session) => session.id === body.sessionId && session.cwd === body.session.cwd));
 });
 
-test("{ cwd } refusals: a relative or missing folder, a source whose folder still exists", async (t) => {
+test("{ cwd } refusals: a relative or missing folder, the source's own folder", async (t) => {
   const source = await scratchSession(t);
   const target = join(source.dir, "target");
   mkdirSync(target);
   mkdirSync(join(source.dir, "project"));
-  const exists = await post(source.id, JSON_HEADERS, { cwd: target });
-  assert.equal(exists.status, 409);
-  assert.equal((await exists.json()).code, "cwd-exists");
+  const own = await post(source.id, JSON_HEADERS, { cwd: join(source.dir, "project") });
+  assert.equal(own.status, 409);
+  assert.equal((await own.json()).code, "cwd-same");
 
-  rmSync(join(source.dir, "project"), { recursive: true, force: true });
   for (const cwd of ["", "relative/folder", null, 42]) {
     const invalid = await post(source.id, JSON_HEADERS, { cwd });
     assert.equal(invalid.status, 400);
