@@ -25,6 +25,10 @@ for development.
 
 Coverage:
 
+- A PDF link with `#page=` opens the viewer at that page, a plain link to the
+  same file clears it, and the first jumps again (`pdf-page-fragment.mjs`, run
+  after `run.mjs` with a server of its own: it needs the full Chromium, since
+  the headless shell has no PDF viewer).
 - A 5,000-message session opens with exactly the last 50 entries, bounded
   detail/context responses, and no browser errors.
 - Desktop and mobile scrolling load two consecutive older pages. Each response
