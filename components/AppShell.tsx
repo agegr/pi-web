@@ -1351,7 +1351,7 @@ export function AppShell() {
       kind: "turnComplete",
       targetSession,
       title: (targetSession && sessionNotificationTitle(targetSession)) || translate("i18n.sessionComplete"),
-      body: translate(end.failed ? "i18n.taskFailed" : "i18n.taskFinished"),
+      body: end.failed ? translate("i18n.taskFailed") : end.reply || translate("i18n.taskFinished"),
       tag: targetSession ? `pi-session-complete:${targetSession.id}` : "pi-session-complete",
     });
   }, [deliverSessionNotification, selectedSession, translate]);

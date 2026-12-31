@@ -341,6 +341,13 @@ test("recent rows are pinned rows: the project in the right column until a statu
   assert.doesNotMatch(rowMarkup(render({ rows: [sessionRow(session("g"))] }), "session:group:g"), /title="first g\napp/);
 });
 
+test("a session used since the tree's clock last ticked is not in the future", () => {
+  const modified = new Date(Date.now() + 45_000).toISOString();
+  const row = rowMarkup(render({ rows: [sessionRow(session("n", { modified }))] }), "session:group:n");
+  assert.match(row, /title="first n\n3 msgs · 0 seconds ago"/);
+  assert.match(row, /<span class="session-tree-meta">now<\/span>/);
+});
+
 test("a date section's header is the pinned header with its day's label", () => {
   const sections = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "Previous 7 days"], ["earlier", "Earlier"]];
   for (const [section, label] of sections) {
@@ -571,7 +578,7 @@ test("two row sizes, each a row height and its button, the same numbers in CSS a
     assert.ok(match, name);
     return Number(match[1]);
   };
-  const touchAt = globalCss.search(/@media \(max-width: 640px\), \(pointer: coarse\) \{\r?\n  :root \{\r?\n    --top-bar-height/);
+  const touchAt = globalCss.indexOf("@media (max-width: 640px), (pointer: coarse) {\n  :root {\n    --top-bar-height");
   assert.ok(touchAt > 0, "the touch sizes' query");
   const desktopBlock = globalCss.slice(globalCss.lastIndexOf(":root {", touchAt), touchAt);
   const touchBlock = globalCss.slice(touchAt, globalCss.indexOf("}", touchAt));
@@ -609,18 +616,11 @@ test("two row sizes, each a row height and its button, the same numbers in CSS a
   // A hover's fill keeps the clip: never the background shorthand there.
   assert.doesNotMatch(css, /(?:session-tree-action|session-tree-group-action|file-tree-action|file-tree-view-toggle)(?:\.is-active|:hover)[^{]*\{[^}]*\sbackground:/);
   // The fields and a delete confirmation's buttons: the size's button tall.
-  assert.match(css, /\}\r?\n\r?\n\.file-tree-rename \{\s*height: var\(--row-button-compact\);/);
+  assert.match(css, /\}\n\n\.file-tree-rename \{\s*height: var\(--row-button-compact\);/);
   assert.match(css, /\.session-tree-rename,\s*\.file-tree-rename \{[^}]*height: var\(--row-button\);/);
   assert.match(css, /\.session-tree \.session-tree-confirm-delete,\s*\.session-tree \.session-tree-confirm-cancel \{\s*height: var\(--row-button\);/);
   // No layout class sizes them on its own.
   assert.doesNotMatch(css, /\.is-mobile [^{]*\{[^}]*\s(?:width|height): \d+px/);
-});
-
-test("retrying a failed rename restores the attempted name, including a cleared one", () => {
-  for (const renameDraft of ["New name", ""]) {
-    const html = render({ rows: [sessionRow(session("r", { name: "Old name" }))], renamingRootId: "r", renameDraft });
-    assert.ok(rowMarkup(html, "session:group:r").includes(`value="${renameDraft}"`));
-  }
 });
 
 test("headers lead with their chevron, and every row's text starts in one column", () => {

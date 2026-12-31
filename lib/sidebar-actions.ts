@@ -16,7 +16,7 @@
  */
 
 import type { MessageKey } from "./i18n/types";
-import { clearDraft } from "./draft-store";
+import { clearDraft } from "@/lib/draft-store";
 import type { SessionFamily } from "./session-family";
 import { projectNameOf, type SidebarFamilyStatus, type SidebarProject, type SidebarRow } from "./session-tree";
 import type { SessionUiStateRequest } from "./session-ui-state-shared";
@@ -169,19 +169,11 @@ export interface ProjectSessionsDeleteOutcome {
   error: string | null;
 }
 
-export async function renameSession(id: string, name: string, fetchImpl: typeof fetch): Promise<void> {
-  const response = await fetchImpl(`/api/sessions/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
-  });
-  await readJsonOrThrow(response);
-}
-
 /**
  * Deletes one session family: the server deletes its subagent sessions with it.
  * Drafts are kept in this browser's storage: they go with their sessions, only
- * once the server confirms deletion. A failed request must not close the chat.
+ * once the server deleted them, as does the open chat (`onDeleted`). A session
+ * already gone counts as deleted; any other refusal throws and changes nothing.
  */
 export async function deleteSessionFamily(
   family: SessionFamily,
@@ -190,8 +182,7 @@ export async function deleteSessionFamily(
 ): Promise<void> {
   const session = family.root;
   const res = await fetchImpl(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
-  const result = await readJsonOrThrow<{ ok?: boolean }>(res);
-  if (result?.ok !== true) throw new Error(`HTTP ${res.status}`);
+  if (res.status !== 404) await readJsonOrThrow(res);
   [session, ...family.subagents].forEach((member) => clearDraft(member.id));
   onDeleted?.(session.id);
 }

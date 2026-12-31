@@ -108,7 +108,6 @@ export interface SessionTreeProps {
   loading: boolean;
   error: string | null;
   renamingRootId: string | null;
-  renameDraft?: string;
   /** The project whose group header is a name field (its menu's Rename…). */
   renamingProjectKey: string | null;
   confirmDeleteRootId: string | null;
@@ -476,7 +475,6 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
                     height={height}
                     now={now}
                     renaming={row.family.root.id === renamingRootId}
-                    renameDraft={row.family.root.id === renamingRootId ? props.renameDraft : undefined}
                     confirming={row.family.root.id === confirmDeleteRootId}
                     menuOpen={menuOpen}
                     handlers={handlersRef}
@@ -561,7 +559,6 @@ const SessionRowView = memo(function SessionRowView({
   height,
   now,
   renaming,
-  renameDraft,
   confirming,
   menuOpen,
   handlers,
@@ -572,7 +569,6 @@ const SessionRowView = memo(function SessionRowView({
   height: number;
   now: number;
   renaming: boolean;
-  renameDraft?: string;
   confirming: boolean;
   menuOpen: boolean;
   handlers: Handlers;
@@ -629,7 +625,7 @@ const SessionRowView = memo(function SessionRowView({
     return (
       <div className={className} style={rowStyle(top, height)} data-row-key={row.key}>
         <RenameInput
-          initialValue={renameDraft ?? title}
+          initialValue={title}
           label={t("sidebar.rename")}
           onCommit={(value) => handlers.current.onRenameCommit(family, value)}
           onCancel={() => handlers.current.onRenameCancel()}
@@ -646,7 +642,10 @@ const SessionRowView = memo(function SessionRowView({
   // Rows outside their project's group name it: the status dots take the
   // place of the name in the right column, so the tooltip says it too.
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
-  const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
+  // The tree's clock ticks once a minute: a session used since the last tick is
+  // ahead of it, and would read "in 40 seconds".
+  const tooltipNow = new Date(Math.max(now, Date.parse(root.modified) || now));
+  const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, tooltipNow)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
   // The right column says the one thing worth knowing: awaiting input, else
   // running, else unread, else when (a pinned or recent row names its project
