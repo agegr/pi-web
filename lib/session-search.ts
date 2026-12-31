@@ -15,6 +15,10 @@ const TIME_BUDGET_MS = 10_000;
 // these, a full cache ends the search: what it cannot keep would be read from
 // disk again on every keystroke.
 const ALWAYS_SEARCHED = 500;
+// Limit both the number of open streams and the amount of speculative work.
+// A single large image line can take most of the per-file budget on its own.
+const SEARCH_BATCH = 4;
+const PARALLEL_FILE_BYTES = 1024 * 1024;
 
 export interface SessionSearchResult {
   session: SessionInfo;
@@ -136,8 +140,7 @@ function newScan(side: boolean): SessionScan {
  * its side relation (a failed relation read) kept its inherited history, which the side chat must
  * not match.
  */
-async function resumeScan(path: string, stamp: FileStamp | undefined, side: boolean): Promise<SessionScan> {
-  const entry = cache.sessions.get(path);
+async function resumeScan(path: string, stamp: FileStamp | undefined, side: boolean, entry: CachedSession | undefined): Promise<SessionScan> {
   if (!entry) return newScan(side);
   const { scan } = entry;
   if (stamp && entry.side === side && stamp.ino === entry.stamp.ino) {
@@ -356,7 +359,48 @@ function parseTerms(query: string): string[] {
   return terms;
 }
 
-// ponytail: scan recent files without an index; add indexing if measured latency warrants it.
+/** Match independently; only the ordered consumer admits new scans to the cache. */
+async function searchOne(
+  session: SessionInfo,
+  stamp: FileStamp | undefined,
+  previous: CachedSession | undefined,
+  matchers: readonly RegExp[],
+  signal: AbortSignal,
+  deadline: number,
+) {
+  const side = session.relation?.kind === "side";
+  const matcher = sessionMatcher(session, matchers);
+  const scan = await resumeScan(session.path, stamp, side, previous);
+  const cached = cache.sessions.get(session.path);
+  if (cached && cached === previous) cached.modified = session.modified;
+  for (const message of scan.unterminated ? [...scan.messages, scan.unterminated] : scan.messages) {
+    if (signal.aborted || Date.now() >= deadline) return { truncated: true };
+    if (matcher.step(message)) return { hit: matcher.result(), truncated: false };
+  }
+
+  if (signal.aborted || Date.now() >= deadline) return { truncated: true };
+  const read = scan.complete ? undefined : await readOn(session.path, scan, signal, deadline, matcher.step);
+  const current = read?.scan ?? scan;
+  const hit = matcher.result();
+  const truncated = !!read?.truncated || (!hit && current.capped);
+  const update = read && stamp && (!cached || cached === previous) ? { stamp, side, scan: current, cached } : undefined;
+  // A body hit always wins so the UI can jump to its entry. Never combine
+  // terms from the title with those from the body or show inherited titles.
+  if (hit || !current.pastBoundary || signal.aborted || Date.now() >= deadline) return { hit, truncated, update };
+  const title = side
+    ? (session.name && session.name !== SIDE_SESSION_NAME ? session.name : "")
+    : session.name || session.firstMessage || "";
+  const match = matchers[0].exec(title);
+  if (!match || !matchers.every((matcher) => matcher.test(title))) return { truncated, update };
+  return {
+    truncated, update,
+    hit: {
+      session, blockIndex: 0, titleMatch: true,
+      before: title.slice(0, match.index), match: match[0], after: title.slice(match.index + match[0].length),
+    },
+  };
+}
+
 export async function searchSessionContents(
   sessions: readonly SessionInfo[],
   query: string,
@@ -384,67 +428,38 @@ export async function searchSessionContents(
 
   pruneCache(new Set(candidates.map((session) => session.path)));
 
-  let cacheFull = false;
-  for (const [index, session] of candidates.entries()) {
-    if (response.results.length >= MAX_RESULTS || signal.aborted || Date.now() >= deadline || cacheFull) {
+  for (let index = 0; index < candidates.length;) {
+    const remaining = MAX_RESULTS - response.results.length;
+    if (!remaining || signal.aborted || Date.now() >= deadline) {
       response.truncated = true;
       break;
     }
-    const matcher = sessionMatcher(session, matchers);
-    const side = session.relation?.kind === "side";
-    // Stamp before reading: an append that lands mid-read belongs to the next read,
-    // not to the entry stored under this stamp.
-    const stamp = await fileStamp(session.path);
-    let scan = await resumeScan(session.path, stamp, side);
-    const cached = cache.sessions.get(session.path);
-    if (cached) cached.modified = session.modified;
-    let found = false;
-    let truncated = false;
-
-    for (const message of scan.unterminated ? [...scan.messages, scan.unterminated] : scan.messages) {
-      if (signal.aborted || Date.now() >= deadline) {
-        truncated = true;
-        break;
-      }
-      if (matcher.step(message)) {
-        found = true;
-        break;
-      }
-    }
-    if (!found && !truncated && !scan.complete) {
-      ({ scan, found, truncated } = await readOn(session.path, scan, signal, deadline, matcher.step));
-      const stored = stamp ? rememberScan(session.path, stamp, session.modified, side, scan) : true;
-      // Only a session past the newest ALWAYS_SEARCHED, read to its end, ends the search when
-      // it does not fit: one of the newest is read every time anyway, and smaller, older
-      // sessions may still have room.
-      if (!stored && !found && !truncated && index >= ALWAYS_SEARCHED) cacheFull = true;
-    }
-    if (truncated) response.truncated = true;
-    const { pastBoundary } = scan;
-    const tailUnread = scan.capped;
-    const hit = found ? matcher.result() : undefined;
-    if (hit) response.results.push(hit);
-    if (!found && tailUnread) response.truncated = true;
-    // Preserve message navigation when both body and title match. The catalogue
-    // already carries the displayed name (including session_info names), so a
-    // title hit is a fallback only when the transcript has no match.
-    if (!found && pastBoundary && !signal.aborted && Date.now() < deadline) {
-      // A side chat's firstMessage is its inherited first question, and its name
-      // may still be the app's placeholder: neither stands in for a title hit.
-      const title = session.relation?.kind === "side"
-        ? (session.name && session.name !== SIDE_SESSION_NAME ? session.name : "")
-        : session.name || session.firstMessage || "";
-      // Every term has to be in the title too: half the terms there and half in the body is no hit.
-      const titleHit = matchers.every((matcher) => matcher.test(title)) ? matchers[0].exec(title) : null;
-      if (titleHit) {
-        response.results.push({
-          session,
-          blockIndex: 0,
-          titleMatch: true,
-          before: title.slice(0, titleHit.index),
-          match: titleHit[0],
-          after: title.slice(titleHit.index + titleHit[0].length),
-        });
+    // Past the guaranteed prefix each cache admission can end the search.
+    // Never start more reads than there are result slots left.
+    const width = index < ALWAYS_SEARCHED ? Math.min(SEARCH_BATCH, remaining, ALWAYS_SEARCHED - index) : 1;
+    const batch = candidates.slice(index, index + width);
+    // Snapshot before stat: a different request may refresh a file during I/O.
+    const previous = batch.map((session) => cache.sessions.get(session.path));
+    const stamps = await Promise.all(batch.map((session) => fileStamp(session.path)));
+    for (let start = 0; start < batch.length;) {
+      if (signal.aborted || Date.now() >= deadline) return { ...response, truncated: true };
+      let end = start;
+      while (end < batch.length && (stamps[end]?.size ?? Infinity) <= PARALLEL_FILE_BYTES) end++;
+      if (end === start) end++; // Unknown or large file: read alone.
+      const scans = await Promise.all(batch.slice(start, end).map((session, i) =>
+        searchOne(session, stamps[start + i], previous[start + i], matchers, signal, deadline),
+      ));
+      for (const { hit, truncated, update } of scans) {
+        const session = batch[start++];
+        index++;
+        if (hit) response.results.push(hit);
+        if (truncated) response.truncated = true;
+        // Another request may have completed a newer scan while this batch waited.
+        if (!update || cache.sessions.get(session.path) !== update.cached) continue;
+        const stored = rememberScan(session.path, update.stamp, session.modified, update.side, update.scan);
+        if (!stored && index > ALWAYS_SEARCHED && update.scan.complete && (!hit || hit.titleMatch)) {
+          return { ...response, truncated: response.truncated || index < candidates.length };
+        }
       }
     }
   }
