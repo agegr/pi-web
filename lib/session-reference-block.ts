@@ -100,9 +100,11 @@ export function sessionReferencesAsMentions(text: string): string {
 }
 
 /** A user message's text as any label reads it: a skill as the `/skill:` command
- *  that was typed, a quoted session as `#title`. */
+ *  that was typed, a quoted session as `#title`. The quotes go first: they can
+ *  be a skill's arguments, and a quoted transcript may show a `</skill>` tag. */
 export function userMessageLabel(text: string): string {
-  return skillExpansionToCommand(text) ?? sessionReferencesAsMentions(text);
+  const mentions = sessionReferencesAsMentions(text);
+  return skillExpansionToCommand(mentions) ?? mentions;
 }
 
 /** Split a message's text at its reference blocks: what the user typed around
