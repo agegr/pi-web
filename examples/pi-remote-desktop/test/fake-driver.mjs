@@ -1,5 +1,5 @@
 // A driver for tests, on any system: it speaks the real protocol and operates nothing. Files in
-// FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`, `windows`, `administrator`, `hung` (it answers
+// FAKE_DRIVER steer it: `denied` (the permissions that are missing, a line each), `locked`, `windows`, `administrator`, `hung` (it answers
 // nothing), `broken` (it ends as it starts). What it is asked goes to `log` there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
 // event in `event`, of the last view.
 
@@ -32,6 +32,17 @@ function recorded() {
   return messages;
 }
 
+const ACCESSIBILITY = "Accessibility";
+const RECORDING = "Screen & System Audio Recording";
+/** What was missing once stays so for this process, as on a Mac: only a new one sees it given. */
+const denied = new Set();
+function isMissing(permission) {
+  if (has("denied") && readFileSync(join(folder, "denied"), "utf8").split("\n").includes(permission)) denied.add(permission);
+  return denied.has(permission);
+}
+const refuse = (id, permission) =>
+  say(4, id, { code: "not_permitted", message: "macOS does not allow this yet.", permission, holder: "Terminal" });
+
 const did = new Map();
 let shown = 0;
 
@@ -40,10 +51,7 @@ function answer(id, request) {
   if (has("hung")) return;
   switch (request.do) {
     case "view": {
-      if (has("denied")) {
-        const permission = "Screen & System Audio Recording";
-        return say(4, id, { code: "not_permitted", message: "macOS does not allow this yet.", permission, holder: "Terminal" });
-      }
+      if (isMissing(RECORDING)) return refuse(id, RECORDING);
       if (has("locked")) return say(4, id, { code: "locked", message: "The screen is locked." });
       const displays = [{ display: 1, name: "Built-in", main: true }, { display: 2, name: "Studio", main: false }];
       shown = id;
@@ -52,9 +60,15 @@ function answer(id, request) {
       return;
     }
     case "control":
+      if (request.on && isMissing(ACCESSIBILITY)) return refuse(id, ACCESSIBILITY);
       if (request.on && has("administrator")) return say(4, id, { code: "unsupported", message: "Administrator window" });
       if (request.on) say(6, request.stream, { used: false });
       return say(3, id, { controls: request.on });
+    case "status":
+    case "permissions": {
+      const permissions = has("windows") ? [] : [ACCESSIBILITY, RECORDING].map((name) => ({ name, granted: !isMissing(name) }));
+      return say(3, id, { permissions, holder: { name: "Terminal" }, locked: has("locked") });
+    }
     default:
       if (request.do === "ping" && has("event")) say(6, shown, JSON.parse(readFileSync(join(folder, "event"), "utf8")));
       return say(3, id, {});

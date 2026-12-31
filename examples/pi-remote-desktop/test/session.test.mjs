@@ -48,7 +48,7 @@ async function refused(t, problem) {
 }
 
 test("a missing permission stands until the person asks again", async (t) => {
-  const { session, asked, pass } = await refused(t, { code: "not_permitted", message: "no", permission: "Accessibility" });
+  const { session, asked, pass } = await refused(t, { code: "not_permitted", message: "no", permissions: ["Accessibility"] });
   await pass(60);
   assert.deepEqual(asked, [0]);
   assert.equal(session.state.problem?.code, "not_permitted");

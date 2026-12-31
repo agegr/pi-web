@@ -136,15 +136,54 @@ test("a Mac that gives no sound says so, and the picture goes on", async () => {
   viewer.onClose();
 });
 
-test("a missing permission is told, and the next try asks a new driver", async () => {
-  const { viewer, ask } = card();
-  writeFileSync(join(folder, "denied"), "");
-  await assert.rejects(ask(VIEW), { code: "not_permitted", permission: "Screen & System Audio Recording" });
-  rmSync(join(folder, "denied"));
+const BOTH = ["Accessibility", "Screen & System Audio Recording"];
+/** Leaves `names` missing on this Mac, or nothing. */
+const deny = (...names) => writeFileSync(join(folder, "denied"), names.join("\n"));
+
+test("everything macOS does not allow yet is told at once, before any picture", async () => {
+  const { viewer, ask, got } = card();
+  deny(...BOTH);
+  await assert.rejects(ask(VIEW), { code: "not_permitted", permissions: BOTH, holder: "Terminal" });
+  // The person gives one, and hears of the other before they see a screen they cannot control.
+  deny(BOTH[0]);
+  await assert.rejects(ask(VIEW), { code: "not_permitted", permissions: [BOTH[0]], holder: "Terminal" });
+  assert.deepEqual(got, []);
+  deny();
   const starts = () => log().filter((line) => line.startsWith("start")).length;
   const before = starts();
   await ask(VIEW);
   assert.equal(starts(), before + 1);
+  assert.deepEqual(await ask({ do: "control", on: true }), { controls: true });
+  viewer.onClose();
+});
+
+test("a permission given after macOS was asked for it counts at the first try", async () => {
+  const { viewer, ask } = card();
+  deny(...BOTH);
+  await assert.rejects(ask(VIEW), { code: "not_permitted" });
+  await ask({ do: "permissions" });
+  deny();
+  await ask(VIEW);
+  viewer.onClose();
+});
+
+test("a locked screen comes before a missing permission: it is tried again by itself", async () => {
+  const { viewer, ask } = card();
+  deny(BOTH[0]);
+  writeFileSync(join(folder, "locked"), "");
+  await assert.rejects(ask(VIEW), { code: "locked" });
+  rmSync(join(folder, "locked"));
+  await assert.rejects(ask(VIEW), { code: "not_permitted", permissions: [BOTH[0]] });
+  deny();
+  viewer.onClose();
+});
+
+test("a permission taken away meanwhile is told the same way", async () => {
+  const { viewer, ask } = card();
+  await ask(VIEW);
+  deny(BOTH[0]);
+  await assert.rejects(ask({ do: "control", on: true }), { code: "not_permitted", permissions: [BOTH[0]], holder: "Terminal" });
+  deny();
   viewer.onClose();
 });
 

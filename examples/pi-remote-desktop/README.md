@@ -17,7 +17,7 @@ It needs a Pi Web newer than 0.26.1, on macOS 14 or later, Windows 10 22H2 or Wi
 the computer's desktop. The programs it runs come with the package: nothing is compiled or downloaded.
 
 On a Mac, allow **Screen & System Audio Recording** and **Accessibility** for the app that starts Pi
-Web. The programs are not signed by a known developer. Where an antivirus or a company's policy
+Web. The tab names what is missing, and shows the screen once both are given. The programs are not signed by a known developer. Where an antivirus or a company's policy
 blocks one, the tab says why the driver did not start.
 
 ## On a phone

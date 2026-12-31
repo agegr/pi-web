@@ -337,16 +337,19 @@ async function computer(url, port) {
   await until(async () => /另一个页面/.test(await there.note()), "word of it on the second");
   step("one page at a time has the screen, and the other can take it back");
 
-  writeFileSync(join(fake, "denied"), "");
+  writeFileSync(join(fake, "denied"), "Accessibility\nScreen & System Audio Recording");
   await there.frame.getByRole("button", { name: "在这里显示" }).click();
-  await until(async () => /录屏/.test(await there.note()), "the missing permission");
+  await until(async () => /“辅助功能”和“录屏与系统录音”/.test(await there.note()), "both missing permissions");
   fresh();
-  await there.frame.getByRole("button", { name: "在 Mac 上打开这一页" }).click();
+  await there.frame.getByRole("button", { name: "在 Mac 上打开设置" }).click();
   await until(() => asked('"permissions"'), "the request for it");
+  writeFileSync(join(fake, "denied"), "Screen & System Audio Recording");
+  await there.frame.getByRole("button", { name: "重试" }).click();
+  await until(async () => /打开“录屏与系统录音”，允许/.test(await there.note()), "the one still missing");
   rmSync(join(fake, "denied"));
   await there.frame.getByRole("button", { name: "重试" }).click();
   await until(async () => (await there.width()) === WIDTH, "the picture once it is given");
-  step("a missing permission is named, asked for, and seen once given");
+  step("missing permissions are named together, asked for, and seen once given");
 
   // The page that was shown last has the screen.
   writeFileSync(join(fake, "broken"), "");

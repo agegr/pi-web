@@ -18,7 +18,7 @@ export type Channel = { send(bytes: Uint8Array): boolean; close(): void };
 export type Connect = (handlers: { onOpen(): void; onMessage(bytes: Uint8Array<ArrayBuffer>): void; onClose(): void }) => Channel | null;
 
 /** What stands in the way, `code` as the driver's or the extension's. */
-export type Problem = { readonly code: string; readonly message: string; readonly permission?: string; readonly holder?: string };
+export type Problem = { readonly code: string; readonly message: string; readonly permissions?: readonly string[]; readonly holder?: string };
 
 /** Something the person did that did not happen, said for a moment. */
 export type Passing = "inUse" | "tooSlow" | "tooLong" | "released" | "noSound" | "administrator";
@@ -71,7 +71,7 @@ class Refused extends Error {
     this.problem = {
       code: String(fields.code ?? "failed"),
       message: String(fields.message ?? ""),
-      ...(typeof fields.permission === "string" && { permission: fields.permission }),
+      ...(Array.isArray(fields.permissions) && { permissions: fields.permissions.map(String) }),
       ...(typeof fields.holder === "string" && { holder: fields.holder }),
     };
   }

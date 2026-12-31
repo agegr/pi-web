@@ -6,7 +6,7 @@ import { type Connect, type Problem, ScreenSession, type State } from "./session
 import { Sound } from "./sound";
 import { Stage } from "./stage";
 import style from "./style.css";
-import { permissionName, type Words, wordsFor } from "./words";
+import { permissionNames, type Words, wordsFor } from "./words";
 
 type Card = { el: HTMLElement; locale: string; connect?: Connect };
 
@@ -217,14 +217,14 @@ function noteOf(state: State, words: Words, locale: string): Note | undefined {
   return { text: words.slow, ...(state.tries >= TELLS_WHY && { why: state.why }) };
 }
 
-function problemNote({ code, message, permission = "", holder = "" }: Problem, words: Words, locale: string): Note {
+function problemNote({ code, message, permissions = [], holder = "" }: Problem, words: Words, locale: string): Note {
   switch (code) {
     case "elsewhere": return { text: words.elsewhere, again: words.showHere };
     case "stopped_there": return { text: words.stoppedThere, again: words.again };
     case "no_codecs": return { text: words.noCodecs };
     case "no_driver": return { text: words.noDriver(message), again: words.again };
     case "not_permitted":
-      return { text: words.permission(permissionName(permission, locale), holder || "Pi Web"), again: words.again, asks: true };
+      return { text: words.permissions(permissionNames(permissions, locale), holder || "Pi Web"), again: words.again, asks: true };
     default: return { text: words.failed(message), again: words.again };
   }
 }

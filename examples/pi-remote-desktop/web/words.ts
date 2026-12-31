@@ -14,9 +14,9 @@ const en = {
   noDriver: (file: string) =>
     `A program is missing on the computer: ${file}. Install the extension again: an antivirus may have removed it. In a checkout, run npm run driver.`,
   oldPiWeb: "The remote desktop needs a newer Pi Web. Update it on the computer.",
-  permission: (name: string, holder: string) =>
-    `macOS needs a permission: allow "${holder}" under ${name}, in System Settings › Privacy & Security on the Mac.`,
-  ask: "Open that page on the Mac",
+  permissions: (names: string[], holder: string) =>
+    `macOS needs your permission: in System Settings › Privacy & Security on the Mac, allow "${holder}" under ${names.join(" and ")}.`,
+  ask: "Open the settings on the Mac",
   failed: (why: string) => `That did not work: ${why}`,
   inUse: "Someone is using this computer right now.",
   tooSlow: "That took too long and was left out. Do it again.",
@@ -46,8 +46,9 @@ const zh: typeof en = {
   noCodecs: "这个浏览器放不了视频：需要支持 WebCodecs，并通过 https 或 127.0.0.1 打开。",
   noDriver: (file) => `电脑上缺少程序：${file}。它可能被杀毒软件删除了，请重新安装这个扩展。从源码运行时，请执行 npm run driver。`,
   oldPiWeb: "远程桌面需要更新版本的 Pi Web，请在电脑上更新。",
-  permission: (name, holder) => `macOS 需要授权：在 Mac 的“系统设置 › 隐私与安全性 › ${name}”里允许“${holder}”。`,
-  ask: "在 Mac 上打开这一页",
+  permissions: (names, holder) =>
+    `macOS 需要授权：在 Mac 的“系统设置 › 隐私与安全性”里，打开${names.map((name) => `“${name}”`).join("和")}，${names.length > 1 ? "分别" : ""}允许“${holder}”。`,
+  ask: "在 Mac 上打开设置",
   failed: (why) => `没有成功：${why}`,
   inUse: "有人正在使用这台电脑。",
   tooSlow: "等太久了，刚才的操作没有执行，请再试一次。",
@@ -76,6 +77,6 @@ export function wordsFor(locale: string): Words {
   return locale.toLowerCase().startsWith("zh") ? zh : en;
 }
 
-export function permissionName(name: string, locale: string): string {
-  return locale.toLowerCase().startsWith("zh") ? PERMISSIONS_ZH[name] ?? name : name;
+export function permissionNames(names: readonly string[], locale: string): string[] {
+  return names.map((name) => (locale.toLowerCase().startsWith("zh") ? PERMISSIONS_ZH[name] ?? name : name));
 }
