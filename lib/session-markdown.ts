@@ -84,6 +84,7 @@ function userText(content: MessageContent): string {
 }
 
 function assistantText(content: MessageContent): string {
+  if (typeof content === "string") return content.trim();
   return contentBlocks(content)
     .map(textOf)
     .filter((part): part is string => !!part)
