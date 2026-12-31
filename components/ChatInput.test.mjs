@@ -1329,6 +1329,14 @@ test("selector rows keep the default star and the floating save button in one gu
   const active = row({ active: true });
   assert.match(active, /aria-selected="true"/);
   assert.doesNotMatch(active, /border-left/);
+
+  // A keyboard highlight paints the hover's color at once, as its own option id; the current
+  // model's mark stays apart.
+  const highlighted = row({ highlighted: true, id: "picker-3" });
+  assert.match(highlighted, /class="hover-fade is-highlighted"[^>]*background:var\(--bg-hover\)/);
+  assert.match(highlighted, /id="picker-3" role="option" aria-selected="false"/);
+  assert.match(row({ highlighted: false }), /class="hover-fade"[^>]*background:transparent/);
+  assert.match(row({ highlighted: true, active: true }), /background:var\(--bg-selected\)/);
 });
 
 test("grows the composer to its text and hides the scrollbar until the text is taller than the box", () => {

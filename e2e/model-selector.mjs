@@ -13,7 +13,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   });
   await page.route(modelRoute, (route) => route.fulfill({ json: body(models) }));
   const trigger = page.locator(".model-selector.is-toolbar > button");
-  const filter = page.getByRole("textbox", { name: "Filter models…", exact: true });
+  const filter = page.getByRole("combobox", { name: "Filter models…", exact: true });
   // A simulated keyboard: the visual viewport shrinks (and may pan) while the
   // layout viewport, and with it fixed coordinates, keeps its full height.
   const setViewport = (next, notify = true) => page.evaluate(({ next, notify }) => {
@@ -23,7 +23,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   }, { next, notify });
   const assertVisibleAndFocused = async () => {
     await page.waitForFunction((checkWidth) => {
-      const panel = document.querySelector('[role="listbox"]');
+      const panel = document.querySelector(".model-selector-panel");
       const input = panel?.querySelector("input");
       if (!input?.getClientRects().length || document.activeElement !== input || input !== window.__modelFilter) return false;
       const p = panel.getBoundingClientRect();
@@ -67,6 +67,88 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.getByRole("listbox").waitFor({ state: "detached" });
     console.log(`PASS: ${page.viewportSize().width}px model picker filter stays visible${mobile ? " above the keyboard" : ""}`);
 
+    // The keys of pi's /model: one highlighted row that the arrows move (wrapping), Enter picks.
+    const highlighted = (from = filter) => from.evaluate((node) => {
+      const row = document.getElementById(node.getAttribute("aria-activedescendant") ?? "");
+      return row?.textContent ?? null;
+    });
+    const listScroll = () => page.getByRole("listbox").evaluate((list) => list.scrollTop);
+    if (!mobile) {
+      await trigger.click();
+      assert.equal(await filter.getAttribute("role"), "combobox");
+      assert.equal(await highlighted(), "Model 0", "starts on the current model");
+      await filter.fill("model 3");
+      assert.equal(await highlighted(), "Model 3", "a filter starts on its first match");
+      // An IME's keys are its own: a composing Escape leaves the picker and its filter.
+      // Safari reports a composing key as keyCode 229 without isComposing.
+      await filter.evaluate((input) => {
+        const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        Object.defineProperty(event, "keyCode", { get: () => 229 });
+        input.dispatchEvent(event);
+      });
+      assert.equal(await filter.inputValue(), "model 3");
+      await filter.fill("model");
+      assert.equal(await highlighted(), "Model 0");
+      await filter.press("ArrowUp");
+      assert.equal(await highlighted(), "Model 39", "ArrowUp wraps to the last row");
+      // Scrolled into view inside the list, the page left where it was.
+      assert.ok(await listScroll() > 0);
+      assert.equal(await page.evaluate(() => window.scrollY), 0);
+      await page.waitForFunction(() => {
+        const row = document.getElementById(document.activeElement?.getAttribute("aria-activedescendant") ?? "");
+        const list = row?.closest('[role="listbox"]');
+        if (!row || !list) return false;
+        const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+        return r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5;
+      });
+      // Painted like a hovered row, apart from the current model's.
+      const background = (name) => page.getByRole("option", { name, exact: true }).evaluate((row) => getComputedStyle(row.parentElement).backgroundColor);
+      const hover = await page.evaluate(() => {
+        const probe = document.body.appendChild(Object.assign(document.createElement("div"), { style: "background: var(--bg-hover)" }));
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      });
+      assert.equal(await background("Model 39"), hover);
+      assert.notEqual(await background("Model 38"), hover);
+      await filter.press("ArrowDown");
+      assert.equal(await highlighted(), "Model 0", "ArrowDown wraps to the first row");
+      assert.equal(await listScroll(), 0);
+      await filter.press("ArrowDown");
+      // The pointer moving over a row takes the highlight; the arrows go on from there.
+      const box = await page.getByRole("option", { name: "Model 5", exact: true }).boundingBox();
+      await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 3 });
+      assert.equal(await highlighted(), "Model 5");
+      await filter.press("ArrowDown");
+      assert.equal(await highlighted(), "Model 6");
+      await filter.press("Enter");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      await trigger.filter({ hasText: "Model 6" }).waitFor();
+      // isComposing, as other browsers report it; then a real Escape closes.
+      await trigger.click();
+      await filter.fill("model 1");
+      await filter.evaluate((input) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true })));
+      assert.equal(await filter.inputValue(), "model 1");
+      await filter.press("Escape");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      console.log(`PASS: ${page.viewportSize().width}px model picker moves and picks with the keyboard`);
+
+      // Without a filter field (8 models or fewer) the trigger keeps the focus and the same keys.
+      await page.unroute(modelRoute);
+      await page.route(modelRoute, (route) => route.fulfill({ json: body(models.slice(0, 5)) }));
+      await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+      await trigger.filter({ hasText: "Model 0" }).waitFor();
+      await trigger.click();
+      assert.equal(await filter.count(), 0);
+      await page.getByRole("listbox").waitFor();
+      await page.keyboard.press("ArrowUp");
+      assert.equal(await page.getByRole("option", { name: "Model 4", exact: true }).evaluate((row) => getComputedStyle(row.parentElement).backgroundColor), hover);
+      await page.keyboard.press("Enter");
+      await page.getByRole("listbox").waitFor({ state: "detached" });
+      await trigger.filter({ hasText: "Model 4" }).waitFor();
+      console.log(`PASS: ${page.viewportSize().width}px model picker keys work from the trigger without a filter`);
+    }
+
     // A provider's heading folds its models (#2407): kept across a reload, not while filtering,
     // and never over the current model.
     await page.unroute(modelRoute);
@@ -94,6 +176,14 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     // The opening motion moves the panel.
     await page.waitForTimeout(400);
     await fold("other");
+    if (!mobile) {
+      // The arrows pass over a folded provider's models.
+      await filter.focus();
+      await filter.press("ArrowUp");
+      assert.equal(await highlighted(), "Model 5");
+      await filter.press("ArrowDown");
+      assert.equal(await highlighted(), "Model 0");
+    }
     await fold("e2e");
     assert.equal(await heading("other 6").getAttribute("aria-expanded"), "false");
     assert.equal(await rows(), 0);
@@ -124,7 +214,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     await trigger.filter({ hasText: "Model 0" }).waitFor();
     await trigger.click();
-    const scopeButton = (name) => page.getByRole("listbox").getByRole("button", { name, exact: true });
+    const scopeButton = (name) => page.locator(".model-selector-panel").getByRole("button", { name, exact: true });
     const other = page.getByRole("option", { name: "Other X" });
     assert.equal(await scopeButton("scoped").getAttribute("aria-pressed"), "true");
     assert.equal(await other.count(), 0);
