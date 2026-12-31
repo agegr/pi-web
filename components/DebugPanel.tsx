@@ -678,6 +678,7 @@ function Meter({ pool, ctx }: { pool: DebugPool; ctx: Ctx }) {
 const SLOT_TEXT_KEYS: Record<Exclude<DebugPoolSlot["kind"], "agent">, MessageKey> = {
   "file-watch": "debug.box.file",
   terminal: "debug.box.terminal",
+  notifications: "settings.notifications",
 };
 
 const STREAM_DOTS: Record<DebugEventConnectionSnapshot["state"], { tone: DebugTone; ring: boolean }> = {
@@ -953,12 +954,13 @@ function PageList({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: Ct
       {holders.map((entry, index) => {
         const mine = entry.holder !== null && entry.holder === myHolder;
         const page = debugHolderLabel(entry.holder, myHolder, t);
-        const count = entry.agent + entry.terminal + entry.fileWatch;
+        const count = entry.agent + entry.terminal + entry.fileWatch + entry.notifications;
         // By kind, as the page's own meter counts them.
         const kinds = join([
           entry.agent > 0 && `${t(DEBUG_SOURCE_KIND_KEYS.agent)} ${entry.agent}`,
           entry.terminal > 0 && `${t(DEBUG_SOURCE_KIND_KEYS.terminal)} ${entry.terminal}`,
           entry.fileWatch > 0 && `${t(DEBUG_SOURCE_KIND_KEYS["file-watch"])} ${entry.fileWatch}`,
+          entry.notifications > 0 && `${t(DEBUG_SOURCE_KIND_KEYS.notifications)} ${entry.notifications}`,
         ]);
         return (
           <div

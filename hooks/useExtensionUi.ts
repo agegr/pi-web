@@ -39,6 +39,8 @@ export interface ExtensionDisplayState {
   extensionWidgets?: ExtensionWidgetItem[] | null;
   extensionFooter?: string[] | null;
   extensionHeader?: string[] | null;
+  /** The next message an extension suggests in the empty composer. */
+  editorSuggestion?: string | null;
 }
 
 /** A footer's or header's lines as received: anything but a list of strings is no component. */
@@ -67,6 +69,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [extensionFooter, setExtensionFooter] = useState<string[] | null>(null);
   const [extensionHeader, setExtensionHeader] = useState<string[] | null>(null);
+  const [editorSuggestion, setEditorSuggestion] = useState<string | null>(null);
 
   const handleExtensionUiRequest = useCallback((request: ExtensionUiRequest) => {
     if (isBlockingExtensionUiRequest(request)) onAttentionNeeded?.(request);
@@ -159,7 +162,20 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     if (state?.extensionWidgets !== undefined) setExtensionWidgets(state.extensionWidgets ?? []);
     if (state?.extensionFooter !== undefined) setExtensionFooter(frameLines(state.extensionFooter));
     if (state?.extensionHeader !== undefined) setExtensionHeader(frameLines(state.extensionHeader));
+    if (state?.editorSuggestion !== undefined) setEditorSuggestion(state.editorSuggestion || null);
   }, []);
+
+  // Esc on the suggested message: the server remembers it, for a reload and the other pages.
+  const dismissEditorSuggestion = useCallback(async (text: string) => {
+    setEditorSuggestion(null);
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    try {
+      await sendAgentCommand(sid, { type: "dismiss_editor_suggestion", text });
+    } catch (e) {
+      console.error("Failed to dismiss the suggested message:", e);
+    }
+  }, [sessionIdRef]);
 
   const [queueCustomUiInput] = useState(createCustomUiInputQueue);
   const sendCustomUiInput = useCallback((input: CustomUiInput) => {
@@ -246,6 +262,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     extensionWidgets,
     extensionFooter,
     extensionHeader,
+    editorSuggestion,
     webCardWaits,
     webCardFallbacks,
     webCardsRevision,
@@ -257,6 +274,7 @@ export function useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, cha
     sendExtensionCustomInput,
     resizeExtensionCustomUi,
     resizeExtensionFooter,
+    dismissEditorSuggestion,
     answerWebCard,
     messageWebCard,
     fallBackWebCard,

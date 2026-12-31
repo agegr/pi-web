@@ -5,6 +5,7 @@ import {
   CHAT_SCROLL_REATTACH_TOLERANCE,
   CHAT_SCROLL_TAIL_TOLERANCE,
   getLiveFollowAttached,
+  isScrollAtTail,
   shouldShowScrollToLatest,
 } from "@/lib/chat-lazy-load";
 
@@ -45,6 +46,8 @@ export interface TranscriptScroll {
   /** The composer's PageUp and PageDown: a page of the transcript, less a few lines kept in view. */
   scrollByPage: (direction: "up" | "down") => void;
   scrollToMessage: (element: HTMLElement, viewportOffset?: number) => void;
+  /** A jump the reader asked for (the minimap's): the live follow lets go of the tail as it starts. */
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
   scrollUserMsgToTop: () => void;
   /** A prompt was sent: scroll its message to the top once it renders, and hold it there. */
   anchorPrompt: () => void;
@@ -68,6 +71,8 @@ export function useTranscriptScroll({
   const pendingScrollToUserRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
+  /** Where a jump away from the tail started, until the view has left the tail. */
+  const jumpStartRef = useRef<number | null>(null);
   const liveFollowFrameRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -97,6 +102,20 @@ export function useTranscriptScroll({
     isNearBottomRef.current = true;
     scrollToBottom("smooth");
   }, [scrollToBottom]);
+
+  const jumpTo = useCallback((top: number, behavior: ScrollBehavior) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    // Left to the scroll events, the live follow would let go too late: the first frame of a
+    // smooth scroll moves a few pixels, still at the tail by its tolerance, and the next output
+    // scrolled back down and ended the jump there.
+    const { scrollTop, clientHeight, scrollHeight } = container;
+    cancelLiveFollow();
+    isNearBottomRef.current = isScrollAtTail(top, clientHeight, scrollHeight);
+    jumpStartRef.current = isNearBottomRef.current ? null : scrollTop;
+    previousScrollTopRef.current = scrollTop;
+    container.scrollTo({ top: Math.max(0, top), behavior });
+  }, [cancelLiveFollow]);
 
   const scrollByPage = useCallback((direction: "up" | "down") => {
     const container = scrollContainerRef.current;
@@ -165,7 +184,11 @@ export function useTranscriptScroll({
       const { scrollTop, clientHeight, scrollHeight } = container;
       const isAgentRunning = agentRunningRef.current;
       const wasAttached = isNearBottomRef.current;
-      const isAttached = getLiveFollowAttached(
+      // The first scroll events of a jump, or one from before it, still find the view at the tail.
+      const jumpLeaving = !wasAttached && jumpStartRef.current !== null
+        && scrollTop <= jumpStartRef.current && isScrollAtTail(scrollTop, clientHeight, scrollHeight);
+      if (!jumpLeaving) jumpStartRef.current = null;
+      const isAttached = !jumpLeaving && getLiveFollowAttached(
         wasAttached,
         previousScrollTopRef.current,
         scrollTop,
@@ -228,9 +251,12 @@ export function useTranscriptScroll({
     let height = container.clientHeight;
     const observer = new ResizeObserver(() => {
       const shorter = container.clientHeight < height;
+      // Measured, as the ref only moves with a scroll: a card opened at the tail grows the
+      // transcript under it, and the composer's next line took its reader to the end.
+      const wasAtTail = isScrollAtTail(container.scrollTop, height, container.scrollHeight);
       height = container.clientHeight;
       // A hidden chat has no height, and its place comes back with it.
-      if (shorter && height > 0 && isNearBottomRef.current && !pendingScrollToUserRef.current) scrollToBottom("instant");
+      if (shorter && wasAtTail && height > 0 && isNearBottomRef.current && !pendingScrollToUserRef.current) scrollToBottom("instant");
     });
     observer.observe(container);
     return () => observer.disconnect();
@@ -248,6 +274,7 @@ export function useTranscriptScroll({
     scrollToLatest,
     scrollByPage,
     scrollToMessage,
+    jumpTo,
     scrollUserMsgToTop,
     anchorPrompt,
     followLiveOutput,

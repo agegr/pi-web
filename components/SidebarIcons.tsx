@@ -179,6 +179,17 @@ export function FileIcon(props: SidebarIconProps) {
   );
 }
 
+/** Opens something in the right panel; `filled` while it is open there. */
+export function SidePanelIcon({ filled, ...props }: SidebarIconProps & { filled?: boolean }) {
+  return (
+    <SidebarIcon {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+      {filled && <path d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4z" fill="currentColor" />}
+    </SidebarIcon>
+  );
+}
+
 export function FolderPlusIcon(props: SidebarIconProps) {
   return (
     <SidebarIcon {...props}>

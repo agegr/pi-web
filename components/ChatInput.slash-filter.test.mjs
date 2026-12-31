@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { filterSlashCommands } = await jiti.import("../lib/composer-slash-commands.ts");
+const { editableTemplatePath, filterSlashCommands } = await jiti.import("../lib/composer-slash-commands.ts");
 
 const t = (key) => key;
 const names = (commands) => commands.map((command) => command.name);
@@ -44,4 +44,13 @@ test("an empty query lists everything by source, then name", () => {
     "skill:copy-text",
     "skill:deep-copy",
   ]);
+});
+
+test("the open key is for a template in the user's or the project's prompts folder", () => {
+  const template = (sourceInfo) => ({ name: "review", source: "prompt", sourceInfo: { path: "/x/prompts/review.md", scope: "user", origin: "top-level", ...sourceInfo } });
+  assert.equal(editableTemplatePath(template({ source: "auto" })), "/x/prompts/review.md");
+  assert.equal(editableTemplatePath(template({ source: "local" })), undefined);
+  assert.equal(editableTemplatePath(template({ source: "npm:pkg", origin: "package" })), undefined);
+  assert.equal(editableTemplatePath({ ...template({ source: "auto" }), source: "skill" }), undefined);
+  assert.equal(editableTemplatePath(commands[0]), undefined);
 });

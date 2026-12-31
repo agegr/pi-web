@@ -47,6 +47,7 @@ import { getMarkdownListContinuation, getMarkdownListIndentEdit } from "@/lib/ma
 import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
+import { SidePanelIcon } from "./SidebarIcons";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -79,6 +80,7 @@ import {
   SLASH_SOURCE_GROUP_LABEL_KEYS,
   getSlashDescription,
   filterSlashCommands,
+  editableTemplatePath,
   isDormantSkillCommand,
   buildSlashCommandLayout,
 } from "@/lib/composer-slash-commands";
@@ -115,6 +117,11 @@ interface Props {
   modelError?: string | null;
   /** The session's folder, when it no longer exists (moved or renamed): said instead of a model error (#1422). */
   missingCwd?: string | null;
+=======
+  showReconnectNotice?: boolean;
+  /** Link the old path to where the project went: offered with the Fork below, not for a removed worktree. */
+  onLinkMissingCwd?: () => void;
+>>>>>>> 3603170ab8b233b49d2d1fd17146ea0ef7f1fb18
   /** Fork the session into another folder: offered while `missingCwd` is shown and the session can be forked. */
   onForkMissingCwd?: () => void;
   /** Diagnostics from resolving `enabledModels`, e.g. a pattern that matched nothing. */
@@ -170,6 +177,11 @@ interface Props {
    * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
    */
   awaitsAnswer?: boolean;
+  /** The next message an extension suggests, grey in the empty composer while no run streams. */
+  suggestion?: string | null;
+  onDismissSuggestion?: (suggestion: string) => void;
+  /** Opens a prompt template from the `/` menu in the file viewer. */
+  onOpenFile?: (filePath: string) => void;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onGetArgumentCompletions?: (name: string, prefix: string, signal: AbortSignal) => Promise<Array<{ value: string; label: string; description?: string }> | null>;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
@@ -177,7 +189,7 @@ interface Props {
   onSoundToggle?: () => void;
   onAudioUnlock?: () => void;
   draftKey?: string;
-  /** Session working directory — enables the @ file autocomplete menu */
+  /** Session working directory �?enables the @ file autocomplete menu */
   cwd?: string | null;
   /** Files picked with the attach button, handled like files dropped onto the chat. Without it the button takes images only. */
   onAttachFiles?: (files: File[]) => void;
@@ -234,7 +246,7 @@ export function isRunEndStrayClick(detail: number, msSinceRunEnd: number): boole
  * Whether the composer box stacks its draft above its buttons instead of sitting
  * them side by side. A phone has no room for the steer and follow-up buttons next
  * to the draft: in one row the two of them take more than half the width and the
- * placeholder is cut to "立即引导 / 排队后...". So while a run streams they move to
+ * placeholder is cut to "立即引导 / 排队�?..". So while a run streams they move to
  * their own right-aligned row below the draft. Quote mode (`compact`) stacks for
  * its own reason: it is a short excerpt, not a full composer.
  */
@@ -285,7 +297,8 @@ function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "er
         display: "flex",
         alignItems: "flex-start",
         gap: 8,
-        maxHeight: 120,
+        // Buttons come last: on a phone the text alone takes the lower cap.
+        maxHeight: children ? 200 : 120,
         marginBottom: 8,
         padding: "7px 10px",
         overflowY: "auto",
@@ -344,31 +357,43 @@ function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "er
 
 /**
  * The session's folder no longer exists: nothing was sent, and no model was asked (#1422).
- * `onFork` offers pi's Fork (pi 1.5.2): the session copied into a folder that exists.
+ * `onLink` offers a link at the old path to where the project went (#2569), and `onFork` pi's
+ * Fork (pi 1.5.2): the session copied into a folder that exists.
  */
-export function MissingCwdBanner({ cwd, onFork }: { cwd?: string | null; onFork?: () => void }) {
+export function MissingCwdBanner({ cwd, onLink, onFork }: { cwd?: string | null; onLink?: () => void; onFork?: () => void }) {
   const { t } = useI18n();
   if (!cwd) return null;
+  const actions = [
+    { label: t("chat.cwdMissingLink"), onClick: onLink },
+    { label: t("chat.cwdMissingFork"), onClick: onFork },
+  ].filter((action) => action.onClick);
   return (
-    <ModelNoticeBanner tone="error" title={t("chat.cwdMissingTitle")} body={t("chat.cwdMissingBody", { cwd })}>
-      {onFork && (
-        <button
-          type="button"
-          onClick={onFork}
-          style={{
-            display: "block",
-            marginTop: 6,
-            padding: "2px 8px",
-            border: "1px solid currentColor",
-            borderRadius: 5,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          {t("chat.cwdMissingFork")}
-        </button>
+    <ModelNoticeBanner
+      tone="error"
+      title={t("chat.cwdMissingTitle")}
+      body={t(onLink ? "chat.cwdMissingLinkBody" : "chat.cwdMissingBody", { cwd })}
+    >
+      {actions.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {actions.map(({ label, onClick }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={onClick}
+              style={{
+                padding: "2px 8px",
+                border: "1px solid currentColor",
+                borderRadius: 5,
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+                font: "inherit",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
     </ModelNoticeBanner>
   );
@@ -461,14 +486,16 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+<<<<<<< HEAD
+  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,  onSend, onAbort, onScrollTranscript, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onLinkMissingCwd, onForkMissingCwd, showReconnectNotice, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
-  slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
+  slashCommands, slashCommandsLoading, onOpenFile, onLoadSlashCommands, onGetArgumentCompletions,
   extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
+  suggestion, onDismissSuggestion,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
@@ -942,7 +969,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    if (ta.value) autoGrowTextarea(ta);
+    if (ta.value || ta.dataset.suggestion) autoGrowTextarea(ta);
     else {
       ta.style.height = "auto";
       ta.style.overflowY = "hidden";
@@ -1064,7 +1091,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const holdsMessages = isStreaming && awaitsAnswer;
   const canSend = !readingImages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const canQueueStreamingMessage = !holdsMessages && canSend;
-  const canSendSideChat = !readingImages && hasInputText && !attachedImages.length;
+  const canSendSideChat = !readingImages && hasInputText && !attachedImages.length;  const shownSuggestion = !value && !isStreaming && !isCompacting && !extensionUiOpen && suggestion ? suggestion : null;
+  const acceptSuggestion = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta || ta.value || !shownSuggestion) return;
+    replaceTextareaRange(ta, 0, 0, shownSuggestion);
+    requestAnimationFrame(() => autoGrowTextarea(ta));
+  }, [shownSuggestion]);
+  // A suggestion longer than a line wraps, and the empty box grows to it.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (ta && !ta.value) autoGrowTextarea(ta);
+  }, [shownSuggestion]);
+  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // A phone has no Esc, and its controls strip is folded (and gone with the
   // keyboard up), so its Stop sits in the run's row instead.
@@ -1293,7 +1332,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     const ta = textareaRef.current;
     if (!ta) return;
     const cursor = ta.selectionStart ?? ta.value.length;
-    // Completing inside a quoted token ("my dir/… with the caret before the
+    // Completing inside a quoted token ("my dir/�?with the caret before the
     // closing quote): replace that old quote too, since the insertion has one.
     const replaceEnd = cursor + (atQuery.quoted && ta.value[cursor] === '"' ? 1 : 0);
     const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted);
@@ -1586,6 +1625,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         slash: { open: slashMenuOpen && slashQuery !== null, selected: displayedSlashCommands[slashActiveIndex] },
         at: { open: atMenuOpen && atQuery !== null, index: atActiveIndex, items: atMatches },
         hash: { open: hashMenuOpen && hashQuery !== null, index: hashActiveIndex, items: hashMatches },
+        suggestionShown: Boolean(shownSuggestion),
         value,
       });
       if (action.type === "native") {
@@ -1613,6 +1653,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       e.preventDefault();
       switch (action.type) {
         case "prevent":
+          return;
+        case "acceptSuggestion":
+          acceptSuggestion();
+          return;
+        case "dismissSuggestion":
+          if (shownSuggestion) onDismissSuggestion?.(shownSuggestion);
           return;
         case "dismissArgumentCompletion":
           if (currentArgumentSnapshot) argumentCompletionSuppressedRef.current = currentArgumentSnapshot;
@@ -1685,7 +1731,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, shownSuggestion, acceptSuggestion, onDismissSuggestion, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {
@@ -1877,7 +1923,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         onChange={handleFilePick}
       />}
       <div style={{ ...(compact ? undefined : { display: "flex", flexDirection: "column", minHeight: 0, width: "100%" }), maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
-        <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />
+        <MissingCwdBanner cwd={missingCwd} onFork={onForkMissingCwd} />        {showReconnectNotice && (
+          <ModelNoticeBanner tone="warning" title={t("chat.disconnected")} body={t("chat.reconnecting")} />
+        )}
+        <MissingCwdBanner cwd={missingCwd} onLink={onLinkMissingCwd} onFork={onForkMissingCwd} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
         {readingImages && <div role="status" style={{ color: "var(--text-muted)", fontSize: 12 }}>{t("chat.loadingFiles")}</div>}
@@ -1984,7 +2033,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               <path d="M3 3v5h5" />
             </svg>
-             {t("chat.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxAttempts })}{retryInfo.errorMessage && <span style={{ opacity: 0.7, marginLeft: 4 }}>— {retryInfo.errorMessage}</span>}
+             {t("chat.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxAttempts })}{retryInfo.errorMessage && <span style={{ opacity: 0.7, marginLeft: 4 }}>�?{retryInfo.errorMessage}</span>}
           </div>
         )}
         {compactResultText && (
@@ -2255,7 +2304,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                         {group.items.map(({ command, index }) => {
                           const active = index === slashActiveIndex;
                           const dormant = isDormantSkillCommand(command, skillDormancy);
-                          return (
+                          const templatePath = onOpenFile && editableTemplatePath(command);
+                          const openLabel = t("chat.openWrittenFile", { name: `${command.name}.md` });
+                          const item = (
                             <button
                               key={`${command.source}:${command.name}`}
                               ref={(node) => {
@@ -2272,6 +2323,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                 minWidth: 0,
                                 minHeight: 58,
                                 ...paletteCardStyle(active),
+                                ...(templatePath ? { paddingRight: 40 } : {}),
                               }}
                             >
                               <span style={{
@@ -2311,6 +2363,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                               )}
                             </button>
                           );
+                          if (!templatePath) return item;
+                          return (
+                            <div key={`${command.source}:${command.name}`} style={{ position: "relative", display: "flex" }}>
+                              {item}
+                              <button
+                                type="button"
+                                className="open-file-key"
+                                aria-label={openLabel}
+                                title={templatePath}
+                                // Pressing it neither takes the composer's focus nor picks the row.
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  closeSlashMenu();
+                                  onOpenFile(templatePath);
+                                }}
+                              >
+                                <SidePanelIcon size={14} />
+                              </button>
+                            </div>
+                          );
                         })}
                       </div>
                     </section>
@@ -2328,7 +2400,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
              const matchCountLabel = atMatchCountCapped
                ? t("chat.manyMatches", { count: atMatchCount })
                : atMatchCount === 1 ? t("chat.match") : t("chat.matches", { count: atMatchCount });
-            // With a truncated index, local results are provisional — the
+            // With a truncated index, local results are provisional �?the
             // debounced server search over the full listing replaces them.
             const truncatedHint = atPathQuery === null && fileIndex?.truncated && !serverResultInUse
                ? (atQuery.query ? t("chat.searchingAll") : t("chat.indexTruncated"))
@@ -2558,6 +2630,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             className="chat-input-textarea"
             dir="auto"
             aria-label={compact ? t("chat.askInSideChat") : undefined}
+            data-suggestion={shownSuggestion ? true : undefined}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;
@@ -2598,7 +2671,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
-                : t("chat.messagePlaceholder")
+                : shownSuggestion ?? t("chat.messagePlaceholder")
             }
             rows={1}
             style={{
@@ -2727,6 +2800,31 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               )}
             </div>
           ) : (
+            <>
+            {/* A phone's keyboard has no Tab. */}
+            {isMobile && shownSuggestion && (
+              <button
+                type="button"
+                onClick={acceptSuggestion}
+                title={t("chat.useSuggestion")}
+                aria-label={t("chat.useSuggestion")}
+                style={{
+                  flexShrink: 0,
+                  alignSelf: "flex-end",
+                  display: "grid", placeItems: "center",
+                  width: 36, height: 36, padding: 0,
+                  background: "var(--bg-panel)",
+                  border: "none",
+                  borderRadius: 8,
+                  color: "var(--accent)",
+                  cursor: "pointer",
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 12h13" /><path d="m11 6 6 6-6 6" /><path d="M21 5v14" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={handleSend}
               disabled={!canSend}
@@ -2756,6 +2854,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </svg>
               {!isMobile && t("chat.send")}
             </button>
+            </>
           )}
           </div>
         </div>

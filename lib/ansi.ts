@@ -270,6 +270,7 @@ function graphemes(text: string): Iterable<string> {
 }
 const NON_ASCII_RE = /[^\x00-\x7E]/;
 const LEADING_NON_PRINTING_RE = /^[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{M}]+/u;
+const HALFWIDTH_KANA_RE = /^[\uFF61-\uFF9F]+$/u;
 const SYMBOL_RE = /^\p{S}/u;
 
 /** Terminal columns of one grapheme, as pi-tui's `visibleWidth()` counts them for it. */
@@ -281,6 +282,8 @@ export function graphemeCells(grapheme: string): number {
   const base = grapheme.replace(LEADING_NON_PRINTING_RE, "");
   const cp = base.codePointAt(0);
   if (cp === undefined) return 0;
+  // In pi-tui a halfwidth voicing mark takes a cell even when segmented with its kana.
+  if (HALFWIDTH_KANA_RE.test(base)) return base.length;
   // Emoji presentation, ZWJ sequences and regional indicators take two cells in pi-tui.
   if (base.includes("\uFE0F") || base.includes("\u200D") || (cp >= 0x1f1e6 && cp <= 0x1f1ff)) return 2;
   return eastAsianWidth(cp);
@@ -297,7 +300,8 @@ export function terminalWidth(text: string): number {
 /**
  * The cells a grapheme must be boxed in to keep its terminal columns, or 0 to
  * leave it as text. Wide characters, and symbols a fallback face may draw at
- * its own width (☑, ✓). Letters stay text: the monospace font draws them at
+ * its own width (☑, ✓). Halfwidth kana also use a fallback face, often narrower
+ * than a column. Other letters stay text: the monospace font draws them at
  * one column, and a box would cut a word apart (right-to-left order, joining,
  * line breaks). Box drawing and arrows come from the "Terminal Drawing" faces
  * (app/globals.css), already sized to the column.
@@ -305,7 +309,9 @@ export function terminalWidth(text: string): number {
 function boxedCells(grapheme: string): number {
   const cells = graphemeCells(grapheme);
   if (cells === 2) return 2;
-  if (cells !== 1 || !SYMBOL_RE.test(grapheme)) return 0;
+  if (cells !== 1) return 0;
+  if (HALFWIDTH_KANA_RE.test(grapheme)) return 1;
+  if (!SYMBOL_RE.test(grapheme)) return 0;
   const cp = grapheme.codePointAt(0)!;
   return (cp >= 0x2190 && cp <= 0x21ff) || (cp >= 0x2500 && cp <= 0x259f) ? 0 : 1;
 }

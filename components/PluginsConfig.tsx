@@ -12,6 +12,7 @@ import type {
 } from "@/lib/api-types";
 import { useI18n } from "@/hooks/useI18n";
 import { shortenPath } from "@/lib/display-path";
+import { literalWord, splitShellWords } from "@/lib/shell-words";
 import {
   getLastSettingsSelection,
   setLastSettingsSelection,
@@ -56,12 +57,23 @@ type PluginScope = PluginPackageInfo["scope"];
 type PluginAction = "install" | "remove" | "update" | "disable" | "enable";
 const PLUGIN_SOURCE_EXAMPLES = ["npm:@scope/pi-plugin", "git:https://github.com/user/repo", "/absolute/path/to/plugin"];
 
-/** The source of a pasted `pi install` command, and whether its `-l` asks for the project scope. */
+/**
+ * The source of a pasted `pi install` command, and whether its `-l` asks for the project scope.
+ * The command's words are read as a shell reads them, so a quoted path with spaces is one source;
+ * a path pasted alone loses the quotes Explorer's "Copy as path" puts around it.
+ */
 export function parsePluginSourceInput(value: string): { source: string; local: boolean } {
-  const command = value.trim().match(/^\$?\s*pi\s+install\s+(.+)$/)?.[1].split(/\s+/) ?? [];
-  const sources = command.filter((word) => word !== "-l" && word !== "--local");
-  return sources.length === 1
-    ? { source: sources[0], local: command.length > 1 }
+  const typed = value.trim();
+  const command = typed.match(/^\$?\s*pi\s+install\s+(.+)$/)?.[1];
+  if (command === undefined) {
+    const quoted = typed.match(/^"(.+)"$/)?.[1];
+    return { source: quoted ?? value, local: false };
+  }
+  const split = splitShellWords(command);
+  const words = split.ok ? split.words.map(literalWord) : [];
+  const sources = words.filter((word) => word !== "-l" && word !== "--local");
+  return sources.length === 1 && sources[0] !== undefined
+    ? { source: sources[0], local: words.length > 1 }
     : { source: value, local: false };
 }
 

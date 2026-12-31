@@ -7,6 +7,7 @@ import {
   normalizeDisplayMath,
   rehypeMath,
 } from "@/lib/markdown";
+import { outlineBlocks } from "@/lib/markdown-blocks";
 import { isHiddenCustomMessage } from "@/lib/message-display";
 import { loadMinimapPreviewLocked, saveMinimapPreviewLocked } from "@/lib/minimap-preview-lock";
 import type { AgentMessage, CustomMessage } from "@/lib/types";
@@ -24,6 +25,7 @@ interface Props {
   /** The reply being streamed, read when the turns are measured: it never re-renders the minimap. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
   /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
   messageKeys: readonly string[];
   rowElements: ReadonlyMap<string, HTMLDivElement>;
@@ -171,7 +173,7 @@ export const AssistantOutline = memo(function AssistantOutline({
 });
 
 const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const outlineMarkdown = useMemo(() => outlineBlocks(normalizeDisplayMath(markdown)), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
@@ -197,7 +199,7 @@ const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: 
           code: ({ children }) => <>{children}</>,
         }}
       >
-        {normalizedMarkdown}
+        {outlineMarkdown}
       </ReactMarkdown>
     </div>
   );
@@ -370,6 +372,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
+  jumpTo,
   messageKeys,
   rowElements,
   turnsBefore,
@@ -390,6 +393,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     messageKeys,
     rowElements,
     scrollContainer,
+    jumpTo,
     getStreamingMessage,
     messageLabels,
   });
@@ -415,9 +419,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   nodeLayoutRef.current = nodeLayout;
 
   const selectTurn = useCallback((node: NodeInfo) => scrollToNode(node, "smooth"), [scrollToNode]);
-  const showEarlier = useCallback(() => {
-    scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
-  }, [scrollContainer]);
+  const showEarlier = useCallback(() => jumpTo(0, "smooth"), [jumpTo]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -501,7 +503,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     // With no loaded turn, the rail's only target is the earlier turns, even
     // while a locked preview stays closed (#2157).
     if (allNodes.length === 0) {
-      if (turnsBefore > 0) scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+      if (turnsBefore > 0) showEarlier();
       draggingRef.current = false;
       return;
     }
@@ -517,7 +519,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [allNodes.length, findNearestNode, scrollContainer, scrollToNode, showPreview, turnsBefore, visible]);
+  }, [allNodes.length, findNearestNode, scrollToNode, showEarlier, showPreview, turnsBefore, visible]);
 
   const nearestNode = mouseYRatio === null ? null : findNearestNode(mouseYRatio);
   const nearestNodeIndex = nearestNode?.index ?? null;

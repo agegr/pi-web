@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
@@ -132,6 +132,8 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const backdropPressRef = useRef(false);
   const createBackdropPressRef = useRef(false);
   const pathInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusAfterBrowse = useRef<{ returnTo?: string } | null>(null);
   const mountedRef = useRef(false);
   // Each listing is numbered, and only the newest one's answer applies: an
   // earlier one answering late (dev's StrictMode opens with two) neither lists
@@ -143,8 +145,12 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
   // Resolves to the listed folder's path, or null when it could not be listed
   // or a newer listing took its place.
-  const navigateTo = useCallback(async (directory?: string): Promise<string | null> => {
+  const navigateTo = useCallback(async (directory?: string, focus: { returnTo?: string } | null = null): Promise<string | null> => {
     const browse = ++browseRef.current;
+    focusAfterBrowse.current = focus;
+    // The focused row disappears while loading. Keep Escape in this dialog
+    // without raising a touch keyboard by focusing the path field.
+    if (focus) listRef.current?.focus({ preventScroll: true });
     const edit = editRef.current;
     setLoading(true);
     setLoadError(null);
@@ -159,7 +165,8 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       setDrives(data.drives ?? null);
       return nextPath;
     } catch (cause) {
-      if (browse === browseRef.current) setLoadError(errorMessage(cause));
+      // An error about a path the person has since edited says nothing about theirs.
+      if (browse === browseRef.current && edit === editRef.current) setLoadError(errorMessage(cause));
       return null;
     } finally {
       if (browse === browseRef.current) setLoading(false);
@@ -226,11 +233,72 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const canSelect = Boolean(typedPath) && !busy && !loading;
   const canCreate = Boolean(currentPath) && !hasUncommittedPath && !busy && !loading;
   const canNavigateUp = Boolean(parentDirectory) || isWindowsDriveRoot(currentPath);
+  const entries = drives ?? directories;
+
+  const focusEntry = (index: number) => {
+    const row = listRef.current?.children.item(index);
+    if (!(row instanceof HTMLButtonElement)) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  };
+
+  useLayoutEffect(() => {
+    // A clicked row is gone, and a pressed Go disabled: focus left on the page
+    // would send Escape to the running agent instead of this dialog.
+    if (document.activeElement === document.body) listRef.current?.focus({ preventScroll: true });
+    if (loading) return;
+    const request = focusAfterBrowse.current;
+    focusAfterBrowse.current = null;
+    // A late response must not take focus back from an edit or Cancel.
+    if (!request || loadError || document.activeElement !== listRef.current) return;
+    const index = request.returnTo ? entries.findIndex((entry) => entry.path === request.returnTo) : 0;
+    if (entries.length) focusEntry(Math.max(0, index));
+    else pathInputRef.current?.focus();
+  }, [entries, loading, loadError]);
+
+  const browseParent = (keyboard: boolean) => {
+    if (canNavigateUp && !loading && !busy) {
+      void navigateTo(parentDirectory ?? undefined, keyboard ? { returnTo: currentPath } : null);
+    }
+  };
+
+  const navigateEntries = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    if (loading || busy || createOpen || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const inField = index < 0;
+    if (inField && (hasUncommittedPath || !entries.length)) return;
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = Math.min(index + 1, entries.length - 1); break;
+      case "ArrowUp": next = inField ? entries.length - 1 : index - 1; break;
+      case "Home":
+      case "End":
+        if (inField) return;
+        next = event.key === "Home" ? 0 : entries.length - 1;
+        break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        if (inField) return;
+        const forward = getComputedStyle(event.currentTarget).direction === "rtl" ? "ArrowLeft" : "ArrowRight";
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === forward) void navigateTo(entries[index].path, {});
+        else browseParent(true);
+        return;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (next < 0) pathInputRef.current?.focus();
+    else focusEntry(next);
+  };
 
   const handleSelect = async () => {
+    const edit = editRef.current;
     const path = hasUncommittedPath ? await navigateTo(typedPath) : currentPath;
-    // Cancelled while it browsed: nothing is selected.
-    if (path && mountedRef.current) onSelect(path);
+    // Cancelled, or the path edited, while it browsed: nothing is selected.
+    if (path && mountedRef.current && edit === editRef.current) onSelect(path);
   };
 
   // Android's Back closes what is on top, before the drawer under it.
@@ -262,7 +330,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        if (event.key === "Escape" && !busy) onCancel();
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          if (!busy) onCancel();
+        }
       }}
       style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
     >
@@ -284,7 +355,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
         </div>
 
         <form onSubmit={handlePathSubmit} style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
-          <button className="directory-picker-back" type="button" onClick={() => void navigateTo(parentDirectory ?? undefined)} disabled={loading || !canNavigateUp} title={t("directoryPicker.goToParent")} aria-label={t("directoryPicker.goToParent")} style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: canNavigateUp ? "pointer" : "default", opacity: canNavigateUp ? 1 : 0.45 }}>
+          <button className="directory-picker-back" type="button" onClick={(event) => browseParent(event.detail === 0)} disabled={busy || loading || !canNavigateUp} title={t("directoryPicker.goToParent")} aria-label={t("directoryPicker.goToParent")} style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-hover)", color: "var(--text-muted)", cursor: canNavigateUp ? "pointer" : "default", opacity: canNavigateUp ? 1 : 0.45 }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m18 15-6-6-6 6" />
             </svg>
@@ -296,6 +367,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             ref={pathInputRef}
             className="directory-picker-path"
             id="directory-path"
+            onKeyDown={(event) => navigateEntries(event, -1)}
             type="text"
             value={pathInput}
             placeholder={t("directoryPicker.pathPlaceholder")}
@@ -320,47 +392,31 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
           </button>
         </form>
 
-        <div className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
+        {/* Outside the scrolling list, whose folders would push it out of view. */}
+        {(loadError || error) && <div role="alert" style={{ flexShrink: 0, padding: "10px 18px 0", color: "var(--danger)", fontSize: 11, overflowWrap: "anywhere" }}>{loadError ?? error}</div>}
+
+        <div ref={listRef} tabIndex={-1} aria-busy={loading} className="directory-picker-list outline-none" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
           {loading ? (
-            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.loadingDirectories")}</div>
-          ) : drives !== null ? (
-            <>
-              {drives.length > 0 ? (
-                drives.map((drive) => (
-                  <button
-                    key={drive.path}
-                    className="directory-picker-entry"
-                    type="button"
-                    onClick={() => void navigateTo(drive.path)}
-                    title={drive.path}
-                    style={{ width: "100%", minHeight: 34, display: "flex", alignItems: "center", gap: 7, padding: "6px 8px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontFamily: "var(--font-mono)", fontSize: 11 }}
-                  >
-                    <DriveIcon />
-                    <span>{drive.name}</span>
-                  </button>
-                ))
-              ) : (
-                <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noDrives")}</div>
-              )}
-            </>
-          ) : directories.length > 0 ? (
-            directories.map((entry) => (
+            <div role="status" style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.loadingDirectories")}</div>
+          ) : entries.length > 0 ? (
+            entries.map((entry, index) => (
               <button
                 key={entry.path}
-                className="directory-picker-entry"
+                className="directory-picker-entry focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 type="button"
-                onClick={() => void navigateTo(entry.path)}
+                disabled={busy}
+                onKeyDown={(event) => navigateEntries(event, index)}
+                onClick={(event) => void navigateTo(entry.path, event.detail === 0 ? {} : null)}
                 title={entry.path}
-                style={{ width: "100%", minHeight: 30, display: "flex", alignItems: "center", gap: 7, padding: "5px 8px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "left", fontFamily: "var(--font-mono)", fontSize: 11 }}
+                style={{ width: "100%", minHeight: drives ? 34 : 30, display: "flex", alignItems: "center", gap: 7, padding: drives ? "6px 8px" : "5px 8px", border: 0, borderRadius: 5, background: "none", color: "var(--text-muted)", cursor: "pointer", textAlign: "start", fontFamily: "var(--font-mono)", fontSize: 11 }}
               >
-                <FolderIcon />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
+                {drives ? <DriveIcon /> : <FolderIcon />}
+                <span dir="auto" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
               </button>
             ))
           ) : (
-            <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noSubdirectories")}</div>
+            <div role="status" style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{drives ? t("directoryPicker.noDrives") : t("directoryPicker.noSubdirectories")}</div>
           )}
-          {(loadError || error) && <div style={{ padding: "8px", color: "var(--danger)", fontSize: 11 }}>{loadError ?? error}</div>}
         </div>
 
         <div className="directory-picker-footer" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>

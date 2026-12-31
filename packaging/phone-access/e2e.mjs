@@ -54,7 +54,7 @@ function ownAddress() {
 
 const children = [];
 async function easytier(name, config) {
-  const child = spawn(core, await coreArguments(), { stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(core, (await coreArguments()).args, { stdio: ["pipe", "pipe", "pipe"] });
   child.output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { child.output += data; });
   child.on("exit", (code) => { child.output += `\n${name} exited: ${code}`; });
@@ -102,7 +102,8 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
 
   const phone = `http://127.0.0.1:${phonePort}`;
   await until("Pi Web on the phone", async () => (await fetch(`${phone}/login`, { signal: AbortSignal.timeout(5_000) })).ok);
-  assert.equal((await until("the phone in the status", async () => { const s = await state(); return s.state === "connected" && s; })).phones, 1);
+  // At first it can come through the node.
+  await until("the phone in the status, connected directly", async () => { const { phones } = await state(); return phones.length === 1 && phones[0].direct; });
   console.log("phone: Pi Web answers, connected directly");
 
   const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}` } : {} })).status;
@@ -115,16 +116,17 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
   // The Pi Web app's way: the gate, once it has shown the key the code names.
   const gate = { host: "127.0.0.1", port: gatePort, rejectUnauthorized: false };
   const check = (socket) => assert.equal(gatePin(socket.getPeerX509Certificate().publicKey.export({ type: "spki", format: "pem" })), code.pin);
-  const redeem = () => new Promise((resolve, reject) => {
-    const sent = request({ ...gate, method: "POST", agent: false, timeout: 8_000 }, async (response) => {
+  const post = (path, body) => new Promise((resolve, reject) => {
+    const sent = request({ ...gate, path, method: "POST", agent: false, timeout: 8_000 }, async (response) => {
       check(response.socket);
       let text = "";
       for await (const chunk of response) text += chunk;
       resolve({ status: response.statusCode, body: JSON.parse(text) });
     });
     sent.once("error", reject).once("timeout", () => sent.destroy(new Error("no answer")));
-    sent.end(JSON.stringify({ code: code.login }));
+    sent.end(JSON.stringify(body));
   });
+  const redeem = () => post("/", { code: code.login });
   const redeemed = await redeem();
   assert.equal(redeemed.status, 200);
   const cookie = redeemed.body.cookies[0].split(";")[0];
@@ -134,6 +136,8 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
   let answer = "";
   for await (const chunk of web) answer += chunk;
   assert.match(answer, /^HTTP\/1\.1 200 /);
+  const settings = await post("/settings", { address: "10.177.1.2", name: "e2e" });
+  assert.deepEqual([settings.status, settings.body.nodes], [200, [node]]);
   assert.equal((await redeem()).status, 401);
   console.log("phone: the computer proves itself; the code signs in, once");
 

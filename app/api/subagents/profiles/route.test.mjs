@@ -389,3 +389,28 @@ test("profiles route rejects missing paths, malformed profiles, and unsafe names
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "enabled required" });
 });
+
+test("profiles route reports whether project resources load for the folder's trust", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-web-subagent-route-trust-"));
+  allowFileRoot(cwd);
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+
+  await mkdir(join(cwd, ".pi", "agents"), { recursive: true });
+  await writeFile(join(cwd, ".pi", "settings.json"), "{}");
+  await writeFile(join(cwd, ".pi", "agents", "explore.md"), "---\nname: Explore\ndescription: Project explorer\n---\nPrompt\n");
+
+  const { ProjectTrustStore } = await jiti.import("@earendil-works/pi-coding-agent");
+  const trustStore = new ProjectTrustStore(testAgentDir);
+
+  let response = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  assert.equal(response.status, 200);
+  let body = await response.json();
+  assert.equal(body.projectResourcesLoaded, false);
+  assert.equal(body.profiles.some((item) => item.scope === "project" && item.name === "Explore"), true);
+
+  trustStore.set(cwd, true);
+  response = await GET(new Request(`http://localhost/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`));
+  assert.equal(response.status, 200);
+  body = await response.json();
+  assert.equal(body.projectResourcesLoaded, true);
+});

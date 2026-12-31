@@ -6,8 +6,7 @@ import {
   clearEnabledModels,
   constrainProviderEntries,
   pruneStaleEnabledModels,
-  renameModelPatterns,
-  renameProviderPatterns,
+  renameSavedPatterns,
   setModelsEnabled,
   type EnabledModelsEdit,
   type ProviderRename,
@@ -152,9 +151,9 @@ async function resyncAfterModelsConfigSave(
 ): Promise<EnabledModelsEdit> {
   const { renames, modelRenames, fullyEnabled } = options;
   const original = input.patterns;
-  // Model references first: they still carry the old provider id, which the
-  // provider rewrite below would otherwise have replaced already.
-  const renamed = renameProviderPatterns(renameModelPatterns(original, modelRenames), renames);
+  // Both kinds of rename in one pass: a renamed model's reference already names
+  // its provider's new id, which another provider rename may move from.
+  const renamed = renameSavedPatterns(original, modelRenames, renames);
   let current = renamed === original
     ? input
     : await buildEnabledModelsInput(renamed, context.models, { withProviderGlobs: true });

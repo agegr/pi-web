@@ -31,17 +31,27 @@ export function getFileDirectory(filePath: string): string {
   return normalized.slice(0, lastSlash);
 }
 
+function isWindowsNormalizedPath(normalizedPath: string): boolean {
+  return /^[a-zA-Z]:\//.test(normalizedPath) || /^\/\/[^/]+\/[^/]+/.test(normalizedPath);
+}
+
 export function getRelativeFilePath(filePath: string, cwd?: string): string {
   if (!cwd) return filePath;
 
   const normalizedFile = normalizeFilePathSlashes(filePath);
-  const normalizedCwd = normalizeFilePathSlashes(cwd).replace(/\/$/, "");
-  if (normalizedFile.startsWith(normalizedCwd + "/")) {
-    return normalizedFile.slice(normalizedCwd.length + 1);
+  const rawNormalizedCwd = normalizeFilePathSlashes(cwd);
+  const windowsCwd = isWindowsNormalizedPath(rawNormalizedCwd);
+  if (cwd.startsWith("\\\\") && !windowsCwd) return filePath;
+  const prefix = `${rawNormalizedCwd.replace(/\/+$/, "")}/`;
+  const matchesPrefix = windowsCwd && isWindowsNormalizedPath(normalizedFile)
+    ? normalizedFile.length > prefix.length && normalizedFile.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
+    : normalizedFile.startsWith(prefix);
+  if (matchesPrefix) {
+    return normalizedFile.slice(prefix.length);
   }
   return filePath;
 }
 
 export function joinFilePath(parent: string, child: string): string {
-  return `${normalizeFilePathSlashes(parent).replace(/\/$/, "")}/${child}`;
+  return `${normalizeFilePathSlashes(parent).replace(/\/+$/, "")}/${child}`;
 }

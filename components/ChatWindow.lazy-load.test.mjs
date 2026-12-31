@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { forgetRequestedCursor, loadOlderHistoryPage, onHistorySentinel } = await import("../lib/chat-lazy-load.ts");
+const { forgetRequestedCursor, loadOlderHistoryPage, messagesAddedAbove, onHistorySentinel } = await import("../lib/chat-lazy-load.ts");
 
 // Mounts the observer effect with the given history state; `reachTop()` is the
 // sentinel coming into view, `render(cursor)` the next cursor rendering.
@@ -53,6 +53,19 @@ async function reachTop(state) {
 }
 
 const cursors = (calls) => calls.loads.map((args) => args[2]);
+
+test("only an older page put above the same messages counts as added above", () => {
+  const history = (...ids) => ({ messages: ids.map((id) => messages[id]), entryIds: ids });
+  const messages = Object.fromEntries(["a", "b", "c", "d", "e"].map((id) => [id, { id }]));
+  const shown = history("c", "d");
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "d")), 2);
+  assert.equal(messagesAddedAbove(shown, shown), 0);
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "d", "e")), 0, "a new message below lands at once");
+  assert.equal(messagesAddedAbove(shown, history("a", "b", "c", "e")), 0, "another branch");
+  assert.equal(messagesAddedAbove(shown, history("a", "b")), 0, "none of them left");
+  assert.equal(messagesAddedAbove(shown, { ...history("a", "c", "d"), messages: [messages.a, messages.c, { id: "d" }] }), 0, "read again");
+  assert.equal(messagesAddedAbove(history(), history("a", "b")), 0, "the first messages");
+});
 
 test("with every message loaded, reaching the top does nothing", async () => {
   assert.deepEqual(await reachTop({ hasEarlierMessages: false }), { loads: [], anchors: 0 });

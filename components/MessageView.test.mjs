@@ -24,17 +24,18 @@ const {
   readImageUnsupportedModel,
   replaceUserMessageText,
 } = await jiti.import("./MessageView.tsx");
+const { ContextWindowContext } = await jiti.import("./context-window.ts");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { splitFinalAssistantBlocks } = await jiti.import("@/lib/message-display");
 const { clearExpandedToolCalls, setToolCallExpanded } = await jiti.import("@/lib/tool-call-expansion");
 const { parseUnifiedPatch } = await jiti.import("@/lib/patch");
 
-function renderMessage(message, props = {}) {
+function renderMessage(message, props = {}, contextWindow) {
   return renderToStaticMarkup(
     React.createElement(
       I18nProvider,
       null,
-      React.createElement(MessageView, { message, ...props }),
+      React.createElement(ContextWindowContext.Provider, { value: contextWindow }, React.createElement(MessageView, { message, ...props })),
     ),
   );
 }
@@ -666,6 +667,31 @@ test("offers compaction on an unanswered truncation and keeps its error with the
   assert.match(html, /Compact context/);
   assert.match(html, /generation hit the token cap/);
   assert.equal(compacted, 0);
+});
+
+test("a reply that thought its whole output away with room in the window is not told to compact", () => {
+  // The numbers of #2530, then the same session's next turn, which pi had clamped.
+  const render = (usage, contextWindow, props = { onCompact: () => {} }) => renderMessage({
+    role: "assistant",
+    provider: "vllm",
+    model: "reasoner",
+    content: [{ type: "thinking", thinking: "Loop" }],
+    stopReason: "length",
+    usage: { cacheRead: 0, cacheWrite: 0, cost: {}, ...usage },
+  }, props, contextWindow);
+
+  const roomy = render({ input: 236_000, output: 384_000, reasoning: 384_000 }, 1_000_000);
+  assert.match(roomy, /lower the thinking level/i);
+  assert.doesNotMatch(roomy, /compact/i);
+  // An older turn has no button; its notice says the same.
+  assert.equal(render({ input: 236_000, output: 384_000, reasoning: 384_000 }, 1_000_000, {}), roomy);
+
+  const full = render({ input: 650_000, output: 298_352, reasoning: 298_352 }, 1_000_000);
+  assert.match(full, /nearly full context/i);
+  assert.match(full, /Compact context/);
+
+  // No runtime yet, so no window to compare with.
+  assert.match(render({ input: 236_000, output: 384_000, reasoning: 384_000 }), /Compact context/);
 });
 
 test("the Compact context button does not hand its click event to the compaction", () => {

@@ -16,7 +16,10 @@ const MAX_BATCH_BYTES = 256 * 1024;
 /**
  * The page's part of a card's binary channel (`lib/web-card-channel.ts`), between the card's port
  * and the server: a streamed GET down, and up to three POSTs side by side up, numbered so that the
- * server takes them in order, as a terminal's keys go (#2383). It says "open" to the card, then
+ * server takes them in order, as a terminal's keys go (#2383). A card may send all the time, as
+ * when it drags: three POSTs leaving together would also come back together, and nothing could go
+ * for the rest of that round trip. So while one is out, the next waits for its share of the round
+ * trip, and what the card sends meanwhile goes along. It says "open" to the card, then
  * hands messages both ways, and "close" once it is over for whatever reason. It is never opened
  * again by itself: what was on its way is lost, and only the card knows how to go on.
  */
@@ -31,12 +34,17 @@ export function openWebCardChannel(sessionId: string, requestId: string, port: M
   let isOpen = false;
   let inFlight = 0;
   let seq = 0;
+  let sentAt = 0;
+  /** How long a POST has taken lately, in ms; 0 until the first answer. */
+  let roundTrip = 0;
+  let turn: ReturnType<typeof setTimeout> | undefined;
   let silence: ReturnType<typeof setTimeout> | undefined;
 
   const close = () => {
     if (ended.signal.aborted) return;
     ended.abort();
     clearTimeout(silence);
+    clearTimeout(turn);
     connections.stop();
     queue.length = 0;
     port.postMessage("close");
@@ -65,13 +73,24 @@ export function openWebCardChannel(sessionId: string, requestId: string, port: M
     }
   };
   const flush = () => {
+    clearTimeout(turn);
     while (isOpen && !ended.signal.aborted && queue.length > 0 && inFlight < connections.limit()) {
+      const now = performance.now();
+      const wait = inFlight === 0 ? 0 : sentAt + roundTrip / connections.limit() - now;
+      // A hidden page's timers are late, but an answer coming in flushes too.
+      if (wait > 1) {
+        turn = setTimeout(flush, wait);
+        return;
+      }
       let count = 1;
       let size = queue[0].byteLength;
       while (count < queue.length && size + queue[count].byteLength <= MAX_BATCH_BYTES) size += queue[count++].byteLength;
       inFlight += 1;
+      sentAt = now;
       void post(encodeChannelMessages(queue.splice(0, count))).then(() => {
         inFlight -= 1;
+        const took = performance.now() - now;
+        roundTrip = roundTrip === 0 ? took : roundTrip * 0.8 + took * 0.2;
         flush();
       });
     }

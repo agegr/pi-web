@@ -28,8 +28,8 @@ export interface DoneChimeStorage {
   setItem(key: string, value: string): void;
 }
 
-function readRecord(storage: DoneChimeStorage): Record<string, number> {
-  const raw = storage.getItem(DONE_CHIME_STORAGE_KEY);
+function readRecord(storage: DoneChimeStorage, key: string): Record<string, number> {
+  const raw = storage.getItem(key);
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -49,17 +49,19 @@ function readRecord(storage: DoneChimeStorage): Record<string, number> {
  * them has no chime at or after `since` yet, and that one is recorded as
  * chimed `now`. `since` is the earliest moment the completion could have
  * happened, so a chime for an earlier run of the same session never counts.
+ * Notifications claim their tags the same way under a `key` of their own (lib/browser-notifications.ts).
  */
 export function claimDoneChime(
   sessionIds: readonly string[],
   since: number,
   now: number = Date.now(),
   storage: DoneChimeStorage | null = getBrowserStorage(),
+  key: string = DONE_CHIME_STORAGE_KEY,
 ): boolean {
   if (sessionIds.length === 0) return false;
   if (!storage) return true;
   try {
-    const record = readRecord(storage);
+    const record = readRecord(storage, key);
     const unclaimed = sessionIds.filter((id) => !(typeof record[id] === "number" && record[id] >= since));
     if (unclaimed.length === 0) return false;
     for (const id of unclaimed) record[id] = now;
@@ -67,7 +69,7 @@ export function claimDoneChime(
       .filter(([, at]) => now - at <= DONE_CHIME_RECORD_MS)
       .sort((a, b) => b[1] - a[1])
       .slice(0, DONE_CHIME_RECORD_MAX);
-    storage.setItem(DONE_CHIME_STORAGE_KEY, JSON.stringify(Object.fromEntries(kept)));
+    storage.setItem(key, JSON.stringify(Object.fromEntries(kept)));
     return true;
   } catch {
     return true;

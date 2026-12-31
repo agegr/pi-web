@@ -209,8 +209,8 @@ function reply() {
       eventStreams: { total: 3 },
       sseTotal: 5,
       pages: [
-        { holder: "page-other-456", address: "192.168.1.20", client: "Safari · iOS", agent: 2, terminal: 1, fileWatch: 0 },
-        { holder: "page-mine-123", address: "127.0.0.1", client: "Chrome · macOS", agent: 1, terminal: 0, fileWatch: 1 },
+        { holder: "page-other-456", address: "192.168.1.20", client: "Safari · iOS", agent: 2, terminal: 1, fileWatch: 0, notifications: 0 },
+        { holder: "page-mine-123", address: "127.0.0.1", client: "Chrome · macOS", agent: 1, terminal: 0, fileWatch: 1, notifications: 0 },
       ],
       fileWatches: 1,
       terminals: { count: 1, listeners: 1, detached: 0, exited: 0, nextCleanupAt: null },
@@ -372,7 +372,7 @@ test("one boxed word per stream and provider: this page's first and filled, othe
   // A page opened without a page id or a known browser still gets its row.
   const bare = reply();
   bare.server.sseTotal = 1;
-  bare.server.pages = [{ holder: null, address: null, client: null, agent: 1, terminal: 0, fileWatch: 0 }];
+  bare.server.pages = [{ holder: null, address: null, client: null, agent: 1, terminal: 0, fileWatch: 0, notifications: 0 }];
   const bareRow = pageList(render({ server: server({ reply: bare }) }));
   assert.match(bareRow, /<span class="debug-page-icons"><\/span><span class="debug-page-client is-dim">unknown browser<\/span><span class="debug-page-address">—<\/span><span class="debug-page-holder">no page id<\/span>/);
   const strip = serverHead(html);

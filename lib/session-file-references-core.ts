@@ -45,6 +45,16 @@ function normalizeSlashes(value: string): string {
   return value.includes("\\") ? value.replace(/\\/g, "/") : value;
 }
 
+/** `target` as `~/x` when it lies in `homeFolder` (the one the session's cwd is in). */
+function homeRelativeTarget(target: string, homeFolder: string | undefined): string | null {
+  if (!homeFolder) return null;
+  const home = normalizeSlashes(homeFolder);
+  const matches = /^[A-Za-z]:\//.test(home)
+    ? target.toLowerCase().startsWith(`${home.toLowerCase()}/`)
+    : target.startsWith(`${home}/`);
+  return matches ? `~${target.slice(home.length)}` : null;
+}
+
 function isPathChar(ch: string): boolean {
   return /[A-Za-z0-9._~+%@/\\:-]/.test(ch);
 }
@@ -56,15 +66,38 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
   return !isPathChar(ch);
 }
 
-function containsExactPathReference(text: string, filePath: string): boolean {
+const WINDOWS_DRIVE_PATH_RE = /^([A-Za-z]):\/(.*)$/;
+
+/** The spellings `lib/file-links.ts` resolves to `target`: `file://` URLs and, on
+ *  Windows, the `/d/…`, `/mnt/d/…`, `/cygdrive/d/…` forms a shell prints. */
+function targetSpellings(target: string, windowsDrive: RegExpExecArray | null): string[] {
+  if (!windowsDrive) {
+    return target.startsWith("/") ? [target, `file://${target}`] : [target];
+  }
+  const drive = windowsDrive[1].toLowerCase();
+  const rest = windowsDrive[2].toLowerCase();
+  const slashTarget = `${drive}:/${rest}`;
+  const spellings = [slashTarget, `file:///${slashTarget}`];
+  if (rest) {
+    spellings.push(`/${drive}/${rest}`, `/mnt/${drive}/${rest}`, `/cygdrive/${drive}/${rest}`);
+  }
+  return spellings;
+}
+
+function containsExactPathReference(text: string, filePath: string, homeFolder?: string): boolean {
   const target = normalizeSlashes(filePath);
-  const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
+  const windowsDrive = WINDOWS_DRIVE_PATH_RE.exec(target);
+  const foldCase = (value: string) => (windowsDrive ? value.toLowerCase() : value);
+  const targets = targetSpellings(target, windowsDrive);
+  const tildeTarget = homeRelativeTarget(target, homeFolder);
+  if (tildeTarget) targets.push(foldCase(tildeTarget));
   // One check reads every string of the session: text that is the same decoded is searched once,
   // as it is, and never copied.
   const decoded = safeDecode(text);
   const haystacks = decoded === text ? [text] : [text, decoded];
 
-  for (const haystack of haystacks.map(normalizeSlashes)) {
+  for (const rawHaystack of haystacks) {
+    const haystack = foldCase(normalizeSlashes(rawHaystack));
     for (const t of targets) {
       let index = haystack.indexOf(t);
       while (index !== -1) {
@@ -138,18 +171,22 @@ function collectEntryStrings(entry: SessionEntry, out: string[]): void {
   collectStrings(entry, out);
 }
 
-export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {
+export function isFilePathReferencedByEntries(filePath: string, entries: readonly SessionEntry[], homeFolder?: string): boolean {
   for (const entry of entries) {
     const strings: string[] = [];
     collectEntryStrings(entry, strings);
-    if (strings.some((text) => containsExactPathReference(text, filePath))) return true;
+    if (strings.some((text) => containsExactPathReference(text, filePath, homeFolder))) return true;
   }
   return false;
 }
 
 /** The same rules for one message that is not an entry yet: the reply being streamed. */
-export function isFilePathReferencedByMessage(filePath: string, message: SessionMessageEntry["message"] | undefined): boolean {
-  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }]);
+export function isFilePathReferencedByMessage(
+  filePath: string,
+  message: SessionMessageEntry["message"] | undefined,
+  homeFolder?: string,
+): boolean {
+  return !!message && isFilePathReferencedByEntries(filePath, [{ type: "message", id: "", parentId: null, timestamp: "", message }], homeFolder);
 }
 
 export function isBashOutputPathReferencedByEntries(filePath: string, entries: readonly SessionEntry[]): boolean {

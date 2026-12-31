@@ -132,7 +132,9 @@ export type PiWebAgentEvent =
   | { type: "extension_footer"; lines: string[] | null }
   | { type: "extension_header"; lines: string[] | null }
   /** Every status item and widget there is, for a page that opens its stream; changes come as `extension_ui_request`. */
-  | { type: "extension_displays"; extensionStatuses: ExtensionStatusItem[]; extensionWidgets: ExtensionWidgetItem[] }
+  | { type: "extension_displays"; extensionStatuses: ExtensionStatusItem[]; extensionWidgets: ExtensionWidgetItem[]; editorSuggestion: string | null }
+  /** The next message an extension suggests in the empty composer; `null` once there is none. */
+  | { type: "extension_editor_suggestion"; text: string | null }
   | { type: "extension_ui_closed"; id: string }
   | ExtensionUiRequest;
 

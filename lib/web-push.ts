@@ -5,6 +5,7 @@ import { writePrivateFileAtomicSync } from "./atomic-file";
 import { enLocale } from "./i18n/messages/en";
 import { getLocalePlugin } from "./i18n/registry";
 import type { NotificationKind } from "./notification-preferences";
+import { publishPush, type PushPayload } from "./push-feed";
 import { getAgentDir } from "./session-reader";
 import { sliceText } from "./text-cut";
 
@@ -35,6 +36,8 @@ interface WebPushEnvironment {
   loadState: () => PushStateFile | null;
   saveState: (state: PushStateFile) => void;
   generateVapidKeys: () => PushStateFile["vapidKeys"];
+  /** The pages that listen get it too, with or without a subscription. */
+  publish: typeof publishPush;
 }
 
 export interface WebPushNotifier {
@@ -53,12 +56,6 @@ export interface WebPushNotifier {
    */
   notifySessionWaiting: (sessionId: string, title: string | undefined, requestId: string, message: string) => Promise<void>;
 }
-
-/**
- * What the service worker shows. `renotify: false`: the tag names one event, so a notification
- * already showing it (the page's own, from its stream) is replaced without a second alert.
- */
-type PushPayload = { title: string; body: string; url: string; tag: string; renotify?: false };
 
 /** Longest body sent: a notification shows a line or two, and a push payload is capped at 4 KB. */
 const MAX_PUSH_BODY_CHARS = 160;
@@ -116,6 +113,7 @@ function getDefaultEnvironment(): WebPushEnvironment {
       writePrivateFileAtomicSync(path, JSON.stringify(state));
     },
     generateVapidKeys: () => webpush.generateVAPIDKeys(),
+    publish: publishPush,
   };
 }
 
@@ -191,10 +189,11 @@ export function createWebPushNotifier(environment: WebPushEnvironment): WebPushN
   };
 
   /**
-   * One push per subscription that wants `kind`, in its locale; a subscription the push service
-   * no longer knows is dropped.
+   * To the open pages at once, then one push per subscription that wants `kind`, in its locale; a
+   * subscription the push service no longer knows is dropped.
    */
   async function sendAll(kind: NotificationKind, payloadFor: (locale: string) => PushPayload): Promise<void> {
+    environment.publish(kind, payloadFor);
     let pruned = false;
     for (const subscription of state.subscriptions.filter((s) => subscriptionWants(s, kind))) {
       try {

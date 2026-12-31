@@ -30,7 +30,8 @@ export function contentSecurityPolicy(nonce) {
 export function renderPage({ strings, lang, nonce, port, code, config, nodes, defaultNodes }) {
   const L = (key, ...args) => {
     let next = 0;
-    return (strings[key] ?? key).replace(/%@/g, () => args[next++] ?? "");
+    // What the page's script fills in stays.
+    return (strings[key] ?? key).replace(/%@/g, () => args[next++] ?? "%@");
   };
   const T = (key, ...args) => escape(L(key, ...args));
   const address = `http://127.0.0.1:${port}`;
@@ -39,6 +40,12 @@ export function renderPage({ strings, lang, nonce, port, code, config, nodes, de
     offline: L("phone.status.offline"),
     waiting: L("phone.status.waiting"),
     connected: L("phone.status.connected"),
+    phone: L("phone.page.phone"),
+    direct: L("phone.page.direct"),
+    relayed: L("phone.page.relayed"),
+    via: L("phone.page.via"),
+    nodeName: L("phone.page.nodeName"),
+    apart: L("phone.page.notConnected"),
     failed: L("phone.status.failed"),
     copied: L("phone.page.copied"),
     badNode: L("phone.page.badNode"),
@@ -63,6 +70,14 @@ p { margin: 0; }
 #status { color: var(--muted); }
 #status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--border); }
 #status[data-state="connected"]::before { background: #2e9d5b; }
+#network { margin: 14px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; list-style: none; }
+#network:empty { display: none; }
+#network li { display: flex; gap: 12px; justify-content: space-between; padding: 6px 16px; font-size: 13px; }
+#network li + li { border-top: 1px solid var(--border); }
+#network li :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#network li :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+#network .phone :first-child { font-weight: 600; }
+#network .node, #network .phone :last-child { color: var(--muted); }
 svg { display: block; width: 100%; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; }
 .choose { margin: 24px 0 10px; }
 .soft, label { color: var(--muted); }
@@ -88,6 +103,7 @@ li { padding: 0 0 6px 4px; }
 <main>
 <h1>${T("phone.page.title")}</h1>
 <p id="status" role="status">${T("phone.status.starting")}</p>
+<ul id="network"></ul>
 <p class="choose">${T("phone.page.choose")}</p>
 <details class="way" name="way" open>
 <summary>${T("phone.page.app")}</summary>
@@ -139,14 +155,32 @@ const texts = ${JSON.stringify(texts).replace(/</g, "\\u003c")};
 const code = ${JSON.stringify(code).replace(/</g, "\\u003c")};
 const config = ${JSON.stringify(config).replace(/</g, "\\u003c")};
 const $ = (id) => document.getElementById(id);
+let listed = "";
+/** Phones, then nodes: a name, and how it is reached. */
+function list(phones, nodes) {
+  const time = (way, ms) => (ms ? way + " · " + ms + " ms" : way);
+  const rows = [
+    ...phones.map(({ name, direct, via, ms }) => ["phone", name || texts.phone, direct ? time(texts.direct, ms) : via ? texts.via.replace("%@", () => via) : texts.relayed]),
+    ...nodes.map(({ name, connected, ms }) => ["node", name, connected ? time(texts.nodeName, ms) : texts.nodeName + " · " + texts.apart]),
+  ];
+  if (listed === (listed = JSON.stringify(rows))) return;
+  $("network").replaceChildren(...rows.map(([kind, ...cells]) => {
+    const row = document.createElement("li");
+    row.className = kind;
+    row.append(...cells.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+    return row;
+  }));
+}
 async function poll() {
   try {
-    const { state, phones, login: current } = await (await fetch("status")).json();
+    const { state, phones, nodes, login: current } = await (await fetch("status")).json();
     // Used or expired: show the next one.
     if (!code.includes(current)) location.reload();
-    $("status").textContent = texts[state].replace("%@", phones);
+    $("status").textContent = texts[state].replace("%@", phones.length);
     $("status").dataset.state = state;
+    list(phones, nodes);
   } catch {
+    list([], []);
     $("status").textContent = texts.stopped;
     $("status").dataset.state = "stopped";
   }

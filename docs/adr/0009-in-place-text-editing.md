@@ -159,6 +159,13 @@ closed list. This ADR draws the same kind of list for contents.
    rename carry drafts along, and its delete drops them. Drafts are not
    persisted across reloads.
 
+8. **pi's instruction files count as the project's.** The context files pi reads
+   for a project from the agent dir and from the folders above it, and the
+   prompt templates in the agent dir, may be opened and edited in the same viewer
+   although they lie outside the roots (#2549, #2548; `lib/instruction-files.ts`).
+   They are what a user corrects most often, and no other page reaches them.
+   The rest is unchanged: existing files only, one at a time.
+
 ### Still out of scope
 
 Creating files; editing more than one file at a time or "save all"; syntax

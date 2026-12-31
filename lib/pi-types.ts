@@ -97,6 +97,7 @@ interface ResourceLoaderLike {
     errors?: readonly { path: string; error: string }[];
     warnings?: readonly { path: string; warning: string }[];
   };
+  getPrompts?(): { diagnostics?: readonly { type: string; message: string; path?: string }[] };
   getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
 }
 
@@ -152,8 +153,8 @@ export interface ExtensionUiContextLike {
   setEditorText(text: string): void;
   getEditorText(): string;
   addAutocompleteProvider(): void;
-  setEditorComponent(): void;
-  getEditorComponent(): undefined;
+  setEditorComponent(factory: unknown): void;
+  getEditorComponent(): unknown;
   readonly theme: Theme;
   getAllThemes(): unknown[];
   getTheme(name: string): undefined;

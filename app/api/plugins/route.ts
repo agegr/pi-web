@@ -102,7 +102,7 @@ function setPackagesDisabled(
   const kept = new Set<string>();
   let changed = false;
   const next = current.map((entry): PackageSource => {
-    const source = getPackageSource(entry);
+    const source = getPackageSource(entry).trim();
     if (!sources.includes(source)) return entry;
     missing.delete(source);
     if (isDisabledPackage(entry) === disabled) return entry;
@@ -120,13 +120,13 @@ function setPackagesDisabled(
         themes: [],
       };
     }
-    if (typeof entry === "string") return source;
+    if (typeof entry === "string") return entry;
     const rest = { ...entry };
     delete rest.extensions;
     delete rest.skills;
     delete rest.prompts;
     delete rest.themes;
-    return Object.keys(rest).length > 1 ? rest : source;
+    return Object.keys(rest).length > 1 ? rest : entry.source;
   });
   if (changed) {
     if (scope === "project") settingsManager.setProjectPackages(next);
@@ -589,14 +589,15 @@ export async function POST(req: Request) {
       if (!found) {
         return NextResponse.json({ error: `No matching extension found for ${body.path}` }, { status: 404 });
       }
-    } else if (body.action === "disable") {
+    } else if (body.action === "disable" || body.action === "enable") {
       if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
-      setPackagesDisabled(settingsManager, [source], scope, true);
+      const { missing } = setPackagesDisabled(settingsManager, [source], scope, body.action === "disable");
       await settingsManager.flush();
-    } else if (body.action === "enable") {
-      if (!source) return NextResponse.json({ error: "source required" }, { status: 400 });
-      setPackagesDisabled(settingsManager, [source], scope, false);
-      await settingsManager.flush();
+      const [failed] = settingsManager.drainErrors();
+      if (failed) throw new Error(failed.path ? `${failed.path}: ${failed.error.message}` : failed.error.message);
+      if (missing.has(source)) {
+        return NextResponse.json({ error: `No matching package found for ${source}` }, { status: 404 });
+      }
     } else {
       return NextResponse.json({ error: `Unsupported action: ${body.action}` }, { status: 400 });
     }

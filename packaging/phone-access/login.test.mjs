@@ -44,13 +44,13 @@ async function gate(answer) {
   const lines = [];
   const key = newGateKey();
   const webPort = web.address().port;
-  const port = await startGate({ key, webPort, login: loginServer({ code, webPort, password: "the password", log: (line) => lines.push(line) }) });
+  const port = await startGate({ key, webPort, login: loginServer({ code, webPort, password: "the password", log: (line) => lines.push(line), settings: (phone) => ({ phone, nodes: ["node.example.com"] }) }) });
   after(() => {
     web.close();
     web.closeAllConnections();
   });
-  const send = (body, method = "POST") => new Promise((resolve, reject) => {
-    const sent = request({ host: "127.0.0.1", port, method, rejectUnauthorized: false, agent: false }, async (response) => {
+  const send = (body, method = "POST", path = "/") => new Promise((resolve, reject) => {
+    const sent = request({ host: "127.0.0.1", port, method, path, rejectUnauthorized: false, agent: false }, async (response) => {
       let text = "";
       for await (const chunk of response) text += chunk;
       resolve({ status: response.statusCode, body: JSON.parse(text) });
@@ -71,6 +71,9 @@ test("a right code gets Pi Web's session cookie, a wrong one never reaches Pi We
     response.writeHead(200, { "Set-Cookie": "pi_web_session=abc; Path=/; HttpOnly" }).end("{}");
   });
   const shown = code.current;
+  const phone = { address: "10.177.1.2", name: "手机" };
+  assert.deepEqual(await send(JSON.stringify(phone), "POST", "/settings"), { status: 200, body: { phone, nodes: ["node.example.com"] } }, "needs no code");
+  assert.equal((await send(JSON.stringify({ code: shown }), "POST", "/other")).status, 404);
   assert.equal((await send(JSON.stringify({ code: "wrong" }))).status, 401);
   assert.equal((await send("nonsense")).status, 502);
   assert.equal((await send(undefined, "GET")).status, 404);

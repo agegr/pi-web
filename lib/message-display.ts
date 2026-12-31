@@ -258,6 +258,20 @@ export function hasAssistantAnswer(message: AssistantMessage): boolean {
   });
 }
 
+/**
+ * Whether the window still had room when the reply ended, so the output limit it hit
+ * was the model's own and compacting would not move it. pi lowers the limit only when
+ * the input, a margin (15% of it, at least 4,096 tokens) and the model's limit do not
+ * fit: such a reply ends past 85% of the window, or 4,096 tokens short of a small one.
+ * The thresholds leave some slack, as pi estimates the input. False while unknown.
+ */
+export function endedWithContextRoom(message: AssistantMessage, contextWindow: number | undefined): boolean {
+  const { usage } = message;
+  if (!usage || !contextWindow) return false;
+  const tokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+  return tokens > 0 && contextWindow - tokens > Math.max(8_192, contextWindow * 0.2);
+}
+
 function isFinalAnswerBlock(block: AssistantContentBlock): boolean {
   return block.type === "text" || block.type === "image";
 }

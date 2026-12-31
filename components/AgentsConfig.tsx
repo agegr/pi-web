@@ -144,6 +144,8 @@ export function AgentsConfig({
   const isMobile = useIsMobile();
   const { t } = useI18n();
   const [profiles, setProfiles] = useState<SubagentProfile[]>([]);
+  const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
+  const projectTrusted = trust ? trust.trusted : projectResourcesLoaded;
   const [modelOptions, setModelOptions] = useState<ModelsData["modelList"]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
@@ -197,11 +199,14 @@ export function AgentsConfig({
       const response = await fetch(`/api/subagents/profiles?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store" });
       const data = await readJsonOrThrow<Partial<SubagentProfilesResponse>>(response);
       const next = data.profiles ?? [];
+      const loadedTrusted = data.projectResourcesLoaded ?? true;
       setProfiles(next);
+      setProjectResourcesLoaded(loadedTrusted);
       const rememberedKey = preferredKey ?? getLastSettingsSelection("agents", cwd);
       const chosen = next.find((profile) => profileKey(profile) === rememberedKey)
-        ?? next.find((profile) => profile.scope === "project")
+        ?? (loadedTrusted ? next.find((profile) => profile.scope === "project") : undefined)
         ?? next.find((profile) => profile.scope === "global")
+        ?? (loadedTrusted ? undefined : next.find((profile) => profile.scope === "builtin"))
         ?? next[0]
         ?? null;
       setSelectedKey(chosen ? profileKey(chosen) : null);
@@ -524,7 +529,7 @@ export function AgentsConfig({
                   <div key={scope} className="config-sidebar-group">
                     <ConfigSidebarGroupLabel>{t(`agents.scope.${scope}`)}</ConfigSidebarGroupLabel>
                     {scopedProfiles.map((profile) => {
-                      const overridden = isSubagentProfileOverridden(profile, profiles);
+                      const overridden = isSubagentProfileOverridden(profile, profiles, { projectTrusted });
                       return (
                         <ConfigSidebarItem
                           key={profileKey(profile)}

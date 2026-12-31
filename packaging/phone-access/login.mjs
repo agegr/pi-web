@@ -56,19 +56,24 @@ export class LoginCode {
   }
 }
 
-/** Answers the connections the gate hands it. */
-export function loginServer({ code, webPort, password, log }) {
+/**
+ * Answers the connections the gate hands it: a sign-in, or a phone that has
+ * connected, says which one it is and gets what `settings` returns.
+ */
+export function loginServer({ code, webPort, password, log, settings }) {
   return createServer(async (request, response) => {
     const answer = (status, body) => response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(body));
     let used = null;
     try {
-      if (request.method !== "POST" || request.url !== "/") return answer(404, {});
+      if (request.method !== "POST" || !["/", "/settings"].includes(request.url)) return answer(404, {});
       let text = "";
       for await (const chunk of request) {
         text += chunk;
         if (text.length > 256) return answer(413, {});
       }
-      used = code.redeem(JSON.parse(text).code);
+      const given = JSON.parse(text);
+      if (request.url === "/settings") return answer(200, settings(given));
+      used = code.redeem(given.code);
       if (!used) {
         log("phone sign-in: wrong or expired code");
         return answer(401, {});
