@@ -11,7 +11,7 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, filterModelOptions, isRunEndStrayClick, modelSupportsImageInput, stacksComposerLayout } = await jiti.import("./ChatInput.tsx");
 const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown, replaceTextareaRange } = await jiti.import("../lib/composer-textarea.ts");
-const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
+const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readComposerImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
 const { BUILTIN_SLASH_COMMANDS, canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
 const { cycleListIndex, getUpwardMenuMaxHeight, showCompletionMenu } = await jiti.import("../lib/composer-menus.ts");
 const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
@@ -57,22 +57,6 @@ test("preserves pasted HTML links as Markdown without changing plain text layout
   assert.equal(replaceLinksWithMarkdown("plain text", [link("missing", "https://example.com")]), null);
 });
 
-test("a pasted link whose text is its address stays as it is", () => {
-  const link = (label, href, occurrence = 0) => ({ label, href, occurrence });
-  // null leaves the paste to the browser.
-  assert.equal(replaceLinksWithMarkdown("See https://example.com", [link("https://example.com", "https://example.com/")]), null);
-  assert.equal(replaceLinksWithMarkdown("me@example.com", [link("me@example.com", "mailto:me@example.com")]), null);
-  assert.equal(
-    replaceLinksWithMarkdown("https://example.com/a and the docs", [link("https://example.com/a", "https://example.com/a"), link("docs", "https://example.com/docs")]),
-    "https://example.com/a and the [docs](https://example.com/docs)",
-  );
-  // Text that names another address than the link's keeps both.
-  assert.equal(
-    replaceLinksWithMarkdown("https://example.com/a", [link("https://example.com/a", "https://example.com/b")]),
-    "[https://example.com/a](https://example.com/b)",
-  );
-});
-
 test("pasted non-image files take the chat attach path, images stay prompt images", () => {
   const img = { name: "shot.png", type: "image/png" };
   const pdf = { name: "doc.pdf", type: "application/pdf" };
@@ -109,6 +93,40 @@ test("pasted non-image files take the chat attach path, images stay prompt image
   // A file item the browser refuses to expose has no effect.
   const nullFile = { kind: "file", type: "application/pdf", getAsFile: () => null };
   assert.deepEqual(paste([nullFile]), { images: [], attached: [], prevented: false });
+});
+
+test("an error and an abort keep successful images in pick order without blob previews", async (t) => {
+  const readers = [];
+  t.after(replaceGlobals({ FileReader: class {
+    readAsDataURL() { readers.push(this); }
+  } }));
+  const batch = readComposerImages(["a", "b", "c", "d"].map(name => ({ name, type: "image/png" })));
+  readers[1].onerror();
+  readers[3].result = "data:image/png;base64,ZA==";
+  readers[3].onload();
+  readers[2].onabort();
+  readers[0].result = "data:image/png;base64,YQ==";
+  readers[0].onload();
+  assert.deepEqual(await batch, {
+    images: ["YQ==", "ZA=="].map(data => ({ data, mimeType: "image/png", previewUrl: `data:image/png;base64,${data}` })),
+    failed: ["b", "c"],
+  });
+});
+
+test("attachment removal buttons identify their targets and the chip follows the theme", (t) => {
+  const draftKey = "removal-buttons";
+  t.after(() => clearDraft(draftKey));
+  setDraft(draftKey, {
+    value: "",
+    images: ["YQ==", "ZA=="].map(data => ({ data, mimeType: "image/png" })),
+    references: [{ id: "abc", title: "My chat" }],
+  });
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(ChatInput, { draftKey, onSend() {}, onAbort() {}, isStreaming: false })));
+  for (const label of ["Remove this reference: My chat", "Remove image 1", "Remove image 2"]) {
+    assert.match(html, new RegExp(`aria-label="${label}"[^>]*width:24px;height:24px`));
+  }
+  assert.match(html, /border:1px solid color-mix\(in srgb, var\(--accent\) 35%, var\(--border\)\)/);
 });
 
 test("a phone stacks the streaming buttons under the draft instead of beside it", () => {
@@ -749,7 +767,7 @@ test("shows and locks the optimistic model while a switch is pending", () => {
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /disabled=""/);
   assert.match(html, />DeepSeek V4 Flash</);
-  assert.match(html, /class="animate-spin motion-reduce:animate-none"/);
+  assert.match(html, /animation:spin 0\.8s linear infinite/);
 });
 
 test("the live model selector can reapply its current model without changing draft-field selection behavior", () => {

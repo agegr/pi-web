@@ -11,7 +11,7 @@ import { inlineImageData } from "@/lib/image-content";
 export interface AttachedImage {
   data: string;   // base64, no prefix
   mimeType: string;
-  previewUrl: string; // object URL for display
+  previewUrl: string;
 }
 
 export function readImageFile(file: Blob, mimeType: string): Promise<{ data: string; mimeType: string }> {
@@ -26,6 +26,7 @@ export function readImageFile(file: Blob, mimeType: string): Promise<{ data: str
       resolve({ data, mimeType });
     };
     reader.onerror = reject;
+    reader.onabort = reject;
     reader.readAsDataURL(file);
   });
 }
@@ -94,10 +95,17 @@ export async function restoreHistoryUploads(message: UserMessage, signal: AbortS
   return { ...message, content };
 }
 
-export function revokeImagePreview(image: AttachedImage): void {
-  if (image.previewUrl.startsWith("blob:")) {
-    URL.revokeObjectURL(image.previewUrl);
-  }
+// Use the same data URL as a restored draft. A read that outlives the composer
+// or loses its slot to a restored submission never owns a blob URL.
+export async function readComposerImages(files: File[]) {
+  const results = await Promise.allSettled(files.map(file => readImageFile(file, file.type)));
+  const images: AttachedImage[] = [];
+  const failed: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") images.push(draftImageToAttachedImage(result.value));
+    else failed.push(files[index].name);
+  });
+  return { images, failed };
 }
 
 /** The attach button's pick: the chat's attach handler takes any file; without one they attach as images (#1101). */
