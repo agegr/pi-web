@@ -57,6 +57,8 @@ export interface ComposerKeyState {
   slash: { open: boolean; selected: SlashCommandPaletteItem | undefined };
   at: ComposerListMenu;
   hash: ComposerListMenu;
+  /** An extension's suggested next message shows in the empty draft. */
+  suggestionShown: boolean;
   /** The draft, for an exact slash command's one-Enter send and the empty-draft history key. */
   value: string;
 }
@@ -88,6 +90,9 @@ export type ComposerKeyAction =
   | { type: "applyHash"; index: number }
   /** A page of the transcript, as pi's fullscreen TUI does while its editor has the keys (#2351). */
   | { type: "scrollTranscript"; direction: "up" | "down" }
+  /** Tab or the right arrow takes the suggested next message, Esc dismisses it. */
+  | { type: "acceptSuggestion" }
+  | { type: "dismissSuggestion" }
   | { type: "abort" }
   | { type: "send" }
   | { type: "queue"; mode: "steer" | "followup" };
@@ -188,6 +193,11 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
 
   if (key === "ArrowUp" && !isComposing && !state.isStreaming && history.items.length > 0 && state.value.trim().length === 0) {
     return { type: "openHistory" };
+  }
+
+  if (state.suggestionShown && !isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    if (key === "Tab" || key === "ArrowRight") return { type: "acceptSuggestion" };
+    if (key === "Escape") return { type: "dismissSuggestion" };
   }
 
   // Esc stops the agent when no menu or IME composition is active and no

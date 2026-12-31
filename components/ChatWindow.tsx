@@ -438,7 +438,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, setNoticePaused, addNotice, dismissNotice,
+    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, editorSuggestion, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, dismissEditorSuggestion, setNoticePaused, addNotice, dismissNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -1213,6 +1213,8 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
       extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
       extensionUiWaiting={extensionUiWaiting}
       awaitsAnswer={awaitsAnswer}
+      suggestion={editorSuggestion}
+      onDismissSuggestion={dismissEditorSuggestion}
       onBuiltinCommand={handleBuiltinSlashCommand}
       soundEnabled={soundEnabled}
       onSoundToggle={onSoundToggle}

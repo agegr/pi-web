@@ -893,6 +893,7 @@ export const ruLocale: LocalePlugin = {
     "chat.agentPlaceholder": "Агент выполняет задание…",
     "chat.waitingForAnswer": "Ждём вашего ответа на вопрос выше…",
     "chat.messagePlaceholder": "Сообщение… Введите / для команд, @ для файлов",
+    "chat.useSuggestion": "Вставить подсказку",
     "chat.sideChat": "Боковой чат",
     "chat.sideChatHint": "Спросить об этом в боковом чате. Выполнение продолжается.",
     "chat.steer": "Вклинить",

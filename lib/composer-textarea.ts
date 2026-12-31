@@ -105,7 +105,9 @@ function composerHeightCap(ta: HTMLTextAreaElement): number {
  * The height comes from the value, not from scrollHeight: a wrapped
  * placeholder counts toward scrollHeight too, so an empty box would grow to
  * its own hint's lines. Only typed text scrolls, so a placeholder that
- * overflows the box stays cut off instead of showing a scrollbar.
+ * overflows the box stays cut off instead of showing a scrollbar. A suggested
+ * next message (`data-suggestion`) is read before it is taken, so the box does
+ * fit that one.
  *
  * The "auto" step clamps scrollTop to 0, so the scroll the browser gave the
  * caret is captured first and restored last; a caret at the end follows the
@@ -117,7 +119,7 @@ export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
   // it into view), or the capped height hides the caret again.
   const scrollTop = ta.scrollTop;
   ta.style.height = "auto";
-  ta.style.height = `${ta.value ? Math.min(ta.scrollHeight, composerHeightCap(ta)) : ta.clientHeight}px`;
+  ta.style.height = `${ta.value || ta.dataset?.suggestion ? Math.min(ta.scrollHeight, composerHeightCap(ta)) : ta.clientHeight}px`;
   ta.style.overflowY = ta.value && ta.scrollHeight > ta.clientHeight ? "auto" : "hidden";
   ta.scrollTop = scrollTop;
   // A re-wrap with no keystroke (the run's buttons narrowing the composer, a

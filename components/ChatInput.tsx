@@ -174,6 +174,9 @@ interface Props {
    * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
    */
   awaitsAnswer?: boolean;
+  /** The next message an extension suggests, grey in the empty composer while no run streams. */
+  suggestion?: string | null;
+  onDismissSuggestion?: (suggestion: string) => void;
   /** Opens a prompt template from the `/` menu in the file viewer. */
   onOpenFile?: (filePath: string) => void;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
@@ -475,6 +478,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onOpenFile, onLoadSlashCommands, onGetArgumentCompletions,
   extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
+  suggestion, onDismissSuggestion,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
@@ -967,7 +971,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    if (ta.value) autoGrowTextarea(ta);
+    if (ta.value || ta.dataset.suggestion) autoGrowTextarea(ta);
     else {
       ta.style.height = "auto";
       ta.style.overflowY = "hidden";
@@ -1084,6 +1088,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
   const holdsMessages = isStreaming && awaitsAnswer;
+  const shownSuggestion = !value && !isStreaming && !isCompacting && !extensionUiOpen && suggestion ? suggestion : null;
+  const acceptSuggestion = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta || ta.value || !shownSuggestion) return;
+    replaceTextareaRange(ta, 0, 0, shownSuggestion);
+    requestAnimationFrame(() => autoGrowTextarea(ta));
+  }, [shownSuggestion]);
+  // A suggestion longer than a line wraps, and the empty box grows to it.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (ta && !ta.value) autoGrowTextarea(ta);
+  }, [shownSuggestion]);
   const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // A phone has no Esc, and its controls strip is folded (and gone with the
@@ -1602,6 +1618,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         slash: { open: slashMenuOpen && slashQuery !== null, selected: displayedSlashCommands[slashActiveIndex] },
         at: { open: atMenuOpen && atQuery !== null, index: atActiveIndex, items: atMatches },
         hash: { open: hashMenuOpen && hashQuery !== null, index: hashActiveIndex, items: hashMatches },
+        suggestionShown: Boolean(shownSuggestion),
         value,
       });
       if (action.type === "native") {
@@ -1629,6 +1646,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       e.preventDefault();
       switch (action.type) {
         case "prevent":
+          return;
+        case "acceptSuggestion":
+          acceptSuggestion();
+          return;
+        case "dismissSuggestion":
+          if (shownSuggestion) onDismissSuggestion?.(shownSuggestion);
           return;
         case "dismissArgumentCompletion":
           if (currentArgumentSnapshot) argumentCompletionSuppressedRef.current = currentArgumentSnapshot;
@@ -1701,7 +1724,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, onScrollTranscript, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, shownSuggestion, acceptSuggestion, onDismissSuggestion, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {
@@ -2603,6 +2626,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             className="chat-input-textarea"
             dir="auto"
             aria-label={compact ? t("chat.askInSideChat") : undefined}
+            data-suggestion={shownSuggestion ? true : undefined}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;
@@ -2643,7 +2667,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
-                : t("chat.messagePlaceholder")
+                : shownSuggestion ?? t("chat.messagePlaceholder")
             }
             rows={1}
             style={{
@@ -2772,6 +2796,31 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               )}
             </div>
           ) : (
+            <>
+            {/* A phone's keyboard has no Tab. */}
+            {isMobile && shownSuggestion && (
+              <button
+                type="button"
+                onClick={acceptSuggestion}
+                title={t("chat.useSuggestion")}
+                aria-label={t("chat.useSuggestion")}
+                style={{
+                  flexShrink: 0,
+                  alignSelf: "flex-end",
+                  display: "grid", placeItems: "center",
+                  width: 36, height: 36, padding: 0,
+                  background: "var(--bg-panel)",
+                  border: "none",
+                  borderRadius: 8,
+                  color: "var(--accent)",
+                  cursor: "pointer",
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 12h13" /><path d="m11 6 6 6-6 6" /><path d="M21 5v14" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={handleSend}
               disabled={!value.trim() && !attachedImages.length}
@@ -2801,6 +2850,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </svg>
               {!isMobile && t("chat.send")}
             </button>
+            </>
           )}
           </div>
         </div>

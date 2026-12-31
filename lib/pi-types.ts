@@ -153,8 +153,8 @@ export interface ExtensionUiContextLike {
   setEditorText(text: string): void;
   getEditorText(): string;
   addAutocompleteProvider(): void;
-  setEditorComponent(): void;
-  getEditorComponent(): undefined;
+  setEditorComponent(factory: unknown): void;
+  getEditorComponent(): unknown;
   readonly theme: Theme;
   getAllThemes(): unknown[];
   getTheme(name: string): undefined;

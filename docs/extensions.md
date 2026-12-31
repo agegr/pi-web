@@ -50,6 +50,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 | Interactive panels (lists, forms, small games) | Above the input box; use the keyboard |
 | Web cards | In the chat, or in a tab on the right |
 | Model providers | The model selector |
+| A suggested next message (such as `npm:pi-next-prompt`) | Grey in the empty input box. Tab or → fills it in, Esc dismisses it; a phone has a button |
 
 ## Differences from the terminal
 
@@ -127,7 +128,8 @@ What `ctx.ui` does in Pi Web:
 | `custom` | A panel above the input box; keys go to the component |
 | `setEditorText` | Replaces the draft |
 | `pasteToEditor` | Inserts at the caret |
-| `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `setEditorComponent`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
+| `setEditorComponent` | The editor is not shown. It is drawn empty and gets no keys; text it draws after the caret shows grey in the empty input box, and Tab puts that text in the draft |
+| `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `addAutocompleteProvider`, `onTerminalInput`, `setTheme` | No effect |
 
 Other limits:
 

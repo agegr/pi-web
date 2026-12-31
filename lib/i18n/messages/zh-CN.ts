@@ -893,6 +893,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.agentPlaceholder": "Agent 运行中…",
     "chat.waitingForAnswer": "正在等你回答上方的问题…",
     "chat.messagePlaceholder": "消息…输入 / 使用命令，输入 @ 查找文件",
+    "chat.useSuggestion": "使用建议",
     "chat.sideChat": "侧聊",
     "chat.sideChatHint": "在侧聊里问，不影响正在运行的任务",
     "chat.steer": "引导",

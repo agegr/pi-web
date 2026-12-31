@@ -248,6 +248,26 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
   }
 });
 
+test("Tab or the right arrow takes a suggested message and Esc dismisses it, after the menus", () => {
+  const base = { isStreaming: false, value: "" };
+  const cases = [
+    ["Tab", {}, {}, "acceptSuggestion"],
+    ["ArrowRight", {}, {}, "acceptSuggestion"],
+    ["Escape", {}, {}, "dismissSuggestion"],
+    ["Tab", { shiftKey: true }, {}, "native"],
+    ["Tab", { isComposing: true }, {}, "native"],
+    ["ArrowUp", {}, { inputHistory: ["earlier"] }, "openHistory"],
+    ["Escape", {}, { historyMenuOpen: true }, "closeHistory"],
+    ["a", {}, {}, "native"],
+  ];
+  for (const [key, keys, state, expected] of cases) {
+    const event = { key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: key === "Escape", isComposing: false, ...keys };
+    assert.equal(composerKeyAction(event, { ...keyState({ ...base, ...state }), suggestionShown: true }).type, expected, `${key} ${JSON.stringify(keys)}`);
+  }
+  const tab = { key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isInterrupt: false, isComposing: false };
+  assert.equal(composerKeyAction(tab, keyState(base)).type, "native", "without a suggestion Tab moves the focus");
+});
+
 test("PageUp and PageDown scroll the transcript from the composer, as pi's fullscreen TUI does (#2351)", () => {
   const cases = [
     ["while a reply streams", {}, {}, "scrollTranscript"],
@@ -1306,6 +1326,10 @@ test("grows the composer to its text and hides the scrollbar until the text is t
   autoGrowTextarea(empty);
   assert.equal(empty.style.height, "24px", "an empty box keeps the height CSS gives it, not its placeholder's lines");
   assert.equal(empty.style.overflowY, "hidden", "a wrapped placeholder never scrolls an empty composer");
+
+  const suggestion = { ...fake("", 48, 24), scrollHeight: 48, dataset: { suggestion: "true" } };
+  autoGrowTextarea(suggestion);
+  assert.equal(suggestion.style.height, "48px", "a suggested message shows whole");
 
   const oneLine = fake("hi", 24, 24);
   autoGrowTextarea(oneLine);

@@ -299,6 +299,7 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   extension_ui_input: { readOnly: true },
   extension_ui_resize: { readOnly: true },
   extension_footer_resize: { readOnly: true },
+  dismiss_editor_suggestion: { readOnly: true },
   custom_ui_result: { readOnly: true },
   custom_ui_message: { readOnly: true },
   custom_ui_inputs: { readOnly: true },
@@ -1947,6 +1948,11 @@ export class AgentSessionWrapper {
         return null;
       }
 
+      case "dismiss_editor_suggestion": {
+        this.ui.dismissEditorSuggestion(command.text);
+        return null;
+      }
+
       case "set_auto_retry": {
         this.inner.setAutoRetryEnabled(command.enabled as boolean);
         return null;
@@ -2228,6 +2234,7 @@ export class AgentSessionWrapper {
       extensionWidgets: this.ui.getExtensionWidgets(),
       extensionFooter: this.ui.getExtensionFooter(),
       extensionHeader: this.ui.getExtensionHeader(),
+      editorSuggestion: this.ui.getEditorSuggestion(),
     };
   }
 

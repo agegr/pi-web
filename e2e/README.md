@@ -93,6 +93,10 @@ Coverage:
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
   inserts at the caret.
+- A next message suggested by a local extension's editor (`editor-suggestion.mjs`,
+  1280 and 390px) shows in the empty composer, whole when it wraps; typing hides
+  it; Tab (on a phone, the button) fills it in without sending; Esc dismisses
+  it; it survives a reload. No model is called.
 - A session whose folder is gone shows the "Project folder not found" banner
   with Fork into another folder…; the directory picker's choice forks it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
