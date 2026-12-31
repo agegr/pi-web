@@ -66,17 +66,38 @@ function hasReferenceBoundaryAfter(text: string, index: number): boolean {
   return !isPathChar(ch);
 }
 
+const WINDOWS_DRIVE_PATH_RE = /^([A-Za-z]):\/(.*)$/;
+
+/** The spellings `lib/file-links.ts` resolves to `target`: `file://` URLs and, on
+ *  Windows, the `/d/…`, `/mnt/d/…`, `/cygdrive/d/…` forms a shell prints. */
+function targetSpellings(target: string, windowsDrive: RegExpExecArray | null): string[] {
+  if (!windowsDrive) {
+    return target.startsWith("/") ? [target, `file://${target}`] : [target];
+  }
+  const drive = windowsDrive[1].toLowerCase();
+  const rest = windowsDrive[2].toLowerCase();
+  const slashTarget = `${drive}:/${rest}`;
+  const spellings = [slashTarget, `file:///${slashTarget}`];
+  if (rest) {
+    spellings.push(`/${drive}/${rest}`, `/mnt/${drive}/${rest}`, `/cygdrive/${drive}/${rest}`);
+  }
+  return spellings;
+}
+
 function containsExactPathReference(text: string, filePath: string, homeFolder?: string): boolean {
   const target = normalizeSlashes(filePath);
-  const targets = target.startsWith("/") ? [target, `file://${target}`] : [target];
+  const windowsDrive = WINDOWS_DRIVE_PATH_RE.exec(target);
+  const foldCase = (value: string) => (windowsDrive ? value.toLowerCase() : value);
+  const targets = targetSpellings(target, windowsDrive);
   const tildeTarget = homeRelativeTarget(target, homeFolder);
-  if (tildeTarget) targets.push(tildeTarget);
+  if (tildeTarget) targets.push(foldCase(tildeTarget));
   // One check reads every string of the session: text that is the same decoded is searched once,
   // as it is, and never copied.
   const decoded = safeDecode(text);
   const haystacks = decoded === text ? [text] : [text, decoded];
 
-  for (const haystack of haystacks.map(normalizeSlashes)) {
+  for (const rawHaystack of haystacks) {
+    const haystack = foldCase(normalizeSlashes(rawHaystack));
     for (const t of targets) {
       let index = haystack.indexOf(t);
       while (index !== -1) {
