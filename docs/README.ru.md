@@ -22,13 +22,10 @@
 
 ### Настольное приложение
 
-| | Скачать | Требования | Без блокировки при первом запуске (по желанию) |
+| | Скачать | Требования | Примечания |
 | --- | --- | --- | --- |
-| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 или новее | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 или 11 | — |
-
-- **Mac**: откройте zip, перетащите **Pi Web** в «Программы» и откройте. При первом запуске один раз нажмите **Всё равно открыть** в «Системные настройки» → «Конфиденциальность и безопасность» либо заранее выполните в «Терминале» команду из таблицы. Подробнее в [Pi Web for Mac](./macos-app.md).
-- **Windows**: распакуйте zip в постоянную папку (не в Program Files) и запустите **Pi Web.exe**. Если SmartScreen сообщит «Система Windows защитила ваш компьютер», один раз нажмите **Подробнее**, затем **Выполнить в любом случае**. Подробнее в [Pi Web for Windows](./windows-app.md).
+| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 или новее | Перетащите в «Программы» и откройте. Если macOS заблокирует первый запуск, нажмите **Всё равно открыть** в «Системные настройки» → «Конфиденциальность и безопасность» или выполните в «Терминале» `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"`. [Подробнее](./macos-app.md) |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 или 11 | Распакуйте в постоянную папку, не в Program Files. Если SmartScreen предупредит, нажмите **Подробнее** → **Выполнить в любом случае**. [Подробнее](./windows-app.md) |
 
 ### Из npm
 
@@ -58,19 +55,6 @@ pi-web update [--check] # обновить глобальную установк
 ```
 
 Для обновления выполните `pi-web stop`, затем `pi-web update`. Для удаления выполните `npm uninstall -g @agegr/pi-web`.
-
-## Плагины
-
-Собственные плагины Pi Web, их исходный код — в этом репозитории. Установите нужный по имени из таблицы — в разделе **Настройки › Плагины** или командой `pi install <имя>` — и откройте новую сессию:
-
-| Плагин | Что делает |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop` — экран Mac или ПК с Windows, на котором работает Pi Web: смотрите, слушайте и управляйте им с телефона или другого компьютера |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Агент задаёт вам вопросы с вариантами ответа в карточке. Попробуйте `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy` — 3D-робот во вкладке справа, который реагирует на действия агента |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe` — доска для игры в крестики-нолики против агента |
-
-Плагины, написанные для pi CLI, тоже работают без изменений. Другие плагины, где они отображаются и чем отличаются от терминала: [Using pi Plugins in Pi Web](./extensions.md). Как написать свой плагин с карточкой: [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands).
 
 ## Настройка
 
@@ -143,6 +127,19 @@ npx @agegr/pi-web@latest
 - **Доступ к файлам**: файловый браузер показывает только папки проектов, известные Pi Web, а не весь диск.
 - **Git worktree**: см. [Worktrees in Pi Web](./worktrees.md).
 - **Точки интеграции**: приложения, встраивающие Pi Web, могут заменить контекстное меню строки сессии, а серверные расширения pi — не дать сессии завершиться по простою; см. [Integration Hooks](./integrations.md).
+
+## Плагины
+
+Собственные плагины Pi Web, их исходный код — в этом репозитории. Установите нужный по имени из таблицы — в разделе **Настройки › Плагины** или командой `pi install <имя>` — и откройте новую сессию:
+
+| Плагин | Что делает |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop` — экран Mac или ПК с Windows, на котором работает Pi Web: смотрите, слушайте и управляйте им с телефона или другого компьютера |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Агент задаёт вам вопросы с вариантами ответа в карточке. Попробуйте `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy` — 3D-робот во вкладке справа, который реагирует на действия агента |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe` — доска для игры в крестики-нолики против агента |
+
+Плагины, написанные для pi CLI, тоже работают без изменений. Другие плагины, где они отображаются и чем отличаются от терминала: [Using pi Plugins in Pi Web](./extensions.md). Как написать свой плагин с карточкой: [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands).
 
 ## Разработка
 

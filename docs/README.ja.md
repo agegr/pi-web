@@ -22,13 +22,10 @@
 
 ### デスクトップアプリ
 
-| | ダウンロード | 動作環境 | 初回のブロックを省略（任意） |
+| | ダウンロード | 動作環境 | 注意事項 |
 | --- | --- | --- | --- |
-| **Mac** | [Apple シリコン](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 以降 | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 または 11 | — |
-
-- **Mac**：zip を開き、**Pi Web** を「アプリケーション」にドラッグして開きます。初回は「システム設定」→「プライバシーとセキュリティ」で**このまま開く**を一度クリックするか、開く前に「ターミナル」で表のコマンドを実行します。詳しくは [Pi Web for Mac](./macos-app.md) を参照してください。
-- **Windows**：zip を残しておくフォルダー（Program Files 以外）に展開し、**Pi Web.exe** を実行します。SmartScreen に「Windows によって PC が保護されました」と表示されたら、**詳細情報**、**実行**の順に一度クリックします。詳しくは [Pi Web for Windows](./windows-app.md) を参照してください。
+| **Mac** | [Apple シリコン](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 以降 | 「アプリケーション」にドラッグして開きます。初回にブロックされたら、「システム設定」→「プライバシーとセキュリティ」で**このまま開く**をクリックするか、ターミナルで `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` を実行します。[詳細](./macos-app.md) |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 または 11 | 残しておくフォルダー（Program Files 以外）に展開します。SmartScreen の警告が出たら、**詳細情報** → **実行**をクリックします。[詳細](./windows-app.md) |
 
 ### npm から
 
@@ -58,19 +55,6 @@ pi-web update [--check] # グローバル npm インストールを更新
 ```
 
 更新時は `pi-web stop` を実行してから `pi-web update` を実行します。アンインストールするには `npm uninstall -g @agegr/pi-web` を実行します。
-
-## プラグイン
-
-Pi Web 独自のプラグインで、ソースはこのリポジトリにあります。**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行してインストールし、新しいセッションを開いてください：
-
-| プラグイン | 機能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：Pi Web を実行している Mac や Windows PC の画面を、スマートフォンや別のコンピューターから見て操作できます。音声も聞けます |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントがカードで選択式の質問をします。まず `/ask-user-demo` をお試しください |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントの動きに合わせて反応する 3D ロボットを右側のタブに表示します |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと対戦する三目並べの盤面を開きます |
-
-pi CLI 向けのプラグインもそのまま使えます。ほかのプラグイン、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を、カードを使うプラグインの自作は [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands) を参照してください。
 
 ## 設定
 
@@ -143,6 +127,19 @@ npx @agegr/pi-web@latest
 - **ファイルアクセス**：ファイルブラウザーに表示されるのは Pi Web が知っているプロジェクトフォルダーだけで、ディスク全体ではありません。
 - **Git worktree**：[Worktrees in Pi Web](./worktrees.md) を参照してください。
 - **連携フック**：Pi Web を組み込むアプリはセッション行のコンテキストメニューを置き換えられ、サーバー側の pi 拡張機能はセッションのアイドル終了を防げます。[Integration Hooks](./integrations.md) を参照してください。
+
+## プラグイン
+
+Pi Web 独自のプラグインで、ソースはこのリポジトリにあります。**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行してインストールし、新しいセッションを開いてください：
+
+| プラグイン | 機能 |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：Pi Web を実行している Mac や Windows PC の画面を、スマートフォンや別のコンピューターから見て操作できます。音声も聞けます |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントがカードで選択式の質問をします。まず `/ask-user-demo` をお試しください |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントの動きに合わせて反応する 3D ロボットを右側のタブに表示します |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと対戦する三目並べの盤面を開きます |
+
+pi CLI 向けのプラグインもそのまま使えます。ほかのプラグイン、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を、カードを使うプラグインの自作は [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands) を参照してください。
 
 ## 開発
 

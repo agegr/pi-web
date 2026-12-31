@@ -22,13 +22,10 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 
 ### Desktop App
 
-| | Download | Requires | Skip the first-launch block (optional) |
+| | Download | Requires | Notes |
 | --- | --- | --- | --- |
-| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 or later | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 or 11 | — |
-
-- **Mac**: open the zip, drag **Pi Web** into Applications and open it. The first time, click **Open Anyway** in System Settings → Privacy & Security, or run the command in the table in Terminal before you open it. See [Pi Web for Mac](./docs/macos-app.md).
-- **Windows**: extract the zip to a folder you keep (not Program Files) and run **Pi Web.exe**. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**, once. See [Pi Web for Windows](./docs/windows-app.md).
+| **Mac** | [Apple silicon](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 or later | Drag it into Applications. If macOS blocks the first launch, click **Open Anyway** in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` in Terminal. [Details](./docs/macos-app.md) |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 or 11 | Extract it to a folder you keep, not Program Files. If SmartScreen warns, click **More info** → **Run anyway**. [Details](./docs/windows-app.md) |
 
 ### From npm
 
@@ -58,19 +55,6 @@ pi-web update [--check] # update a global npm install
 ```
 
 To update, run `pi-web stop`, then `pi-web update`. To uninstall, run `npm uninstall -g @agegr/pi-web`.
-
-## Plugins
-
-Pi Web's own plugins, kept in this repository. Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session:
-
-| Plugin | What it does |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](./examples/pi-remote-desktop/README.md) | `/desktop`: see, hear and control the Mac or Windows PC that runs Pi Web, from a phone or another computer |
-| [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
-| [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: a board you play against the agent |
-
-Plugins written for the pi CLI work as they are. More plugins, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md). Writing your own with a card like these: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
 
 ## Configuration
 
@@ -143,6 +127,19 @@ npx @agegr/pi-web@latest
 - **File access**: the file browser shows only the project folders Pi Web knows about, not the whole disk.
 - **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md).
 - **Integration hooks**: apps that embed Pi Web can replace the session row's context menu, and server-side pi extensions can keep a session from idle shutdown; see [Integration Hooks](./docs/integrations.md).
+
+## Plugins
+
+Pi Web's own plugins, kept in this repository. Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session:
+
+| Plugin | What it does |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](./examples/pi-remote-desktop/README.md) | `/desktop`: see, hear and control the Mac or Windows PC that runs Pi Web, from a phone or another computer |
+| [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
+| [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: a board you play against the agent |
+
+Plugins written for the pi CLI work as they are. More plugins, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md). Writing your own with a card like these: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
 
 ## Development
 

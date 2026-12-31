@@ -22,13 +22,10 @@
 
 ### 桌面版應用程式
 
-| | 下載 | 系統需求 | 略過首次打開的攔截（選用） |
+| | 下載 | 系統需求 | 注意事項 |
 | --- | --- | --- | --- |
-| **Mac** | [Apple 晶片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更新版本 | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 | — |
-
-- **Mac**：打開 zip，將 **Pi Web** 拖到「應用程式」後打開。第一次打開時，請到「系統設定 → 隱私權與安全性」按一下**強制打開**；也可以在打開前，先在「終端機」執行表格中的指令。詳見 [Pi Web for Mac](./macos-app.md)。
-- **Windows**：將 zip 解壓縮到要長期保留的資料夾（不要放在 Program Files），然後執行 **Pi Web.exe**。如果 SmartScreen 顯示「Windows 已保護您的電腦」，請按一下**其他資訊**，再按**仍要執行**，只需一次。詳見 [Pi Web for Windows](./windows-app.md)。
+| **Mac** | [Apple 晶片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更新版本 | 拖到「應用程式」再打開。首次打開遭攔截時，到「系統設定 → 隱私權與安全性」按**強制打開**，或在終端機執行 `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"`。[詳細說明](./macos-app.md) |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 | 解壓縮到要長期保留的資料夾，不要放在 Program Files。SmartScreen 提示時，按**其他資訊** → **仍要執行**。[詳細說明](./windows-app.md) |
 
 ### 透過 npm
 
@@ -58,19 +55,6 @@ pi-web update [--check] # 更新全域 npm 安裝
 ```
 
 更新時，先執行 `pi-web stop`，再執行 `pi-web update`。解除安裝請執行 `npm uninstall -g @agegr/pi-web`。
-
-## 外掛
-
-這些是 Pi Web 自己的外掛，原始碼就在本儲存庫。在 **設定 › 外掛** 中填入表格裡的名稱即可安裝，也可以執行 `pi install <名稱>`，然後新增一個工作階段：
-
-| 外掛 | 功能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手機或另一台電腦上檢視和控制執行 Pi Web 的 Mac 或 Windows 電腦，也能聽到聲音 |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Agent 在卡片中向你提出選擇題。可以先試試 `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右側分頁中的 3D 機器人，會隨 Agent 的狀態做出反應 |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：與 Agent 對弈的井字棋棋盤 |
-
-為 pi CLI 撰寫的外掛也可直接使用。更多外掛、顯示位置，以及與終端機版本的差異，請參閱 [Using pi Plugins in Pi Web](./extensions.md)。若要自行撰寫帶有卡片的外掛，請參閱 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
 
 ## 設定
 
@@ -143,6 +127,19 @@ npx @agegr/pi-web@latest
 - **檔案存取**：檔案瀏覽器只顯示 Pi Web 已知的專案資料夾，而非整個磁碟。
 - **Git worktree**：請參閱 [Worktrees in Pi Web](./worktrees.md)。
 - **整合掛鉤**：嵌入 Pi Web 的應用程式可以取代工作階段列的右鍵選單，伺服器端的 pi 擴充功能可以讓工作階段不因閒置而關閉；請參閱 [Integration Hooks](./integrations.md)。
+
+## 外掛
+
+這些是 Pi Web 自己的外掛，原始碼就在本儲存庫。在 **設定 › 外掛** 中填入表格裡的名稱即可安裝，也可以執行 `pi install <名稱>`，然後新增一個工作階段：
+
+| 外掛 | 功能 |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手機或另一台電腦上檢視和控制執行 Pi Web 的 Mac 或 Windows 電腦，也能聽到聲音 |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Agent 在卡片中向你提出選擇題。可以先試試 `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右側分頁中的 3D 機器人，會隨 Agent 的狀態做出反應 |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：與 Agent 對弈的井字棋棋盤 |
+
+為 pi CLI 撰寫的外掛也可直接使用。更多外掛、顯示位置，以及與終端機版本的差異，請參閱 [Using pi Plugins in Pi Web](./extensions.md)。若要自行撰寫帶有卡片的外掛，請參閱 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
 
 ## 開發
 

@@ -24,13 +24,10 @@
 
 ### 桌面版
 
-| | 下载 | 系统要求 | 跳过首次打开的拦截（可选） |
+| | 下载 | 系统要求 | 注意事项 |
 | --- | --- | --- | --- |
-| **Mac** | [Apple 芯片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更高 | `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"` |
-| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 | — |
-
-- **Mac**：打开 zip，把 **Pi Web** 拖进“应用程序”后打开。第一次打开时，到 系统设置 → 隐私与安全性 点一次**仍要打开**；也可以在打开前，先在“终端”里运行表格中的命令。详见 [Mac 版 Pi Web](./macos-app.zh-CN.md)。
-- **Windows**：把 zip 解压到一个长期存放的文件夹（不要放在 Program Files），运行 **Pi Web.exe**。如果 SmartScreen 提示“Windows 已保护你的电脑”，点**更多信息**，再点**仍要运行**，只需一次。详见 [Windows 版 Pi Web](./windows-app.zh-CN.md)。
+| **Mac** | [Apple 芯片](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip) · [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip) | macOS 13.5 或更高 | 拖进“应用程序”再打开。首次打开被拦下时，到 系统设置 → 隐私与安全性 点**仍要打开**，或在终端运行 `xattr -dr com.apple.quarantine "/Applications/Pi Web.app"`。[详细说明](./macos-app.zh-CN.md) |
+| **Windows** | [x64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-x64.zip) · [Arm64](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-windows-arm64.zip) | Windows 10 或 11 | 解压到长期存放的文件夹，不要放在 Program Files。SmartScreen 提示时，点**更多信息** → **仍要运行**。[详细说明](./windows-app.zh-CN.md) |
 
 ### 通过 npm
 
@@ -60,19 +57,6 @@ pi-web update [--check] # 更新全局 npm 安装
 ```
 
 更新时先运行 `pi-web stop`，再运行 `pi-web update`。卸载时运行 `npm uninstall -g @agegr/pi-web`。
-
-## 插件
-
-这些是 Pi Web 自己的插件，源码就在本仓库。在 **设置 › 插件** 里填表中的名称安装，或运行 `pi install <名称>`，再开一个新会话：
-
-| 插件 | 功能 |
-| --- | --- |
-| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手机或另一台电脑上查看和控制运行 Pi Web 的 Mac 或 Windows 电脑，也能听到声音 |
-| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
-| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
-| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
-
-为 pi CLI 写的插件也可以直接用。更多插件、显示在哪里、和终端有什么区别，见 [在 Pi Web 里使用 pi 插件](./extensions.zh-CN.md)。自己写一个带卡片的插件，见 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
 
 ## 配置
 
@@ -145,6 +129,19 @@ npx @agegr/pi-web@latest
 - **文件访问**：文件浏览器只显示 Pi Web 已知的项目文件夹，不能浏览整个磁盘。
 - **Git worktree**：见 [Pi Web 里的 Worktree](./worktrees.zh-CN.md)。
 - **集成接口**：嵌入 Pi Web 的应用可以替换会话行的右键菜单，服务端的 pi 扩展可以让会话不因空闲被关闭；见 [Integration Hooks](./integrations.md)。
+
+## 插件
+
+这些是 Pi Web 自己的插件，源码就在本仓库。在 **设置 › 插件** 里填表中的名称安装，或运行 `pi install <名称>`，再开一个新会话：
+
+| 插件 | 功能 |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手机或另一台电脑上查看和控制运行 Pi Web 的 Mac 或 Windows 电脑，也能听到声音 |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
+
+为 pi CLI 写的插件也可以直接用。更多插件、显示在哪里、和终端有什么区别，见 [在 Pi Web 里使用 pi 插件](./extensions.zh-CN.md)。自己写一个带卡片的插件，见 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
 
 ## 开发
 
