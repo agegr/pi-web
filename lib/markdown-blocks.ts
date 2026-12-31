@@ -62,6 +62,29 @@ export function splitMarkdownBlocks(markdown: string): string[] {
   return blocks;
 }
 
+// What a heading leaves in the text: an ATX opener, a setext underline, a raw tag.
+const MAY_HOLD_HEADING = /#(?:[ \t\n#]|$)|\n[ \t>]*(?:=+|-+)[ \t]*(?=\n|$)|<h[1-3]/i;
+// A block that opens with a word is a paragraph (or a setext heading), unless it is a table.
+const STARTS_AS_PARAGRAPH = /^(?:\*\*|[`_*])?\p{L}/u;
+const TABLE_DELIMITER = /[|:]-|-[|:]/;
+
+/**
+ * The part of a reply its outline is made of: every block that may hold a
+ * heading, in a quote or a list too, and the blocks down to the first paragraph,
+ * which stands in when there is none. The outline of the result is the outline
+ * of the whole reply, each heading at the same place among them.
+ */
+export function outlineBlocks(markdown: string): string {
+  // The parser ends a line at a lone \r as well.
+  if (markdown.includes("\r")) return markdown;
+  let paragraphSeen = false;
+  return splitMarkdownBlocks(markdown).filter((block) => {
+    const beforeParagraph = !paragraphSeen;
+    paragraphSeen ||= STARTS_AS_PARAGRAPH.test(block) && !TABLE_DELIMITER.test(block);
+    return beforeParagraph || (MAY_HOLD_HEADING.test(block) && !parseFenceBlock(block));
+  }).join("");
+}
+
 const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$/;
 
 /**
