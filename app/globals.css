@@ -2338,6 +2338,11 @@ pre, code {
   }
 }
 
+/* Focused by a click so that keys reach the viewer; not a control to outline. */
+.file-viewer-content:focus {
+  outline: none;
+}
+
 /* File viewer toolbar */
 .file-viewer-toolbar {
   min-width: 0;
