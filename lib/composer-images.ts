@@ -11,7 +11,7 @@ import { inlineImageData } from "@/lib/image-content";
 export interface AttachedImage {
   data: string;   // base64, no prefix
   mimeType: string;
-  previewUrl: string;
+  previewUrl: string; // object URL for display
 }
 
 export function readImageFile(file: Blob, mimeType: string): Promise<{ data: string; mimeType: string }> {
@@ -26,9 +26,20 @@ export function readImageFile(file: Blob, mimeType: string): Promise<{ data: str
       resolve({ data, mimeType });
     };
     reader.onerror = reject;
-    reader.onabort = reject;
     reader.readAsDataURL(file);
   });
+}
+
+/** Reads each file on its own, in order: one that cannot be read is named in `failed`, the others stay. */
+export async function readImageFiles(files: readonly File[]): Promise<{
+  images: { file: File; data: string; mimeType: string }[];
+  failed: string[];
+}> {
+  const read = await Promise.all(files.map((file) => readImageFile(file, file.type).then((image) => ({ file, ...image }), () => null)));
+  return {
+    images: read.filter((image) => image !== null),
+    failed: files.filter((_, index) => read[index] === null).map((file) => file.name),
+  };
 }
 
 export function imageToDraftImage(image: AttachedImage): ChatDraftImage {
@@ -95,17 +106,10 @@ export async function restoreHistoryUploads(message: UserMessage, signal: AbortS
   return { ...message, content };
 }
 
-// Use the same data URL as a restored draft. A read that outlives the composer
-// or loses its slot to a restored submission never owns a blob URL.
-export async function readComposerImages(files: File[]) {
-  const results = await Promise.allSettled(files.map(file => readImageFile(file, file.type)));
-  const images: AttachedImage[] = [];
-  const failed: string[] = [];
-  results.forEach((result, index) => {
-    if (result.status === "fulfilled") images.push(draftImageToAttachedImage(result.value));
-    else failed.push(files[index].name);
-  });
-  return { images, failed };
+export function revokeImagePreview(image: AttachedImage): void {
+  if (image.previewUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(image.previewUrl);
+  }
 }
 
 /** The attach button's pick: the chat's attach handler takes any file; without one they attach as images (#1101). */

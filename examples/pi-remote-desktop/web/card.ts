@@ -10,6 +10,8 @@ import { permissionName, type Words, wordsFor } from "./words";
 
 type Card = { el: HTMLElement; locale: string; connect?: Connect };
 
+/** A single failure passes by itself: its reason shows from the next one on. */
+const TELLS_WHY = 2;
 /** More than an address bar coming and going, less than any phone's keyboard, in the page's pixels. */
 const KEYBOARD_MIN = 110;
 
@@ -157,7 +159,7 @@ export default function desktopCard(card: Card) {
 
   let noted = "";
   function drawNote(state: State) {
-    const now = noteOf(state, words, card.locale);
+    const now = card.connect ? noteOf(state, words, card.locale) : { text: words.oldPiWeb };
     note.hidden = now === undefined;
     const text = JSON.stringify(now);
     if (text === noted) return;
@@ -165,6 +167,7 @@ export default function desktopCard(card: Card) {
     note.replaceChildren();
     if (!now) return;
     note.append(element("p", "", now.text));
+    if (now.why) note.append(element("p", "why", now.why));
     const buttons = element("div", "");
     const button = (label: string, act: () => void) => {
       const made = element("button", "", label);
@@ -202,21 +205,24 @@ export default function desktopCard(card: Card) {
 }
 
 /** What stands in the picture's place, and what can be done about it. */
-function noteOf(state: State, words: Words, locale: string): { text: string; again?: string; asks?: boolean } | undefined {
+type Note = { text: string; why?: string; again?: string; asks?: boolean };
+
+function noteOf(state: State, words: Words, locale: string): Note | undefined {
   if (state.link === "connecting") return { text: words.connecting };
   if (state.link === "lost") return { text: words.lost };
   if (state.locked) return { text: words.locked };
   if (state.problem) return problemNote(state.problem, words, locale);
   if (state.size) return undefined;
-  return { text: state.tries === 0 ? words.starting : words.slow };
+  if (state.tries === 0) return { text: words.starting };
+  return { text: words.slow, ...(state.tries >= TELLS_WHY && { why: state.why }) };
 }
 
-function problemNote({ code, message, permission = "", holder = "" }: Problem, words: Words, locale: string) {
+function problemNote({ code, message, permission = "", holder = "" }: Problem, words: Words, locale: string): Note {
   switch (code) {
     case "elsewhere": return { text: words.elsewhere, again: words.showHere };
     case "stopped_there": return { text: words.stoppedThere, again: words.again };
     case "no_codecs": return { text: words.noCodecs };
-    case "no_driver": return { text: words.noDriver, again: words.again };
+    case "no_driver": return { text: words.noDriver(message), again: words.again };
     case "not_permitted":
       return { text: words.permission(permissionName(permission, locale), holder || "Pi Web"), again: words.again, asks: true };
     default: return { text: words.failed(message), again: words.again };

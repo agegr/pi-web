@@ -42,6 +42,8 @@ export type State = {
   readonly caret?: Spot;
   /** How often in a row the pictures were asked for again because none came. */
   readonly tries: number;
+  /** Why the last try failed, where the computer said so. */
+  readonly why?: string;
   /** A person has to do something first. */
   readonly problem?: Problem;
   readonly passing?: Passing;
@@ -165,7 +167,7 @@ export class ScreenSession {
     clearInterval(this.#timers.ping);
     for (const { reject } of [...this.#waiting.values()]) reject(new Error("not connected"));
     this.#waiting.clear();
-    this.#change({ link: "lost", controls: false, locked: false, used: false });
+    this.#change({ link: "lost", controls: false, locked: false, used: false, why: undefined });
     this.#blank();
     clearTimeout(this.#timers.reconnect);
     this.#timers.reconnect = setTimeout(() => this.#open(), AGAIN_MS[Math.min(this.#drops++, AGAIN_MS.length - 1)]);
@@ -274,7 +276,7 @@ export class ScreenSession {
       (feedback) => this.#send(KIND.feedback, feedback, number),
       (size) => {
         clearTimeout(this.#timers.again);
-        this.#change({ size, tries: 0 });
+        this.#change({ size, tries: 0, why: undefined });
       },
     );
     this.#view = { kind: "shown", number, player };
@@ -354,12 +356,12 @@ export class ScreenSession {
     this.#change({ size: undefined, caret: undefined });
   }
 
-  #askAgain(ms: number): void {
+  #askAgain(ms: number, why?: string): void {
     clearTimeout(this.#timers.again);
     this.#timers.again = setTimeout(() => {
       const { size, locked, link, tries } = this.#state;
       if (size !== undefined || locked || link !== "open" || document.hidden) return;
-      this.#change({ tries: tries + 1 });
+      this.#change({ tries: tries + 1, why });
       void this.view();
     }, ms);
   }
@@ -372,7 +374,7 @@ export class ScreenSession {
     if (problem.code === "locked") {
       clearTimeout(this.#timers.again);
       this.#timers.again = setTimeout(() => { if (!document.hidden && this.#state.locked) void this.view(); }, 5000);
-    } else if (!FINAL.has(problem.code)) this.#askAgain(AGAIN_MS[Math.min(this.#state.tries, AGAIN_MS.length - 1)]);
+    } else if (!FINAL.has(problem.code)) this.#askAgain(AGAIN_MS[Math.min(this.#state.tries, AGAIN_MS.length - 1)], problem.message);
   }
 
   // ---- the person's hands

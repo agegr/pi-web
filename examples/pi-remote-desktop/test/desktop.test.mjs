@@ -1,6 +1,6 @@
 // The extension's side with a driver that operates nothing: node --test, from the repository's root.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -163,6 +163,22 @@ test("a driver that hangs is ended, and the next view starts another", async (t)
   rmSync(join(folder, "hung"));
   await ask(VIEW);
   assert.equal(starts(), before + 1);
+  viewer.onClose();
+});
+
+test("a driver that cannot run says why", async () => {
+  const { viewer, ask } = card();
+  const file = process.env.PI_REMOTE_DESKTOP_DRIVER;
+  globalThis[Symbol.for("pi-remote-desktop")].restart();
+  writeFileSync(join(folder, "broken"), "");
+  await assert.rejects(ask(VIEW), { code: "driver_ended", message: "The driver ended: 3 this computer cannot run it" });
+  rmSync(join(folder, "broken"));
+  // Without the right to run it, as a package packed on Windows would have it.
+  process.env.PI_REMOTE_DESKTOP_DRIVER = join(folder, "driver");
+  writeFileSync(process.env.PI_REMOTE_DESKTOP_DRIVER, "");
+  chmodSync(process.env.PI_REMOTE_DESKTOP_DRIVER, 0o644);
+  await assert.rejects(ask(VIEW), { code: "driver_ended", message: /^The driver (ended|did not start): spawn / });
+  process.env.PI_REMOTE_DESKTOP_DRIVER = file;
   viewer.onClose();
 });
 

@@ -32,6 +32,7 @@
 .keys button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast, #fff); }
 .note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; overflow: auto; text-align: center; overflow-wrap: anywhere; color: var(--text-muted); }
 .note p { margin: 0; max-width: 420px; }
+.note .why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; font-size: 0.85em; }
 .note button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); color: var(--text); font: inherit; cursor: pointer; }
 .note div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .passing { position: absolute; inset: 14px 12px auto; width: fit-content; margin-inline: auto; padding: 6px 12px; border-radius: 10px; text-align: center; pointer-events: none; color: #fff; background: rgb(20 20 20 / 85%); }
