@@ -176,6 +176,15 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     await picker.panel.waitFor({ state: "detached" });
     await projectIs(fixture.alpha);
 
+    // A clicked row goes with its listing: Escape still closes the picker.
+    picker = await openPicker();
+    await picker.entries.filter({ hasText: "z-last" }).click();
+    await picker.entries.filter({ hasText: "child" }).waitFor();
+    await page.locator(".directory-picker-list:focus").waitFor();
+    await page.keyboard.press("Escape");
+    await picker.panel.waitFor({ state: "detached" });
+    await projectIs(fixture.alpha);
+
     // Cancelled while Select still browses: nothing is selected.
     picker = await openPicker();
     let release;

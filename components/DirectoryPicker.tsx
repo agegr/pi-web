@@ -243,6 +243,9 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   };
 
   useLayoutEffect(() => {
+    // A clicked row is gone, and a pressed Go disabled: focus left on the page
+    // would send Escape to the running agent instead of this dialog.
+    if (document.activeElement === document.body) listRef.current?.focus({ preventScroll: true });
     if (loading) return;
     const request = focusAfterBrowse.current;
     focusAfterBrowse.current = null;
@@ -392,7 +395,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
         {/* Outside the scrolling list, whose folders would push it out of view. */}
         {(loadError || error) && <div role="alert" style={{ flexShrink: 0, padding: "10px 18px 0", color: "var(--danger)", fontSize: 11, overflowWrap: "anywhere" }}>{loadError ?? error}</div>}
 
-        <div ref={listRef} tabIndex={-1} aria-busy={loading} className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
+        <div ref={listRef} tabIndex={-1} aria-busy={loading} className="directory-picker-list outline-none" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
           {loading ? (
             <div role="status" style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.loadingDirectories")}</div>
           ) : entries.length > 0 ? (
