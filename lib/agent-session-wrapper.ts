@@ -1894,6 +1894,7 @@ export class AgentSessionWrapper {
           commands.push({
             name: template.name,
             description: template.description,
+            ...(template.argumentHint ? { argumentHint: template.argumentHint } : {}),
             source: "prompt",
             sourceInfo: template.sourceInfo,
           });

@@ -187,6 +187,8 @@ export interface CompactResultInfo {
 export interface SlashCommandInfo {
   name: string;
   description?: string;
+  /** A prompt template's `argument-hint`: the arguments it takes, as its author wrote them. */
+  argumentHint?: string;
   source: "extension" | "prompt" | "skill";
   sourceInfo?: {
     path: string;
