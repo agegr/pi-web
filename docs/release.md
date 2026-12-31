@@ -338,3 +338,11 @@ Commit the version bump on `main` with the change it publishes. Check it from a 
 ```bash
 PI_CODING_AGENT_DIR=$(mktemp -d) pi install npm:@agegr/pi-ask-user
 ```
+
+`@agegr/pi-remote-desktop` (`examples/pi-remote-desktop`) carries compiled programs of macOS and Windows, so no computer packs it alone. The `Remote Desktop` workflow does, on a pull request that touches it or by hand. Raise the version in `package.json`, merge it, run the workflow on `main`, and publish what it packed:
+
+```bash
+gh workflow run remote-desktop.yml --ref main
+gh run download <run id> --name pi-remote-desktop --dir /tmp/pi-remote-desktop
+npm publish /tmp/pi-remote-desktop/agegr-pi-remote-desktop-<version>.tgz
+```

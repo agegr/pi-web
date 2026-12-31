@@ -363,9 +363,9 @@ video down and an input record for every pointer move up, both useless once late
 - **What it costs.** An open channel holds one of the six connections a browser opens
   to a host over HTTP/1.1, so a card has one at a time.
 - **The example: `pi-remote-desktop`.** `/desktop` shows the screen of the Mac or
-  Windows PC Pi Web runs on in the panel, to see and control it from a phone. It is a
-  prototype, not published to npm. Its driver is upstream's at a fixed commit: a Mac
-  builds it from source, Windows downloads it and checks its SHA-256.
+  Windows PC Pi Web runs on in the panel, to see and control it from a phone. Its
+  driver is upstream's at a fixed commit. The npm package carries the programs of both
+  systems, compiled by `.github/workflows/remote-desktop.yml`.
 
 ## Consequences
 

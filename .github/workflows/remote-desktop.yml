@@ -1,0 +1,103 @@
+name: Remote Desktop
+
+# Packs examples/pi-remote-desktop with the programs of both systems, compiled
+# here from source, then installs that package and starts its driver on each
+# system. The package is the artifact pi-remote-desktop; it is published by hand
+# (docs/release.md, Example Packages).
+
+on:
+  pull_request:
+    paths:
+      - "examples/pi-remote-desktop/**"
+      - ".github/workflows/remote-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: examples/pi-remote-desktop
+
+jobs:
+  programs:
+    strategy:
+      matrix:
+        include:
+          - system: macos
+            runner: macos-15
+          - system: windows
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Get the driver's source
+        run: |
+          git init -q "$RUNNER_TEMP/driver"
+          git -C "$RUNNER_TEMP/driver" fetch -q --depth 1 https://github.com/badlogic/pi-roam-computer-use "$(cat driver-commit)"
+          git -C "$RUNNER_TEMP/driver" checkout -q FETCH_HEAD
+      - run: npm run driver -- "$RUNNER_TEMP/driver"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.system }}
+          path: examples/pi-remote-desktop/bin
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The tests load the extension with the repository's own packages.
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - run: npm test
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: programs-*
+          merge-multiple: true
+          path: examples/pi-remote-desktop/bin
+      # An artifact does not keep what is executable.
+      - run: chmod +x bin/computer-use-driver bin/sound
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-remote-desktop
+          path: examples/pi-remote-desktop/*.tgz
+          if-no-files-found: error
+
+  install:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-remote-desktop
+          path: ${{ runner.temp }}/package
+      - run: npm install --prefix "$RUNNER_TEMP/user" "$RUNNER_TEMP"/package/*.tgz
+      - run: node check-driver.mjs "$RUNNER_TEMP/user/node_modules/@agegr/pi-remote-desktop/bin/computer-use-driver${{ runner.os == 'Windows' && '.exe' || '' }}"
