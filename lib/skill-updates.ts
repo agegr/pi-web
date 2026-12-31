@@ -84,10 +84,13 @@ function skillNameFromPackage(pkg: string): string {
 }
 
 function skillFolder(skillPath: string): string {
-  let folder = skillPath.replace(/\\/g, "/");
+  let folder = skillPath.replace(/\\/g, "/").trim().replace(/\/+/g, "/");
+  while (folder.startsWith("./") || folder.startsWith("/")) {
+    folder = folder.slice(folder.startsWith("./") ? 2 : 1);
+  }
   if (folder.toLowerCase().endsWith("/skill.md")) folder = folder.slice(0, -9);
-  else if (folder.toLowerCase().endsWith("skill.md")) folder = folder.slice(0, -8);
-  return folder.replace(/\/$/, "");
+  else if (folder.toLowerCase() === "skill.md" || folder === ".") folder = "";
+  return folder.replace(/\/+$/, "");
 }
 
 function result(
