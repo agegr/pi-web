@@ -1,6 +1,6 @@
 // A driver for tests, on any system: it speaks the real protocol and operates nothing. Files in
 // FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`, `windows`, `administrator`, `hung` (it answers
-// nothing). What it is asked goes to `log` there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
+// nothing), `broken` (it ends as it starts). What it is asked goes to `log` there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
 // event in `event`, of the last view.
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -62,6 +62,10 @@ function answer(id, request) {
 }
 
 note(`start ${process.pid}`);
+if (has("broken")) {
+  console.error("this computer cannot run it");
+  process.exit(3);
+}
 say(1, 0, { protocol: 2, version: "fake", system: has("windows") ? "windows" : "macos", pid: process.pid });
 let rest = Buffer.alloc(0);
 process.stdin.on("data", (chunk) => {

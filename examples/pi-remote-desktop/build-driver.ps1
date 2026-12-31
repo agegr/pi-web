@@ -1,4 +1,4 @@
-# Use the pinned release by default. With a checkout, build that same revision from source.
+# Use the pinned release by default. With a checkout, build that same revision from source, as the npm package does.
 param([string] $Checkout)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -28,6 +28,7 @@ $driver = (git -C $source show "${commit}:driver.json" | ConvertFrom-Json).windo
 $file = Join-Path "$source/driver-windows/bin" $driver.asset
 if ($Checkout) {
     Invoke-Checked powershell.exe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$source/scripts/build-driver-windows.ps1")
+    Invoke-Checked node @('windows/licenses.mjs', "$source/driver-windows", "$bin/driver-LICENSES")
 } else {
     New-Item -ItemType Directory -Force "$source/driver-windows/bin" | Out-Null
     if (!(Test-Path $file) -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $driver.sha256) {
@@ -35,7 +36,7 @@ if ($Checkout) {
     }
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $driver.sha256) { throw 'Unexpected driver SHA-256' }
 }
-Invoke-Checked node @('windows/check-driver.mjs', $file, $driver.version)
+Invoke-Checked node @('check-driver.mjs', $file, $driver.version)
 Copy-Item -Force $file "$bin/computer-use-driver.exe"
 
 $cmake = 'cmake.exe'

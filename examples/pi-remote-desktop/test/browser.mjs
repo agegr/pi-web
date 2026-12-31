@@ -348,6 +348,16 @@ async function computer(url, port) {
   await until(async () => (await there.width()) === WIDTH, "the picture once it is given");
   step("a missing permission is named, asked for, and seen once given");
 
+  // The page that was shown last has the screen.
+  writeFileSync(join(fake, "broken"), "");
+  process.kill(Number(log().findLast((line) => line.startsWith("start ")).slice(6)));
+  await until(async () => /正在重试/.test(await there.note()), "word that it is tried again");
+  assert.doesNotMatch(await there.note(), /The driver ended/, "a single failure needs no reason");
+  await until(async () => /正在重试.*The driver ended: 3 this computer cannot run it/s.test(await there.note()), "the reason");
+  rmSync(join(fake, "broken"));
+  await until(async () => (await there.width()) === WIDTH, "the picture once the driver runs", 20_000);
+  step("a driver that fails at every start says why, and is tried again");
+
   writeFileSync(join(fake, "windows"), "");
   writeFileSync(join(fake, "administrator"), "");
   await here.frame.getByRole("button", { name: "Show it here" }).click();

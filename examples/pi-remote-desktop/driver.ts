@@ -65,6 +65,10 @@ export class Driver {
         const driver: Driver = new Driver(file, () => resolve(driver), (why) => { reject(why); onEnd(why); });
         timer = setTimeout(() => driver.#end("it did not start in time"), HELLO_MS);
       });
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      // Node throws what it does not expect, such as a program the system blocks.
+      throw new Refusal({ code: "driver_ended", message: `The driver did not start: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
       clearTimeout(timer);
     }
