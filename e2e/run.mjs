@@ -31,6 +31,7 @@ import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
+import { checkAgentProfileToggle } from "./agent-profiles.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkProviderKey } from "./provider-key.mjs";
@@ -893,6 +894,7 @@ try {
       console.log("PASS: files below the sessions by default, tabs from Settings and back");
       await checkModelDiscovery(page);
       await checkProviderKey(page);
+      await checkAgentProfileToggle(page);
     }
     await checkModelContext(page);
     await checkModelOrder(page);
