@@ -30,6 +30,7 @@ export type SessionMenuActionId =
   | "unpin"
   | "rename"
   | "fork"
+  | "relocate"
   | "mark-read"
   | "mark-unread"
   | "archive"
@@ -59,6 +60,7 @@ export function sessionMenuEntries(
       { kind: "action", id: "pin", shortcut: "P" },
       { kind: "action", id: "rename", shortcut: "R" },
       { kind: "action", id: "fork", shortcut: "F" },
+      { kind: "action", id: "relocate", shortcut: "M" },
       { kind: "action", id: "insert-into-chat", shortcut: "I" },
       copyId,
       openNewTab,
@@ -70,6 +72,7 @@ export function sessionMenuEntries(
     { kind: "action", id: context === "pinned" ? "unpin" : "pin", shortcut: "P" },
     { kind: "action", id: "rename", shortcut: "R" },
     { kind: "action", id: "fork", shortcut: "F" },
+    { kind: "action", id: "relocate", shortcut: "M" },
     { kind: "action", id: status.unread ? "mark-read" : "mark-unread", shortcut: "U" },
     // A running family would come straight back: archiving waits for the run.
     status.running
@@ -81,6 +84,20 @@ export function sessionMenuEntries(
     { kind: "separator" },
     { kind: "action", id: "delete", shortcut: "D" },
   ];
+}
+
+/** The toast for a refused relocation (`POST /api/sessions/relocate`'s `code`). */
+export function relocateFailureMessage(code: string | undefined, error: string): { key: MessageKey; params?: { error: string } } {
+  switch (code) {
+    case "not_found":
+    case "project-not-found": return { key: "sidebar.relocateNotFound" };
+    case "unsaved": return { key: "sidebar.relocateUnsaved" };
+    case "family-member":
+    case "not-root": return { key: "sidebar.relocateFamilyMember" };
+    case "plan-changed": return { key: "sidebar.relocatePlanChanged" };
+    case "target-overlap": return { key: "sidebar.relocateTargetOverlap" };
+    default: return { key: "sidebar.relocateFailed", params: { error } };
+  }
 }
 
 export type ProjectNameActionId = "rename-project" | "reset-project-name";

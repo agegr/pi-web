@@ -66,6 +66,7 @@ const SESSION_ACTION_LABEL_KEYS: Record<SessionMenuActionId, MessageKey> = {
   unpin: "sidebar.unpin",
   rename: "sidebar.rename",
   fork: "sidebar.fork",
+  relocate: "sidebar.relocate",
   "mark-read": "sidebar.markRead",
   "mark-unread": "sidebar.markUnread",
   archive: "sidebar.archive",
@@ -81,6 +82,7 @@ const SESSION_ACTION_ICONS: Record<SessionMenuActionId, SidebarMenuIcon> = {
   unpin: "pin-off",
   rename: "pencil",
   fork: "fork",
+  relocate: "folder",
   "mark-read": "dot-outline",
   "mark-unread": "dot",
   archive: "archive",
@@ -137,6 +139,7 @@ export interface GroupMenuActions {
   setPinned(pinned: boolean): void;
   rename(): void;
   resetName(): void;
+  relocate(): void;
   openInFiles(): void;
   openInNewTab(): void;
   openInFileManager(): void;
@@ -182,6 +185,13 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
       onSelect: () => actions.setPinned(!project.pinned),
     },
     ...nameItems,
+    {
+      type: "item",
+      id: "relocate-project",
+      label: t("sidebar.relocateProject"),
+      icon: "folder",
+      onSelect: () => actions.relocate(),
+    },
     {
       type: "item",
       id: "open-in-files",

@@ -110,6 +110,7 @@ import { loadPagePart } from "@/lib/page-part";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
+import type { RelocationResult } from "@/lib/session-relocate-types";
 
 // Lazy-load default-closed heavy panels (xterm, FileViewer, Settings, Debug, etc.)
 // so the initial `/` route avoids parsing and shipping their bundles until opened.
@@ -1495,6 +1496,40 @@ export function AppShell() {
     }
   }, [invalidateWorkspaceRestore, router]);
 
+  const handleSessionsRelocated = useCallback((result: RelocationResult) => {
+    setRefreshKey((k) => k + 1);
+    if (result.sourceProjectKey && result.sourceProjectKey !== result.targetProjectKey) {
+      clearLastOpen(result.sourceProjectKey);
+    }
+    const current = selectedSessionRef.current;
+    if (current) {
+      const moved = result.moved.find((session) => session.id === current.id);
+      if (moved) {
+        // Same session id, new project/cwd: reselecting it re-adopts the
+        // project and remounts the chat so its runtime opens from the new path.
+        // Restore mode suppresses the sidebar's stale cwd report from closing
+        // it as if it belonged to the old project.
+        handleSelectSession(moved, true);
+      }
+      return;
+    }
+    const freshCwd = newSessionCwd ?? activeCwd;
+    if (
+      freshCwd
+      && result.sourceRoot
+      && freshCwd === result.sourceRoot
+      && result.targetCwd !== freshCwd
+      && sidebarControlRef.current
+    ) {
+      sidebarControlRef.current.startNewSessionIn({
+        cwd: result.targetCwd,
+        projectKey: result.targetProjectKey,
+        projectRoot: result.targetProjectRoot,
+        carryComposer: true,
+      });
+    }
+  }, [activeCwd, handleSelectSession, newSessionCwd]);
+
   const handleOpenFile = useCallback((
     openedPath: string,
     fileName: string,
@@ -2086,6 +2121,7 @@ export function AppShell() {
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
+        onSessionsRelocated={handleSessionsRelocated}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([

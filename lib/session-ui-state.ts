@@ -281,6 +281,78 @@ export async function forgetSessionUiState(ids: Iterable<string>, path?: string)
   });
 }
 
+export interface ProjectUiStateTransfer {
+  fromKey: string;
+  fromRoot: string;
+  toKey: string;
+  toRoot: string;
+}
+
+/**
+ * Moves a project's display state (pin, custom name, position) to another
+ * project key once the old project has been emptied by a relocation. The
+ * target's own settings win where they exist; the old project's entries are
+ * removed only when the transfer runs (the caller checks it is empty).
+ */
+export async function transferProjectUiState(
+  transfer: ProjectUiStateTransfer,
+  path?: string,
+): Promise<{ changed: boolean }> {
+  const { fromKey, toKey, toRoot } = transfer;
+  if (!fromKey || !toKey || fromKey === toKey) return { changed: false };
+  const target = path ?? getSessionUiStatePath();
+  const hasOwn = (record: object | undefined, key: string) => record !== undefined && Object.prototype.hasOwnProperty.call(record, key);
+  const before = loadState(target);
+  const touches = hasOwn(before.projects, fromKey)
+    || hasOwn(before.projectNames, fromKey)
+    || (before.projectOrder?.includes(fromKey) ?? false);
+  if (!touches) return { changed: false };
+  let changed = false;
+  await editState(target, (state) => {
+    const next: SessionUiState = { ...state };
+    let nextChanged = false;
+    const projects = { ...state.projects };
+    const fromProject = hasOwn(projects, fromKey) ? projects[fromKey] : undefined;
+    if (fromProject) {
+      if (!hasOwn(projects, toKey)) {
+        projects[toKey] = { pinnedAt: fromProject.pinnedAt, root: toRoot };
+      }
+      delete projects[fromKey];
+      nextChanged = true;
+    }
+    next.projects = projects;
+
+    const names = state.projectNames ? { ...state.projectNames } : undefined;
+    if (names && hasOwn(names, fromKey)) {
+      const fromName = names[fromKey];
+      if (fromName && !hasOwn(names, toKey)) names[toKey] = fromName;
+      delete names[fromKey];
+      nextChanged = true;
+    }
+    if (names) {
+      if (Object.keys(names).length > 0) next.projectNames = names;
+      else delete next.projectNames;
+    }
+
+    if (state.projectOrder?.includes(fromKey)) {
+      const order: string[] = [];
+      const seen = new Set<string>();
+      for (const key of state.projectOrder) {
+        const mapped = key === fromKey ? toKey : key;
+        if (seen.has(mapped)) continue;
+        seen.add(mapped);
+        order.push(mapped);
+      }
+      if (order.length > 0) next.projectOrder = order;
+      else delete next.projectOrder;
+      nextChanged = true;
+    }
+    changed = nextChanged;
+    return { state: next, changed: nextChanged };
+  });
+  return { changed };
+}
+
 export function resetSessionUiStateCacheForTests(): void {
   globalThis.__piWebSessionUiStateCache = undefined;
 }

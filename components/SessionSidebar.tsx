@@ -61,9 +61,11 @@ import {
   deleteSessionFamily,
   forkFailureMessage,
   projectRenameRequest,
+  relocateFailureMessage,
   type SessionMenuActionId,
   worktreeCreateFailure,
 } from "@/lib/sidebar-actions";
+import type { RelocationPlan, RelocationResult, RelocateSelector } from "@/lib/session-relocate-types";
 import {
   archiveDeleteQuestion,
   archiveGroupMenuItems,
@@ -125,6 +127,7 @@ import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSessionUiState } from "@/hooks/useSessionUiState";
 import { archiveViewState, filesFoldState, useSidebarMotion } from "@/hooks/useSidebarMotion";
 import { DirectoryPicker } from "./DirectoryPicker";
+import { RelocateSessionsDialog } from "./RelocateSessionsDialog";
 import { FileExplorer, type FileExplorerHandle, type FileExplorerToast } from "./FileExplorer";
 import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
@@ -291,6 +294,8 @@ interface Props {
   hiddenFinishedSessionIds?: Set<string>;
   onRunningSessionIdsChange?: (ids: Set<string>) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
+  /** A session or project relocation completed: the shell refreshes and follows a moved selection. */
+  onSessionsRelocated?: (result: RelocationResult) => void;
   /**
    * Whether the sidebar is on screen (`sidebarOpen` in AppShell). A closed one
    * still mounts everything — its rows and the file explorer keep their state for
@@ -546,7 +551,7 @@ export { sameIdsOr };
 
 // memo(): the page re-renders per chat and toolbar change, which leave the sidebar's props alone.
 export const SessionSidebar = memo(SessionSidebarView);
-function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
+function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, onSessionsRelocated, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -645,6 +650,8 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
   const [renamingProjectKey, setRenamingProjectKey] = useState<string | null>(null);
   const [confirmDeleteRootId, setConfirmDeleteRootId] = useState<string | null>(null);
   const [menu, setMenu] = useState<SidebarMenuState | null>(null);
+  const [relocatePick, setRelocatePick] = useState<{ selector: RelocateSelector; busy: boolean; error: string | null } | null>(null);
+  const [relocatePending, setRelocatePending] = useState<{ selector: RelocateSelector; plan: RelocationPlan; busy: boolean; error: string | null } | null>(null);
   // A row the main tree should scroll to (a fork's new row); see
   // SessionTreeReveal. Held until the tree says it is done with it.
   const [treeReveal, setTreeReveal] = useState<SessionTreeReveal | null>(null);
@@ -2053,6 +2060,78 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     window.open(sessionDeepLink(family.root.id), "_blank", "noopener,noreferrer");
   }, []);
 
+  const startRelocateSession = useCallback((row: SessionRow) => {
+    const root = row.family.root;
+    if (root.transient) return;
+    setRelocatePick({ selector: { kind: "session", id: root.id }, busy: false, error: null });
+  }, []);
+
+  const startRelocateProject = useCallback((project: SidebarProject) => {
+    setRelocatePick({
+      selector: { kind: "project", projectKey: project.key, ...(project.root ? { sourceRoot: project.root } : {}) },
+      busy: false,
+      error: null,
+    });
+  }, []);
+
+  const handleRelocatePick = useCallback(async (path: string) => {
+    const pick = relocatePick;
+    if (!pick || pick.busy) return;
+    setRelocatePick({ ...pick, busy: true, error: null });
+    try {
+      const res = await fetch("/api/sessions/relocate/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selector: pick.selector, cwd: path }),
+      });
+      const data = await res.json().catch(() => ({})) as { plan?: RelocationPlan; code?: string; error?: string };
+      if (!res.ok || !data.plan) {
+        const { key, params } = relocateFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
+        setRelocatePick({ ...pick, busy: false, error: t(key, params) });
+        return;
+      }
+      setRelocatePick(null);
+      setRelocatePending({ selector: pick.selector, plan: data.plan, busy: false, error: null });
+    } catch (error) {
+      setRelocatePick({ ...pick, busy: false, error: errorMessage(error) });
+    }
+  }, [relocatePick, t]);
+
+  const handleRelocateConfirm = useCallback(async (rootSessionIds: string[], includeNote: boolean) => {
+    const pending = relocatePending;
+    if (!pending || pending.busy) return;
+    setRelocatePending({ ...pending, busy: true, error: null });
+    try {
+      const res = await fetch("/api/sessions/relocate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          selector: pending.selector,
+          cwd: pending.plan.targetCwd,
+          rootSessionIds,
+          includeNote,
+        }),
+      });
+      const data = await res.json().catch(() => ({})) as Partial<RelocationResult> & { code?: string; error?: string; plan?: RelocationPlan };
+      if (!res.ok) {
+        if (data.plan) {
+          setRelocatePending({ ...pending, plan: data.plan, busy: false, error: t("sidebar.relocatePlanChanged") });
+          return;
+        }
+        const { key, params } = relocateFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
+        setRelocatePending({ ...pending, busy: false, error: t(key, params) });
+        return;
+      }
+      const result = data as RelocationResult;
+      setRelocatePending(null);
+      showToast(t("sidebar.relocatedToast", { count: result.moved.length }));
+      onSessionsRelocated?.(result);
+      void loadSessions();
+    } catch (error) {
+      setRelocatePending({ ...pending, busy: false, error: errorMessage(error) });
+    }
+  }, [loadSessions, onSessionsRelocated, relocatePending, showToast, t]);
+
   const runSessionAction = (id: SessionMenuActionId, row: SessionRow, shiftKey: boolean) => {
     const { family } = row;
     switch (id) {
@@ -2068,6 +2147,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
       case "fork": void forkFamily(row); break;
+      case "relocate": startRelocateSession(row); break;
       case "mark-read": markFamilyRead(family, true); break;
       case "mark-unread": markFamilyRead(family, false); break;
       case "archive": archiveFamily(family); break;
@@ -2484,6 +2564,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       setPinned: (pinned) => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned }); },
       rename: () => startProjectRename(project),
       resetName: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
+      relocate: () => startRelocateProject(project),
       openInFiles: () => openProjectInFiles(project),
       openInNewTab: () => openProjectInNewTab(project),
       openInFileManager: () => {
@@ -2759,6 +2840,23 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
     >
+      {relocatePick && (
+        <DirectoryPicker
+          busy={relocatePick.busy}
+          error={relocatePick.error}
+          onCancel={() => { if (!relocatePick.busy) setRelocatePick(null); }}
+          onSelect={(path) => void handleRelocatePick(path)}
+        />
+      )}
+      {relocatePending && (
+        <RelocateSessionsDialog
+          plan={relocatePending.plan}
+          busy={relocatePending.busy}
+          error={relocatePending.error}
+          onCancel={() => { if (!relocatePending.busy) setRelocatePending(null); }}
+          onConfirm={(ids, note) => void handleRelocateConfirm(ids, note)}
+        />
+      )}
       {customPathOpen && (
         <DirectoryPicker
           initialPath={customPathValue}
