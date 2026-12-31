@@ -689,6 +689,7 @@ export const arLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "لا يمكن تفريع هذه الجلسة",
     "sidebar.forkFailed": "تعذّر التفريع: {error}",
     "sidebar.copyToProject": "نسخ إلى مشروع آخر…",
+    "sidebar.otherFolder": "مجلد آخر…",
     "sidebar.copiedToast": "تم النسخ إلى {project}",
     "sidebar.copyFailed": "تعذّر النسخ: {error}",
     "sidebar.copySameProject": "هذه الجلسة موجودة بالفعل في هذا المشروع",

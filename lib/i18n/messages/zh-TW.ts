@@ -689,6 +689,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "無法分叉此工作階段",
     "sidebar.forkFailed": "分叉失敗：{error}",
     "sidebar.copyToProject": "複製到其他專案…",
+    "sidebar.otherFolder": "其他資料夾…",
     "sidebar.copiedToast": "已複製到 {project}",
     "sidebar.copyFailed": "複製失敗：{error}",
     "sidebar.copySameProject": "此工作階段已在這個專案中",

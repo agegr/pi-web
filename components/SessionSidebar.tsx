@@ -70,7 +70,9 @@ import {
   archiveDeleteQuestion,
   archiveGroupMenuItems,
   archiveMenuItems,
+  copyTargetMenuItems,
   groupMenuItems,
+  hasOtherProject,
   projectDeleteQuestion,
   sessionMenuItems,
   uploadMenuItems,
@@ -78,6 +80,7 @@ import {
   type DeleteQuestion,
   type SidebarMenuEntry,
   type SidebarMenuIcon,
+  type SidebarMenuSelect,
 } from "@/lib/sidebar-menus";
 import { shortenPath } from "@/lib/display-path";
 import { splitBeforeForkSuffix } from "@/lib/session-fork-name";
@@ -133,7 +136,7 @@ import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeR
 import { SessionSearch } from "./SessionSearch";
 import { checkUnlistedRunningSessions } from "./session-catalog-helpers";
 import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
-import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
+import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuFilter, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
   ArchiveIcon,
@@ -345,7 +348,8 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  * sessions", an archive header's "Delete all", the archive bar's two).
  */
 type SidebarMenuState =
-  | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
+  /** `copyTo`: the menu shows the projects its session can be copied to. */
+  | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null; copyTo?: boolean }
   | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
@@ -2044,14 +2048,12 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
   }, [loadSessions, showToast, t, serverClockRef, setAllSessions]);
 
   // Copy to another project… (the row menu's O): the whole session copied into
-  // a folder the user picks (the same route, with `cwd`). The source stays as
-  // it is, and the user stays where they are: the copy waits in its project's
-  // group, unread (so it shows beyond the group's limit), and the toast opens it.
-  const [copyPicker, setCopyPicker] = useState<{ source: SessionInfo; busy: boolean; error: string | null } | null>(null);
-  const copyToProject = async (source: SessionInfo, cwd: string) => {
-    setCopyPicker({ source, busy: true, error: null });
-    // The picker cannot be closed while busy, so it is still this one's.
-    const refuse = (error: string) => setCopyPicker({ source, busy: false, error });
+  // a project picked from the menu's list, or a folder from the directory
+  // picker (the same route, with `cwd`). The source stays as it is, and the
+  // user stays where they are: the copy waits in its project's group, unread
+  // (so it shows beyond the group's limit), and the toast opens it. Resolves to
+  // an error to show, or null.
+  const copyToProject = async (source: SessionInfo, cwd: string, projectName?: string): Promise<string | null> => {
     try {
       const res = await fetch(`/api/sessions/${encodeURIComponent(source.id)}/fork`, {
         method: "POST",
@@ -2060,23 +2062,30 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       });
       const data = await res.json().catch(() => ({})) as { session?: SessionInfo; code?: string; error?: string };
       if (!res.ok || !data.session) {
-        const { key, params } = copyFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
-        refuse(t(key, params));
         if (data.code === "not_found") void loadSessions();
-        return;
+        const { key, params } = copyFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
+        return t(key, params);
       }
-      setCopyPicker(null);
       const copy = data.session;
       const markedAt = serverClockRef.current!.toServer();
       setUnreadMarks((prev) => new Map(prev).set(copy.id, markedAt));
       void loadSessions();
       showToast(
-        t("sidebar.copiedToast", { project: projectNameOf(copy.projectRoot ?? copy.cwd) }),
+        t("sidebar.copiedToast", { project: projectName ?? projectNameOf(copy.projectRoot ?? copy.cwd) }),
         [{ id: "open", label: t("sidebar.open"), onClick: () => openForkedRef.current(copy, null) }],
       );
+      return null;
     } catch (error) {
-      refuse(t("sidebar.copyFailed", { error: errorMessage(error) }));
+      return t("sidebar.copyFailed", { error: errorMessage(error) });
     }
+  };
+  // The directory picker, for a folder that is not in the list. It cannot be
+  // closed while busy, so an answer is still this one's.
+  const [copyPicker, setCopyPicker] = useState<{ source: SessionInfo; busy: boolean; error: string | null } | null>(null);
+  const copyToFolder = async (source: SessionInfo, cwd: string) => {
+    setCopyPicker({ source, busy: true, error: null });
+    const error = await copyToProject(source, cwd);
+    setCopyPicker(error === null ? null : { source, busy: false, error });
   };
 
   // Open in new tab (the row menu's T): the row's session in a browser tab of
@@ -2091,7 +2100,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     window.open(sessionDeepLink(family.root.id), "_blank", "noopener,noreferrer");
   }, []);
 
-  const runSessionAction = (id: SessionMenuActionId, row: SessionRow, shiftKey: boolean) => {
+  const runSessionAction = (id: SessionMenuActionId, row: SessionRow, { shiftKey, keepOpen }: SidebarMenuSelect) => {
     const { family } = row;
     switch (id) {
       case "open-new-tab": openFamilyInNewTab(family); break;
@@ -2106,7 +2115,12 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
       case "fork": void forkFamily(row); break;
-      case "copy-to-project": if (!family.root.transient) setCopyPicker({ source: family.root, busy: false, error: null }); break;
+      case "copy-to-project":
+        if (hasOtherProject(row.project, model.projects)) {
+          keepOpen();
+          setMenu((current) => (current?.kind === "row" ? { ...current, copyTo: true } : current));
+        } else setCopyPicker({ source: family.root, busy: false, error: null });
+        break;
       case "mark-read": markFamilyRead(family, true); break;
       case "mark-unread": markFamilyRead(family, false); break;
       case "archive": archiveFamily(family); break;
@@ -2498,12 +2512,27 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
   // Room for "Archive sessions older than 7 days · N".
   let menuWidth: number | undefined;
   let menuEntries: SidebarMenuEntry[] | undefined;
+  let menuFilter: SidebarMenuFilter | undefined;
   let menuBody: ReactNode = null;
   if (menu?.kind === "row" && menuRow) {
     const row = menuRow;
     menuTitle = sessionRowTitle(row.family.root);
     menuLabel = t("sidebar.sessionActions");
-    menuEntries = sessionMenuItems(row, t, (id, shiftKey) => runSessionAction(id, row, shiftKey));
+    if (menu.copyTo) {
+      const source = row.family.root;
+      menuTitle = menuLabel = t("sidebar.copyToProject");
+      menuEntries = copyTargetMenuItems(row.project, model.projects, {
+        copyTo: (project) => {
+          void copyToProject(source, project.root, project.name).then((error) => {
+            if (error) showToast(error);
+          });
+        },
+        pickFolder: () => setCopyPicker({ source, busy: false, error: null }),
+      }, t);
+      menuFilter = { placeholder: t("sidebar.filterProjects"), emptyLabel: t("sidebar.noMatchingProjects") };
+    } else {
+      menuEntries = sessionMenuItems(row, t, (id, event) => runSessionAction(id, row, event));
+    }
   } else if (menu?.kind === "group") {
     // The project as the tree has it now: pinned, unpinned, renamed or moved in another window while the menu is open.
     const project = projectByKey.get(menu.project.key) ?? menu.project;
@@ -2812,7 +2841,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
           busy={copyPicker.busy}
           error={copyPicker.error}
           onCancel={() => setCopyPicker(null)}
-          onSelect={(path) => void copyToProject(copyPicker.source, path)}
+          onSelect={(path) => void copyToFolder(copyPicker.source, path)}
         />
       )}
       {/* One toolbar row, in the cells of the chat's top bar beside it (its
@@ -3167,6 +3196,8 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
         ariaLabel={menuLabel}
         title={menuTitle}
         items={menuItems}
+        filter={menuFilter}
+        focusKey={menu?.kind === "row" && menu.copyTo ? "copy-to" : "items"}
         cancelLabel={t("sidebar.cancel")}
         focusCancel={menuBody !== null}
         onClose={closeMenu}

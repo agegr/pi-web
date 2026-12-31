@@ -689,6 +689,7 @@ export const zhCNLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "无法分叉此会话",
     "sidebar.forkFailed": "分叉失败：{error}",
     "sidebar.copyToProject": "复制到其他项目…",
+    "sidebar.otherFolder": "其他文件夹…",
     "sidebar.copiedToast": "已复制到 {project}",
     "sidebar.copyFailed": "复制失败：{error}",
     "sidebar.copySameProject": "该会话已在这个项目中",

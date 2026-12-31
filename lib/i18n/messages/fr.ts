@@ -689,6 +689,7 @@ export const frLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "Cette session ne peut pas être forkée",
     "sidebar.forkFailed": "Échec du fork : {error}",
     "sidebar.copyToProject": "Copier vers un autre projet…",
+    "sidebar.otherFolder": "Autre dossier…",
     "sidebar.copiedToast": "Copiée vers {project}",
     "sidebar.copyFailed": "Échec de la copie : {error}",
     "sidebar.copySameProject": "Cette session est déjà dans ce projet",

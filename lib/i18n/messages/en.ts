@@ -689,6 +689,7 @@ export const enMessages = {
   "sidebar.forkUnavailable": "This session can’t be forked",
   "sidebar.forkFailed": "Couldn’t fork: {error}",
   "sidebar.copyToProject": "Copy to another project…",
+  "sidebar.otherFolder": "Other folder…",
   "sidebar.copiedToast": "Copied to {project}",
   "sidebar.copyFailed": "Couldn’t copy: {error}",
   "sidebar.copySameProject": "This session is already in that project",

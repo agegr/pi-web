@@ -689,6 +689,7 @@ export const koLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "이 세션은 포크할 수 없습니다",
     "sidebar.forkFailed": "포크 실패: {error}",
     "sidebar.copyToProject": "다른 프로젝트로 복사…",
+    "sidebar.otherFolder": "다른 폴더…",
     "sidebar.copiedToast": "{project}(으)로 복사했습니다",
     "sidebar.copyFailed": "복사 실패: {error}",
     "sidebar.copySameProject": "이 세션은 이미 해당 프로젝트에 있습니다",

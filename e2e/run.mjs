@@ -926,7 +926,7 @@ try {
   await checkSessionSwipe({ browser, base, session: BRANCH });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
-  await checkCopyToProject({ browser, base, artifacts, source: missingCwdFork.repoChatId, sourceCwd: missingCwdFork.repo, target: missingCwdFork.moved, api, deleteSession });
+  await checkCopyToProject({ browser, base, artifacts, source: missingCwdFork.repoChatId, sourceCwd: missingCwdFork.repo, project, target: missingCwdFork.moved, api, deleteSession });
   await checkMissingCwdLink({ browser, base, artifacts, fixture: missingCwdLink });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });

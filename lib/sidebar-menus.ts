@@ -48,6 +48,10 @@ export type SidebarMenuEntry =
       label: string;
       icon: SidebarMenuIcon;
       shortcut?: string;
+      /** Tooltip: a project's full path. */
+      title?: string;
+      /** A choice, with a check mark or an empty slot instead of the icon; enough of them get a filter field. */
+      checked?: boolean;
       danger?: boolean;
       disabled?: boolean;
       disabledReason?: string;
@@ -92,12 +96,13 @@ const SESSION_ACTION_ICONS: Record<SessionMenuActionId, SidebarMenuIcon> = {
 
 /**
  * A session row's menu (`sessionMenuEntries()`), labelled. Delete asks
- * first (its "…"), unless Shift was held: `run` is told.
+ * first (its "…"), unless Shift was held, and Copy to another project keeps
+ * the menu open for its projects: `run` gets the event.
  */
 export function sessionMenuItems(
   row: { context: SessionRowContext; status: SidebarFamilyStatus },
   t: Translate,
-  run: (id: SessionMenuActionId, shiftKey: boolean) => void,
+  run: (id: SessionMenuActionId, event: SidebarMenuSelect) => void,
 ): SidebarMenuEntry[] {
   return sessionMenuEntries(row.context, row.status).map((entry, index): SidebarMenuEntry => {
     if (entry.kind === "separator") return { type: "separator", id: `separator-${index}` };
@@ -111,9 +116,41 @@ export function sessionMenuItems(
       danger: entry.id === "delete",
       disabled: entry.disabledReason !== undefined,
       disabledReason: entry.disabledReason === "running" ? t("sidebar.cannotArchiveRunning") : undefined,
-      onSelect: ({ shiftKey }) => run(entry.id, shiftKey),
+      onSelect: (event) => run(entry.id, event),
     };
   });
+}
+
+/** Whether "Copy to another project…" has a project to list; without one the folder picker opens at once. */
+export function hasOtherProject(own: SidebarProject, projects: readonly SidebarProject[]): boolean {
+  return projects.some((project) => project.key !== own.key);
+}
+
+/**
+ * What a session row's "Copy to another project…" turns its menu into: the
+ * sidebar's projects in its order, the session's own checked and disabled,
+ * then the folder picker for a folder that is not one of them.
+ */
+export function copyTargetMenuItems(
+  own: SidebarProject,
+  projects: readonly SidebarProject[],
+  actions: { copyTo(project: SidebarProject): void; pickFolder(): void },
+  t: Translate,
+): SidebarMenuEntry[] {
+  return [
+    ...projects.map((project): SidebarMenuEntry => ({
+      type: "item",
+      id: `project:${project.key}`,
+      label: project.name,
+      icon: "folder",
+      title: project.root,
+      checked: project.key === own.key,
+      disabled: project.key === own.key,
+      onSelect: () => actions.copyTo(project),
+    })),
+    { type: "separator", id: "separator" },
+    { type: "item", id: "other-folder", label: t("sidebar.otherFolder"), icon: "folder-open", onSelect: () => actions.pickFolder() },
+  ];
 }
 
 export interface GroupMenuInput {

@@ -689,6 +689,7 @@ export const ruLocale: LocalePlugin = {
     "sidebar.forkUnavailable": "Из этого сеанса нельзя создать ветку",
     "sidebar.forkFailed": "Не удалось создать ветку: {error}",
     "sidebar.copyToProject": "Копировать в другой проект…",
+    "sidebar.otherFolder": "Другая папка…",
     "sidebar.copiedToast": "Скопировано в {project}",
     "sidebar.copyFailed": "Не удалось скопировать: {error}",
     "sidebar.copySameProject": "Этот сеанс уже в этом проекте",

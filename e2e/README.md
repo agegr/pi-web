@@ -107,9 +107,9 @@ Coverage:
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
-- A session's row menu copies it to another project's folder; its own folder is
-  refused in the picker, the source stays open, and the toast opens the copy
-  (`copy-to-project.mjs`).
+- A session's row menu copies it to a project of the sidebar's list, or to a
+  folder from the directory picker (its own is refused there); the source stays
+  open, and the toast opens the copy (`copy-to-project.mjs`, 1280 and 390px).
 - A renamed project's session links its old path to the new folder from that
   banner (Link to new location…): the session keeps its id, draft and file, and
   the project's other session is back too (`missing-cwd-link.mjs`, 1280 and
