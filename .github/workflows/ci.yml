@@ -26,6 +26,9 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
+      # Published on npm, with dependencies of its own.
+      - run: npm ci && npm test
+        working-directory: examples/pi-buddy
 
   e2e:
     runs-on: ubuntu-latest
