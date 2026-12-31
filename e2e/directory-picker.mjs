@@ -15,6 +15,8 @@ export function createDirectoryPickerFixtures(agentDir) {
     mkdirSync(path, { recursive: true });
   }
   symlinkSync(alpha, join(root, "alpha-link"), "junction");
+  for (let i = 0; i < 32; i++) mkdirSync(join(alpha, `row-${i}`));
+  mkdirSync(join(alpha, "z-last", "child"), { recursive: true });
   return {
     root,
     // As the browse route lists them: what Select picks, however it was typed.
@@ -100,7 +102,47 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     picker = await openPicker();
     await picker.entries.filter({ hasText: "alpha-one" }).first().waitFor();
     assert.equal(await picker.input.inputValue(), fixture.alpha, "reopening lands on the chosen folder");
+    const beforeNavigation = validates.length;
+    const focused = (name) => page.waitForFunction((expected) => {
+      const row = document.activeElement;
+      if (!row?.matches(".directory-picker-entry") || row.textContent !== expected) return false;
+      const rect = row.getBoundingClientRect();
+      const list = row.parentElement.getBoundingClientRect();
+      return rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1;
+    }, name);
+    const fieldFocused = () => page.waitForFunction(() => document.activeElement?.id === "directory-path");
+    await picker.input.focus();
+    await picker.input.dispatchEvent("keydown", { key: "ArrowDown", isComposing: true });
+    await fieldFocused();
+    await page.keyboard.press("Shift+ArrowUp");
+    await fieldFocused();
+    await page.keyboard.press("ArrowDown");
+    await focused("alpha-one");
+    await page.keyboard.press("ArrowDown");
+    await focused("alpha-two");
+    await page.keyboard.press("End");
+    await focused("z-last");
+    await page.keyboard.press("Home");
+    await focused("alpha-one");
+    await page.keyboard.press("ArrowUp");
+    await fieldFocused();
+    await page.keyboard.press("ArrowUp");
+    await focused("z-last");
+    await page.keyboard.press("Enter");
+    await focused("child");
+    await page.keyboard.press("ArrowLeft");
+    await focused("z-last");
+    await page.keyboard.press("ArrowRight");
+    await focused("child");
+    await page.keyboard.press("Enter");
+    await fieldFocused();
+    assert.equal(await picker.input.inputValue(), join(fixture.alpha, "z-last", "child"));
+    assert.equal(await picker.entries.count(), 0);
+    assert.equal(validates.length, beforeNavigation, "keyboard browsing never selects a project");
+    await projectIs(fixture.alpha);
     await picker.input.fill(join(fixture.root, "missing"));
+    await picker.input.press("ArrowDown");
+    await fieldFocused();
     await picker.select.click();
     await picker.panel.getByText("Directory does not exist", { exact: true }).waitFor();
     assert.equal(
@@ -108,6 +150,37 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
       true,
       "a refusal puts focus back in the path field",
     );
+    await page.keyboard.press("Escape");
+    await picker.panel.waitFor({ state: "detached" });
+    await projectIs(fixture.alpha);
+
+    // Moving to another control while a keyboard browse is pending wins.
+    picker = await openPicker();
+    await picker.entries.filter({ hasText: "alpha-one" }).waitFor();
+    await picker.input.press("ArrowUp");
+    await focused("z-last");
+    const delayed = Promise.withResolvers();
+    const pause = async (route) => { await delayed.promise; await route.continue(); };
+    await page.route(browseUrl, pause);
+    try {
+      await Promise.all([page.waitForRequest(isBrowse), page.keyboard.press("ArrowRight")]);
+      await picker.panel.locator('.directory-picker-list[aria-busy="true"]:focus').waitFor();
+      await picker.cancel.focus();
+    } finally {
+      delayed.resolve();
+    }
+    await picker.entries.filter({ hasText: "child" }).waitFor();
+    await page.unroute(browseUrl, pause);
+    assert.ok(await picker.cancel.evaluate((el) => document.activeElement === el));
+    await page.keyboard.press("Escape");
+    await picker.panel.waitFor({ state: "detached" });
+    await projectIs(fixture.alpha);
+
+    // A clicked row goes with its listing: Escape still closes the picker.
+    picker = await openPicker();
+    await picker.entries.filter({ hasText: "z-last" }).click();
+    await picker.entries.filter({ hasText: "child" }).waitFor();
+    await page.locator(".directory-picker-list:focus").waitFor();
     await page.keyboard.press("Escape");
     await picker.panel.waitFor({ state: "detached" });
     await projectIs(fixture.alpha);
