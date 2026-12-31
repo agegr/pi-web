@@ -58,6 +58,11 @@ export async function checkThemes({ browser, base, artifacts }) {
         const dark = DARK_THEMES.includes(theme);
         assert.equal(await page.locator("html").evaluate((root) => root.classList.contains("dark")), dark, `${theme}: the dark class`);
         assert.equal(await page.locator("html").evaluate((root) => getComputedStyle(root).colorScheme), dark ? "dark" : "light", `${theme}: color-scheme`);
+        // On reload the saved palette is painted before the app hydrates.
+        await page.waitForFunction(() => {
+          const active = [...document.querySelectorAll('meta[name="theme-color"]')].find((meta) => matchMedia(meta.media).matches);
+          return active?.content === getComputedStyle(document.documentElement).getPropertyValue("--bg-panel").trim();
+        });
       };
       const tokens = (names) => page.locator("html").evaluate((root, keys) => {
         const style = getComputedStyle(root);

@@ -45,6 +45,19 @@ function resolveTheme(preference: ThemePreference): ResolvedTheme {
 function applyDomTheme(theme: ResolvedTheme): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  applyPalette(root, theme);
+
+  // The init script may have applied the palette already. Sync both media
+  // queries so an OS scheme change also respects a manually chosen theme.
+  const color = getComputedStyle(root).getPropertyValue("--bg-panel").trim();
+  if (color) {
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+      meta.content = color;
+    });
+  }
+}
+
+function applyPalette(root: HTMLElement, theme: ResolvedTheme): void {
   if (root.dataset.theme === theme) return;
   // Controls fade their colors out (globals.css, Motion): without this they
   // would trail the page into the new theme. The next frame resolves the new
