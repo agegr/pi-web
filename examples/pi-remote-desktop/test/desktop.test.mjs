@@ -148,6 +148,24 @@ test("a missing permission is told, and the next try asks a new driver", async (
   viewer.onClose();
 });
 
+test("a driver that hangs is ended, and the next view starts another", async (t) => {
+  const { viewer, ask, got } = card();
+  await ask(VIEW);
+  const starts = () => log().filter((line) => line.startsWith("start")).length;
+  const before = starts();
+  writeFileSync(join(folder, "hung"), "");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ping = ask({ do: "ping" });
+  t.mock.timers.tick(10_000);
+  t.mock.timers.reset();
+  await assert.rejects(ping, { code: "driver_ended" });
+  assert.ok(got.some((event) => event.stopped === "The driver ended: it no longer answers"), "the card hears so and asks again");
+  rmSync(join(folder, "hung"));
+  await ask(VIEW);
+  assert.equal(starts(), before + 1);
+  viewer.onClose();
+});
+
 test("a driver that is not there is said to be", async () => {
   const { viewer, ask } = card();
   const file = process.env.PI_REMOTE_DESKTOP_DRIVER;

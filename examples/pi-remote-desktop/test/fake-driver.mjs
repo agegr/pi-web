@@ -1,6 +1,6 @@
 // A driver for tests, on any system: it speaks the real protocol and operates nothing. Files in
-// FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`, `windows`, `administrator`. What it is asked goes to `log`
-// there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
+// FAKE_DRIVER steer it: `denied` (a permission is missing), `locked`, `windows`, `administrator`, `hung` (it answers
+// nothing). What it is asked goes to `log` there, a line each. With `fixture`, a recording of the Mac's driver, it shows that. A ping sends the
 // event in `event`, of the last view.
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -37,6 +37,7 @@ let shown = 0;
 
 function answer(id, request) {
   note(JSON.stringify(request));
+  if (has("hung")) return;
   switch (request.do) {
     case "view": {
       if (has("denied")) {

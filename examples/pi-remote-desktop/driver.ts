@@ -19,6 +19,8 @@ export class Refusal extends Error {
 
 const HELLO_MS = 20_000;
 const ANSWER_MS = 45_000;
+/** A ping asks for nothing that takes time: a driver that leaves it unanswered hangs. */
+const PING_MS = 10_000;
 /** How long the driver may take to finish once its input ends. */
 const FINISH_MS = 6000;
 /** The end of what it wrote to its log, for the reason it ended. */
@@ -68,15 +70,17 @@ export class Driver {
     }
   }
 
-  /** Asks it `request`; rejects with its `Refusal`. */
+  /** Asks it `request`; rejects with its `Refusal`. An unanswered ping ends it, so that the next use starts another. */
   ask(request: Fields, id = ++this.#last): Promise<Fields> {
     if (this.#over) return Promise.reject(this.#over);
     return new Promise((resolve, reject) => {
+      const isPing = request.do === "ping";
       const timer = setTimeout(() => {
+        if (isPing) return this.#end("it no longer answers");
         this.#waiting.delete(id);
         this.#tell({ do: "cancel", request: id });
         reject(new Refusal({ code: "failed", message: "the driver did not answer in time" }));
-      }, ANSWER_MS);
+      }, isPing ? PING_MS : ANSWER_MS);
       const settled = <T>(act: (value: T) => void) => (value: T) => {
         clearTimeout(timer);
         this.#waiting.delete(id);
