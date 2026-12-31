@@ -1,18 +1,25 @@
 {
   "name": "@agegr/pi-remote-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "This computer's screen in a Pi Web tab, to see, hear and control it from another computer or a phone",
   "type": "module",
   "license": "MIT",
-  "keywords": ["pi-package", "pi-web"],
+  "keywords": [
+    "pi-package",
+    "pi-web"
+  ],
   "homepage": "https://github.com/agegr/pi-web/tree/main/examples/pi-remote-desktop#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/agegr/pi-web.git",
     "directory": "examples/pi-remote-desktop"
   },
-  "bugs": { "url": "https://github.com/agegr/pi-web/issues" },
-  "publishConfig": { "access": "public" },
+  "bugs": {
+    "url": "https://github.com/agegr/pi-web/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "extension.ts",
     "desktop.ts",
@@ -23,7 +30,11 @@
     "dist/desktop.mjs",
     "bin"
   ],
-  "pi": { "extensions": ["./extension.ts"] },
+  "pi": {
+    "extensions": [
+      "./extension.ts"
+    ]
+  },
   "scripts": {
     "bundle": "node bundle.mjs",
     "driver": "node build-driver.mjs",
