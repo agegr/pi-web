@@ -13,8 +13,8 @@ pi install npm:@agegr/pi-remote-desktop
 ```
 
 Or add `npm:@agegr/pi-remote-desktop` under Settings › Plugins. Then send `/desktop` in a new session.
-It needs a Pi Web newer than 0.26.1, on macOS 14 or later or Windows 11, signed in at the computer's
-desktop. The programs it runs come with the package: nothing is compiled or downloaded.
+It needs a Pi Web newer than 0.26.1, on macOS 14 or later, Windows 10 22H2 or Windows 11, signed in at
+the computer's desktop. The programs it runs come with the package: nothing is compiled or downloaded.
 
 On a Mac, allow **Screen & System Audio Recording** and **Accessibility** for the app that starts Pi
 Web. The programs are not signed by a known developer. Where an antivirus or a company's policy
