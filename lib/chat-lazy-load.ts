@@ -171,6 +171,15 @@ export function fromLoadedStart<W extends HistoryWindow>(read: W, loaded: Pick<W
   };
 }
 
+/** How many messages an older page put above the ones `shown`; 0 when anything else changed too. */
+export function messagesAddedAbove(
+  shown: Pick<HistoryWindow, "messages" | "entryIds">,
+  now: Pick<HistoryWindow, "messages" | "entryIds">,
+): number {
+  const added = now.entryIds.indexOf(shown.entryIds[0]);
+  return added > 0 && now.messages.length === added + shown.messages.length && now.messages.at(-1) === shown.messages.at(-1) ? added : 0;
+}
+
 // Older history, page by page. The cursor of the older page asked for last is
 // kept until the next cursor renders: the page lands, and loadingOlderRef
 // clears, a moment before that render, and an observer report in between still
