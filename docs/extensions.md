@@ -28,6 +28,7 @@ These plugins draw [web cards](./integrations.md#web-cards-for-extension-tools-a
 
 | Plugin | What it draws |
 | --- | --- |
+| `npm:@agegr/pi-remote-desktop` | `/desktop`: the screen and sound of the Mac or Windows PC that runs Pi Web, to see and control from a phone or another computer |
 | `npm:@agegr/pi-ask-user` | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
 | `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`: a board you play against the agent |
 | `npm:@agegr/pi-buddy` | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
