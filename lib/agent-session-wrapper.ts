@@ -128,8 +128,20 @@ type NewSessionOptionsLike = {
   withSession?: (ctx: unknown) => Promise<void>;
 };
 
+/** What `ctx.fork()` takes after the entry id. */
+type ForkOptionsLike = {
+  position?: "before" | "at";
+  withSession?: (ctx: unknown) => Promise<void>;
+};
+
 /** Starts a replacement session as the registry starts any (`startRpcSession()` in lib/rpc-manager.ts). */
 type StartNewSession = (sessionId: string, sessionFile: string, options: RpcSessionStartOptions) => Promise<AgentSessionWrapper>;
+
+/** A user message's text, as pi's runtime hands it to the editor after a fork. */
+function userMessageText(content: string | readonly { type: string; text?: string }[]): string {
+  if (typeof content === "string") return content;
+  return content.map((block) => block.type === "text" ? block.text ?? "" : "").join("");
+}
 
 /** How often a replaced source looks whether the command that replaced it has ended. */
 const REPLACED_SOURCE_POLL_MS = 50;
@@ -137,7 +149,7 @@ const REPLACED_SOURCE_POLL_MS = 50;
 type ExtensionCommandContextActionsLike = {
   waitForIdle: () => Promise<void>;
   newSession: (options?: NewSessionOptionsLike) => Promise<{ cancelled: boolean }>;
-  fork: () => Promise<{ cancelled: boolean }>;
+  fork: (entryId: string, options?: ForkOptionsLike) => Promise<{ cancelled: boolean }>;
   navigateTree: (targetId: string, options?: NavigateTreeOptions) => Promise<{ cancelled: boolean }>;
   switchSession: () => Promise<{ cancelled: boolean }>;
   reload: () => Promise<void>;
@@ -2271,36 +2283,40 @@ export class AgentSessionWrapper {
       const entry = sessionManager.getEntry(entryId);
       if (!entry) throw refusal("Invalid entry ID for forking", 400);
 
-      // Beside the source, as the sidebar's Fork (`lib/session-fork.ts`).
-      const sessionDir = dirname(currentSessionFile);
-      let newSessionFile: string;
-      let forkedManager: SessionManager;
-
-      if (!entry.parentId) {
-        // Fork before the first message: create an empty session linked to this one
-        forkedManager = SessionManager.create(sessionManager.getCwd(), sessionDir, {
-          parentSession: currentSessionFile,
-        });
-        newSessionFile = forkedManager.getSessionFile() as string;
-      } else {
-        // Fork after some history: copy path up to (but not including) the fork point
-        if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
-        forkedManager = SessionManager.open(currentSessionFile, sessionDir);
-        const forkedPath = forkedManager.createBranchedSession(entry.parentId);
-        if (!forkedPath) throw new Error("Failed to create forked session");
-        newSessionFile = forkedPath;
-      }
-
-      if (!existsSync(newSessionFile) && !writeUnflushedSession(forkedManager, newSessionFile)) {
-        throw new Error("Forked session is missing a session header");
-      }
-
-      const newSessionId = forkedManager.getSessionId();
-      cacheSessionPath(newSessionId, newSessionFile);
-      invalidateSessionListCache();
+      const { newSessionId } = this.copyBranch(currentSessionFile, entry.parentId);
       if (!keepSource) await this.shutdownAfterSessionReplacement("fork");
       return { cancelled: false, newSessionId };
     });
+  }
+
+  /** Copies the branch up to `leafId` into a new session file; null: an empty session linked to this one. */
+  private copyBranch(currentSessionFile: string, leafId: string | null): { newSessionId: string; newSessionFile: string } {
+    // Beside the source, as the sidebar's Fork (`lib/session-fork.ts`).
+    const sessionDir = dirname(currentSessionFile);
+    let newSessionFile: string;
+    let forkedManager: SessionManager;
+
+    if (!leafId) {
+      forkedManager = SessionManager.create(this.inner.sessionManager.getCwd(), sessionDir, {
+        parentSession: currentSessionFile,
+      });
+      newSessionFile = forkedManager.getSessionFile() as string;
+    } else {
+      if (!existsSync(currentSessionFile)) throw refusal(UNSAVED_SESSION_FORK_ERROR, 409);
+      forkedManager = SessionManager.open(currentSessionFile, sessionDir);
+      const forkedPath = forkedManager.createBranchedSession(leafId);
+      if (!forkedPath) throw new Error("Failed to create forked session");
+      newSessionFile = forkedPath;
+    }
+
+    if (!existsSync(newSessionFile) && !writeUnflushedSession(forkedManager, newSessionFile)) {
+      throw new Error("Forked session is missing a session header");
+    }
+
+    const newSessionId = forkedManager.getSessionId();
+    cacheSessionPath(newSessionId, newSessionFile);
+    invalidateSessionListCache();
+    return { newSessionId, newSessionFile };
   }
 
   /** `fork_branch`: copies the branch up to an entry into a new session, leaving this one as it is. */
@@ -2625,10 +2641,7 @@ export class AgentSessionWrapper {
     // Every refusal is `{ cancelled: true }`, all the extension API can say (#2155): a side chat or a
     // subagent (no `startNewSession`), a closing wrapper, another replacement under way, or a source
     // still streaming, compacting or running a `!` command.
-    const startNewSession = this.startNewSession;
-    const busy = () => !this._alive || this.closing || this.sessionReplacement !== null
-      || this.shellRunning || this.inner.isStreaming || this.inner.isCompacting;
-    if (!startNewSession || this.sideChat || busy()) return { cancelled: true };
+    if (!this.canReplaceFromExtension()) return { cancelled: true };
     const runner = this.inner.extensionRunner;
     if (runner.hasHandlers?.("session_before_switch")) {
       const result = await runner.emit?.({ type: "session_before_switch", reason: "new" }) as { cancel?: boolean } | undefined;
@@ -2636,14 +2649,20 @@ export class AgentSessionWrapper {
       if (result?.cancel === true) return { cancelled: true };
     }
     // A handler may have waited on a dialog meanwhile.
-    if (busy()) return { cancelled: true };
+    if (!this.canReplaceFromExtension()) return { cancelled: true };
     const sessionManager = this.inner.sessionManager;
     const currentSessionFile = this.inner.sessionFile;
     if (!sessionManager.isPersisted() || !currentSessionFile) return { cancelled: true };
 
-    this.sessionReplacement = "new";
-    let replaced = false;
-    try {
+    // The model, level and tools this session runs on, as a recreated session keeps them.
+    const { model, thinkingLevel } = this.startupModel();
+    const toolNames = readSessionToolSelection(sessionManager.getEntries());
+    return this.replaceFromExtension("new", options, {
+      ...(toolNames !== undefined ? { toolNames } : {}),
+      ...(model ? { initialModel: { provider: model.provider, modelId: model.id } } : {}),
+      allowInitialModelFallback: true,
+      ...(thinkingLevel && isThinkingLevel(thinkingLevel) ? { thinkingLevel } : {}),
+    }, () => {
       // Beside the source, as a fork, and written now: pi would wait for a message, and the
       // page and the registry open a session by its file.
       // Linked to its source like a fork: the caller's parentSession, else the source itself.
@@ -2655,16 +2674,53 @@ export class AgentSessionWrapper {
       const newSessionId = newManager.getSessionId();
       cacheSessionPath(newSessionId, newSessionFile);
       invalidateSessionListCache();
+      return { newSessionId, newSessionFile };
+    });
+  }
 
-      // The model, level and tools this session runs on, as a recreated session keeps them.
-      const { model, thinkingLevel } = this.startupModel();
-      const toolNames = readSessionToolSelection(sessionManager.getEntries());
-      const next = await startNewSession(newSessionId, newSessionFile, {
-        ...(toolNames !== undefined ? { toolNames } : {}),
-        ...(model ? { initialModel: { provider: model.provider, modelId: model.id } } : {}),
-        allowInitialModelFallback: true,
-        ...(thinkingLevel && isThinkingLevel(thinkingLevel) ? { thinkingLevel } : {}),
-      });
+  /**
+   * `ctx.fork()` of an extension command, as pi's runtime does it (`AgentSessionRuntime.fork`): a copy
+   * of the branch before a user message, whose text the page's composer then holds, or with
+   * `position: "at"` up to and including an entry. Refused, followed and closed as `ctx.newSession()`.
+   */
+  private async runExtensionFork(entryId: string, options?: ForkOptionsLike): Promise<{ cancelled: boolean }> {
+    if (!this.canReplaceFromExtension()) return { cancelled: true };
+    const position = options?.position ?? "before";
+    if (await this.forkCancelledByExtension(entryId, position)) return { cancelled: true };
+    if (!this.canReplaceFromExtension()) return { cancelled: true };
+    const sessionManager = this.inner.sessionManager;
+    const currentSessionFile = this.inner.sessionFile;
+    if (!sessionManager.isPersisted() || !currentSessionFile) return { cancelled: true };
+    const entry = sessionManager.getEntry(entryId);
+    const message = entry?.type === "message" && entry.message.role === "user" ? entry.message : undefined;
+    if (!entry || (position === "before" && !message)) throw new Error("Invalid entry ID for forking");
+    const leafId = position === "at" ? entry.id : entry.parentId;
+    const editorText = position === "before" && message ? userMessageText(message.content) : undefined;
+    // Started from its file alone, as the page opens a fork: the copied branch says its model, level and tools.
+    return this.replaceFromExtension("fork", options, {}, () => this.copyBranch(currentSessionFile, leafId), editorText);
+  }
+
+  /** Whether an extension command may replace this session now; a refusal is all it is told. */
+  private canReplaceFromExtension(): boolean {
+    return Boolean(this.startNewSession) && !this.sideChat && this._alive && !this.closing
+      && this.sessionReplacement === null && !this.shellRunning && !this.inner.isStreaming && !this.inner.isCompacting;
+  }
+
+  /** The shared half of `ctx.newSession()` and `ctx.fork()`: starts the file `create` wrote and moves the page to it. */
+  private async replaceFromExtension(
+    replacement: "new" | "fork",
+    options: NewSessionOptionsLike | undefined,
+    startOptions: RpcSessionStartOptions,
+    create: () => { newSessionId: string; newSessionFile: string },
+    editorText?: string,
+  ): Promise<{ cancelled: boolean }> {
+    const startNewSession = this.startNewSession;
+    if (!startNewSession) return { cancelled: true };
+    this.sessionReplacement = replacement;
+    let replaced = false;
+    try {
+      const { newSessionId, newSessionFile } = create();
+      const next = await startNewSession(newSessionId, newSessionFile, startOptions);
       await next.waitUntilReady();
       if (options?.setup) {
         await options.setup(next.inner.sessionManager);
@@ -2674,8 +2730,8 @@ export class AgentSessionWrapper {
       this.replacedBy = newSessionId;
       invalidateSessionListCache();
       // Before withSession: what it starts there (a kickoff prompt) streams to a page already on it.
-      this.emitPiWeb({ type: "session_replaced", sessionId: this.sessionId, newSessionId });
-      void this.shutdownAfterReplacingCommand();
+      this.emitPiWeb({ type: "session_replaced", sessionId: this.sessionId, newSessionId, ...(editorText !== undefined ? { editorText } : {}) });
+      void this.shutdownAfterReplacingCommand(replacement);
       if (options?.withSession) {
         const createContext = (next.inner as { createReplacedSessionContext?: () => unknown }).createReplacedSessionContext;
         if (typeof createContext !== "function") throw new Error("The new session cannot give extensions its context");
@@ -2687,15 +2743,15 @@ export class AgentSessionWrapper {
     }
   }
 
-  /** The source of `ctx.newSession()`: closed once the command (the prompt that runs it) has ended. */
-  private async shutdownAfterReplacingCommand(): Promise<void> {
+  /** The source of `ctx.newSession()` or `ctx.fork()`: closed once the command (the prompt that runs it) has ended. */
+  private async shutdownAfterReplacingCommand(replacement: "new" | "fork"): Promise<void> {
     while (this._alive && (this.isSessionRunningForReplacement() || this.activeMutatingCommands > 0)) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, REPLACED_SOURCE_POLL_MS);
         timer.unref?.();
       });
     }
-    if (this._alive) await this.shutdownAfterSessionReplacement("new");
+    if (this._alive) await this.shutdownAfterSessionReplacement(replacement);
   }
 
   private createExtensionCommandContextActions(): ExtensionCommandContextActionsLike {
@@ -2705,7 +2761,7 @@ export class AgentSessionWrapper {
         await agent.waitForIdle?.();
       },
       newSession: (options) => this.runExtensionNewSession(options),
-      fork: async () => ({ cancelled: true }),
+      fork: (entryId, options) => this.runExtensionFork(entryId, options),
       // Every option goes through, as pi's TUI and RPC modes pass them.
       navigateTree: (targetId, options) =>
         this.navigateTreeKeepingToolSelection(targetId, {

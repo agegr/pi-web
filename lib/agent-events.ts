@@ -111,8 +111,11 @@ export type PiWebAgentEvent =
   | { type: "startup_error"; errorMessage: string }
   /** The session's runtime is gone: its owner shut it down, deleted it or the server stops. */
   | { type: "session_ended"; sessionId: string }
-  /** An extension command's `ctx.newSession()` opened `newSessionId` for this session: the page goes there, as after a fork. */
-  | { type: "session_replaced"; sessionId: string; newSessionId: string }
+  /**
+   * An extension command's `ctx.newSession()` or `ctx.fork()` opened `newSessionId` for this session: the page
+   * goes there, as after a fork. `editorText`: the message a fork was made before, for the composer there.
+   */
+  | { type: "session_replaced"; sessionId: string; newSessionId: string; editorText?: string }
   | { type: "session_shutdown" }
   /**
    * A prompt sent through the wrapper settled; `failed` when its run ended on an error,

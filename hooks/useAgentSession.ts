@@ -1580,15 +1580,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
       case "session_replaced": {
-        // An extension command's ctx.newSession() (#2155): the page goes to the new session as
-        // after a fork, the composer's draft with it; this session closes once the command ends.
+        // An extension command's ctx.newSession() (#2155) or ctx.fork(): the page goes to the new
+        // session as after a fork, the composer's draft with it; this session closes once the
+        // command ends. A fork before a message puts that message in the composer, as pi's TUI does.
         const sid = sessionIdRef.current;
         if (!sid || event.sessionId !== sid || typeof event.newSessionId !== "string" || !event.newSessionId) return;
         endedSessionRef.current = sid;
         cancelEventStreamGrace();
         closeEvents();
         const input = opts.chatInputRef?.current;
-        if (input) input.rekeyDraft(sid, event.newSessionId);
+        if (typeof event.editorText === "string") setDraft(event.newSessionId, { value: event.editorText, images: [] });
+        else if (input) input.rekeyDraft(sid, event.newSessionId);
         else rekeyDraft(sid, event.newSessionId);
         onSessionForked?.(event.newSessionId);
         return;
