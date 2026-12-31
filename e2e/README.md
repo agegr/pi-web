@@ -102,11 +102,14 @@ Coverage:
   it; Tab (on a phone, the button) fills it in without sending; Esc dismisses
   it; it survives a reload. No model is called.
 - A session whose folder is gone shows the "Project folder not found" banner
-  with Fork into another folder…; the directory picker's choice forks it there
+  with Copy to another project…; the directory picker's choice copies it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
+- A session's row menu copies it to another project's folder; its own folder is
+  refused in the picker, the source stays open, and the toast opens the copy
+  (`copy-to-project.mjs`).
 - A renamed project's session links its old path to the new folder from that
   banner (Link to new location…): the session keeps its id, draft and file, and
   the project's other session is back too (`missing-cwd-link.mjs`, 1280 and

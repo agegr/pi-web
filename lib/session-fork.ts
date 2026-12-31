@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import { dirname } from "path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { forkSessionName, sessionDisplayTitle } from "./session-fork-name";
+import { realPathOrResolved, samePath } from "./paths";
 import { scanSessionFileInfo } from "./session-list-scanner";
 import { readSubagentRun } from "./subagents";
 import { SIDE_SESSION_NAME } from "./session-family";
@@ -17,7 +18,7 @@ import { createSideBoundaryEntry, createSideMetadataEntry, readSideRelation, sid
  * named: the source's title plus a short random suffix (session-fork-name.ts).
  */
 
-export type SessionForkRefusal = "not_found" | "unsaved" | "empty" | "subagent" | "side" | "cwd-invalid" | "cwd-exists";
+export type SessionForkRefusal = "not_found" | "unsaved" | "empty" | "subagent" | "side" | "cwd-invalid" | "cwd-same";
 
 export class SessionForkError extends Error {
   constructor(readonly code: SessionForkRefusal, message: string) {
@@ -113,8 +114,10 @@ export function createSideSession(
  * folder's session directory, header `parentSession` = the source. The source
  * stays as it was. Like the sidebar's Fork, it runs on disk with no runtime,
  * and refuses what that refuses: a subagent's or side chat's metadata would
- * fold the copy into a family it no longer belongs to. Offered only where pi
- * offers it: a source whose own folder still exists is refused (`cwd-exists`).
+ * fold the copy into a family it no longer belongs to. Also the row menu's
+ * "Copy to another project…" (#2569), for a source whose folder is still there,
+ * as `pi --fork` in another folder does. Its own folder is refused
+ * (`cwd-same`): the row menu's Fork is for that.
  */
 export function forkSessionIntoCwd(sourcePath: string, targetCwd: string): { sessionId: string; path: string } {
   if (!existsSync(sourcePath)) throw new SessionForkError("not_found", "Session not found");
@@ -128,8 +131,8 @@ export function forkSessionIntoCwd(sourcePath: string, targetCwd: string): { ses
 
   const source = SessionManager.open(sourcePath);
   const sourceCwd = source.getCwd();
-  if (sourceCwd && existsSync(sourceCwd)) {
-    throw new SessionForkError("cwd-exists", `The session's folder still exists: ${sourceCwd}`);
+  if (sourceCwd && samePath(realPathOrResolved(sourceCwd), realPathOrResolved(targetCwd))) {
+    throw new SessionForkError("cwd-same", `The session is already in this folder: ${targetCwd}`);
   }
   const entries = source.getEntries();
   if (readSubagentRun(entries, "", sourcePath)) {

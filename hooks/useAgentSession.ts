@@ -22,7 +22,7 @@ import { normalizeToolCalls } from "@/lib/normalize";
 import { AgentCommandError, agentStatusUrl, EXTENSION_REPORTED_CODE, isPromptRejectedError, sendAgentCommand } from "@/lib/agent-client";
 import { createSideChat, SIDE_REFUSAL_MESSAGES } from "@/lib/side-chat-client";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
-import { forkFailureMessage, linkFolderFailureMessage } from "@/lib/sidebar-actions";
+import { copyFailureMessage, linkFolderFailureMessage } from "@/lib/sidebar-actions";
 import {
   deleteSessionViewSnapshot,
   getSessionViewSnapshot,
@@ -2329,7 +2329,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       });
       const data = await res.json().catch(() => ({})) as { sessionId?: string; session?: SessionInfo; code?: string; error?: string };
       if (!res.ok || !data.sessionId || !data.session) {
-        const { key, params } = forkFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
+        const { key, params } = copyFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
         return translate(key, params);
       }
       const input = opts.chatInputRef?.current;
@@ -2338,7 +2338,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       onSessionForked?.(data.sessionId, data.session);
       return null;
     } catch (e) {
-      return translate("sidebar.forkFailed", { error: e instanceof Error ? e.message : String(e) });
+      return translate("sidebar.copyFailed", { error: e instanceof Error ? e.message : String(e) });
     }
   }, [onSessionForked, opts.chatInputRef, translate]);
   const canForkMissingCwd = Boolean(missingCwd) && !isNew && Boolean(session?.id)

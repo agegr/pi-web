@@ -27,6 +27,7 @@ import {
   locateSessionRow,
   nextProjectKeysToRecord,
   PINNED_MORE_KEY,
+  projectNameOf,
   showLessFamilies,
   showMoreFamilies,
   startOfLocalDay,
@@ -59,6 +60,7 @@ import {
 import {
   deleteProjectSessions,
   deleteSessionFamily,
+  copyFailureMessage,
   forkFailureMessage,
   projectRenameRequest,
   type SessionMenuActionId,
@@ -2041,6 +2043,42 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
     }
   }, [loadSessions, showToast, t, serverClockRef, setAllSessions]);
 
+  // Copy to another project… (the row menu's O): the whole session copied into
+  // a folder the user picks (the same route, with `cwd`). The source stays as
+  // it is, and the user stays where they are: the copy waits in its project's
+  // group, unread (so it shows beyond the group's limit), and the toast opens it.
+  const [copyPicker, setCopyPicker] = useState<{ source: SessionInfo; busy: boolean; error: string | null } | null>(null);
+  const copyToProject = async (source: SessionInfo, cwd: string) => {
+    setCopyPicker({ source, busy: true, error: null });
+    // The picker cannot be closed while busy, so it is still this one's.
+    const refuse = (error: string) => setCopyPicker({ source, busy: false, error });
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(source.id)}/fork`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cwd }),
+      });
+      const data = await res.json().catch(() => ({})) as { session?: SessionInfo; code?: string; error?: string };
+      if (!res.ok || !data.session) {
+        const { key, params } = copyFailureMessage(data.code, data.error ?? `HTTP ${res.status}`);
+        refuse(t(key, params));
+        if (data.code === "not_found") void loadSessions();
+        return;
+      }
+      setCopyPicker(null);
+      const copy = data.session;
+      const markedAt = serverClockRef.current!.toServer();
+      setUnreadMarks((prev) => new Map(prev).set(copy.id, markedAt));
+      void loadSessions();
+      showToast(
+        t("sidebar.copiedToast", { project: projectNameOf(copy.projectRoot ?? copy.cwd) }),
+        [{ id: "open", label: t("sidebar.open"), onClick: () => openForkedRef.current(copy, null) }],
+      );
+    } catch (error) {
+      refuse(t("sidebar.copyFailed", { error: errorMessage(error) }));
+    }
+  };
+
   // Open in new tab (the row menu's T): the row's session in a browser tab of
   // its own, by the same link its title carries. This tab's selection, cwd and
   // file tabs stay as they are, and nothing is asked of the server here: the
@@ -2068,6 +2106,7 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
       case "unpin": setFamilyPinned(family, false); break;
       case "rename": startRename(family); break;
       case "fork": void forkFamily(row); break;
+      case "copy-to-project": if (!family.root.transient) setCopyPicker({ source: family.root, busy: false, error: null }); break;
       case "mark-read": markFamilyRead(family, true); break;
       case "mark-unread": markFamilyRead(family, false); break;
       case "archive": archiveFamily(family); break;
@@ -2766,6 +2805,14 @@ function SessionSidebarView({ selectedSessionId, onSelectSession, onSelectSideCh
           error={customPathError}
           onCancel={cancelCustomPath}
           onSelect={(path) => void commitCustomPath(path)}
+        />
+      )}
+      {copyPicker && (
+        <DirectoryPicker
+          busy={copyPicker.busy}
+          error={copyPicker.error}
+          onCancel={() => setCopyPicker(null)}
+          onSelect={(path) => void copyToProject(copyPicker.source, path)}
         />
       )}
       {/* One toolbar row, in the cells of the chat's top bar beside it (its
