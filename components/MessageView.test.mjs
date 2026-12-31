@@ -1041,7 +1041,7 @@ test("renders custom-message images as buttons that open a larger preview", () =
   assert.match(html, /<img[^>]+src="data:image\/png;base64,YWJj"/);
 });
 
-test("shows tool-result images only when the tool call is expanded", (t) => {
+test("expands tool-result images by default and keeps an explicit collapse", (t) => {
   const block = {
     type: "toolCall",
     toolCallId: "call-shot-1",
@@ -1056,7 +1056,8 @@ test("shows tool-result images only when the tool call is expanded", (t) => {
       { type: "image", data: "YWJj", mimeType: "image/png" },
     ],
   };
-  t.after(() => setToolCallExpanded(block.toolCallId, false));
+  clearExpandedToolCalls();
+  t.after(() => clearExpandedToolCalls());
   const render = () => renderMessage({
     role: "assistant",
     provider: "anthropic",
@@ -1064,6 +1065,12 @@ test("shows tool-result images only when the tool call is expanded", (t) => {
     content: [block],
   }, { toolResults: new Map([[block.toolCallId, result]]) });
 
+  const byDefault = render();
+  assert.match(byDefault, /<button[^>]+aria-label="Preview image"[^>]*>/);
+  assert.match(byDefault, /<img[^>]+src="data:image\/png;base64,YWJj"/);
+  assert.match(byDefault, /captured-1280x720/);
+
+  setToolCallExpanded(block.toolCallId, false);
   const collapsed = render();
   assert.match(collapsed, /page_screenshot/);
   assert.doesNotMatch(collapsed, /<img|captured-1280x720/);

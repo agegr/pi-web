@@ -28,7 +28,7 @@ import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, 
 import { editPreviewFile } from "@/lib/edit-preview";
 import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatchPaths, getApplyPatchInputText, parseApplyPatchInput } from "@/lib/apply-patch";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
-import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
+import { isToolCallCollapsed, isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
@@ -1246,7 +1246,14 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
     status: webCardStatus,
     ...(result ? { result: { content: result.content, details: result.details } } : {}),
   }), [block.toolCallId, block.toolName, block.input, webCardStatus, result]);
-  const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId));
+  const writtenFileText = getWrittenFileText(block);
+  // A script and the calls it made, instead of the input JSON. Streamed input is
+  // still incomplete JSON and keeps the generic view.
+  const codemodeCode = block.toolName === CODEMODE_TOOL_NAME && block.rawInput === undefined ? codemodeScript(block.input) : null;
+  const codemode = codemodeCode === null ? null : { code: codemodeCode, ...codemodeCalls(result?.details) };
+  const resultContent = result ? (codemode ? stripCodemodeHeader(result.content) : result.content) : [];
+  const resultImages = getMessageImages(resultContent);
+  const [expanded, setExpanded] = useState(() => isToolCallExpanded(block.toolCallId, resultImages.length > 0));
   const { ref: headerRef, holdPlace } = useFoldInPlace<HTMLDivElement>(expanded);
   const toggleExpanded = () => {
     const next = !expanded;
@@ -1254,7 +1261,13 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
   };
-  const writtenFileText = getWrittenFileText(block);
+  // Result images arrive after the call starts: reveal them as soon as they appear,
+  // unless the user has explicitly collapsed this card.
+  useEffect(() => {
+    if (resultImages.length > 0 && !isToolCallCollapsed(block.toolCallId)) {
+      setExpanded(true);
+    }
+  }, [resultImages.length, block.toolCallId]);
   const inputStr = writtenFileText ?? getToolCallInputText(block);
   // A read's text and a write's take their file's colors, as in pi's TUI; an error does not.
   const filePath = toolFilePath(block);
@@ -1279,10 +1292,6 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   const patchLabel = isApplyPatchToolName(block.toolName)
     ? summarizeApplyPatchInput(block)
     : null;
-  // A script and the calls it made, instead of the input JSON. Streamed input is
-  // still incomplete JSON and keeps the generic view.
-  const codemodeCode = block.toolName === CODEMODE_TOOL_NAME && !isStreamingInput ? codemodeScript(block.input) : null;
-  const codemode = codemodeCode === null ? null : { code: codemodeCode, ...codemodeCalls(result?.details) };
   // A running script's progress snapshot has calls but no content yet.
   const codemodeRunning = codemode !== null && result !== undefined && result.content.length === 0;
 
@@ -1299,12 +1308,10 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
   const mcpLabel = mcpToolLabel(block.toolName, result?.details);
 
   // Result display
-  const resultContent = result ? (codemode ? stripCodemodeHeader(result.content) : result.content) : [];
   const joinedResultText = result
     ? resultContent.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n")
     : null;
   const resultText = mcpLabel && joinedResultText !== null ? prettyMcpResultText(joinedResultText) : joinedResultText;
-  const resultImages = getMessageImages(resultContent);
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
   const isError = (result?.isError ?? false)
     || (isApplyPatchToolName(block.toolName) && applyPatchResultHasFailures(result?.details));
