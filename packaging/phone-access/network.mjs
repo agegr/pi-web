@@ -12,9 +12,10 @@ import { gatePin, newGateKey } from "./gate.mjs";
  * Where the computer and the phone find each other. Both connect to every
  * node, so one is enough and another may be down. They introduce the two; all
  * but the first also relay for those that find no direct way, and only for
- * networks named as newKey() does. Every phone keeps the names it was set up
- * with: a server may move behind its name, but a name changed here reaches only
- * phones set up afterwards. Up to 0.26.1 the first two were etpub01 and etpub02
+ * networks named as newKey() does. A server may move behind its name. A phone
+ * finds the computer only at a name it knows, and the Pi Web app gets the others
+ * from there (phoneSettings): once all names here are others, phones have to scan
+ * the code again. Up to 0.26.1 the first two were etpub01 and etpub02
  * under 665000.xyz, which have to lead to the same servers for as long as such
  * phones are around.
  */
