@@ -257,8 +257,9 @@ export function normalizeDisplayMath(markdown: string): string {
     if (!inlineCodeMarkerSize) line = rewriteEscapedInlineCodeBackticks(line);
 
     if (inlineCodeMarkerSize || line.includes("`")) {
-      inlineCodeMarkerSize = updateInlineCodeMarker(line, inlineCodeMarkerSize);
-      normalized.push(line);
+      const spans: Array<[number, number]> | undefined = line.includes("\\(") ? [] : undefined;
+      inlineCodeMarkerSize = updateInlineCodeMarker(line, inlineCodeMarkerSize, spans);
+      normalized.push(spans ? normalizeInlineLatexMath(line, spans) : line);
       continue;
     }
 
@@ -520,8 +521,9 @@ function withoutBlockquotePrefix(line: string, prefix: string): string {
   return prefix && line.startsWith(prefix) ? line.slice(prefix.length) : line;
 }
 
-function updateInlineCodeMarker(line: string, initialMarkerSize: number): number {
+function updateInlineCodeMarker(line: string, initialMarkerSize: number, spans?: Array<[number, number]>): number {
   let markerSize = initialMarkerSize;
+  let start = 0;
   for (let cursor = 0; cursor < line.length;) {
     if (line[cursor] !== "`") {
       cursor++;
@@ -531,10 +533,16 @@ function updateInlineCodeMarker(line: string, initialMarkerSize: number): number
     let end = cursor + 1;
     while (line[end] === "`") end++;
     const runSize = end - cursor;
-    if (markerSize === 0) markerSize = runSize;
-    else if (runSize === markerSize) markerSize = 0;
+    if (markerSize === 0) {
+      start = cursor;
+      markerSize = runSize;
+    } else if (runSize === markerSize) {
+      spans?.push([start, end]);
+      markerSize = 0;
+    }
     cursor = end;
   }
+  if (markerSize) spans?.push([start, line.length]);
   return markerSize;
 }
 
@@ -567,7 +575,7 @@ function inlineMathProtectedRanges(line: string): Array<[number, number]> {
   return ranges;
 }
 
-function normalizeInlineLatexMath(line: string): string {
+function normalizeInlineLatexMath(line: string, codeSpans?: readonly [number, number][]): string {
   if (/^\s{0,3}\[[^\]]+\]:/.test(line)) return line;
 
   if (/\b[A-Za-z]:\\/.test(line)) {
@@ -578,8 +586,16 @@ function normalizeInlineLatexMath(line: string): string {
   }
 
   const protectedRanges = inlineMathProtectedRanges(line);
-  const isProtected = (start: number, end: number): boolean =>
-    protectedRanges.some(([rangeStart, rangeEnd]) => start < rangeEnd && end > rangeStart);
+  // Matches and code spans are both in source order. Keep the whole line for
+  // the existing link and path checks rather than normalizing fragments.
+  let span = 0;
+  const isProtected = (start: number, end: number): boolean => {
+    if (codeSpans) {
+      while (span < codeSpans.length && codeSpans[span][1] <= start) span++;
+      if (span < codeSpans.length && codeSpans[span][0] < end) return true;
+    }
+    return protectedRanges.some(([rangeStart, rangeEnd]) => start < rangeEnd && end > rangeStart);
+  };
   return replaceNotPrecededBy(
     line,
     "\\(",
