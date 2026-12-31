@@ -11,7 +11,9 @@ const en = {
   stoppedThere: "Someone stopped sharing the screen.",
   again: "Try again",
   noCodecs: "This browser can't show the video: it needs WebCodecs, over https or on 127.0.0.1.",
-  noDriver: "The driver is not built yet. Run this in the extension's folder on this computer: npm run driver",
+  noDriver: (file: string) =>
+    `A program is missing on the computer: ${file}. Install the extension again: an antivirus may have removed it. In a checkout, run npm run driver.`,
+  oldPiWeb: "The remote desktop needs a newer Pi Web. Update it on the computer.",
   permission: (name: string, holder: string) =>
     `macOS needs a permission: allow "${holder}" under ${name}, in System Settings › Privacy & Security on the Mac.`,
   ask: "Open that page on the Mac",
@@ -42,7 +44,8 @@ const zh: typeof en = {
   stoppedThere: "有人停止了屏幕共享。",
   again: "重试",
   noCodecs: "这个浏览器放不了视频：需要支持 WebCodecs，并通过 https 或 127.0.0.1 打开。",
-  noDriver: "驱动还没有编译。请在电脑上的扩展目录里运行：npm run driver",
+  noDriver: (file) => `电脑上缺少程序：${file}。它可能被杀毒软件删除了，请重新安装这个扩展。从源码运行时，请执行 npm run driver。`,
+  oldPiWeb: "远程桌面需要更新版本的 Pi Web，请在电脑上更新。",
   permission: (name, holder) => `macOS 需要授权：在 Mac 的“系统设置 › 隐私与安全性 › ${name}”里允许“${holder}”。`,
   ask: "在 Mac 上打开这一页",
   failed: (why) => `没有成功：${why}`,
