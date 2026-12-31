@@ -129,10 +129,10 @@ export function buildDebugSnapshot(sessionId: string | null, now = Date.now()): 
 
   // Each page with its streams of every kind, labelled by the first one's request.
   const pages = new Map<string | null, DebugServerPage>();
-  const countFor = (holder: string | null, address: string | null | undefined, client: string | null | undefined, kind: "agent" | "terminal" | "fileWatch") => {
+  const countFor = (holder: string | null, address: string | null | undefined, client: string | null | undefined, kind: "agent" | "terminal" | "fileWatch" | "notifications") => {
     let page = pages.get(holder);
     if (!page) {
-      page = { holder, address: address ?? null, client: client ?? null, agent: 0, terminal: 0, fileWatch: 0 };
+      page = { holder, address: address ?? null, client: client ?? null, agent: 0, terminal: 0, fileWatch: 0, notifications: 0 };
       pages.set(holder, page);
     }
     page[kind] += 1;
@@ -140,7 +140,7 @@ export function buildDebugSnapshot(sessionId: string | null, now = Date.now()): 
   for (const stream of streams) countFor(stream.holder, stream.address, stream.client, "agent");
   const pageStreams = read(() => listPageStreams(), []);
   for (const stream of pageStreams) {
-    countFor(stream.holder, stream.address, stream.client, stream.kind === "terminal" ? "terminal" : "fileWatch");
+    countFor(stream.holder, stream.address, stream.client, stream.kind === "file-watch" ? "fileWatch" : stream.kind);
   }
   const agentTotal = read(() => countAgentEventStreams(), streams.length);
   const fileWatches = read(() => countFileWatches(), 0);
@@ -160,7 +160,7 @@ export function buildDebugSnapshot(sessionId: string | null, now = Date.now()): 
       total: agentTotal,
     },
     // A page's terminals share one stream, so their listeners are not connections.
-    sseTotal: agentTotal + pageStreams.filter((stream) => stream.kind === "terminal").length + fileWatches,
+    sseTotal: agentTotal + pageStreams.filter((stream) => stream.kind !== "file-watch").length + fileWatches,
     pages: [...pages.values()],
     fileWatches,
     terminals,

@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { SIDE_BOUNDARY_MESSAGE_TYPE, SIDE_SESSION_NAME } from "./session-family";
+import { messageRoleBytes, SESSION_READ_CHUNK_BYTES } from "./session-line";
 import { sliceText } from "./text-cut";
 import type { SessionInfo } from "./types";
 
@@ -75,11 +76,6 @@ interface CachedSession {
 }
 
 const RESUME_SAMPLE_BYTES = 512;
-/** Read this much at a time: at the default 64 KB, a library of 870 MB took 14,000 trips through the event loop. */
-const READ_CHUNK_BYTES = 512 * 1024;
-/** The role comes right after the entry's ids and time. */
-const ROLE_WINDOW_BYTES = 512;
-const ROLE_KEY = Buffer.from('"message":{"role":"');
 const USER_ROLE = Buffer.from('user"');
 const ASSISTANT_ROLE = Buffer.from('assistant"');
 const REPLY_CONTENT = Buffer.from('assistant","content":[');
@@ -260,9 +256,8 @@ function sessionMatcher(session: SessionInfo, matchers: readonly RegExp[]) {
  * escaped, so these bytes are only ever the keys themselves. A line written in another order is parsed.
  */
 function holdsNoText(line: Buffer): boolean {
-  const key = line.subarray(0, ROLE_WINDOW_BYTES).indexOf(ROLE_KEY);
-  if (key === -1) return false;
-  const rest = line.subarray(key + ROLE_KEY.length);
+  const rest = messageRoleBytes(line);
+  if (!rest) return false;
   if (rest.subarray(0, USER_ROLE.length).equals(USER_ROLE)) return false;
   if (rest.subarray(0, REPLY_CONTENT.length).equals(REPLY_CONTENT)) return !rest.includes(TEXT_BLOCK);
   return !rest.subarray(0, ASSISTANT_ROLE.length).equals(ASSISTANT_ROLE);
@@ -300,7 +295,7 @@ async function readOn(
   step: (message: SessionMessage) => boolean,
 ): Promise<{ scan: SessionScan; found: boolean; truncated: boolean }> {
   const scan: SessionScan = { ...from, messages: [...from.messages] };
-  const stream = createReadStream(path, { start: scan.offset, end: MAX_FILE_BYTES - 1, signal, highWaterMark: READ_CHUNK_BYTES });
+  const stream = createReadStream(path, { start: scan.offset, end: MAX_FILE_BYTES - 1, signal, highWaterMark: SESSION_READ_CHUNK_BYTES });
   let pending: Buffer[] = [];
   try {
     for await (const chunk of stream as AsyncIterable<Buffer>) {

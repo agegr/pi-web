@@ -26,8 +26,9 @@ import { fileURLToPath } from "node:url";
 import { parseStrings } from "../locales/strings.mjs";
 import { startGate } from "./gate.mjs";
 import { LoginCode, loginServer } from "./login.mjs";
-import { Connections, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodesOf, parseNodes, phoneCode, phoneConfig, saveNetwork } from "./network.mjs";
+import { COMPUTER_ADDRESS, DEFAULT_NODES, computerConfig, coreArguments, loadNetwork, newKey, nodeAt, nodesOf, parseNodes, phoneCode, phoneConfig, phoneSettings, saveNetwork, withNodes } from "./network.mjs";
 import { contentSecurityPolicy, renderPage } from "./page.mjs";
+import { members } from "./peers.mjs";
 
 const { PI_WEB_PHONE_PORT: port, PI_WEB_PHONE_NETWORK: networkFile, PI_WEB_PHONE_LOG: logFile, PI_WEB_PHONE_STRINGS: stringsFile } = process.env;
 const core = process.env.PI_WEB_PHONE_CORE
@@ -35,6 +36,8 @@ const core = process.env.PI_WEB_PHONE_CORE
 
 const LOG_LIMIT = 1024 * 1024;
 const RETRY_MS = [1_000, 5_000, 30_000];
+/** easytier-core that ran this long had no trouble to start. */
+const STEADY_MS = 60_000;
 /** How long the first connection to a node may take before the page says it fails. */
 const NODE_GRACE_MS = 15_000;
 
@@ -64,11 +67,24 @@ const network = loadNetwork(networkFile);
 const computer = computerName();
 const { PI_WEB_PHONE_PASSWORD: password } = process.env;
 const loginCode = new LoginCode();
-const gatePort = await startGate({ key: network.gateKey, port: network.gatePort, webPort: port, login: loginServer({ code: loginCode, webPort: port, password, log }) });
+/** What phones with the Pi Web app call themselves, by their address: EasyTier would tell the nodes too. */
+const phoneNames = new Map();
+const gatePort = await startGate({ key: network.gateKey, port: network.gatePort, webPort: port, login: loginServer({ code: loginCode, webPort: port, password, log, settings }) });
 if (gatePort !== network.gatePort) {
   if (network.gatePort) log(`port ${network.gatePort} is taken: phones have to scan the code again`);
   network.gatePort = gatePort;
   saveNetwork(networkFile, network);
+}
+
+/** A phone is connected. */
+function settings({ address, name }) {
+  if (/^10\.177\.\d{1,3}\.\d{1,3}$/.test(address) && typeof name === "string") {
+    // Each connection has an address of its own.
+    phoneNames.delete(address);
+    phoneNames.set(address, name.slice(0, 40));
+    if (phoneNames.size > 100) phoneNames.delete(phoneNames.keys().next().value);
+  }
+  return phoneSettings(network, computer);
 }
 
 /** As the user knows it: a Mac's host name can be one the router gave it. */
@@ -84,7 +100,8 @@ function computerName() {
 // MARK: easytier-core
 
 let child = null;
-let connections = new Connections(nodesOf(network));
+/** Its management port. */
+let corePort;
 let since = Date.now();
 let failures = 0;
 let retry;
@@ -92,32 +109,41 @@ let stopping = false;
 /** A process is on its way: for one that ends first, or for its port. */
 let starting = false;
 
-function status() {
-  const phones = connections.phones;
-  if (phones) return { state: "connected", phones };
-  if (starting) return { state: "starting", phones };
-  if (!child) return { state: "failed", phones };
-  if (connections.node) return { state: "waiting", phones };
-  return { state: Date.now() - since > NODE_GRACE_MS ? "offline" : "starting", phones };
+async function status() {
+  const all = nodesOf(network);
+  const answer = (state, phones = [], nodes = []) => ({
+    state,
+    phones: phones.map(({ address, host, ...way }) => ({ name: phoneNames.get(address) || (host === "phone" ? null : host), ...way })),
+    nodes: all.map((name) => {
+      const found = nodes.find((node) => node.name === name);
+      return { name, connected: Boolean(found), ms: found?.ms ?? null };
+    }),
+  });
+  if (starting) return answer("starting");
+  if (!child) return answer("failed");
+  // It does not answer in its first moments.
+  const { phones: others, nodes } = await members(corePort, nodeAt(network)).catch(() => ({}));
+  // After a restart the nodes still tell of this computer's last easytier-core for a while.
+  const phones = others?.filter(({ address }) => address !== COMPUTER_ADDRESS);
+  if (phones?.length) return answer("connected", phones, nodes);
+  if (nodes?.length) return answer("waiting", phones, nodes);
+  return answer(Date.now() - since > NODE_GRACE_MS ? "offline" : "starting");
 }
 
 async function startCore() {
   starting = true;
-  const args = await coreArguments();
+  const { port: free, args } = await coreArguments();
   if (stopping) process.exit(0);
   starting = false;
   since = Date.now();
-  connections = new Connections(nodesOf(network));
+  corePort = free;
   // easytier-core reads ET_* variables over its configuration.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ET_|PI_WEB_)/i.test(name)));
   const started = spawn(core, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-  const current = connections;
+  const startedAt = since;
   child = started;
   for (const stream of [started.stdout, started.stderr]) {
-    createInterface({ input: stream }).on("line", (line) => {
-      log(line);
-      if (current.read(line)) failures = 0;
-    });
+    createInterface({ input: stream }).on("line", log);
   }
   let ended = false;
   const end = (why) => {
@@ -126,8 +152,8 @@ async function startCore() {
     log(`easytier-core ended: ${why}`);
     if (child !== started) return;
     child = null;
-    connections = new Connections(nodesOf(network));
     if (stopping) process.exit(0);
+    if (Date.now() - startedAt > STEADY_MS) failures = 0;
     retry = setTimeout(startCore, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
   };
   started.on("error", (error) => end(error.message));
@@ -144,7 +170,6 @@ function restartCore() {
   const old = child;
   if (!old) return startCore();
   child = null;
-  connections = new Connections(nodesOf(network));
   starting = true;
   old.once("exit", startCore);
   kill(old);
@@ -199,23 +224,24 @@ async function answer(request, response) {
       const page = renderPage({ strings, lang, nonce, port, code, config: phoneConfig(network, port), nodes: nodesOf(network), defaultNodes: DEFAULT_NODES });
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
-    if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginCode.current }));
+    if (action === "status") return send(200, "application/json", JSON.stringify({ ...await status(), login: loginCode.current }));
     if (action === "pi-web-phone.toml") {
       return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-web-phone.toml"' });
     }
   }
   if (request.method === "POST" && request.headers.origin === origin) {
-    const change = {};
-    if (action === "key") Object.assign(change, newKey());
+    let changed;
+    // No phone gets in with the old key, so none has to be found.
+    if (action === "key") changed = { ...network, ...newKey(), formerNodes: {} };
     else if (action === "nodes") {
       const nodes = parseNodes((await readJson(request)).nodes);
       if (!nodes) return send(400, "application/json", "{}");
       // Kept only when the user's own, so a later default reaches everyone else.
-      change.nodes = nodes.join() === DEFAULT_NODES.join() ? null : nodes;
+      changed = withNodes(network, nodes.join() === DEFAULT_NODES.join() ? null : nodes);
     } else return send(404, "text/plain", "Not found");
     // Saved first: a change that cannot be kept must not reach the page's code.
-    saveNetwork(networkFile, { ...network, ...change });
-    Object.assign(network, change);
+    saveNetwork(networkFile, changed);
+    Object.assign(network, changed);
     restartCore();
     return send(200, "application/json", "{}");
   }

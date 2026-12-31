@@ -10,7 +10,7 @@ import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
-import { loadFoldedProviders, saveProviderFolded } from "@/lib/provider-folds";
+import { loadFoldedProviders, moveProviderFolds, saveProviderFolded } from "@/lib/provider-folds";
 import { checkProviderEntries, isOverridesOnly, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { checkSamplingParams, parseSamplingParamsText, samplingParamsApply, SamplingParamsError, samplingParamsText, syncSamplingParamsText, validSamplingParams, type SamplingParamsField } from "@/lib/model-sampling-params";
@@ -2579,6 +2579,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
       savedModelIdsRef.current = savedModelIds(draft);
       renamesRef.current.clear();
+      // The fold moved with the provider here already; the model selector's follows once saved.
+      moveProviderFolds("selector", renames);
       enabledModels.resync(renames, modelRenames);
       // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
       // name still equals the old saved `name`, so both move together.

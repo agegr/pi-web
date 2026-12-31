@@ -1,6 +1,8 @@
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
+import { getProjectTrustStatus } from "@/lib/project-trust";
 import {
   deleteSubagentProfile,
   listSubagentProfileSources,
@@ -34,7 +36,10 @@ function validateToggleScope(scope: unknown): SubagentWritableScope | "builtin" 
 export async function GET(req: Request) {
   try {
     const cwd = await validateCwd(new URL(req.url).searchParams.get("cwd"));
-    return NextResponse.json({ profiles: listSubagentProfileSources(cwd) });
+    return NextResponse.json({
+      profiles: listSubagentProfileSources(cwd),
+      projectResourcesLoaded: getProjectTrustStatus(cwd, getAgentDir()).trusted,
+    });
   } catch (error) {
     const message = errorMessage(error);
     return NextResponse.json({ error: message }, { status: message === "Access denied" ? 403 : 400 });

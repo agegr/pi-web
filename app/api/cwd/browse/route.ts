@@ -11,6 +11,11 @@ import {
   shouldShowWindowsDrivePicker,
 } from "@/lib/directory-browser";
 
+function isPermissionError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "EACCES" || code === "EPERM";
+}
+
 // GET /api/cwd/browse?path=...：列出文件系统中的可读子目录。
 export async function GET(request: NextRequest) {
   try {
@@ -30,7 +35,8 @@ export async function GET(request: NextRequest) {
     let resolved: string;
     try {
       resolved = await resolveDirectory(candidate);
-    } catch {
+    } catch (error) {
+      if (isPermissionError(error)) throw error;
       return NextResponse.json({ error: "Directory does not exist" }, { status: 404 });
     }
 
@@ -47,6 +53,7 @@ export async function GET(request: NextRequest) {
       directories,
     });
   } catch (error) {
+    if (isPermissionError(error)) return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }
 }
@@ -85,7 +92,7 @@ export async function POST(request: Request) {
     if (code === "ENOENT") {
       return NextResponse.json({ error: "Parent directory does not exist" }, { status: 404 });
     }
-    if (code === "EACCES" || code === "EPERM") {
+    if (isPermissionError(error)) {
       return NextResponse.json({ error: "Permission denied" }, { status: 403 });
     }
     if (code === "EINVAL" || code === "ENAMETOOLONG") {

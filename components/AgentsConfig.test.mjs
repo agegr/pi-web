@@ -72,3 +72,14 @@ test("a profile model's pi :level suffix names its base model; a listed colon id
   assert.equal(base("openai/gpt-5:turbo", isListed), "openai/gpt-5:turbo");
   assert.equal(base("openai/gpt-5:", isListed), "openai/gpt-5:");
 });
+
+test("an untrusted project's profiles neither mark active ones overridden nor open by default", () => {
+  assert.match(source, /const projectTrusted = trust \? trust\.trusted : projectResourcesLoaded;/);
+  assert.match(source, /isSubagentProfileOverridden\(profile, profiles, \{ projectTrusted \}\)/);
+  const start = source.indexOf("const loadProfiles = useCallback");
+  const block = source.slice(start, source.indexOf("  }, [cwd]);", start));
+  assert.match(block, /const loadedTrusted = data\.projectResourcesLoaded \?\? true;/);
+  assert.match(block, /setProjectResourcesLoaded\(loadedTrusted\);/);
+  assert.match(block, /\(loadedTrusted \? next\.find\(\(profile\) => profile\.scope === "project"\) : undefined\)/);
+  assert.match(block, /\(loadedTrusted \? undefined : next\.find\(\(profile\) => profile\.scope === "builtin"\)\)/);
+});

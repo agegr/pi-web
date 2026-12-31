@@ -103,11 +103,26 @@ const RECENT_NOTIFICATION_MS = 10000;
 async function showPushNotification(title, body, url, tag, tagMayRepeat) {
   const shownAt = Date.now();
   const data = { url: typeof url === "string" && url ? url : "/", shownAt };
+  // Shown all the same, for iOS, but the person is looking at it already.
+  if (await isSessionInFront(data.url)) {
+    return self.registration.showNotification(title, { body, data, silent: true, ...(typeof tag === "string" && tag ? { tag } : {}) });
+  }
   if (typeof tag !== "string" || !tag) {
     return self.registration.showNotification(title, { body, data });
   }
   const renotify = tagMayRepeat && !(await hasRecentNotification(tag, shownAt));
   return self.registration.showNotification(title, { body, data, tag, renotify });
+}
+
+// The page in front holds a lock named after its session (lib/front-session.ts).
+async function isSessionInFront(url) {
+  try {
+    const sessionId = new URL(url, self.location.origin).searchParams.get("session");
+    const { held } = await self.navigator.locks.query();
+    return held.some(({ name }) => name === `pi-web:session-in-front:${sessionId}`);
+  } catch {
+    return false; // No Web Locks: as before.
+  }
 }
 
 async function hasRecentNotification(tag, now) {

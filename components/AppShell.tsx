@@ -55,6 +55,8 @@ import { removePushSubscription, setupPushSubscription } from "@/lib/push-client
 import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
 import { sessionNotificationTitle } from "@/lib/session-fork-name";
 import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
+import { usePushStream } from "@/hooks/usePushStream";
+import { isSessionInFront, useFrontSession } from "@/hooks/useFrontSession";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
@@ -319,6 +321,8 @@ export function AppShell() {
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
+  /** Counts missing project folders linked to their new place: their trust status is read again. */
+  const [linkedFolderKey, setLinkedFolderKey] = useState(0);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   // Right from the first render, which is the browser's own (the page waits for
   // its language, app/page.tsx), so the width is known: a phone's drawer starts
@@ -879,6 +883,26 @@ export function AppShell() {
     [],
   );
 
+  // What the server pushes also comes straight to this page: for every session, not only the one
+  // it shows, and where the browser has no push or cannot reach its vendor's service.
+  useFrontSession(selectedSession?.id ?? null);
+  usePushStream(locale, notificationPreferences, useCallback(async (notice) => {
+    if (!notificationAllowed(getNotificationPreferences(), notice.kind) || !shouldShowBrowserNotification()) return;
+    const sessionId = new URL(notice.url, window.location.origin).searchParams.get("session");
+    if (sessionId && await isSessionInFront(sessionId)) return;
+    void showBrowserNotification({
+      title: notice.title,
+      body: notice.body,
+      sessionUrl: notice.url,
+      tag: notice.tag,
+      once: notice.renotify === false,
+      onClick: () => {
+        window.focus();
+        if (!sessionId || !openSessionInPage(sessionId)) window.location.assign(notice.url);
+      },
+    });
+  }, [openSessionInPage]));
+
   const handleAtMentions = useCallback((entries: Array<{ path: string; isDir: boolean }>) => {
     const mentions = buildAtMentionsText(entries);
     if (mentions) chatInputRef.current?.insertText(mentions);
@@ -1263,24 +1287,29 @@ export function AppShell() {
     title,
     body,
     tag,
+    once,
   }: {
     kind: NotificationKind;
     targetSession: SessionInfo | null;
     title: string;
     body: string;
     tag?: string;
+    once?: boolean;
   }) => {
     if (!("Notification" in window)) return;
     // Switched off: no notification, and no permission prompt for one.
     if (!notificationAllowed(notificationPreferences, kind)) return;
 
-    const fire = () => {
+    const fire = async () => {
+      // This page is behind, but another one may have the same session in front.
+      if (targetSession && await isSessionInFront(targetSession.id)) return;
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
       void showBrowserNotification({
         title,
         body,
         sessionUrl,
         tag,
+        once,
         onClick: () => {
           window.focus();
           if (targetSession) handleSelectSession(targetSession);
@@ -1289,12 +1318,12 @@ export function AppShell() {
     };
 
     if (Notification.permission === "granted") {
-      fire();
+      void fire();
       void setupPushSubscription(locale, notificationPreferences);
     } else if (Notification.permission === "default") {
       void Notification.requestPermission().then((p) => {
         if (p === "granted") {
-          fire();
+          void fire();
           void setupPushSubscription(locale, notificationPreferences);
         }
       });
@@ -1355,6 +1384,7 @@ export function AppShell() {
         ? translate("i18n.extensionInputNeeded")
         : request.title,
       tag: `pi-extension-ui:${request.id}`,
+      once: true,
     });
   }, [deliverSessionNotification, selectedSession, translate]);
 
@@ -1433,6 +1463,15 @@ export function AppShell() {
     }));
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
   }, [handleSelectSession, invalidateWorkspaceRestore, router]);
+
+  // The chat, its models, the sidebar, the files and the trust status were all
+  // read without the folder. Remounted, as after trusting a project; the draft stays.
+  const handleMissingFolderLinked = useCallback(() => {
+    setLinkedFolderKey((key) => key + 1);
+    setRefreshKey((key) => key + 1);
+    setExplorerRefreshKey((key) => key + 1);
+    setSessionKey((key) => key + 1);
+  }, []);
 
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
@@ -1967,7 +2006,7 @@ export function AppShell() {
         console.error("Failed to load project trust:", error);
       });
     return () => controller.abort();
-  }, [projectTrustCwd]);
+  }, [projectTrustCwd, linkedFolderKey]);
 
   const handleTrustProject = useCallback(async () => {
     if (!projectTrustCwd || projectTrustBusy) return;
@@ -3027,6 +3066,10 @@ export function AppShell() {
                 <SystemPromptPanel
                   cwd={selectedSession?.cwd ?? effectiveNewSessionCwd}
                   loading={systemInfoLoading}
+                  onOpenFile={(filePath) => {
+                    setActiveTopPanel(null);
+                    handleOpenLinkedFile(filePath);
+                  }}
                   prompt={systemPrompt}
                   translate={translate}
                 />
@@ -3296,6 +3339,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onMissingFolderLinked={handleMissingFolderLinked}
               onSideSession={handleSideSession}
               mobileMinimapOpen={mobileMinimapOpen}
               onMobileMinimapClose={closeMobileMinimap}

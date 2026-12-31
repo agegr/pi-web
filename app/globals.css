@@ -3989,3 +3989,28 @@ span.token.table {
     display: none !important;
   }
 }
+
+/* Opens the file a row stands for, centered at the row's right end (the System panel's context
+   files, the `/` menu's prompt templates). The row leaves it room and is `position: relative`. */
+.open-file-key {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  display: flex;
+  width: 28px;
+  height: 28px;
+  margin-block: auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.open-file-key:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}

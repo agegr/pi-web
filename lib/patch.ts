@@ -231,11 +231,30 @@ export function diffGapLabel(count: number, t: Translate): string {
   return count === 1 ? t("diff.unchangedLine") : t("diff.unchangedLines", { count });
 }
 
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+// Git's core.quotePath and GNU diff -u wrap paths with non-ASCII bytes, quotes,
+// backslashes or control characters in "..." with C escapes and octal UTF-8 bytes.
+function unquotePatchPath(raw: string): string | null {
+  const quoted = raw.match(/^\s*"((?:[^"\\]|\\.)*)"(?:\t.*|\s*)$/)?.[1];
+  if (quoted === undefined) return null;
+  const bytes: number[] = [];
+  for (const [, octal, escaped, text] of quoted.matchAll(/\\([0-3][0-7]{2})|\\(.)|([^\\]+)/gu)) {
+    if (octal) bytes.push(Number.parseInt(octal, 8));
+    else if (escaped && escaped in C_ESCAPES) bytes.push(C_ESCAPES[escaped]);
+    else bytes.push(...utf8Encoder.encode(escaped ?? text));
+  }
+  return utf8Decoder.decode(Uint8Array.from(bytes));
+}
+
 // /dev/null has no file on that side: the path is left out, as apply_patch
 // previews leave out an added file's old path and a deleted file's new path.
 // gitPrefix is git's a/ (old side) or b/ (new side), not part of the path.
 function cleanPatchPath(path: string, gitPrefix: "a/" | "b/"): string | undefined {
-  const cleaned = path.split("\t")[0].trim();
+  const cleaned = unquotePatchPath(path) ?? path.split("\t")[0].trim();
   if (cleaned === "/dev/null") return undefined;
   return cleaned.startsWith(gitPrefix) ? cleaned.slice(gitPrefix.length) : cleaned;
 }

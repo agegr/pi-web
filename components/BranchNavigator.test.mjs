@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { BranchNavigator, buildActivePath, compressChain, hasSessionBranches, rowEntryLabels, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
+const { BranchNavigator, branchRows, branchKeyTarget, compressChain, hasSessionBranches, rowEntryLabels, selectTopLevelBranches } = await jiti.import("./BranchNavigator.tsx");
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
@@ -141,12 +141,64 @@ function linearTree(n) {
   return nodes[0];
 }
 
-test("buildActivePath finds the leaf on a 6000-deep linear chain without a stack overflow", () => {
-  const root = linearTree(6000);
-  const path = buildActivePath([root], "e5999");
-  assert.equal(path.size, 6000);
-  assert.ok(path.has("e0"));
-  assert.ok(path.has("e5999"));
+test("a 6000-deep linear arm keeps every id for current-row lookup without recursion", () => {
+  const [row] = branchRows([linearTree(6000)]);
+  assert.equal(row.entryIds.length, 6000);
+  assert.equal(row.entryIds[0], "e0");
+  assert.equal(row.entryIds.at(-1), "e5999");
+});
+
+test("row order follows visible branches, skipping chains but retaining the real parent", () => {
+  const roots = [node(info("start"), [node(info("fork"), [
+    node(info("left"), [node(info("left-tip"))]),
+    node(info("right"), [node(info("r1")), node(info("r2"))]),
+  ])]), node(info("another"))];
+  const rows = branchRows(roots);
+  assert.deepEqual(rows.map(({ node, parent }) => [node.entry.id, parent]), [
+    ["fork", -1], ["left-tip", 0], ["right", 0], ["r1", 2], ["r2", 2], ["another", -1],
+  ]);
+  const move = (at, key, rtl = false) => branchKeyTarget(rows, at, key, rtl);
+  assert.equal(move(0, "ArrowUp"), 0);
+  assert.equal(move(5, "ArrowDown"), 5);
+  assert.equal(move(2, "ArrowDown"), 3);
+  assert.equal(move(5, "ArrowUp"), 4);
+  assert.equal(move(2, "Home"), 0);
+  assert.equal(move(2, "End"), 5);
+  assert.equal(move(2, "ArrowRight"), 3);
+  assert.equal(move(4, "ArrowLeft"), 2);
+  assert.equal(move(1, "ArrowRight"), 1, "a leaf has no child");
+  assert.equal(move(5, "ArrowLeft"), 5, "a root has no visible parent");
+  assert.equal(move(2, "ArrowLeft", true), 3);
+  assert.equal(move(4, "ArrowRight", true), 2);
+  for (const key of ["Tab", "Enter", " ", "Escape"]) assert.equal(move(2, key), null);
+  assert.equal(branchKeyTarget([], 0, "End", false), null);
+});
+
+test("visual indentation is bounded even when a deep fork has thousands of ancestors", () => {
+  let root = node(info("tip"));
+  for (let i = 0; i < 3000; i++) root = node(info(`p${i}`), [root, node(info(`s${i}`))]);
+  const rows = branchRows([root]);
+  assert.equal(rows.length, 6001);
+  assert.ok(rows.every((row) => row.parentLines.length <= 6));
+  assert.equal(rows[3000].node.entry.id, "tip");
+  assert.equal(branchKeyTarget(rows, 3000, "ArrowLeft", false), 2999);
+});
+
+test("only the row containing the active entry is current, including a folded entry", () => {
+  const tree = [node(info("parent"), [
+    { ...node(msg("tip", "assistant", "answer")), compressedEntryIds: ["folded"] },
+    node(info("sibling")),
+  ]), node(info("other"))];
+  function render(activeLeafId) {
+    return renderToStaticMarkup(React.createElement(I18nProvider, null,
+      React.createElement(BranchNavigator, { tree, activeLeafId, onLeafChange() {}, open: true, hasSession: true })));
+  }
+  for (const id of ["folded", "tip"]) {
+    const html = render(id);
+    assert.equal((html.match(/aria-current="true"/g) ?? []).length, 1);
+    assert.match(html, /data-branch-row="1" aria-current="true"/);
+  }
+  assert.doesNotMatch(render("absent"), /aria-current/);
 });
 
 test("hasSessionBranches reports false for a linear chain (no branching) and true otherwise", () => {

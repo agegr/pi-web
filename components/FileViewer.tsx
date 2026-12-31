@@ -37,7 +37,7 @@ import { openEventStream, type EventStream } from "@/lib/shared-event-source";
 import { getFileApiUrl, useFileWatch, useWatchRecovery } from "@/hooks/useFileWatch";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLineRange, type FileLinkTarget } from "@/lib/file-links";
 import { splitMarkdownMetadata } from "@/lib/frontmatter";
-import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
+import { jumpToMarkdownFragment, markdownAppUrlTransform, markdownPreviewRehypePlugins, markdownPreviewRemarkPlugins, markdownUrlTransform, normalizeDisplayMath } from "@/lib/markdown";
 import { CodeBlock, MermaidBlock } from "./MermaidBlock";
 import { PlantUmlBlock } from "./PlantUmlBlock";
 import { isPlantUmlLang } from "@/lib/plantuml";
@@ -1785,10 +1785,10 @@ function TextFileViewer({
           ? resolveLocalFileLink(href, markdownDirectory, cwd ?? markdownDirectory)
           : null;
         if (!linkedFile || !hasOpenFile) {
-          // Like chat links: a web or app link must not replace Pi Web.
-          return isExternalMarkdownHref(href)
-            ? <a href={href} {...props} target="_blank" rel="noopener noreferrer">{children}</a>
-            : <a href={href} {...props} onClick={jumpToMarkdownFragment}>{children}</a>;
+          // Like chat links: only an in-page link stays in this tab, or it would replace Pi Web.
+          return href?.startsWith("#")
+            ? <a href={href} {...props} onClick={jumpToMarkdownFragment}>{children}</a>
+            : <a href={href} {...props} target="_blank" rel="noopener noreferrer">{children}</a>;
         }
 
         const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {

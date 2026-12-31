@@ -1150,6 +1150,7 @@ export async function startRpcSession(
       diagnostics: services.diagnostics,
       modelsJsonError: services.modelRuntime.getError(),
       extensions: services.resourceLoader.getExtensions(),
+      prompts: services.resourceLoader.getPrompts(),
     });
     for (const issue of startupIssues) console.warn(`[pi-web] session ${inner.sessionId}: ${issue.message}`);
     // pi's "Could not restore model X. Using Y" holds unless the deferred switch below reaches X.

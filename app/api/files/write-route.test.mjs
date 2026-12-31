@@ -152,3 +152,56 @@ test("a folder replaced by a link while the save waits sends nothing outside the
   assert.equal(fs.readFileSync(path.join(outside, "a.txt"), "utf8"), "same\n");
   assert.equal(fs.readFileSync(path.join(root, "sub-old", "a.txt"), "utf8"), "same\n");
 });
+
+test("an instruction file outside the roots is read and saved, its neighbours are not", async () => {
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  const parent = fs.mkdtempSync(path.join(base, "parent-"));
+  const root = path.join(parent, "project");
+  fs.mkdirSync(root);
+  fs.mkdirSync(path.join(agentDir, "prompts"), { recursive: true });
+  globalThis.__piAllowedRootsCache = { roots: new Set([root]), expiresAt: Date.now() + 60_000 };
+
+  for (const file of [
+    path.join(agentDir, "AGENTS.md"),
+    path.join(agentDir, "prompts", "review.md"),
+    path.join(parent, "AGENTS.override.md"),
+  ]) {
+    fs.writeFileSync(file, "old\n");
+    const data = await read(file);
+    assert.equal(data.edit?.editable, true, file);
+    assert.equal((await write(file, { text: "new\n", base: data.edit.sha256 })).status, 200);
+    assert.equal(fs.readFileSync(file, "utf8"), "new\n");
+  }
+
+  for (const file of [path.join(agentDir, "auth.json"), path.join(parent, "notes.md")]) {
+    fs.writeFileSync(file, "{}\n");
+    assert.equal((await read(file)).error, "Access denied", file);
+    assert.equal((await write(file, { text: "x", base: sha256("{}\n") })).status, 403, file);
+    assert.equal(fs.readFileSync(file, "utf8"), "{}\n");
+  }
+
+  // The file, never its folder: no listing, no delete, no move.
+  const encoded = encodeFilePathForApi(agentDir);
+  const list = await GET(new NextRequest(`http://localhost/api/files/${encoded}?type=list`, { headers: { host: "localhost" } }), params(encoded));
+  assert.equal(list.status, 403);
+  const file = encodeFilePathForApi(path.join(agentDir, "AGENTS.md"));
+  const deleted = await POST(new NextRequest(`http://localhost/api/files/${file}?type=delete`, {
+    method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ isDir: false }),
+  }), params(file));
+  assert.equal(deleted.status, 403);
+  assert.ok(fs.existsSync(path.join(agentDir, "AGENTS.md")));
+});
+
+test("an instruction file that is a link shows its target and is not edited", { skip: process.platform === "win32" }, async () => {
+  fixture();
+  const target = path.join(base, "dotfiles.md");
+  fs.writeFileSync(target, "mine\n");
+  const link = path.join(process.env.PI_CODING_AGENT_DIR, "CLAUDE.md");
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(target, link);
+  const data = await read(link);
+  assert.equal(data.content, "mine\n");
+  assert.deepEqual(data.edit, { editable: false, reason: "access" });
+  assert.notEqual((await write(link, { text: "x", base: sha256("mine\n") })).status, 200);
+  assert.equal(fs.readFileSync(target, "utf8"), "mine\n");
+});

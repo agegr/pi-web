@@ -13,6 +13,7 @@ import { randomUUID } from "crypto";
 import type { ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type { BlockingExtensionUiRequest, ExtensionUiRequest, ExtensionUiResponse, ExtensionWidgetItem, NestedToolCall, WebCardOnRequest } from "./types";
 import { extensionUiTheme } from "./extension-ui-theme";
+import { ExtensionEditor } from "./extension-editor";
 import { createGitBranchSource, ExtensionFrameSlot, gitBranchSourceReady, prepareGitBranchSource, type ExtensionFrameFactory, type GitBranchSource } from "./extension-frame";
 import {
   createHeadlessCustomUiTui,
@@ -224,6 +225,12 @@ export class ExtensionUiHost {
   private extensionWidgetsResetting = false;
   private readonly footerSlot = this.createFrameSlot("footer");
   private readonly headerSlot = this.createFrameSlot("header");
+  /** An extension's own input editor, of which the page shows the suggested next message. */
+  private readonly editor = new ExtensionEditor({
+    keybindings: CUSTOM_UI_KEYBINDINGS,
+    onSuggestion: (text) => this.options.emit({ type: "extension_editor_suggestion", text }),
+    requestRender: () => this.scheduleExtensionFrameRender(),
+  });
   private frameRenderTimer: ReturnType<typeof setTimeout> | null = null;
   /** The session moved while no stream listened: the footer and header are drawn when next read. */
   private framesStale = false;
@@ -313,6 +320,15 @@ export class ExtensionUiHost {
     return this.headerSlot.getLines();
   }
 
+  getEditorSuggestion(): string | null {
+    this.renderStaleExtensionFrames();
+    return this.editor.getSuggestion();
+  }
+
+  dismissEditorSuggestion(text: unknown): void {
+    this.editor.dismiss(text);
+  }
+
   private createFrameSlot(frame: "footer" | "header"): ExtensionFrameSlot {
     const method = frame === "footer" ? "setFooter" : "setHeader";
     return new ExtensionFrameSlot({
@@ -399,7 +415,7 @@ export class ExtensionUiHost {
     return [
       { type: "extension_footer", lines: this.footerSlot.getLines() },
       { type: "extension_header", lines: this.headerSlot.getLines() },
-      { type: "extension_displays", extensionStatuses: this.getExtensionStatuses(), extensionWidgets: this.getExtensionWidgets() },
+      { type: "extension_displays", extensionStatuses: this.getExtensionStatuses(), extensionWidgets: this.getExtensionWidgets(), editorSuggestion: this.editor.getSuggestion() },
     ];
   }
 
@@ -413,6 +429,7 @@ export class ExtensionUiHost {
     if (!this.options.isAlive() || this.framesDisposed) return;
     this.footerSlot.render();
     this.headerSlot.render();
+    this.editor.render();
   }
 
   /**
@@ -422,7 +439,7 @@ export class ExtensionUiHost {
    */
   scheduleExtensionFrameRender(): void {
     if (this.frameRenderTimer || this.framesDisposed) return;
-    if (!this.footerSlot.active && !this.headerSlot.active) return;
+    if (!this.footerSlot.active && !this.headerSlot.active && !this.editor.active) return;
     // A footer may walk the whole branch as it draws (pi's custom-footer example sums its usage),
     // ten times a second in a run: a background run or subagent nobody watches skips it.
     if (this.options.isWatched?.() === false) {
@@ -439,6 +456,7 @@ export class ExtensionUiHost {
       this.framesStale = false;
       this.footerSlot.render();
       this.headerSlot.render();
+      this.editor.render();
     }, EXTENSION_FRAME_RENDER_DELAY_MS);
   }
 
@@ -457,6 +475,7 @@ export class ExtensionUiHost {
     try {
       this.footerSlot.set(undefined);
       this.headerSlot.set(undefined);
+      this.editor.set(undefined);
       this.branchChangeCallbacks.clear();
     } finally {
       this.framesResetting = false;
@@ -470,6 +489,7 @@ export class ExtensionUiHost {
     this.frameRenderTimer = null;
     this.footerSlot.dispose();
     this.headerSlot.dispose();
+    this.editor.dispose();
     this.branchChangeCallbacks.clear();
     this.gitBranchSource?.dispose();
     this.gitBranchSource = null;
@@ -1213,8 +1233,11 @@ export class ExtensionUiHost {
       },
       getEditorText: () => "",
       addAutocompleteProvider: () => {},
-      setEditorComponent: () => {},
-      getEditorComponent: () => undefined,
+      setEditorComponent: (factory) => {
+        if (!this.options.isAlive() || this.framesDisposed || this.framesResetting) return;
+        this.editor.set(factory);
+      },
+      getEditorComponent: () => this.editor.factory,
       get theme() { return extensionUiTheme(); },
       getAllThemes: () => [],
       getTheme: () => undefined,

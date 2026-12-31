@@ -12,7 +12,7 @@ const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { SystemPromptPanel } = await jiti.import("./SystemPromptPanel.tsx");
 
 const render = (props) => renderToStaticMarkup(React.createElement(SystemPromptPanel, {
-  cwd: "/repo", loading: false, translate: (key) => key, ...props,
+  cwd: "/repo", loading: false, onOpenFile() {}, translate: (key, params) => params ? `${key} ${params.name}` : key, ...props,
 }));
 
 test("the panel lists the prompt's sections beside the whole text", () => {
@@ -23,6 +23,9 @@ test("the panel lists the prompt's sections beside the whole text", () => {
   assert.deepEqual([...html.matchAll(/<button[^>]*><code>([^<]*)<\/code>/g)].map((match) => match[1]),
     ["preamble", "rules", "project_context", "./AGENTS.md", "cwd"]);
   assert.match(html, /title="\/repo\/AGENTS\.md"/);
+  // Only the context file has a key that opens it.
+  assert.deepEqual([...html.matchAll(/class="open-file-key" aria-label="([^"]*)"/g)].map((match) => match[1]),
+    ["chat.openWrittenFile ./AGENTS.md"]);
   assert.equal(html.match(/aria-current/g).length, 1);
   assert.match(html, /You are pi\./);
   assert.match(html, /&lt;\/cwd&gt;/);

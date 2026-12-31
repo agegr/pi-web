@@ -2,7 +2,7 @@
 import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { getSideChatHistoryState, isHiddenRelation } from "@/lib/session-family";
 import Image from "next/image";
-import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { Component, Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import type {
   AgentMessage,
   BashExecutionMessage,
@@ -34,6 +34,7 @@ import { DirectoryPicker } from "./DirectoryPicker";
 import { GetStarted } from "./GetStarted";
 import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, minimapHasRows } from "./ChatMinimap";
+import { ContextWindowContext } from "./context-window";
 import { TranscriptRows, type TranscriptContext } from "./TranscriptRows";
 import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
@@ -71,6 +72,7 @@ import {
   getPromptAnchorSpacerHeight,
   isScrollAtTail,
   loadOlderHistoryPage,
+  messagesAddedAbove,
   onHistorySentinel,
   restoreScrollAnchor,
   transcriptEntryRow,
@@ -104,6 +106,8 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
+  /** The session's missing folder is a link to its new place now: what was read without it is read again. */
+  onMissingFolderLinked?: () => void;
   /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */
   panel?: boolean;
   /** The phone minimap is open from the top bar. */
@@ -271,7 +275,7 @@ interface RowsAboveProps {
   rows: RefObject<HTMLElement | null>;
 }
 
-/** Keeps the reader's place as the rows above the chat's first paint land. A class: only one can look at the page just before the commit. */
+/** Keeps the reader's place as the rows above the chat's first paint, or an older page's, land. A class: only one can look at the page just before the commit. */
 class RowsAboveAnchor extends Component<RowsAboveProps> {
   getSnapshotBeforeUpdate(prev: RowsAboveProps): ScrollAnchor | null {
     const { from, container, rows } = this.props;
@@ -357,7 +361,7 @@ const noop = () => {};
 
 // memo(): the page re-renders for its sidebar and toolbar, which leave the chat's props alone.
 export const ChatWindow = memo(ChatWindowView);
-function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -432,11 +436,11 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
   const {
     data: sessionData,
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, canLinkMissingCwd, showReconnectNotice, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, setNoticePaused, addNotice, dismissNotice,
+    notices, awaitsAnswer, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, editorSuggestion, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, dismissEditorSuggestion, setNoticePaused, addNotice, dismissNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -446,7 +450,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     isNew,
     editEntryId,
     sessionIdRef, agentRunningRef,
-    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
+    handleSend, handleRetry, handleAbort, startSideChat, handleFork, forkIntoCwd, linkMissingCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
@@ -454,7 +458,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
     loadContext, activeLeafId,
   } = useAgentSession({
-    session, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
+    session, sessionRunning, newSessionCwd, newSessionDraftKey, projectKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, onSideSession,
     modelsRefreshKey, chatInputRef, onSessionStatsPanelOpen, onOpenSettings, t,
     ...toolbarReports,
     onPromptSent: anchorSentPrompt,
@@ -525,22 +529,24 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     if (!agentRunning || !holdAudio) return;
     return holdAudio();
   }, [agentRunning, holdAudio]);
-  // The folder picker of the missing-folder banner's Fork, and its refusal.
-  const [forkPickerOpen, setForkPickerOpen] = useState(false);
-  const [forkPickerBusy, setForkPickerBusy] = useState(false);
-  const [forkPickerError, setForkPickerError] = useState<string | null>(null);
-  const openForkPicker = useCallback(() => {
-    setForkPickerError(null);
-    setForkPickerOpen(true);
+  // The folder picker of the missing-folder banner's actions, and a refusal.
+  const [folderPickerFor, setFolderPickerFor] = useState<"link" | "fork" | null>(null);
+  const [folderPickerBusy, setFolderPickerBusy] = useState(false);
+  const [folderPickerError, setFolderPickerError] = useState<string | null>(null);
+  const openFolderPicker = useCallback((action: "link" | "fork") => {
+    setFolderPickerError(null);
+    setFolderPickerFor(action);
   }, []);
-  const handleForkPick = useCallback(async (cwd: string) => {
-    setForkPickerError(null);
-    setForkPickerBusy(true);
-    const error = await forkIntoCwd(cwd);
-    setForkPickerBusy(false);
-    if (error) setForkPickerError(error);
-    else setForkPickerOpen(false);
-  }, [forkIntoCwd]);
+  const openLinkPicker = useCallback(() => openFolderPicker("link"), [openFolderPicker]);
+  const openForkPicker = useCallback(() => openFolderPicker("fork"), [openFolderPicker]);
+  const handleFolderPick = useCallback(async (cwd: string) => {
+    setFolderPickerError(null);
+    setFolderPickerBusy(true);
+    const error = await (folderPickerFor === "link" ? linkMissingCwd(cwd) : forkIntoCwd(cwd));
+    setFolderPickerBusy(false);
+    if (error) setFolderPickerError(error);
+    else setFolderPickerFor(null);
+  }, [folderPickerFor, forkIntoCwd, linkMissingCwd]);
 
   // The composer's Side chat button: its draft goes back on a refusal, as a failed send's does.
   const askInSideChat = useCallback(async (message: string) => {
@@ -940,6 +946,18 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
     }
     return map;
   }, [activeToolResults, messages]);
+  // An older page's rows land in a transition too: rendered at once, they held the page still.
+  // Until then the rows stay as they were, all they are made of together. Not while a run goes:
+  // its updates would keep starting the transition over.
+  const { boundaryIndex } = sideHistory;
+  const rows = useMemo(
+    () => ({ messages, entryIds, messageKeys, labels: messageLabels, toolResults: toolResultsMap, from: rowsFrom, turnAnchors: rowAnchors, boundaryIndex }),
+    [messages, entryIds, messageKeys, messageLabels, toolResultsMap, rowsFrom, rowAnchors, boundaryIndex],
+  );
+  const settledRows = useDeferredValue(openTail ? null : rows);
+  const olderRowsLanding = settledRows && !tailFirst && !pendingScrollRestore && !searchTarget && boundaryIndex < 0
+    ? messagesAddedAbove(settledRows, rows) : 0;
+  const shownRows = olderRowsLanding > 0 && settledRows ? settledRows : rows;
   const inputHistory = useMemo(() => {
     const seen = new Set<string>();
     const history: string[] = [];
@@ -1164,6 +1182,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
       modelError={modelError}
       missingCwd={missingCwd}
       showReconnectNotice={showReconnectNotice}
+      onLinkMissingCwd={canLinkMissingCwd ? openLinkPicker : undefined}
       onForkMissingCwd={canForkMissingCwd ? openForkPicker : undefined}
       modelScopeWarnings={modelScopeWarnings}
       allModelList={allModelList}
@@ -1194,10 +1213,13 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
       slashCommands={slashCommands}
       slashCommandsLoading={slashCommandsLoading}
       onLoadSlashCommands={loadSlashCommands}
+      onOpenFile={onOpenFile}
       onGetArgumentCompletions={requestArgumentCompletions}
       extensionUiOpen={Boolean(extensionDialog || extensionCustomUi)}
       extensionUiWaiting={extensionUiWaiting}
       awaitsAnswer={awaitsAnswer}
+      suggestion={editorSuggestion}
+      onDismissSuggestion={dismissEditorSuggestion}
       onBuiltinCommand={handleBuiltinSlashCommand}
       soundEnabled={soundEnabled}
       onSoundToggle={onSoundToggle}
@@ -1317,30 +1339,26 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div ref={messageContentRef} className="chat-transcript" style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {/* An extension's header stands where pi's does: above the session's first message. */}
-            {!hasEarlierMessages && !sideHistory.collapsed && <ExtensionHeader lines={extensionHeader} />}
-            {hasEarlierMessages && !sideHistory.collapsed && rowsFrom === sideHistory.displayOffset && (
-              <div ref={setSentinel} className="py-3 text-center text-xs text-text-muted">
+            {!hasEarlierMessages && !sideHistory.collapsed && olderRowsLanding === 0 && <ExtensionHeader lines={extensionHeader} />}
+            {/* While a page's rows land the line keeps its place, or the rows below would jump, but asks for no other page. */}
+            {(olderRowsLanding > 0 || (hasEarlierMessages && !sideHistory.collapsed && rowsFrom === sideHistory.displayOffset)) && (
+              <div ref={olderRowsLanding > 0 ? null : setSentinel} className="py-3 text-center text-xs text-text-muted">
                 {t("chat.loadEarlier")}
               </div>
             )}
-            <TranscriptRows
-              context={transcriptContext}
-              messages={messages}
-              entryIds={entryIds}
-              messageKeys={messageKeys}
-              labels={messageLabels}
-              toolResults={toolResultsMap}
-              toolClocks={toolClocks}
-              from={rowsFrom}
-              turnAnchors={rowAnchors}
-              boundaryIndex={sideHistory.boundaryIndex}
-              live={openTail}
-              isStreaming={isStreaming}
-              recovery={recovery}
-              lastUserRowRef={lastUserMsgRef}
-              attachRows={attachTranscriptRows}
-            />
-            <RowsAboveAnchor from={rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
+            <ContextWindowContext.Provider value={contextUsage?.contextWindow}>
+              <TranscriptRows
+                context={transcriptContext}
+                {...shownRows}
+                toolClocks={toolClocks}
+                live={openTail}
+                isStreaming={isStreaming}
+                recovery={recovery}
+                lastUserRowRef={lastUserMsgRef}
+                attachRows={attachTranscriptRows}
+              />
+            </ContextWindowContext.Provider>
+            <RowsAboveAnchor from={olderRowsLanding || rowsFrom} container={scrollContainerRef} rows={transcriptRowsRef} />
             <TurnScrollAnchor scroll={transcriptScroll} live={openTail} streaming={isStreaming && hasStreamingContent} />
             {isStreaming && hasStreamingContent && (
               <StreamingReply store={streamingStore} onCommit={updatePromptAnchor} toolResults={toolResultsMap} modelNames={modelNames} cwd={messageCwd} sessionId={rowsSessionId} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} />
@@ -1496,6 +1514,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
               messages={displayMessages}
               getStreamingMessage={getStreamingMessage}
               scrollContainer={scrollContainerRef}
+              jumpTo={transcriptScroll.jumpTo}
               rowElements={rowElements}
               messageKeys={displayMessageKeys}
               turnsBefore={visibleEarlierTurnCount}
@@ -1513,6 +1532,7 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           messages={displayMessages}
           getStreamingMessage={getStreamingMessage}
           scrollContainer={scrollContainerRef}
+          jumpTo={transcriptScroll.jumpTo}
           rowElements={rowElements}
               messageKeys={displayMessageKeys}
           turnsBefore={visibleEarlierTurnCount}
@@ -1520,15 +1540,15 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
           messageLabels={displayMessageLabels}
         />
       )}
-      {forkPickerOpen && (
+      {folderPickerFor && (
         <DirectoryPicker
-          busy={forkPickerBusy}
-          error={forkPickerError}
+          busy={folderPickerBusy}
+          error={folderPickerError}
           onCancel={() => {
-            setForkPickerOpen(false);
-            setForkPickerError(null);
+            setFolderPickerFor(null);
+            setFolderPickerError(null);
           }}
-          onSelect={(path) => void handleForkPick(path)}
+          onSelect={(path) => void handleFolderPick(path)}
         />
       )}
     </div>

@@ -94,6 +94,8 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       const worktreeBanner = page.getByRole("alert").filter({ hasText: "Project folder not found" });
       await worktreeBanner.waitFor();
       assert.ok((await worktreeBanner.textContent()).includes(`${fixture.goneWorktree} no longer exists`));
+      await worktreeBanner.getByRole("button", { name: "Fork into another folder…", exact: true }).waitFor();
+      assert.equal(await worktreeBanner.getByRole("button", { name: "Link to new location…", exact: true }).count(), 0, "a removed worktree was not moved");
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a chat whose worktree was removed shows the banner before a prompt`);
     } finally {

@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as requestTls } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { newKey, parseNodes, phoneConfig } from "./network.mjs";
+import { DEFAULT_NODES, newKey, parseNodes, phoneConfig } from "./network.mjs";
 import { qrSvg } from "./page.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phone-access-"));
@@ -20,14 +21,17 @@ after(() => {
 const file = (name) => join(dir, name);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Notes its pid and the configuration it was given, then says it reached the node.
+// Notes its pid and the configuration it was given, then answers for its network: the first node and two phones.
 writeFileSync(file("core"), `#!${process.execPath}
 const { appendFileSync, readFileSync } = require("node:fs");
 const config = readFileSync(0, "utf8");
 appendFileSync(${JSON.stringify(file("starts"))}, JSON.stringify({ pid: process.pid, args: process.argv.slice(2), config, et: process.env.ET_NO_TUN ?? null }) + "\\n");
-const node = /uri = "(.*)"/.exec(config)[1];
-console.log('new peer connection added conn_info=PeerConnInfo { dst_peer_id: 5, tunnel_info: Some(TunnelInfo { remote_addr: Some(Url { url: "' + node + '" }) }) }');
-setInterval(() => {}, 1000);
+const node = /uri = "([^"]*)"/.exec(config)[1];
+import(${JSON.stringify(new URL("./peers.fake.mjs", import.meta.url).href)}).then(({ connection, listen, phone }) =>
+  listen(Number(process.argv.at(-1).split(":")[1]), {
+    peers: [[5, connection(node, 12_300)], [6, connection("udp://192.0.2.9:1", 4_000)]],
+    get routes() { return require("node:fs").existsSync(${JSON.stringify(file("phones"))}) ? [phone(6, "10.177.1.2", "phone", 1, 6), phone(7, "10.177.170.2", "phone", 2, 5), phone(8, "10.177.170.1", "pi-web", 2, 5)] : []; },
+  }));
 `);
 chmodSync(file("core"), 0o755);
 const starts = () => (existsSync(file("starts")) ? readFileSync(file("starts"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
@@ -38,9 +42,9 @@ async function until(check) {
 }
 
 test("the longest nodes the page takes still fit in its code", () => {
-  const node = `tcp://${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example:11010`;
-  const nodes = parseNodes([1, 2, 3, 4, 5].map((n) => node.replace("a", n)).join());
-  assert.equal(nodes.length, 5);
+  const node = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.example:12345`;
+  const nodes = parseNodes([1, 2, 3, 4].map((n) => node.replace("a", n)).join());
+  assert.equal(nodes.length, 4);
   assert.match(qrSvg(phoneConfig({ ...newKey(), nodes }, "30141")), /^<svg /);
 });
 
@@ -66,7 +70,10 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   assert.equal(page.status, 200);
   assert.match(html, /<svg /);
   assert.doesNotMatch(html, /phone\.(page|status)\./, "every text has a translation");
+  assert.match(html, /"connected":"Connected phones: %@".*"via":"Relayed by %@"/, "for the page's script to fill in");
   await until(async () => (await (await fetch(`${url}status`)).json()).state === "waiting");
+  assert.deepEqual((await (await fetch(`${url}status`)).json()).nodes.map(({ name, connected, ms }) => [name, connected, ms]),
+    DEFAULT_NODES.map((node, index) => [node, index === 0, index === 0 ? 12 : null]));
   const [first] = starts();
   assert.match(first.args.join(" "), /^-c - --rpc-portal 127\.0\.0\.1:[1-9]\d+$/);
   assert.equal(statSync(file("logs/log")).mode & 0o777, 0o600);
@@ -100,15 +107,33 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   await sleep(300);
   const alive = starts().filter(({ pid }) => isAlive(pid));
   assert.equal(alive.length, 1);
-  assert.match(alive[0].config, /uri = "tcp:\/\/node\.example\.com:11010"/);
+  assert.match(alive[0].config, /uri = "tcp:\/\/node\.example\.com"/);
   assert.ok(!alive[0].config.includes(secret));
+
+  // Phones show with the way they come; one of the Pi Web app says its name.
+  writeFileSync(file("phones"), "");
+  const { gatePort } = JSON.parse(readFileSync(file("kept/network.json"), "utf8"));
+  const settings = await new Promise((resolve, reject) => requestTls({ host: "127.0.0.1", port: gatePort, path: "/settings", method: "POST", rejectUnauthorized: false, agent: false }, async (response) => {
+    let text = "";
+    for await (const chunk of response) text += chunk;
+    resolve(JSON.parse(text));
+  }).once("error", reject).end(JSON.stringify({ address: "10.177.1.2", name: "小米 14" })));
+  assert.deepEqual(Object.keys(settings), ["name", "nodes", "flags"], "nothing secret: anyone on this computer can ask");
+  assert.deepEqual(settings.nodes, ["tcp://node.example.com:11010"]);
+  let status;
+  await until(async () => (status = await (await fetch(`${url}status`)).json()).state === "connected");
+  assert.deepEqual(status.phones, [
+    { name: "小米 14", direct: true, ms: 4, via: null },
+    { name: null, direct: false, ms: null, via: "tcp://node.example.com:11010" },
+  ]);
 
   // A log that cannot be written stops nothing.
   rmSync(file("logs"), { recursive: true });
 
   // It comes back after a crash, and ends with this process.
-  process.kill(alive[0].pid, "SIGKILL");
-  await until(() => starts().at(-1).pid !== alive[0].pid);
+  const { pid } = starts().at(-1);
+  process.kill(pid, "SIGKILL");
+  await until(() => starts().at(-1).pid !== pid);
   const last = starts().at(-1);
   child.kill("SIGTERM");
   await until(() => child.exitCode === 0 && !isAlive(last.pid));

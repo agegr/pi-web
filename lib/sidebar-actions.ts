@@ -125,6 +125,16 @@ export function forkFailureMessage(code: string | undefined, error: string): { k
   }
 }
 
+/** A refused link from a moved project's old path to its new folder (POST /api/sessions/[id]/moved-folder). */
+export function linkFolderFailureMessage(
+  data: { code?: string; error?: string; path?: string },
+  fallback: string,
+): { key: MessageKey; params?: Record<string, string> } {
+  if (data.code === "parent-missing" && data.path) return { key: "chat.cwdMissingLinkNoParent", params: { path: data.path } };
+  if (data.code === "session-busy") return { key: "chat.cwdMissingLinkBusy" };
+  return { key: "chat.cwdMissingLinkFailed", params: { error: data.error ?? fallback } };
+}
+
 /**
  * A refused "New worktree…" (POST /api/worktrees): a branch another worktree
  * has checked out names that checkout in the user's language (git checks a

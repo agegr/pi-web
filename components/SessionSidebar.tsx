@@ -292,8 +292,8 @@ interface Props {
   onSessionsChange?: (sessions: SessionInfo[]) => void;
   /**
    * Whether the sidebar is on screen (`sidebarOpen` in AppShell). A closed one
-   * still mounts everything â€” its rows and the file explorer keep their state for
-   * the next open â€” but nothing on it is read: the tree stops its clock, and CSS
+   * still mounts everything â€?its rows and the file explorer keep their state for
+   * the next open â€?but nothing on it is read: the tree stops its clock, and CSS
    * stops rendering the panel once it has finished closing (`sidebar-settled`).
    */
   visible?: boolean;
@@ -546,7 +546,7 @@ export { sameIdsOr };
 export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
-  // The session list's touch layout (tall rows, â‹¯ always shown) follows a
+  // The session list's touch layout (tall rows, â‹?always shown) follows a
   // finger, not only a phone's width: the CSS row sizes' switch.
   const touchRows = useTouchRows();
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
@@ -1095,6 +1095,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   const restoredRef = useRef(false);
 
+
   /** Resolve both display root and stable identity from server-provided data. */
   const projectFor = useCallback((cwd: string | null): ProjectSelection | null => (
     cwd ? projectForCwd(cwd, { validated: validatedProject, listing: worktreeState, sessions: allSessions }) : null
@@ -1153,7 +1154,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
           onSelectSession(target, true);
           return;
         }
-        // Session not found â€” notify parent so it can show the placeholder
+        // Session not found â€?notify parent so it can show the placeholder
         onInitialRestoreDone?.();
         if (initialSessionLinked) showToast(t("sidebar.sessionNotFound"));
       }
@@ -1222,7 +1223,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
 
   // Clicking a session moves the effective cwd to that session's worktree.
   // Done on the click path (not via the selectedCwd prop sync) so it also
-  // works when the prop value won't change â€” e.g. re-clicking the already
+  // works when the prop value won't change â€?e.g. re-clicking the already
   // open session after manually switching worktrees.
   // Another session opens once its view is read (lib/session-view-prefetch.ts),
   // so the chat shows the old session until it can show the new one instead of
@@ -1298,7 +1299,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const newSessionCwd = newSessionCwdOf(selectedCwd, removedCwd, selectedProject?.root);
   // That folder is itself gone when no repository could be traced (a worktree
   // outside `<repo>-worktrees/`, a removed plain folder): ask for one instead,
-  // as the composer's "Open another projectâ€¦" does. Cancel changes nothing.
+  // as the composer's "Open another projectâ€? does. Cancel changes nothing.
   const newSessionCwdGone = newSessionCwdIsGone(selectedCwd, removedCwd, selectedProject?.root);
   const askFolderForNewSession = useCallback((opener: HTMLElement | null) => {
     openFolderForNewSession((target) => startNewSessionInRef.current(target), opener);
@@ -2159,7 +2160,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     archiveProjectSessions(project, "all");
   }, [archiveProjectSessions]);
 
-  // A project's "Delete all sessionsâ€¦" (and the archive's deletes): the menu
+  // A project's "Delete all sessionsâ€? (and the archive's deletes): the menu
   // turns into its question, focus on Cancel (the sheet's on a phone), so
   // Enter deletes nothing; Cancel goes back to the list. Delete closes the
   // menu and sends the families the question counts at that moment, running
@@ -2202,8 +2203,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     void deleteFamilyIds(`project:${project.key}`, ids, () => groupHeaderButton(project.key));
   }, [deleteFamilyIds, groupHeaderButton, treeSelectionInput]);
 
-  // The archive's own menus: a project header's â‹¯ (Restore all, Delete
-  // allâ€¦) and the bar's (fold every project, Restore all, the two deletes).
+  // The archive's own menus: a project header's â‹?(Restore all, Delete
+  // allâ€? and the bar's (fold every project, Restore all, the two deletes).
   // Their counts are live; Restore and Delete take what is archived when
   // chosen. An archived family never runs, so nothing is kept back.
   // A project's archive header (its toggle), else the archive's Back, else the selected tab.
@@ -2431,7 +2432,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     else filesPickerRef.current?.button("project")?.focus({ preventScroll: true });
   }, [filesShown, filesFocusRequest]);
 
-  // A menu's delete question (a project's "Delete all sessionsâ€¦", the
+  // A menu's delete question (a project's "Delete all sessionsâ€?, the
   // archive's deletes); its counts are live.
   const deleteQuestionBody = ({ heading, headingTitle, notes, count }: DeleteQuestion, onConfirm: () => void, onCancel: () => void): ReactNode => (
     <SidebarMenuQuestion

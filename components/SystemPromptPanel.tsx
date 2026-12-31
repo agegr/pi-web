@@ -4,11 +4,14 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { displayPathWithin } from "@/lib/display-path";
 import type { Translate } from "@/lib/i18n/types";
 import { splitSystemPrompt } from "@/lib/system-prompt-parts";
+import { SidePanelIcon } from "./SidebarIcons";
 
 interface Props {
   /** The session's folder: its own context files are listed relative to it. */
   cwd: string | null;
   loading: boolean;
+  /** Opens a context file in the file viewer, where it can be edited. */
+  onOpenFile: (filePath: string) => void;
   prompt: string | null;
   translate: Translate;
 }
@@ -19,7 +22,7 @@ function partOffset(text: Element, index: number): number {
 }
 
 /** The whole prompt as the model gets it, with a list of pi's sections that jumps to each. */
-export function SystemPromptPanel({ cwd, loading, prompt, translate }: Props) {
+export function SystemPromptPanel({ cwd, loading, onOpenFile, prompt, translate }: Props) {
   const parts = useMemo(() => splitSystemPrompt(prompt ?? ""), [prompt]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -62,18 +65,37 @@ export function SystemPromptPanel({ cwd, loading, prompt, translate }: Props) {
       {parts.length > 1 && (
         <nav className="system-info-nav" aria-label={translate("system.prompt")}>
           <div ref={listRef} className="system-info-list">
-            {parts.map((part, index) => (
-              <button
-                key={index}
-                type="button"
-                className={`system-info-item${part.file ? " nested" : ""}${index === current ? " selected" : ""}`}
-                aria-current={index === current ? "true" : undefined}
-                title={part.file ? part.name : undefined}
-                onClick={() => jumpTo(index)}
-              >
-                <code>{part.file ? displayPathWithin(part.name, cwd ?? "") : part.name}</code>
-              </button>
-            ))}
+            {parts.map((part, index) => {
+              const name = part.file ? displayPathWithin(part.name, cwd ?? "") : part.name;
+              const item = (
+                <button
+                  key={index}
+                  type="button"
+                  className={`system-info-item${part.file ? " nested" : ""}${index === current ? " selected" : ""}`}
+                  aria-current={index === current ? "true" : undefined}
+                  title={part.file ? part.name : undefined}
+                  onClick={() => jumpTo(index)}
+                >
+                  <code>{name}</code>
+                </button>
+              );
+              if (!part.file) return item;
+              const openLabel = translate("chat.openWrittenFile", { name });
+              return (
+                <div key={index} className="system-info-file">
+                  {item}
+                  <button
+                    type="button"
+                    className="open-file-key"
+                    aria-label={openLabel}
+                    title={openLabel}
+                    onClick={() => onOpenFile(part.name)}
+                  >
+                    <SidePanelIcon size={14} />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </nav>
       )}

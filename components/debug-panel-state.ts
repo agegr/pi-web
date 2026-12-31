@@ -62,6 +62,7 @@ export const DEBUG_SOURCE_KIND_KEYS: Record<DebugTrackedEventSourceKind, Message
   agent: "debug.page.source.agent",
   "file-watch": "debug.page.source.fileWatch",
   terminal: "debug.page.source.terminal",
+  notifications: "settings.notifications",
 };
 
 export const DEBUG_SOURCE_STATE_KEYS: Record<DebugTrackedEventSource["state"], MessageKey> = {
@@ -657,7 +658,7 @@ export function poolSlots(sources: readonly DebugTrackedEventSource[], protocol:
   // Between an EventSource's retries nothing is connected: only open sources take a connection.
   const held = all.filter((slot) => !slot.connecting).length;
   // All of them, those past the cap too.
-  const kinds: Record<DebugTrackedEventSourceKind, number> = { agent: 0, "file-watch": 0, terminal: 0 };
+  const kinds: Record<DebugTrackedEventSourceKind, number> = { agent: 0, "file-watch": 0, terminal: 0, notifications: 0 };
   for (const slot of all) kinds[slot.kind] = (kinds[slot.kind] ?? 0) + 1;
   return {
     protocol,
