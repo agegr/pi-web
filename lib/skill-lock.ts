@@ -63,13 +63,13 @@ function findLockEntry(
 }
 
 function normalizeSource(source: string, sourceType?: string): string {
-  if (sourceType !== "github") return source.replace(/\/$/, "");
+  if (sourceType !== "github") return source.replace(/\/+$/, "");
   return source
-    .replace(/^git\+/, "")
-    .replace(/^https?:\/\/github\.com\//, "")
-    .replace(/^git@github\.com:/, "")
-    .replace(/\.git$/, "")
-    .replace(/\/$/, "");
+    .replace(/^git\+/i, "")
+    .replace(/^(?:(?:https?|git):\/\/(?:www\.)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github:)/i, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
 }
 
 function buildSkillsShUrl(source: string, skillName: string): string | undefined {
@@ -140,11 +140,13 @@ export function annotateSkillsWithInstallInfo(
   return skills.map((skill) => {
     if (!existsSync(skill.filePath)) return skill;
 
-    const install = isWithinAny(skill.filePath, globalSkillsRoots)
-      ? getInstallInfo(globalEntries, skill.name, "global")
-      : isWithinAny(skill.filePath, projectSkillsRoots)
-        ? getInstallInfo(projectEntries, skill.name, "project")
-        : undefined;
+    const inGlobal = isWithinAny(skill.filePath, globalSkillsRoots);
+    const inProject = isWithinAny(skill.filePath, projectSkillsRoots);
+    const fromGlobal = () => (inGlobal ? getInstallInfo(globalEntries, skill.name, "global") : undefined);
+    const fromProject = () => (inProject ? getInstallInfo(projectEntries, skill.name, "project") : undefined);
+    const install = skill.sourceInfo?.scope === "project"
+      ? (fromProject() ?? fromGlobal())
+      : (fromGlobal() ?? fromProject());
 
     return install ? { ...skill, install } : skill;
   });
