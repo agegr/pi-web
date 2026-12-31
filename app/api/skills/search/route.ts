@@ -46,8 +46,8 @@ function parseSearchOutput(raw: string): SkillSearchResult[] {
   const lines = clean.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    // package line: "owner/repo@skill  NNK installs"
-    const pkgMatch = line.match(/^([\w.\-]+\/[\w.\-@:]+)\s+([\d.,]+[KMB]?\s+installs)$/);
+    // package line: "owner/repo@skill  NNK installs" (or "1 install")
+    const pkgMatch = line.match(/^([\w.\-]+\/[\w.\-@:]+)\s+([\d.,]+[KMB]?\s+installs?)$/);
     if (pkgMatch) {
       const urlLine = lines[i + 1]?.trim().replace(/^└\s*/, "");
       results.push({
@@ -57,7 +57,7 @@ function parseSearchOutput(raw: string): SkillSearchResult[] {
       });
     }
   }
-  return results;
+  return results.sort((a, b) => parseInstallCount(b.installs) - parseInstallCount(a.installs));
 }
 
 async function searchSkillsApi(query: string, limit: number): Promise<SkillSearchResult[]> {
@@ -73,19 +73,26 @@ async function searchSkillsApi(query: string, limit: number): Promise<SkillSearc
       const slug = skill.id?.trim();
       if (!name || (!source && !slug)) return null;
 
+      const rawInstalls = typeof skill.installs === "number" && Number.isFinite(skill.installs) && skill.installs > 0
+        ? skill.installs
+        : 0;
       const pkg = `${source || slug}@${name}`;
       return {
-        package: pkg,
-        installs: formatInstalls(skill.installs),
-        url: slug ? `${SEARCH_API_BASE}/${slug}` : "",
+        rawInstalls,
+        result: {
+          package: pkg,
+          installs: formatInstalls(rawInstalls),
+          url: slug ? `${SEARCH_API_BASE}/${slug}` : "",
+        },
       };
     })
-    .filter((skill): skill is SkillSearchResult => skill !== null)
-    .sort((a, b) => parseInstallCount(b.installs) - parseInstallCount(a.installs));
+    .filter((entry): entry is { rawInstalls: number; result: SkillSearchResult } => entry !== null)
+    .sort((a, b) => b.rawInstalls - a.rawInstalls)
+    .map((entry) => entry.result);
 }
 
 function parseInstallCount(installs: string): number {
-  const match = installs.match(/^([\d.]+)([KMB])?\s+installs?$/);
+  const match = installs.replace(/,/g, "").match(/^([\d.]+)([KMB])?\s+installs?$/);
   if (!match) return 0;
   const value = Number(match[1]);
   if (!Number.isFinite(value)) return 0;
