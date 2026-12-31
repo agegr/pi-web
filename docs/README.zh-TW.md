@@ -59,6 +59,19 @@ pi-web update [--check] # 更新全域 npm 安裝
 
 更新時，先執行 `pi-web stop`，再執行 `pi-web update`。解除安裝請執行 `npm uninstall -g @agegr/pi-web`。
 
+## 外掛
+
+這些是 Pi Web 自己的外掛，原始碼就在本儲存庫。在 **設定 › 外掛** 中填入表格裡的名稱即可安裝，也可以執行 `pi install <名稱>`，然後新增一個工作階段：
+
+| 外掛 | 功能 |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：在手機或另一台電腦上檢視和控制執行 Pi Web 的 Mac 或 Windows 電腦，也能聽到聲音 |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | Agent 在卡片中向你提出選擇題。可以先試試 `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：右側分頁中的 3D 機器人，會隨 Agent 的狀態做出反應 |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：與 Agent 對弈的井字棋棋盤 |
+
+為 pi CLI 撰寫的外掛也可直接使用。更多外掛、顯示位置，以及與終端機版本的差異，請參閱 [Using pi Plugins in Pi Web](./extensions.md)。若要自行撰寫帶有卡片的外掛，請參閱 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
+
 ## 設定
 
 以下是 `pi-web` 指令的選項。命令列選項會覆寫對應的環境變數。
@@ -129,15 +142,6 @@ npx @agegr/pi-web@latest
 - **與 pi 共用**：Pi Web 使用 pi 的 `~/.pi/agent`（或 `PI_CODING_AGENT_DIR`），因此兩者的工作階段、模型、設定和登入狀態都相同。若要共用工作階段，請在執行 pi 的同一環境中執行 Pi Web：同一台機器、容器或 WSL。
 - **檔案存取**：檔案瀏覽器只顯示 Pi Web 已知的專案資料夾，而非整個磁碟。
 - **Git worktree**：請參閱 [Worktrees in Pi Web](./worktrees.md)。
-- **擴充功能的網頁卡片**：pi 擴充功能可以將其工具呼叫和指令呈現為聊天中或側欄分頁中的卡片，在 pi CLI 中則保留原本的 TUI。試試這兩個範例，然後新增一個工作階段，它會告訴你要執行什麼：
-
-  ```bash
-  pi install npm:@agegr/pi-ask-user
-  pi install npm:@agegr/pi-tic-tac-toe
-  ```
-
-  `/ask-user-demo` 讓 Agent 在卡片中向你提出選擇題；`/tic-tac-toe` 開啟一個與 Agent 對弈的棋盤。若要自行撰寫，請參閱 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
-- **pi 外掛**：為 pi CLI 撰寫的外掛可直接使用。安裝方式、顯示位置，以及與終端機版本的差異，請參閱 [Using pi Plugins in Pi Web](./extensions.md)。
 - **整合掛鉤**：嵌入 Pi Web 的應用程式可以取代工作階段列的右鍵選單，伺服器端的 pi 擴充功能可以讓工作階段不因閒置而關閉；請參閱 [Integration Hooks](./integrations.md)。
 
 ## 開發

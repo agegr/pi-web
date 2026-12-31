@@ -28,6 +28,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 Pi Web 里可以直接用。
 
 | 插件 | 显示什么 |
 | --- | --- |
+| `npm:@agegr/pi-remote-desktop` | `/desktop`：运行 Pi Web 的 Mac 或 Windows 电脑的画面和声音，可以在手机或另一台电脑上查看和控制 |
 | `npm:@agegr/pi-ask-user` | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
 | `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
 | `npm:@agegr/pi-buddy` | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |

@@ -59,6 +59,19 @@ pi-web update [--check] # update a global npm install
 
 To update, run `pi-web stop`, then `pi-web update`. To uninstall, run `npm uninstall -g @agegr/pi-web`.
 
+## Plugins
+
+Pi Web's own plugins, kept in this repository. Install one by its name in the table, under **Settings › Plugins** or with `pi install <name>`, then start a new session:
+
+| Plugin | What it does |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](./examples/pi-remote-desktop/README.md) | `/desktop`: see, hear and control the Mac or Windows PC that runs Pi Web, from a phone or another computer |
+| [`npm:@agegr/pi-ask-user`](./examples/pi-ask-user/README.md) | The agent asks you multiple-choice questions in a card. Try `/ask-user-demo` |
+| [`npm:@agegr/pi-buddy`](./examples/pi-buddy/README.md) | `/buddy`: a 3D robot in a tab on the right that follows the agent's activity |
+| [`npm:@agegr/pi-tic-tac-toe`](./examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`: a board you play against the agent |
+
+Plugins written for the pi CLI work as they are. More plugins, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md). Writing your own with a card like these: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
+
 ## Configuration
 
 Options of the `pi-web` command. A command-line option overrides its environment variable.
@@ -129,15 +142,6 @@ npx @agegr/pi-web@latest
 - **Shared with pi**: Pi Web uses pi's `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), so sessions, models, settings and sign-ins are the same in both. To share sessions, run Pi Web where pi runs: the same machine, container or WSL.
 - **File access**: the file browser shows only the project folders Pi Web knows about, not the whole disk.
 - **Git worktrees**: see [Worktrees in Pi Web](./docs/worktrees.md).
-- **Web cards for extensions**: a pi extension can draw its tool calls and commands as cards in the chat or a side tab, and keeps its TUI in the pi CLI. Try the two examples, then start a new session; it tells you what to run:
-
-  ```bash
-  pi install npm:@agegr/pi-ask-user
-  pi install npm:@agegr/pi-tic-tac-toe
-  ```
-
-  `/ask-user-demo` has the agent ask you multiple-choice questions in a card; `/tic-tac-toe` opens a board you play against the agent. Writing your own: [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands).
-- **pi plugins**: plugins written for the pi CLI work as they are. How to install them, where they show up, and what differs from the terminal: [Using pi Plugins in Pi Web](./docs/extensions.md).
 - **Integration hooks**: apps that embed Pi Web can replace the session row's context menu, and server-side pi extensions can keep a session from idle shutdown; see [Integration Hooks](./docs/integrations.md).
 
 ## Development

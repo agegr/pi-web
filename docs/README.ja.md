@@ -59,6 +59,19 @@ pi-web update [--check] # グローバル npm インストールを更新
 
 更新時は `pi-web stop` を実行してから `pi-web update` を実行します。アンインストールするには `npm uninstall -g @agegr/pi-web` を実行します。
 
+## プラグイン
+
+Pi Web 独自のプラグインで、ソースはこのリポジトリにあります。**Settings › Plugins** で表の名前を入力するか、`pi install <名前>` を実行してインストールし、新しいセッションを開いてください：
+
+| プラグイン | 機能 |
+| --- | --- |
+| [`npm:@agegr/pi-remote-desktop`](../examples/pi-remote-desktop/README.md) | `/desktop`：Pi Web を実行している Mac や Windows PC の画面を、スマートフォンや別のコンピューターから見て操作できます。音声も聞けます |
+| [`npm:@agegr/pi-ask-user`](../examples/pi-ask-user/README.md) | エージェントがカードで選択式の質問をします。まず `/ask-user-demo` をお試しください |
+| [`npm:@agegr/pi-buddy`](../examples/pi-buddy/README.md) | `/buddy`：エージェントの動きに合わせて反応する 3D ロボットを右側のタブに表示します |
+| [`npm:@agegr/pi-tic-tac-toe`](../examples/pi-tic-tac-toe/README.md) | `/tic-tac-toe`：エージェントと対戦する三目並べの盤面を開きます |
+
+pi CLI 向けのプラグインもそのまま使えます。ほかのプラグイン、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を、カードを使うプラグインの自作は [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands) を参照してください。
+
 ## 設定
 
 `pi-web` コマンドのオプションです。コマンドラインオプションは対応する環境変数より優先されます。
@@ -129,15 +142,6 @@ npx @agegr/pi-web@latest
 - **pi と共有**：Pi Web は pi の `~/.pi/agent`（または `PI_CODING_AGENT_DIR`）を使うので、セッション、モデル、設定、ログイン状態は両方で同じです。セッションを共有するには、pi と同じ場所（同じマシン、コンテナー、WSL）で Pi Web を実行してください。
 - **ファイルアクセス**：ファイルブラウザーに表示されるのは Pi Web が知っているプロジェクトフォルダーだけで、ディスク全体ではありません。
 - **Git worktree**：[Worktrees in Pi Web](./worktrees.md) を参照してください。
-- **拡張機能の Web カード**：pi 拡張機能はツール呼び出しやコマンドを、チャット内やサイドのタブにカードとして描けます。pi CLI では従来どおり TUI です。2 つの例をインストールして新しいセッションを開くと、何を試せばよいか表示されます：
-
-  ```bash
-  pi install npm:@agegr/pi-ask-user
-  pi install npm:@agegr/pi-tic-tac-toe
-  ```
-
-  `/ask-user-demo` ではエージェントがカードで選択式の質問をし、`/tic-tac-toe` ではエージェントと対戦する盤面が開きます。自作するには [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands) を参照してください。
-- **pi プラグイン**：pi CLI 向けのプラグインはそのまま使えます。インストール方法、表示される場所、ターミナルとの違いは [Using pi Plugins in Pi Web](./extensions.md) を参照してください。
 - **連携フック**：Pi Web を組み込むアプリはセッション行のコンテキストメニューを置き換えられ、サーバー側の pi 拡張機能はセッションのアイドル終了を防げます。[Integration Hooks](./integrations.md) を参照してください。
 
 ## 開発
