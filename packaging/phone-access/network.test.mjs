@@ -10,7 +10,7 @@ import { DEFAULT_NODES, computerConfig, loadNetwork, newKey, nodeAt, parseNode, 
 const dir = mkdtempSync(join(tmpdir(), "phone-network-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null, defaultNodes: DEFAULT_NODES, gatePort: 20123, gateKey: newGateKey() };
+const network = { id: "0123456789ab", networkName: "pi-web-test", networkSecret: "secret", nodes: null, gatePort: 20123, gateKey: newGateKey() };
 
 test("a node is a scheme, a host and a port, and nothing that could add to the configuration", () => {
   assert.equal(parseNode(" TCP://Node.example.com:11010/ "), "tcp://node.example.com:11010");
@@ -110,26 +110,6 @@ test("with other nodes the computer stays where its phones look for it, for a mo
   assert.deepEqual(loadNetwork(file), moved);
   saveNetwork(file, { ...moved, formerNodes: { "tcp://node.example.com:2": now - 1, 'tcp://a:1"': now + day, "tcp://node.example.com:1": now + day, "tcp://node.example.com:3": now + day } });
   assert.deepEqual(Object.keys(loadNetwork(file).formerNodes), ["tcp://node.example.com:3"]);
-});
-
-test("a version with other default nodes leaves the former ones as the user would", () => {
-  const file = join(dir, "defaults.json");
-  const before = { ...loadNetwork(file), defaultNodes: ["old.example.com", DEFAULT_NODES[0]] };
-  saveNetwork(file, before);
-  const after = loadNetwork(file);
-  assert.equal(after.nodes, null, "still the default ones");
-  assert.deepEqual(Object.keys(after.formerNodes), ["old.example.com"]);
-  assert.match(computerConfig(after, "30141"), /"udp:\/\/old\.example\.com"/);
-  assert.deepEqual(phoneSettings(after, "Mac").nodes, DEFAULT_NODES);
-  assert.deepEqual(loadNetwork(file), after, "the month starts once");
-
-  // Whoever has nodes of their own was not at the default ones.
-  saveNetwork(file, { ...before, nodes: ["tcp://node.example.com:1"] });
-  assert.deepEqual(loadNetwork(file).formerNodes, {});
-  for (const damaged of [["a b\n"], "old.example.com", 5]) {
-    saveNetwork(file, { ...before, defaultNodes: damaged });
-    assert.deepEqual(loadNetwork(file).formerNodes, {});
-  }
 });
 
 test("the Pi Web app's code names the computer and stays short enough to scan", () => {
