@@ -49,6 +49,7 @@ import { createIdleMessageReads, entriesAfter } from "@/lib/idle-message-read";
 import { withImageUrls } from "@/lib/live-images";
 import { isBlankUserMessage, isHiddenCustomMessage } from "@/lib/message-display";
 import type { DebugClientSession } from "@/lib/debug-types";
+import { runNotice } from "@/lib/notification-reply";
 import { peekPageId } from "@/lib/page-debug";
 import type { Translate } from "@/lib/i18n/types";
 import { isNestedToolExecutionEvent, isSystemMessageEvent, toolResultFromExecutionEnd } from "@/lib/agent-event-wire";
@@ -221,6 +222,8 @@ export interface AgentEndInfo {
   aborted: boolean;
   /** The run ended on an error (a refused key, a quota, retries used up): announced as such. */
   failed?: boolean;
+  /** How the run's answer begins (runNotice()), for the notification. */
+  reply?: string;
   /**
    * Subagents of this session are still at work and will report back with a run of their own:
    * the task is not done yet, so nothing to announce either (#1434).
@@ -306,10 +309,11 @@ function delay(ms: number): Promise<void> {
 }
 
 /** How the run behind a `prompt_done` or `agent_settled` ended, as the wrapper marked it. */
-function agentEndInfo(event: { aborted?: boolean; failed?: true; subagentsActive?: true }): AgentEndInfo {
+function agentEndInfo(event: { aborted?: boolean; failed?: true; reply?: string; subagentsActive?: true }): AgentEndInfo {
   return {
     aborted: event.aborted === true,
     ...(event.failed === true ? { failed: true } : {}),
+    ...(event.reply ? { reply: event.reply } : {}),
     ...(event.subagentsActive === true ? { subagentsActive: true } : {}),
   };
 }
@@ -1355,10 +1359,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       optimisticUserMessageKeyRef.current = null;
       optimisticUserMessageRef.current = null;
       const wasRunning = settleUiStage();
+      // The end came by no event: the reply just read says what the server's notification does.
+      const end: AgentEndInfo = { aborted: false, ...runNotice(messagesRef.current.at(-1)) };
       if (promptWasPending) {
-        notifyPromptStage(runId);
+        notifyPromptStage(runId, end);
       } else if (agentWasActive && wasRunning) {
-        onAgentEnd?.({ aborted: false });
+        onAgentEnd?.(end);
       }
       if (sid) scheduleEventStreamClose(sid);
     }

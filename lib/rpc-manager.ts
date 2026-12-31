@@ -1188,8 +1188,8 @@ export async function startRpcSession(
       rememberWebCards: !chatOnly && !subagentResources && !isSideChat,
       exactSystemPrompt,
       chatOnly,
-      onAgentRunComplete: (completedSessionId, sessionName, failed) => {
-        void notifySessionComplete(completedSessionId, runtimeNotificationTitle(sessionName, inner.sessionManager), failed).catch((error) => {
+      onAgentRunComplete: (completedSessionId, sessionName, failed, reply) => {
+        void notifySessionComplete(completedSessionId, runtimeNotificationTitle(sessionName, inner.sessionManager), failed, reply).catch((error) => {
           console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
         });
       },

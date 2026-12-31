@@ -71,13 +71,14 @@ test("a stopped run, an unfinished task, a subagent or a side chat never badges 
   }
 });
 
-test("the notification names the session as its row does and says when the run failed", () => {
+test("the notification names the session as its row does and says how the reply begins or that the run failed", () => {
   const notice = (end, selectedSession) => {
     const [{ title, body }] = runHandleAgentEnd({ end, selectedSession, attention: true }).notifications;
     return { title, body };
   };
   const unnamed = { id: "open", firstMessage: "please look at\nthe login page" };
   assert.deepEqual(notice({ aborted: false, failed: true }, unnamed), { title: "please look at the login page", body: "i18n.taskFailed" });
+  assert.deepEqual(notice({ aborted: false, reply: "The flash is gone." }, unnamed), { title: "please look at the login page", body: "The flash is gone." });
   assert.deepEqual(notice({ aborted: false }, { ...unnamed, name: "Login flash" }), { title: "Login flash", body: "i18n.taskFinished" });
   assert.deepEqual(notice({ aborted: false }, { id: "open", firstMessage: "(no messages)" }), { title: "i18n.sessionComplete", body: "i18n.taskFinished" });
   assert.deepEqual(notice({ aborted: false }, null), { title: "i18n.sessionComplete", body: "i18n.taskFinished" });

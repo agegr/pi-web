@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { PiWebAgentEvent, ServerAgentEvent } from "./agent-events";
 import { getAgentDir, SessionManager, type AgentSessionEvent, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -54,6 +54,7 @@ import type { CustomUiInput } from "./custom-ui-input";
 import { ExtensionUiHost } from "./extension-ui-host";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
 import { isRecord } from "./is-record";
+import { runNotice } from "./notification-reply";
 
 // AgentSessionWrapper: one pi AgentSession as pi-web runs it (commands, events,
 // extension UI, idle shutdown). lib/rpc-manager.ts keeps the registry of live
@@ -96,9 +97,9 @@ type RecalledPrompts = {
 };
 /**
  * `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan.
- * `failed`: the run ended on an error (`lastRunFailed`).
+ * `failed`: the run ended on an error; `reply`: how its answer begins (`runNotice()`).
  */
-type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean) => void;
+type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean, reply?: string) => void;
 /** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
 type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
 
@@ -425,9 +426,9 @@ export class AgentSessionWrapper {
   private agentRunNeedsCompletion = false;
   // Whether the last run ended because it was stopped (pi 1.1's `agent_settled.aborted`), not finished.
   private lastRunAborted = false;
-  // Whether the last run ended on an error: its last reply's `stopReason`, as pi's program status
-  // reports it, so a reply a retry replaced does not count.
-  private lastRunFailed = false;
+  // The last run's last reply: whether it is an error is whether the run failed, as pi's program
+  // status reports it, so a reply a retry replaced does not count.
+  private lastRunReply: AgentMessage | null = null;
   private readonly manualCompactionWork = new Set<Promise<void>>();
   private readonly compactWithoutContinuation: AgentSessionLike["compact"] | undefined;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
@@ -804,9 +805,9 @@ export class AgentSessionWrapper {
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
-        this.lastRunFailed = false;
+        this.lastRunReply = null;
       }
-      if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunFailed = event.message.stopReason === "error";
+      if (event.type === "message_end" && event.message?.role === "assistant") this.lastRunReply = event.message;
       if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
       if (event.type === "agent_end") {
         invalidateSessionListCache();
@@ -832,7 +833,7 @@ export class AgentSessionWrapper {
         : event;
       this.emit(
         liveEvent.type === "message_end" ? this.withTranscriptNotices(liveEvent)
-          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunFailed(liveEvent))
+          : liveEvent.type === "agent_settled" ? this.withSubagentsActive(this.withRunNotice(liveEvent))
             : liveEvent,
       );
       if (event.type === "message_end") this.announceMessageEntry(event.message);
@@ -945,7 +946,8 @@ export class AgentSessionWrapper {
     // after the last one is the end of the task (#1434).
     if (hasUnsettledSubagentRun(this.sessionId)) return;
     try {
-      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName(), this.lastRunFailed);
+      const { failed = false, reply } = runNotice(this.lastRunReply);
+      this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName(), failed, reply);
     } catch (error) {
       console.error("[pi-web] completion listener failed:", error instanceof Error ? error.message : error);
     }
@@ -953,16 +955,16 @@ export class AgentSessionWrapper {
 
   /**
    * `prompt_done`, saying `aborted` when the prompt's run was stopped rather than finished, `failed`
-   * when it ended on an error, and `subagentsActive` while a subagent under this session can still
+   * when it ended on an error, else how its `reply` begins, and `subagentsActive` while a subagent under this session can still
    * start another run here.
    */
   private promptDoneEvent(): Extract<PiWebAgentEvent, { type: "prompt_done" }> {
-    return this.withSubagentsActive(this.withRunFailed({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) }));
+    return this.withSubagentsActive(this.withRunNotice({ type: "prompt_done", ...(this.lastRunAborted ? { aborted: true as const } : {}) }));
   }
 
-  /** The end of a run that failed, for the page's notification; a stopped run is only stopped. */
-  private withRunFailed<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { failed?: true } {
-    return this.lastRunFailed && !this.lastRunAborted ? { ...event, failed: true } : event;
+  /** The end of a run with what the page's notification says of it, as the push does; a stopped run is only stopped. */
+  private withRunNotice<E extends { type: "prompt_done" | "agent_settled" }>(event: E): E & { failed?: true; reply?: string } {
+    return this.lastRunAborted ? event : { ...event, ...runNotice(this.lastRunReply) };
   }
 
   /** The end of a run of this session's, marked when its subagents keep the task going: no chime yet. */
@@ -2096,7 +2098,7 @@ export class AgentSessionWrapper {
       // run settled, and the run's Stop must still keep its push and chime away.
       if (!streamingBehavior) {
         this.lastRunAborted = false;
-        this.lastRunFailed = false;
+        this.lastRunReply = null;
       }
       // A long-lived custom() the command opens hands the prompt back: the POST is
       // answered, the count released and prompt_done sent once, while pi's prompt()
