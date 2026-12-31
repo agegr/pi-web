@@ -249,3 +249,37 @@ export function visibleRowRange(
   const end = Math.min(rowCount, Math.ceil((top + height) / rowHeight) + overscan);
   return { start: Math.min(start, end), end };
 }
+
+/** Column boundaries relative to the data area, including its right edge. */
+export function columnOffsets(widths: readonly number[]): number[] {
+  const offsets = [0];
+  for (const width of widths) offsets.push(offsets[offsets.length - 1] + width);
+  return offsets;
+}
+
+/** [start, end) of variable-width columns, without scanning from the left on scroll. */
+export function visibleColumnRange(
+  offsets: readonly number[],
+  scrollLeft: number,
+  viewportWidth: number,
+  overscan: number,
+): { start: number; end: number } {
+  const count = offsets.length - 1;
+  const left = Number.isFinite(scrollLeft) ? Math.max(0, scrollLeft) : 0;
+  const width = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 800;
+  // First column whose right edge exceeds left; first whose left edge reaches right.
+  function boundary(pixel: number, rightEdge: boolean) {
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (rightEdge ? offsets[mid + 1] <= pixel : offsets[mid] < pixel) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  return {
+    start: Math.max(0, boundary(left, true) - overscan),
+    end: Math.min(count, boundary(left + width, false) + overscan),
+  };
+}
