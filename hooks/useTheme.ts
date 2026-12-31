@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { isDarkTheme, isThemePreference, type ThemePreference, type ResolvedTheme } from "@/lib/theme";
+import { isDarkTheme, isThemePreference, syncThemeColor, type ThemePreference, type ResolvedTheme } from "@/lib/theme";
 
 export type { ThemePreference, ResolvedTheme } from "@/lib/theme";
 
@@ -45,7 +45,10 @@ function resolveTheme(preference: ThemePreference): ResolvedTheme {
 function applyDomTheme(theme: ResolvedTheme): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  if (root.dataset.theme === theme) return;
+  if (root.dataset.theme === theme) {
+    syncThemeColor();
+    return;
+  }
   // Controls fade their colors out (globals.css, Motion): without this they
   // would trail the page into the new theme. The next frame resolves the new
   // colors with transitions off, so none starts; the class goes in the one
@@ -53,6 +56,7 @@ function applyDomTheme(theme: ResolvedTheme): void {
   root.classList.add("theme-switching");
   root.dataset.theme = theme;
   root.classList.toggle("dark", isDarkTheme(theme));
+  syncThemeColor();
   requestAnimationFrame(() => {
     requestAnimationFrame(() => root.classList.remove("theme-switching"));
   });

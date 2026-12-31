@@ -32,5 +32,15 @@ export function isDarkTheme(theme: ResolvedTheme): boolean {
   return DARK_THEMES.includes(theme);
 }
 
+// The viewport's theme-color metas only follow prefers-color-scheme, so an installed PWA
+// keeps the system scheme's title bar after a switch. Point them at --bg-panel (the top
+// bar's color) whenever the palette is applied.
+export function syncThemeColor(): void {
+  if (typeof document === "undefined" || typeof getComputedStyle !== "function") return;
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--bg-panel").trim();
+  if (!color) return;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", color));
+}
+
 // Apply the saved palette before first paint, including when storage is blocked.
-export const THEME_INIT_SCRIPT = `(function(){var t="auto";try{var s=localStorage.getItem("pi-theme");if(${JSON.stringify(THEME_OPTIONS.map((option) => option.id))}.includes(s))t=s}catch(e){}if(t==="auto")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle("dark",${JSON.stringify(DARK_THEMES)}.includes(t))})();`;
+export const THEME_INIT_SCRIPT = `(function(){var t="auto";try{var s=localStorage.getItem("pi-theme");if(${JSON.stringify(THEME_OPTIONS.map((option) => option.id))}.includes(s))t=s}catch(e){}if(t==="auto")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";var r=document.documentElement;r.dataset.theme=t;r.classList.toggle("dark",${JSON.stringify(DARK_THEMES)}.includes(t));try{var c=getComputedStyle(r).getPropertyValue("--bg-panel").trim();if(c){var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].setAttribute("content",c)}}catch(e){}})();`;
