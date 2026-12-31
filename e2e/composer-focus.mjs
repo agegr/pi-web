@@ -14,6 +14,7 @@ export async function checkComposerFocus(page, { base, sessionId }) {
       await input.pressSequentially(draft);
       await suggestion.click({ button });
       assert.equal(await input.inputValue(), button === "left" ? "review preview.html " : draft, button);
+      assert.ok(await input.evaluate((el) => document.activeElement === el), `the caret stays in the composer: ${button}`);
       await page.keyboard.press("Escape");
     }
     await input.fill("");

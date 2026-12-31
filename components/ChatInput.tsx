@@ -2206,8 +2206,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       }}
                       type="button"
                       onMouseDown={(e) => {
-                        if (e.button !== 0) return;
                         e.preventDefault();
+                        if (e.button !== 0) return;
                         applyHistoryInput(item);
                       }}
                       onMouseEnter={() => setHistoryActiveIndex(index)}
@@ -2249,8 +2249,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 {argumentCompletions.map((item, index) => (
                   <button key={`${item.value}:${index}`} ref={(node) => { argumentCompletionItemRefs.current[index] = node; }} type="button" role="option" aria-selected={index === argumentCompletionIndex}
                     onMouseDown={(event) => {
-                      if (event.button !== 0) return;
                       event.preventDefault();
+                      if (event.button !== 0) return;
                       applyArgumentCompletion(item);
                     }}
                     onMouseEnter={() => setArgumentCompletionIndex(index)}
@@ -2321,8 +2321,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                               }}
                               type="button"
                               onMouseDown={(e) => {
-                                if (e.button !== 0) return;
                                 e.preventDefault();
+                                if (e.button !== 0) return;
                                 applySlashCommand(command);
                               }}
                               onMouseEnter={() => setSlashActiveIndex(index)}
@@ -2476,8 +2476,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                           }}
                           type="button"
                           onMouseDown={(e) => {
-                            if (e.button !== 0) return;
                             e.preventDefault();
+                            if (e.button !== 0) return;
                             applyAtCompletion(entry);
                           }}
                           onMouseEnter={() => setAtActiveIndex(index)}
@@ -2582,8 +2582,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                           }}
                           type="button"
                           onMouseDown={(e) => {
-                            if (e.button !== 0) return;
                             e.preventDefault();
+                            if (e.button !== 0) return;
                             void applyHashCompletion(session);
                           }}
                           onMouseEnter={() => setHashActiveIndex(index)}
