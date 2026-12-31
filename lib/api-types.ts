@@ -130,7 +130,9 @@ export interface ProjectTrustStatus {
   trusted: boolean;
   /**
    * The nearest decision `trust.json` records for this folder or an ancestor,
-   * null when there is none. Read for a folder that requires no trust too, so
+   * null when there is none; true without a `decisionPath` when pi's
+   * `defaultProjectTrust: "always"` answers for a folder that requires trust.
+   * Read for a folder that requires no trust too, so
    * a fresh folder (no decision anywhere) can be told from one inside a
    * trusted or untrusted tree.
    */
