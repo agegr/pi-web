@@ -495,12 +495,12 @@ test("poll samples: round trips, failures at full height, at most thirty kept", 
   assert.deepEqual(state.sparkStats([]), { count: 0, median: 0, max: 0 });
 });
 
-test("the sparkline's scale: a poll given up on is full height, on a square root", () => {
-  assert.equal(state.sparkHeight(state.DEBUG_POLL_GIVE_UP_MS), 1);
+test("the sparkline's scale: 5 s is full height, on a square root", () => {
+  assert.equal(state.sparkHeight(5000), 1);
   assert.equal(state.sparkHeight(60_000), 1);
   assert.equal(state.sparkHeight(0), 0.08);
   const px = (ms) => Math.max(1, Math.round(state.sparkHeight(ms) * 14));
-  assert.deepEqual([px(20), px(200), px(2000), px(8000)], [1, 1, 4, 7]);
+  assert.deepEqual([px(20), px(200), px(2000), px(8000)], [1, 3, 9, 14]);
 });
 
 test("bars and freshness by their thresholds", () => {

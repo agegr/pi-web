@@ -36,6 +36,8 @@ export const DEBUG_TICK_MS = 1000;
 export const DEBUG_POLL_MS = 2000;
 /** A poll the server never answers is given up on after this; a slow one is left to finish. */
 export const DEBUG_POLL_GIVE_UP_MS = 30_000;
+/** A round trip this long fills a sparkline's height: a scale up to the give-up time would draw 20 ms and 200 ms alike. */
+export const DEBUG_SPARK_FULL_MS = 5000;
 
 // ── Keys chosen at run time (literal maps, so the translation tests find them) ──
 
@@ -740,9 +742,9 @@ export function pushDebugSample(list: readonly DebugSample[], sample: DebugSampl
   return next.length > max ? next.slice(next.length - max) : next;
 }
 
-/** A bar's height, 0..1: a poll given up on is full height, on a square-root scale (20 ms a stub, 2 s a third of it). */
+/** A bar's height, 0..1: DEBUG_SPARK_FULL_MS and longer is full height, on a square-root scale (20 ms a stub, 2 s most of it). */
 export function sparkHeight(ms: number): number {
-  return Math.min(1, Math.max(0.08, Math.sqrt(clampMs(ms) / DEBUG_POLL_GIVE_UP_MS)));
+  return Math.min(1, Math.max(0.08, Math.sqrt(clampMs(ms) / DEBUG_SPARK_FULL_MS)));
 }
 
 /** Answered samples only: how many, their median and their longest. */
