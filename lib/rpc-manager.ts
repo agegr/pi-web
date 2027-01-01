@@ -1227,6 +1227,7 @@ export async function startRpcSession(
     recordStartRegisteredId(sessionId, realSessionId);
 
     if (!switchToDeferredModel) reportRestoreFallback();
+    void wrapper.warnAnthropicExtraUsage();
     if (!chatOnly) {
       // The start answers with the deferred model switched to, unless session_start waits on a dialog.
       if (switchToDeferredModel) await wrapper.waitForStateRead().catch(() => undefined);
