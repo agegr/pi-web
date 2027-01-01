@@ -301,9 +301,9 @@ test("a timeout: the verdict counts it and its sentence is written once", () => 
   assert.match(html, /<span class="debug-panel-status is-warning"><svg[^>]*>.*?<\/svg><span class="debug-panel-status-text">Issues: 1<\/span>/);
   // The tone's mark and the sentence: no mark for what it is about, the sentence names it.
   assert.match(html, /<ul class="debug-issues"><li class="debug-issue is-warning"><svg[^>]*>(?:<path [^>]*><\/path>)+<\/svg><span class="debug-issue-text">/);
-  const sentence = `${t("debug.poll.timeout")} · 1s ago`;
+  const sentence = `${t("debug.poll.timeout", { seconds: 30 })} · 1s ago`;
   assert.ok(html.includes(`<span class="debug-issue-text">${sentence}</span>`));
-  assert.equal(html.split(t("debug.poll.timeout")).length - 1, 1, "once, in the issues");
+  assert.equal(html.split(t("debug.poll.timeout", { seconds: 30 })).length - 1, 1, "once, in the issues");
 });
 
 test("server countdowns run on the server's clock plus the time since its answer", () => {
@@ -638,14 +638,14 @@ test("a session closing after Stop carries a stop square, not the amber alone", 
   assert.match(panelCss, /\.debug-status-ring\.is-none \{\s*border-style: dotted;\s*border-color: var\(--text-dim\);/, "the no-wrapper ring is visible");
 });
 
-test("the sparklines draw the poll samples against the 5 s timeout", () => {
+test("the sparklines draw the poll samples against a 5 s full height", () => {
   const html = render({
     samples: {
       poll: [
         { ms: 41, tone: "dim", failed: false },
         { ms: 1000, tone: "dim", failed: false },
         { ms: 20, tone: "dim", failed: false },
-        { ms: 5000, tone: "warning", failed: true },
+        { ms: 30_000, tone: "warning", failed: true },
       ],
       running: [],
     },

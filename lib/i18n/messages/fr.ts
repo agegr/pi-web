@@ -334,7 +334,7 @@ export const frLocale: LocalePlugin = {
     "debug.time.due": "maintenant",
     "debug.poll.waiting": "En attente du serveur…",
     "debug.poll.inFlight": "Pas encore de réponse après {time}",
-    "debug.poll.timeout": "Pas de réponse en 5 s : les connexions du navigateur vers ce serveur sont peut-être toutes occupées (HTTP/1.1 en autorise six par origine, pour tous les onglets)",
+    "debug.poll.timeout": "Pas de réponse en {seconds} s : les connexions du navigateur vers ce serveur sont peut-être toutes occupées (HTTP/1.1 en autorise six par origine, pour tous les onglets)",
     "debug.poll.http": "Le serveur a répondu HTTP {status}",
     "debug.poll.network": "La requête a échoué (réseau ou serveur hors ligne)",
     "debug.poll.invalid": "La réponse du serveur n'est pas un snapshot de debug",

@@ -334,7 +334,7 @@ export const arLocale: LocalePlugin = {
     "debug.time.due": "الآن",
     "debug.poll.waiting": "بانتظار الخادم…",
     "debug.poll.inFlight": "لا توجد استجابة بعد مرور {time}",
-    "debug.poll.timeout": "لا استجابة خلال 5 ث: ربما اتصالات المتصفح بهذا الخادم مستنفدة كلها (يسمح HTTP/1.1 بستة اتصالات لكل أصل، لجميع علامات التبويب)",
+    "debug.poll.timeout": "لا استجابة خلال {seconds} ث: ربما اتصالات المتصفح بهذا الخادم مستنفدة كلها (يسمح HTTP/1.1 بستة اتصالات لكل أصل، لجميع علامات التبويب)",
     "debug.poll.http": "ردّ الخادم برمز HTTP {status}",
     "debug.poll.network": "فشل الطلب (الشبكة أو الخادم متوقف)",
     "debug.poll.invalid": "ردّ الخادم ليس لقطة تصحيح أخطاء",
