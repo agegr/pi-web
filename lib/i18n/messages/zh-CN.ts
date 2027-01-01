@@ -1781,7 +1781,7 @@ export const zhCNLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "{model} 的图片大小上限：请输入正整数字节数。",
     "models.samplingParamsInvalid": "{model} 的采样参数：请输入 JSON 对象。",
     "models.samplingByLevelInvalid": "{model} 的按思考等级采样：请输入 JSON 对象，每个等级对应一个对象。",
-    "models.contextOverrideHelp": "上下文窗口（tokens），留空使用默认值。",
+    "models.contextOverrideHelp": "在下方各模型的输入框中设置上下文窗口（tokens）。留空则使用该模型的默认值。",
     "models.applyHelp": "已打开的会话：重选该模型后生效。",
     "models.maxOutputTokens": "最大输出 tokens",
     "models.costPerMillion": "每百万 tokens 价格",

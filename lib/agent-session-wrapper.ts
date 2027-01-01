@@ -1,6 +1,6 @@
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { PiWebAgentEvent, ServerAgentEvent } from "./agent-events";
-import { getAgentDir, SessionManager, type AgentSessionEvent, type ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, SessionManager, type AgentSessionEvent, type ModelRuntime, type SettingsManager } from "@earendil-works/pi-coding-agent";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "crypto";
 import { existsSync, statSync } from "fs";
@@ -46,6 +46,7 @@ import type { McpHost } from "./mcp-host";
 import type { DebugMcpHost, DebugWrapperSnapshot } from "./debug-types";
 import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command";
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire";
+import { anthropicExtraUsageIssue } from "./anthropic-extra-usage";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues";
 import { collectLiveSessionNotices, readNoticeSettings, shownNotices } from "./transcript-notices-server";
 import { readSessionToolSelection } from "./session-tool-selection";
@@ -1748,6 +1749,7 @@ export class AgentSessionWrapper {
         await this.inner.setModel(model);
         // A reselect to apply an edit is not a new model choice: keep the level (clamped by the SDK).
         if (sameId && thinkingLevel) this.inner.setThinkingLevel(thinkingLevel);
+        void this.warnAnthropicExtraUsage();
         invalidateModelsCache();
         invalidateSessionListCache();
         return { id: model.id, provider: model.provider };
@@ -1894,6 +1896,7 @@ export class AgentSessionWrapper {
           commands.push({
             name: template.name,
             description: template.description,
+            ...(template.argumentHint ? { argumentHint: template.argumentHint } : {}),
             source: "prompt",
             sourceInfo: template.sourceInfo,
           });
@@ -2753,6 +2756,17 @@ export class AgentSessionWrapper {
   /** A startup issue found once the wrapper exists (the model it could not restore); none for a subagent or side chat. */
   addStartupIssue(issue: StartupIssue): void {
     if (this.startupNotices) this.notifyIssue(issue);
+  }
+
+  /** pi's warning that a Claude subscription is billed as extra usage, once the session is on an Anthropic model. */
+  async warnAnthropicExtraUsage(): Promise<void> {
+    if (!this.startupNotices) return;
+    const issue = await anthropicExtraUsageIssue({
+      provider: this.inner.model?.provider,
+      modelRuntime: this.inner.modelRuntime as ModelRuntime,
+      settingsManager: this.inner.settingsManager as SettingsManager,
+    });
+    if (issue) this.notifyIssue(issue);
   }
 
   /** Tells the streams open now; a session's own wrapper keeps the notice for the ones opened later. */

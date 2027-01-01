@@ -1781,7 +1781,7 @@ export const enMessages = {
   "models.imageMaxBytesInvalid": "Image size limit of {model}: enter a positive whole number of bytes.",
   "models.samplingParamsInvalid": "Sampling parameters of {model}: enter a JSON object.",
   "models.samplingByLevelInvalid": "Sampling by thinking level of {model}: enter a JSON object with an object per level.",
-  "models.contextOverrideHelp": "Context window in tokens; blank uses the default.",
+  "models.contextOverrideHelp": "Set the context window in tokens for each model below. Leave a field blank to use that model’s default.",
   "models.applyHelp": "Open sessions: select the model again to apply.",
   "models.maxOutputTokens": "Max output tokens",
   "models.costPerMillion": "Cost per million tokens",

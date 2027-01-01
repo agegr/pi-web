@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import {
   checkElementPick,
   checkFilePanel,
+  checkFileSelectAll,
   checkMarkdownContents,
   checkLargeHtmlStorage,
   elementPickFixture,
@@ -31,6 +32,7 @@ import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
+import { checkAgentProfileToggle } from "./agent-profiles.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkProviderKey } from "./provider-key.mjs";
@@ -48,7 +50,7 @@ import { checkThemes } from "./themes.mjs";
 import { checkManyTabs } from "./many-tabs.mjs";
 import { checkBackButton } from "./back-button.mjs";
 import { checkPublishedPreviewId } from "./proxy-bypass.mjs";
-import { checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
+import { checkMathSelection, checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -893,6 +895,7 @@ try {
       console.log("PASS: files below the sessions by default, tabs from Settings and back");
       await checkModelDiscovery(page);
       await checkProviderKey(page);
+      await checkAgentProfileToggle(page);
     }
     await checkModelContext(page);
     await checkModelOrder(page);
@@ -936,7 +939,9 @@ try {
   await checkThemes({ browser, base, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
+  await checkMathSelection({ browser, base, project, sessionId: BRANCH });
   await checkMarkdownContents({ browser, base, project, sessionId: BRANCH, artifacts });
+  await checkFileSelectAll({ browser, base, project, sessionId: BRANCH });
   await checkBackButton({
     browser,
     base,

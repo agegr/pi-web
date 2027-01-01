@@ -1781,7 +1781,7 @@ export const ruLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "Ограничение размера изображения {model}: введите целое положительное число байт.",
     "models.samplingParamsInvalid": "Параметры выборки {model}: введите объект JSON.",
     "models.samplingByLevelInvalid": "Выборка по уровню рассуждения {model}: введите объект JSON с объектом на каждый уровень.",
-    "models.contextOverrideHelp": "Контекстное окно в токенах; пусто использует значение по умолчанию.",
+    "models.contextOverrideHelp": "Укажите размер контекстного окна в токенах для каждой модели ниже. Оставьте поле пустым, чтобы использовать значение по умолчанию для этой модели.",
     "models.applyHelp": "Открытые сеансы: выберите модель ещё раз, чтобы применить её.",
     "models.maxOutputTokens": "Максимум токенов на вывод",
     "models.costPerMillion": "Стоимость за миллион токенов",

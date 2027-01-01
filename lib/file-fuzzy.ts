@@ -1,5 +1,5 @@
 // Pure helpers for the chat input's @ file autocomplete. Mirrors the pi TUI's
-// behavior: @ triggers at line start or after whitespace, entries are ranked
+// behavior: @ triggers where pi-tui starts a token, entries are ranked
 // with the TUI's scoreEntry ladder, and completions insert "relative/path ".
 //
 // The `@` only opens the search and never stays in the text: models copy it
@@ -42,30 +42,67 @@ export interface PathListingResponse {
   truncated?: boolean;
 }
 
+// pi-tui's token rule (dist/utils.js autocompleteSeparatorRegex, dist/autocomplete.js,
+// dist/components/editor.js), copied: pi-tui's utils.js also holds `v`-flag regexes
+// that Safari 16.2 cannot parse. file-fuzzy.test.mjs compares the copy with pi-tui's.
+// A separator is whitespace or CJK punctuation; CJK letters stay part of a word.
+const CJK_PUNCTUATION = String.raw`(?:(?=\p{Punctuation})[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]|[，．：；！？（）［］｛｝“”‘’…—])`;
+export const AUTOCOMPLETE_SEPARATOR = new RegExp(String.raw`(?:\s|${CJK_PUNCTUATION})`, "u");
+/** Where pi's editor starts a `@` token: the line's start or a separator, then opening wrappers, as in "(@src". */
+const AUTOCOMPLETE_TOKEN_START = `(?:^|${AUTOCOMPLETE_SEPARATOR.source})[([{<\`]*`;
+const UNQUOTED_SUFFIX = String.raw`(?:(?!${AUTOCOMPLETE_SEPARATOR.source}).)*`;
+const AT_TRIGGER = new RegExp(String.raw`${AUTOCOMPLETE_TOKEN_START}@(?:"[^"]*|${UNQUOTED_SUFFIX})$`, "u");
+const TOKEN_START_END = new RegExp(String.raw`(?:^|${AUTOCOMPLETE_SEPARATOR.source})$`, "u");
+const PATH_DELIMITERS = new Set([" ", "\t", '"', "'", "="]);
+const PATH_WRAPPERS: Record<string, string> = { "(": ")", "[": "]", "{": "}", "<": ">", "`": "`" };
+
+function isPathTokenStart(line: string, index: number): boolean {
+  let start = index;
+  while (start > 0 && PATH_WRAPPERS[line[start - 1]]) start -= 1;
+  return PATH_DELIMITERS.has(line[start - 1] ?? "") || TOKEN_START_END.test(line.slice(0, start));
+}
+
+/** pi-tui's CombinedAutocompleteProvider.extractAtPrefix() for one line: `@path`, `@"path`, or null. */
+function atPrefix(line: string): string | null {
+  let quoteStart = -1;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') quoteStart = quoteStart === -1 ? i : -1;
+  }
+  if (quoteStart > 0 && line[quoteStart - 1] === "@" && isPathTokenStart(line, quoteStart - 1)) {
+    return line.slice(quoteStart - 1);
+  }
+  let lastDelimiter = -1;
+  let index = 0;
+  for (const character of line) {
+    index += character.length;
+    if (PATH_DELIMITERS.has(character) || AUTOCOMPLETE_SEPARATOR.test(character)) lastDelimiter = index - 1;
+  }
+  let token = line.slice(lastDelimiter + 1);
+  // An opening wrapper is prose, unless the token also closes it: "app/[slug]/pa".
+  while (token && PATH_WRAPPERS[token[0]] && !token.includes(PATH_WRAPPERS[token[0]], 1)) token = token.slice(1);
+  return token.startsWith("@") ? token : null;
+}
+
 /**
- * Detect an @ file token immediately before the cursor. The @ must be at the
- * start of the text or preceded by whitespace (same rule as the TUI), so
- * emails like foo@bar never trigger. Supports the in-progress quoted form
- * @"my dir/fi so drill-down into space-containing paths keeps working.
+ * Detect an @ file token immediately before the cursor, where pi's editor
+ * opens its file menu: at the start of the line or after whitespace or CJK
+ * punctuation ("看一下：@src"), behind opening wrappers ("(@lib"). Emails like
+ * foo@bar and a CJK letter before the @ never trigger. The token ends at the
+ * same separators. Supports the in-progress quoted form @"my dir/fi so
+ * drill-down into space-containing paths keeps working.
  */
 export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
-  const quoted = /(?:^|\s)@"([^"\n]*)$/.exec(textBeforeCursor);
-  if (quoted) {
-    return {
-      start: textBeforeCursor.length - (quoted[1].length + 2),
-      query: quoted[1],
-      quoted: true,
-    };
-  }
-  const plain = /(?:^|\s)@([^\s"]*)$/.exec(textBeforeCursor);
-  if (plain) {
-    return {
-      start: textBeforeCursor.length - (plain[1].length + 1),
-      query: plain[1],
-      quoted: false,
-    };
-  }
-  return null;
+  const lineStart = textBeforeCursor.lastIndexOf("\n") + 1;
+  const line = textBeforeCursor.slice(lineStart);
+  if (!AT_TRIGGER.test(line)) return null;
+  const prefix = atPrefix(line);
+  if (prefix === null) return null;
+  const quoted = prefix.startsWith('@"');
+  return {
+    start: textBeforeCursor.length - prefix.length,
+    query: prefix.slice(quoted ? 2 : 1),
+    quoted,
+  };
 }
 
 /**
@@ -77,11 +114,9 @@ export function nextAtQuery(previous: AtQueryMatch | null, text: string, caret: 
   const beforeCaret = text.slice(0, caret);
   const folder = previous?.folder;
   if (folder && beforeCaret.startsWith(folder.before + folder.inserted)) {
-    const token = beforeCaret.slice(folder.before.length);
-    const quoted = token.startsWith('"');
-    if (quoted ? /^"[^"\n]*$/.test(token) : /^[^\s"]*$/.test(token)) {
-      return { start: folder.before.length, query: quoted ? token.slice(1) : token, quoted, folder };
-    }
+    // Read as if the removed `@` were still there, as pi's editor does.
+    const token = extractAtQuery(`${folder.before}@${beforeCaret.slice(folder.before.length)}`);
+    if (token?.start === folder.before.length) return { ...token, folder };
   }
   return extractAtQuery(beforeCaret);
 }
@@ -244,13 +279,13 @@ export interface AtInsertion {
 
 /**
  * A path as the prompt text holds it, as the TUI writes it: quoted when it has
- * spaces. A path that starts the prompt must not read as a command, so `!date`
+ * spaces or CJK punctuation, which would end its token. A path that starts the prompt must not read as a command, so `!date`
  * becomes `./!date` (a shell command otherwise) and `/export`, a file directly
  * under the root, is quoted (a slash command otherwise).
  */
 function pathText(path: string, forceQuotes = false): string {
   const text = path.startsWith("!") ? `./${path}` : path;
-  return forceQuotes || /\s/.test(text) || /^\/[^/]+$/.test(text) ? `"${text}"` : text;
+  return forceQuotes || AUTOCOMPLETE_SEPARATOR.test(text) || /^\/[^/]+$/.test(text) ? `"${text}"` : text;
 }
 
 /**

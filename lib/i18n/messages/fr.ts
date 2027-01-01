@@ -1781,7 +1781,7 @@ export const frLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "Limite de taille d'image de {model} : saisissez un nombre entier positif d'octets.",
     "models.samplingParamsInvalid": "Paramètres d'échantillonnage de {model} : saisissez un objet JSON.",
     "models.samplingByLevelInvalid": "Échantillonnage par niveau de réflexion de {model} : saisissez un objet JSON contenant un objet par niveau.",
-    "models.contextOverrideHelp": "Fenêtre de contexte en tokens ; laisser vide pour utiliser la valeur par défaut.",
+    "models.contextOverrideHelp": "Réglez la fenêtre de contexte en tokens pour chaque modèle ci-dessous. Laissez le champ vide pour utiliser la valeur par défaut du modèle.",
     "models.applyHelp": "Sessions ouvertes : sélectionnez à nouveau le modèle pour appliquer.",
     "models.maxOutputTokens": "Tokens de sortie max.",
     "models.costPerMillion": "Coût par million de tokens",

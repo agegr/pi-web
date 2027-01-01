@@ -150,7 +150,7 @@ export function AgentsConfig({
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(() => getLastSettingsSelection("agents", cwd));
-  const [draft, setDraft] = useState<EditableProfile>(EMPTY_PROFILE);
+  const [draftFields, setDraftFields] = useState<EditableProfile>(EMPTY_PROFILE);
   /** The create form's first draft: an untouched New profile closes without a prompt. */
   const [createdDraft, setCreatedDraft] = useState<EditableProfile>(EMPTY_PROFILE);
   const [mode, setMode] = useState<EditorMode>("view");
@@ -174,6 +174,8 @@ export function AgentsConfig({
     () => profiles.find((profile) => profileKey(profile) === selectedKey) ?? null,
     [profiles, selectedKey],
   );
+  // Saved profiles persist their switch immediately. Only a new profile edits it in the draft.
+  const draft = selected ? { ...draftFields, enabled: selected.enabled } : draftFields;
   const modelSelectorOptions = useMemo(() => modelOptions.map((model) => ({
     provider: model.provider,
     providerName: model.providerName,
@@ -212,7 +214,7 @@ export function AgentsConfig({
         ?? null;
       setSelectedKey(chosen ? profileKey(chosen) : null);
       if (chosen) {
-        setDraft(editableProfile(chosen));
+        setDraftFields(editableProfile(chosen));
         setMode(isWritableScope(chosen.scope) ? "edit" : "view");
         if (isWritableScope(chosen.scope)) setTargetScope(chosen.scope);
       }
@@ -292,7 +294,7 @@ export function AgentsConfig({
   const selectProfile = (profile: SubagentProfile) => {
     if (!confirmDiscardDraft()) return;
     setSelectedKey(profileKey(profile));
-    setDraft(editableProfile(profile));
+    setDraftFields(editableProfile(profile));
     setMode(isWritableScope(profile.scope) ? "edit" : "view");
     if (isWritableScope(profile.scope)) setTargetScope(profile.scope);
     setError(null);
@@ -305,7 +307,7 @@ export function AgentsConfig({
     while (profiles.some((profile) => profile.name === name)) name = `custom-agent-${suffix++}`;
     const created = { ...EMPTY_PROFILE, name, displayName: name };
     setSelectedKey(null);
-    setDraft(created);
+    setDraftFields(created);
     setCreatedDraft(created);
     setMode("create");
     setTargetScope("global");
@@ -321,7 +323,7 @@ export function AgentsConfig({
       displayName: t("agents.copyName", { name: selected.displayName }),
     };
     setSelectedKey(null);
-    setDraft(duplicated);
+    setDraftFields(duplicated);
     setCreatedDraft(duplicated);
     setMode("create");
     setTargetScope(isWritableScope(selected.scope) ? selected.scope : "global");
@@ -397,7 +399,7 @@ export function AgentsConfig({
     ? disabled
     : !selected || !isTogglableScope(selected.scope) || saving || toggling;
   const update = <K extends keyof EditableProfile>(key: K, value: EditableProfile[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraftFields((current) => ({ ...current, [key]: value }));
   };
   // As `buildSubagentPromptPlan()` decides: no tools, skills or extensions.
   const chatOnlyDraft = draft.tools.length === 0 && !draft.loadSkills && !draft.loadExtensions;
@@ -420,7 +422,6 @@ export function AgentsConfig({
       if (!data.profile) throw new Error(`HTTP ${response.status}`);
       const saved = data.profile;
       setProfiles((current) => current.map((profile) => profileKey(profile) === profileKey(saved) ? saved : profile));
-      setDraft((current) => ({ ...current, enabled: saved.enabled }));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

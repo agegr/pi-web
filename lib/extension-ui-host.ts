@@ -955,6 +955,7 @@ export class ExtensionUiHost {
 
     return new Promise<T>((resolve, reject) => {
       let completed = false;
+      let mounted = false;
       let outlivesStop = false;
       const tui = createHeadlessCustomUiTui(
         () => {
@@ -979,7 +980,8 @@ export class ExtensionUiHost {
         else resolve(value);
       };
       const done = (value: T) => {
-        if (this.activeCustomUis.has(id)) {
+        // Once mounted, cleanup can call done() again after the UI has left the map.
+        if (mounted) {
           this.closeCustomUi(id, value);
         } else {
           finish(value);
@@ -1027,6 +1029,7 @@ export class ExtensionUiHost {
             fullscreen,
           };
           this.activeCustomUis.set(id, custom);
+          mounted = true;
           if (inPanel) {
             outlivesStop = true;
             stopSignal.removeEventListener("abort", onStop);

@@ -1781,7 +1781,7 @@ export const arLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "حد حجم الصورة لـ {model}: أدخل عددًا صحيحًا موجبًا من البايتات.",
     "models.samplingParamsInvalid": "معلمات أخذ العينات لـ {model}: أدخل كائن JSON.",
     "models.samplingByLevelInvalid": "أخذ العينات حسب مستوى التفكير لـ {model}: أدخل كائن JSON يحتوي على كائن لكل مستوى.",
-    "models.contextOverrideHelp": "نافذة السياق بوحدة Tokens؛ اتركها فارغة لاستخدام القيمة الافتراضية.",
+    "models.contextOverrideHelp": "حدّد حجم نافذة السياق بوحدة Tokens لكل نموذج أدناه. اترك الحقل فارغًا لاستخدام القيمة الافتراضية لذلك النموذج.",
     "models.applyHelp": "الجلسات المفتوحة: اختر النموذج مرة أخرى للتطبيق.",
     "models.maxOutputTokens": "الحد الأقصى لـ Tokens الإخراج",
     "models.costPerMillion": "التكلفة لكل مليون Token",

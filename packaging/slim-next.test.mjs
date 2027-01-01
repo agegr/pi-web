@@ -80,6 +80,22 @@ test("only what next start does not load goes", async () => {
   for (const path of kept) assert.equal(existsSync(join(mods, path)), true, path);
 });
 
+test("an app next to its node_modules, as in the Docker image, is slimmed too", async () => {
+  const mods = nodeModules("docker", "");
+  const app = join(root, "docker");
+  copyFileSync(join(repo, "next.config.ts"), join(app, "next.config.ts"));
+  copyFileSync(join(repo, "package.json"), join(app, "package.json"));
+  touch(join(app, ".next/server/app/page.js"), 'require("next/dist/compiled/next-server/app-page.runtime.prod.js")');
+
+  await slimNext(mods, app);
+
+  assert.equal(existsSync(join(mods, "@next/swc-darwin-arm64")), false);
+  assert.equal(existsSync(join(mods, "next/dist/compiled/react-dom-experimental")), false);
+  assert.equal(existsSync(join(mods, "next/dist/compiled/next-server/app-page.runtime.prod.js")), true);
+  assert.equal(existsSync(join(app, "next.config.mjs")), true);
+  assert.equal(existsSync(join(app, "next.config.ts")), false);
+});
+
 test("a build on React's experimental channel keeps the experimental runtimes", async () => {
   const mods = nodeModules(
     "experimental",
