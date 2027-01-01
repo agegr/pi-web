@@ -124,3 +124,22 @@ export function fileSourceView({ data, filePath, displayMode, hasGitDiff, isDele
     && !(effectiveDisplayMode === "preview" && hasPreview);
   return { isBinary, isDelimitedTable, language, isHtml, isMarkdown, hasPreview, effectiveDisplayMode, useLightweightSource };
 }
+
+/**
+ * Ctrl+A or Cmd+A outside a text field, whose own text it selects. The browser
+ * goes by `keyCode`, which is also right on a layout with no Latin A (Russian).
+ */
+export function isSelectAllKey(event: {
+  key: string;
+  keyCode: number;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  target: EventTarget | null;
+}): boolean {
+  if (event.key.toLowerCase() !== "a" && event.keyCode !== 65) return false;
+  if (event.ctrlKey === event.metaKey || event.altKey || event.shiftKey) return false;
+  const target = event.target as { closest?: (selector: string) => unknown } | null;
+  return !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+}

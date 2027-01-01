@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import {
   checkElementPick,
   checkFilePanel,
+  checkFileSelectAll,
   checkMarkdownContents,
   checkLargeHtmlStorage,
   elementPickFixture,
@@ -937,6 +938,7 @@ try {
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
   await checkMarkdownContents({ browser, base, project, sessionId: BRANCH, artifacts });
+  await checkFileSelectAll({ browser, base, project, sessionId: BRANCH });
   await checkBackButton({
     browser,
     base,

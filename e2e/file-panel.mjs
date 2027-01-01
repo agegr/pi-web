@@ -336,3 +336,46 @@ export async function checkMarkdownContents({ browser, base, project, sessionId,
   }
   console.log("PASS: a Markdown preview's table of contents");
 }
+
+// Select all in the file viewer takes the file, not the page around it.
+export async function checkFileSelectAll({ browser, base, project, sessionId }) {
+  const files = {
+    "select-all.ts": "const a = 1;\n\nexport default a;\n",
+    // Past SOURCE_HIGHLIGHT_MAX_LINES: plain rows.
+    "select-all.log": Array.from({ length: 1_100 }, (_, i) => (i % 2 ? "" : `line ${i}`)).join("\n"),
+    // The table renders only the rows on screen.
+    "select-all.csv": `id,name\n${Array.from({ length: 300 }, (_, i) => `${i},"n, ${i}"\n`).join("")}`,
+  };
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  try {
+    await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+    await page.locator(".chat-input-textarea").waitFor();
+    await showSidebarFiles(page);
+    // What a copy puts on the clipboard, without touching the machine's own.
+    await page.evaluate(() => window.addEventListener("copy", (event) => {
+      window.copied = event.defaultPrevented ? event.clipboardData.getData("text/plain") : getSelection().toString();
+      event.preventDefault();
+    }));
+    const content = page.locator("#file-panel .file-viewer-content:visible");
+    for (const [name, text] of Object.entries(files)) {
+      await page.getByTitle(join(project, name).replace(/\\/g, "/"), { exact: true }).click();
+      await content.getByText(name.endsWith(".ts") ? "export" : name.endsWith(".csv") ? "n, 1" : "line 0", { exact: true }).first().waitFor();
+      await content.click({ position: { x: 150, y: 40 } });
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("ControlOrMeta+c");
+      assert.equal(await page.evaluate(() => window.copied), text, `Select all and copy gives the whole of ${name}`);
+    }
+    // The composer keeps its own select all.
+    const composer = page.locator(".chat-input-textarea").first();
+    await composer.fill("draft");
+    await composer.press("ControlOrMeta+a");
+    assert.deepEqual(await composer.evaluate((el) => [el.selectionStart, el.selectionEnd]), [0, 5]);
+    await composer.fill("");
+  } finally {
+    await context.close();
+  }
+  console.log("PASS: select all in the file viewer");
+}

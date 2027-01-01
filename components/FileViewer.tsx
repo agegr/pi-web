@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type MouseEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
@@ -83,6 +83,7 @@ import {
   SOURCE_HIGHLIGHT_MAX_LINES,
   SPLIT_DIFF_MIN_WIDTH,
   fileSourceView,
+  isSelectAllKey,
   sourceLineClassName,
 } from "@/lib/file-viewer-source";
 
@@ -182,6 +183,11 @@ function closestSourceLine(node: Node): HTMLElement | null {
     ? node as Element
     : node.parentElement;
   return element?.closest<HTMLElement>(".file-source-line[data-line-number]") ?? null;
+}
+
+function selectsAllOf(range: Range, element: Element): boolean {
+  return range.startContainer === element && range.startOffset === 0
+    && range.endContainer === element && range.endOffset === element.childNodes.length;
 }
 
 function getSelectedSourceLineRange(root: HTMLElement, selection: Selection | null): SelectedLineRange | null {
@@ -342,7 +348,8 @@ export function lightweightSourceRows(sourceLines: string[], targetLines: FileLi
       key={`source-line-${lineIndex}`}
     >
       <span aria-hidden="true">{lineIndex + 1}</span>
-      <span className="file-source-line-content">{line}</span>
+      {/* An empty box is left out of copied text, and the blank line with it. */}
+      <span className="file-source-line-content">{line || "\n"}</span>
     </span>
   ));
 }
@@ -1621,6 +1628,23 @@ function TextFileViewer({
     );
   }, [cwd, filePath, onMentionLines]);
 
+  // Select all means the file, not the page around it. A click in the content
+  // focuses its box (tabIndex below), so the key reaches the viewer.
+  const handleSelectAll = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const content = contentRef.current;
+    if (!content || event.defaultPrevented || !isSelectAllKey(event.nativeEvent)) return;
+    event.preventDefault();
+    window.getSelection()?.selectAllChildren(content);
+  }, []);
+  // The table holds only the rows on screen: copying all of it copies the text it shows.
+  const handleTableCopy = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    const selection = window.getSelection();
+    if (!isDelimitedTable || effectiveDisplayMode !== "preview" || editing) return;
+    if (!selection?.rangeCount || !selectsAllOf(selection.getRangeAt(0), event.currentTarget)) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", viewerContent);
+  };
+
   useEffect(() => {
     if (!onMentionLines || displayMode !== "source") return;
 
@@ -1851,7 +1875,7 @@ function TextFileViewer({
   const draftDirty = isFileDraftDirty(draft);
 
   return (
-    <div className="file-viewer-shell" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
+    <div className="file-viewer-shell" onKeyDown={handleSelectAll} style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
       <div
         className="file-viewer-toolbar"
         style={{
@@ -2065,6 +2089,8 @@ function TextFileViewer({
       <div
         ref={attachContentBox}
         className="file-viewer-content"
+        tabIndex={-1}
+        onCopy={handleTableCopy}
         onScroll={(event) => {
           viewerStateRef.current.scrollTop = event.currentTarget.scrollTop;
           viewerStateRef.current.scrollLeft = event.currentTarget.scrollLeft;

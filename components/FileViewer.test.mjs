@@ -17,6 +17,7 @@ const {
   SPLIT_DIFF_MIN_WIDTH,
   fileHasPreview,
   fileSourceView,
+  isSelectAllKey,
 } = await jiti.import("@/lib/file-viewer-source");
 const { HTML_PREVIEW_MAX_BYTES } = await jiti.import("@/lib/file-types");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
@@ -348,4 +349,21 @@ test("a link's chunks stop loading by themselves once one fails", () => {
   assert.ok(effect, "the auto-load effect is found");
   assert.match(effect, /if \([^)]*\berror\b[^)]*\) return;/);
   assert.match(effect, /\}, \[[^\]]*\berror\b[^\]]*\]\);$/);
+});
+
+test("Ctrl+A and Cmd+A select the file, except in a text field", () => {
+  const key = (init) => ({ key: "a", keyCode: 65, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: null, ...init });
+  assert.equal(isSelectAllKey(key({ ctrlKey: true })), true);
+  assert.equal(isSelectAllKey(key({ metaKey: true })), true);
+  assert.equal(isSelectAllKey(key({ ctrlKey: true, key: "\u0444" })), true, "a Russian layout");
+  assert.equal(isSelectAllKey(key({})), false);
+  assert.equal(isSelectAllKey(key({ ctrlKey: true, altKey: true })), false, "AltGr types");
+  assert.equal(isSelectAllKey(key({ ctrlKey: true, shiftKey: true })), false);
+  assert.equal(isSelectAllKey(key({ ctrlKey: true, key: "q", keyCode: 81 })), false);
+  assert.equal(isSelectAllKey(key({ ctrlKey: true, target: { closest: () => ({}) } })), false, "the editor selects its own text");
+});
+
+test("a blank line of the plain source rows has text to copy", () => {
+  const [, blank] = lightweightSourceRows(["a", "", "b"], undefined);
+  assert.match(renderToStaticMarkup(blank), /file-source-line-content">\n<\/span>/);
 });
