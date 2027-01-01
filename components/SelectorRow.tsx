@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 function StarIcon({ filled, size }: { filled: boolean; size: number }) {
@@ -33,10 +33,18 @@ export function SelectorRow({
   onSelect,
   star,
   gutter = Boolean(star),
+  id,
+  highlighted,
+  onPointerHighlight,
   children,
 }: {
   active: boolean;
   onSelect: () => void;
+  /** The option's id, for a filter's `aria-activedescendant`. */
+  id?: string;
+  /** A menu with a keyboard highlight paints it in place of the hover, so the two never show apart. */
+  highlighted?: boolean;
+  onPointerHighlight?: (event: MouseEvent) => void;
   star?: SelectorRowStar;
   /** Keep room for the star so it never covers the row's text; pass it to every row of a menu that has stars so they line up. */
   gutter?: boolean;
@@ -50,20 +58,22 @@ export function SelectorRow({
 
   return (
     <div
-      className="hover-fade"
+      className={highlighted ? "hover-fade is-highlighted" : "hover-fade"}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onMouseMove={onPointerHighlight}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
       style={{
         position: "relative",
-        background: active ? "var(--bg-selected)" : hovered ? "var(--bg-hover)" : "transparent",
+        background: active ? "var(--bg-selected)" : (highlighted ?? hovered) ? "var(--bg-hover)" : "transparent",
       }}
     >
       <button
         type="button"
+        id={id}
         role="option"
         aria-selected={active}
         onClick={onSelect}

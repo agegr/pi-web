@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { cycleListIndex } from "@/lib/composer-menus";
 import { loadFoldedProviders, saveProviderFolded } from "@/lib/provider-folds";
 import { SelectorRow } from "./SelectorRow";
 import { ChevronIcon } from "./SidebarIcons";
@@ -47,6 +48,9 @@ interface ModelSelectorProps {
 }
 
 const MODEL_FILTER_THRESHOLD = 8;
+const CLEAR_ROW = "\u0000clear";
+
+const optionKey = (option: { provider: string; modelId: string }) => `${option.provider}:${option.modelId}`;
 
 /** Every word has to match, in any order, as in pi's /model: "relay glm" finds one provider's GLM. */
 export function filterModelOptions(options: ModelSelectorOption[], query: string): ModelSelectorOption[] {
@@ -122,6 +126,9 @@ export function ModelSelector({
   const isMobile = useIsMobile();
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
   const [open, setOpen] = useState(false);
   const [anchorRect, setAnchorRect] = useState<{ top: number; right: number; bottom: number; left: number; width: number } | null>(null);
   const [filter, setFilter] = useState("");
@@ -129,6 +136,11 @@ export function ModelSelector({
   const [showAll, setShowAll] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const listRef = useRef<HTMLDivElement>(null);
+  // The keyboard's row, as pi's /model has one: null is the first visible row.
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  // Set by the keys, opening, the filter and the scope; never by the pointer or a fold.
+  const revealHighlight = useRef(false);
+  const pointerAt = useRef<{ x: number; y: number } | null>(null);
   // The room taken at the last fold, kept until the panel closes: a shorter list would move
   // the clicked heading from under the pointer and put a model's row there.
   const [heldSize, setHeldSize] = useState<{ width: number; height: number } | null>(null);
@@ -141,10 +153,15 @@ export function ModelSelector({
   const isListed = (list: ModelSelectorOption[] | null | undefined, ref: { provider: string; modelId: string }) => (
     list?.find((option) => option.modelId === ref.modelId && option.provider === ref.provider)
   );
+  const moveHighlight = (key: string | null) => {
+    revealHighlight.current = true;
+    setHighlightKey(key);
+  };
   const switchScope = () => {
     if (!showAll) onShowAll?.();
     setHeldSize(null);
     setShowAll(!showAll);
+    moveHighlight(null);
   };
   const modelsByProvider = groupModelOptions(filteredOptions);
   // The filter looks inside folded providers too, and a lone provider has no heading to unfold it with.
@@ -158,6 +175,16 @@ export function ModelSelector({
     setFolded(next);
     saveProviderFolded("selector", provider, next.has(provider));
   };
+  // The rows on screen, in order: what the arrows move over.
+  const visibleRows: string[] = [
+    ...(onClear && !filter.trim() ? [CLEAR_ROW] : []),
+    ...modelsByProvider.flatMap((group) => (isFolded(group.provider) ? [] : group.options.map(optionKey))),
+  ];
+  const rowIndex = new Map(visibleRows.map((key, index) => [key, index]));
+  const highlightIndex = visibleRows.length === 0 ? -1 : (highlightKey === null ? 0 : rowIndex.get(highlightKey) ?? 0);
+  const highlighted = highlightIndex < 0 ? null : visibleRows[highlightIndex];
+  const rowId = (key: string) => `${listId}-${rowIndex.get(key)}`;
+  const activeRowId = highlighted === null ? undefined : rowId(highlighted);
 
   const currentName = selectedLabel ?? (value
     ? (isListed(options, value) ?? isListed(allOptions, value))?.name ?? value.modelId
@@ -201,6 +228,25 @@ export function ModelSelector({
       viewport?.removeEventListener("scroll", remeasure);
     };
   }, [open]);
+
+  // Keep the keyboard's row in view by scrolling the list alone: scrollIntoView can scroll the page too.
+  // The filter and the scope are dependencies of their own: after one of them changes the first match can
+  // be the same row as before, scrolled out of sight since, and Enter would pick a row nobody sees.
+  useLayoutEffect(() => {
+    if (!open || !revealHighlight.current) return;
+    const list = listRef.current;
+    const row = activeRowId ? document.getElementById(activeRowId) : null;
+    if (!list || !row) return;
+    revealHighlight.current = false;
+    if (highlightIndex === 0) {
+      list.scrollTop = 0;
+      return;
+    }
+    const listRect = list.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    if (rowRect.top < listRect.top) list.scrollTop -= listRect.top - rowRect.top;
+    else if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom;
+  }, [open, activeRowId, highlighted, highlightIndex, filter, showAll]);
 
   useEffect(() => {
     if (!locked) return;
@@ -250,6 +296,48 @@ export function ModelSelector({
     value, isAutoSelection, setOpen, setFilter, onChange, onReselect,
   });
 
+  const clear = () => {
+    setOpen(false);
+    setFilter("");
+    onClear?.();
+  };
+
+  // A row the pointer moves over takes the highlight; a row that scrolls under a still
+  // pointer (browsers send a mousemove then too) does not.
+  const pointerHighlight = (key: string) => (event: ReactMouseEvent) => {
+    const last = pointerAt.current;
+    pointerAt.current = { x: event.clientX, y: event.clientY };
+    if (!last || (last.x === event.clientX && last.y === event.clientY) || key === highlighted) return;
+    revealHighlight.current = false;
+    setHighlightKey(key);
+  };
+
+  // The filter (or, with no filter, the trigger) keeps the focus, as in pi's /model.
+  const handleListKey = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setFilter("");
+      setOpen(false);
+      return;
+    }
+    if (event.target !== filterRef.current && event.target !== triggerRef.current) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (visibleRows.length > 0) moveHighlight(visibleRows[cycleListIndex(highlightIndex, visibleRows.length, event.key === "ArrowDown" ? 1 : -1)]);
+      return;
+    }
+    if (event.key !== "Enter" || highlighted === null) return;
+    event.preventDefault();
+    if (highlighted === CLEAR_ROW) clear();
+    else {
+      const option = filteredOptions.find((candidate) => optionKey(candidate) === highlighted);
+      if (option) choose(option);
+    }
+  };
+
   const saveDefault = (option: ModelSelectorOption) => {
     setOpen(false);
     setFilter("");
@@ -262,18 +350,16 @@ export function ModelSelector({
       className={`model-selector is-${variant}${locked ? " is-disabled" : ""}`}
       style={{ position: "relative", width: variant === "field" || isMobile ? "100%" : undefined, minWidth: 0, flex: variant === "toolbar" && isMobile ? "1 1 auto" : undefined }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setFilter("");
-        setOpen(false);
+        if (open) handleListKey(event);
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         aria-busy={busy || undefined}
         disabled={locked}
         title={busy ? t("chat.switchingModel") : locked ? currentName : options.length > 0 || onClear ? t("chat.changeModel") : t("chat.noAvailableModels")}
@@ -287,6 +373,10 @@ export function ModelSelector({
             if (value) next.delete(value.provider);
             setFolded(next);
             setHeldSize(null);
+            moveHighlight(value ? optionKey(value) : onClear ? CLEAR_ROW : null);
+            pointerAt.current = null;
+            // Safari and Firefox on macOS leave a clicked button without the focus the keys need.
+            if (!showFilter && !isMobile) event.currentTarget.focus({ preventScroll: true });
           }
           setOpen((current) => {
             if (current) setFilter("");
@@ -358,9 +448,7 @@ export function ModelSelector({
         return (
           <div
             ref={panelRef}
-            role="listbox"
-            className={openAbove ? "motion-open-up" : "motion-open-down"}
-            aria-label={ariaLabel}
+            className={`model-selector-panel ${openAbove ? "motion-open-up" : "motion-open-down"}`}
             style={{
               position: "fixed",
               ...verticalPosition,
@@ -404,8 +492,17 @@ export function ModelSelector({
             {showFilter && (
               <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
                 <input
+                  ref={filterRef}
                   value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
+                  onChange={(event) => {
+                    setFilter(event.target.value);
+                    moveHighlight(null);
+                  }}
+                  role="combobox"
+                  aria-expanded
+                  aria-controls={listId}
+                  aria-autocomplete="list"
+                  aria-activedescendant={activeRowId}
                   onKeyDown={(event) => {
                     if (!onShowAll || event.key !== "Tab") return;
                     event.preventDefault();
@@ -435,14 +532,17 @@ export function ModelSelector({
                 />
               </div>
             )}
-            <div ref={listRef} style={{ minHeight: 0, overflowY: "auto" }}>
+            <div ref={listRef} id={listId} role="listbox" aria-label={ariaLabel} style={{ minHeight: 0, overflowY: "auto" }}>
               <div style={{ minHeight: foldable ? heldSize?.height : undefined }}>
                 {onClear && !filter.trim() && (
-                  <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
-                    setOpen(false);
-                    setFilter("");
-                    onClear();
-                  }}>
+                  <SelectorRow
+                    active={!value}
+                    gutter={Boolean(onSetDefault)}
+                    id={rowId(CLEAR_ROW)}
+                    highlighted={highlighted === CLEAR_ROW}
+                    onPointerHighlight={pointerHighlight(CLEAR_ROW)}
+                    onSelect={clear}
+                  >
                     <OptionLabel label={emptyLabel ?? t("i18n.default")} />
                   </SelectorRow>
                 )}
@@ -469,9 +569,13 @@ export function ModelSelector({
                       </button>
                     )}
                     {!isFolded(group.provider) && group.options.map((option) => {
+                      const key = optionKey(option);
                       return (
                         <SelectorRow
-                          key={`${option.provider}:${option.modelId}`}
+                          key={key}
+                          id={rowId(key)}
+                          highlighted={highlighted === key}
+                          onPointerHighlight={pointerHighlight(key)}
                           active={option.modelId === value?.modelId && option.provider === value?.provider}
                           onSelect={() => choose(option)}
                           // The default is saved only from the scope: PUT /api/models/default refuses others.

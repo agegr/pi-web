@@ -411,7 +411,7 @@ html.dark .catppuccin-file-icon {
     transition-timing-function: ease-out;
   }
 
-  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:hover, :active, :focus-visible, [aria-selected="true"]) {
+  :where(button, a[href], summary, label, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="switch"], [role="treeitem"], .hover-fade):where(:hover, :active, :focus-visible, [aria-selected="true"], .is-highlighted) {
     transition-duration: 0s;
   }
 }
