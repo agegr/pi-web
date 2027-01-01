@@ -79,8 +79,8 @@ To use this extension with your own Pi Web of this checkout, run `pi install <th
 For development, `PI_REMOTE_DESKTOP_DRIVER` and `PI_REMOTE_DESKTOP_SOUND` override the programs
 in `bin/` with absolute paths.
 
-To try it in the Pi Web app on Android, run `node try.mjs --phone`. It generates a password and opens the
-pairing page. On Windows, set the path to the EasyTier executable from the extracted Pi Web first.
+To try it in the Pi Web app on Android, run `node try.mjs --phone`. It generates a password and turns phone
+access on; the code to scan is in Settings › Phone access. On Windows, set the path to the EasyTier executable from the extracted Pi Web first.
 
 ```powershell
 $env:PI_WEB_PHONE_CORE = "C:\path\to\Pi Web\payload\easytier\easytier-core.exe"

@@ -15,10 +15,10 @@ enum Port {
 
     static var stored: String? {
         get {
-            let number = UserDefaults.standard.integer(forKey: key)
+            let number = defaults.integer(forKey: key)
             return range.contains(number) && !reserved.contains(number) ? String(number) : nil
         }
-        set { UserDefaults.standard.set(newValue.flatMap { Int($0) }, forKey: key) }
+        set { defaults.set(newValue.flatMap { Int($0) }, forKey: key) }
     }
 
     static var initial: String {

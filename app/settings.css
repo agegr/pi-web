@@ -1637,11 +1637,11 @@
 .settings-section-tab {
   position: relative;
   display: flex;
-  flex: 0 0 96px;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  width: 96px;
+  min-width: 96px;
   height: 100%;
   padding: 0 2px;
   border: 0;
@@ -1652,6 +1652,19 @@
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
+}
+
+/* A longer label widens its tab, at its bold width: selecting a tab moves none of the others. */
+.settings-section-tab-label {
+  display: inline-grid;
+}
+
+.settings-section-tab-label::after {
+  height: 0;
+  font-weight: 600;
+  content: attr(data-label);
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .settings-section-tab::after {
@@ -2226,6 +2239,126 @@
   margin: 8px 0 0;
   color: var(--danger);
   font-size: 11px;
+}
+
+/* Settings › Phone access: General's look, plus the setup steps and codes. */
+.settings-phone-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.settings-phone-form .config-add-source-input[type="password"] {
+  font-family: inherit;
+}
+
+.settings-phone-form > .settings-general-description {
+  margin: 0;
+}
+
+.settings-phone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-phone-progress {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.settings-phone-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.settings-phone-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-phone-note {
+  margin: 6px 0 0;
+}
+
+.settings-phone-way {
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-phone-way > summary,
+.settings-phone-network > summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.settings-phone-way > summary {
+  font-weight: 600;
+}
+
+.settings-phone-way[open] {
+  padding-bottom: 12px;
+}
+
+.settings-phone-way ol {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+}
+
+.settings-phone-way li + li {
+  margin-top: 4px;
+}
+
+.settings-phone-way a {
+  color: var(--accent);
+}
+
+.settings-phone-way code {
+  font-family: var(--font-mono);
+}
+
+/* Black on white in every theme, with its own quiet zone; never the page's width. */
+.settings-phone-qr {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  margin-bottom: 12px;
+  border-radius: 4px;
+}
+
+.settings-phone-way > .settings-general-description {
+  margin-bottom: 10px;
+}
+
+.settings-phone-way + .settings-general-description {
+  margin: 10px 0 0;
+}
+
+.settings-phone-network {
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-phone-network > .settings-phone-form {
+  margin-top: 0;
+}
+
+.settings-general-description a {
+  color: var(--accent);
 }
 
 @media (max-width: 640px) {

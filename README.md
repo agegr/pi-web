@@ -52,6 +52,7 @@ pi-web status           # list running servers
 pi-web stop [--port N]  # stop a running server
 pi-web open [--port N]  # open a running server in the browser
 pi-web update [--check] # update a global npm install
+pi-web set-password     # set the login password
 ```
 
 To update, run `pi-web stop`, then `pi-web update`. To uninstall, run `npm uninstall -g @agegr/pi-web`.
@@ -71,7 +72,8 @@ Options of the `pi-web` command. A command-line option overrides its environment
 | `PI_WEB_ALLOWED_HOSTS` | Other hostnames Pi Web answers to, such as a reverse proxy's, comma-separated | Unset |
 | `PI_WEB_FRAME_ANCESTORS` | Origins allowed to embed Pi Web in an iframe, comma-separated | Same origin only |
 | `PI_WEB_WORKTREE_BASE_SUFFIX` | Suffix of the folder new worktrees are created in | `-worktrees` |
-| `PI_WEB_PASSWORD` | Password to sign in with; API clients use Basic Auth with username `pi` | No password |
+| `PI_WEB_PASSWORD` | Password to sign in with; wins over the one set in Settings or with `pi-web set-password`. API clients use Basic Auth with username `pi` | No password |
+| `PI_WEB_EASYTIER` | Path of an `easytier-core` to use for phone access instead of a download | Downloaded in Settings |
 | `PI_WEB_IDLE_TIMEOUT_MS` | Milliseconds before an idle session closes; `0` keeps it open | `600000` (10 min) |
 | `PI_WEB_SHUTDOWN_DEADLINE_MS` | Milliseconds extensions get to handle `session_shutdown` | `5000` (5 s) |
 | `PI_CODEMODE_MAX_WORKERS` | Codemode scripts running at once, across all sessions; each may use up to 256 MB | `8` |
@@ -88,10 +90,13 @@ PI_WEB_APP_NAME='Work Pi' pi-web
 Anyone who can reach Pi Web can run commands on your computer through the agent. In the desktop app, choose **Allow Access from Other Devices** in its menu and set a password. From npm, bind to a non-loopback address only with a long random password, and only on a network you trust:
 
 ```bash
-PI_WEB_PASSWORD='a-long-random-password' pi-web --hostname 0.0.0.0
+pi-web set-password
+pi-web --hostname 0.0.0.0
 ```
 
-The password does not encrypt the connection. Over the internet, use the desktop app's **Phone Access from Anywhere** (beta; [Mac](./docs/macos-app.md#phone-access-from-anywhere), [Windows](./docs/windows-app.md#phone-access-from-anywhere)), HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`.
+A running Pi Web takes a new password at once. It is kept in `pi-web-password` in pi's agent folder, readable by you alone; `PI_WEB_PASSWORD` sets one for a single start instead.
+
+The password does not encrypt the connection. Over the internet, use **Settings › Phone access** (beta): it sets up an encrypted connection from your phone. Or use HTTPS through a reverse proxy, or a VPN; add the proxy's hostname to `PI_WEB_ALLOWED_HOSTS`.
 
 In a browser without shared workers (some on Android), many open chats, terminals or previews over plain HTTP make requests wait; see [Serving Pi Web over HTTP/2](./docs/http2.md).
 

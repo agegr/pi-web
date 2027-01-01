@@ -17,8 +17,10 @@ on:
       - "packaging/locales/**"
       - "packaging/easytier/**"
       - "packaging/phone-access/**"
+      - "lib/phone-access/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
+      - "packaging/move-old-settings.cjs"
       - "packaging/slim-next.mjs"
       - "packaging/update-feed.mjs"
       - ".github/workflows/windows-app.yml"
@@ -70,14 +72,17 @@ jobs:
       #    the tray icon's red dot is the whole notice), and when the launcher
       #    is ended the hard way (as Task Manager does) its job takes node.exe
       #    and next-server with it;
-      # 2. with access from other devices on (stored as the app stores it),
-      #    it listens on every interface and asks the LAN address for the
-      #    password. The port chosen in the menu (stored too) wins over PORT.
-      #    It is started as at login, and its Start at Login entry, left with
-      #    another folder's path, follows it to this one;
-      # 3. with phone access on instead, it listens on 127.0.0.1 alone, and a
-      #    "phone" on this runner opens Pi Web over EasyTier with the setup
-      #    page's configuration (phone-access/e2e.mjs). easytier-core.exe ends
+      # 2. as an update of an older version, which kept the password (DPAPI)
+      #    and both switches itself: with access from other devices on, it
+      #    listens on every interface and asks the LAN address for that
+      #    password, which is Pi Web's now. The port chosen in the menu (stored
+      #    too) wins over PORT. It is started as at login, and its Start at
+      #    Login entry, left with another folder's path, follows it to this one;
+      # 3. with the password gone, the switch for other devices goes off, and
+      #    it listens on 127.0.0.1 alone. Phone access, on since the old
+      #    switch, starts once `pi-web set-password` sets one as the menu
+      #    does, and a "phone" on this runner opens Pi Web over EasyTier with
+      #    the old key file (phone-access/e2e.mjs). easytier-core.exe ends
       #    with the app too.
       - name: Start the x64 app
         shell: powershell
@@ -148,13 +153,17 @@ jobs:
           Stop-Process -Id $server.Id -Force
           Remove-Item Env:PI_WEB_UPDATE_URL
 
-          # 2. Access from other devices.
+          # 2. An update: what an older version stored goes to Pi Web.
           $password = "ci-remote-password"
           $entropy = [System.Text.Encoding]::UTF8.GetBytes("io.github.agegr.pi-web remote access")
           $sealed = [System.Security.Cryptography.ProtectedData]::Protect([System.Text.Encoding]::UTF8.GetBytes($password), $entropy, "CurrentUser")
           [System.IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password"), $sealed)
           New-Item -Path "HKCU:\Software\Pi Web" -Force | Out-Null
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 1 -Type DWord
+          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
+          # An earlier build's key file, with less in it: phone access starts with it.
+          $keyFile = Join-Path $env:LOCALAPPDATA "Pi Web\phone-access.json"
+          Set-Content $keyFile '{"networkName":"pi-web-0123456789abcdef","networkSecret":"made-up-for-this-runner-0123456789","nodes":null}'
           $port = 30198
           Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name Port -Value $port -Type DWord
           $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
@@ -165,6 +174,10 @@ jobs:
           $entry = (Get-ItemProperty -Path $run)."Pi Web"
           "starts at login: $entry"
           if ($entry -ne "`"$exe`" --login") { throw "the login entry did not follow the app" }
+          $moved = (Get-ItemProperty -Path "HKCU:\Software\Pi Web").MovedToPiWeb
+          $keys = Get-Content (Join-Path $env:PI_CODING_AGENT_DIR "pi-web-phone-access.json") -Raw | ConvertFrom-Json
+          "moved: $moved, phone access in Pi Web's file: $($keys.enabled)"
+          if ($moved -ne 1 -or $keys.enabled -ne $true -or $keys.networkSecret -ne "made-up-for-this-runner-0123456789") { throw "the old settings did not move" }
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
           "listening on: $($listen -join ', ')"
           if ($listen -notcontains "0.0.0.0") { throw "not listening on every interface" }
@@ -183,21 +196,24 @@ jobs:
           if ($wrong -ne "401" -or $right -ne "200") { throw "the password check did not hold" }
           Stop-App $app
 
-          # 3. Phone access. The switch of 2. is still on, but its password goes:
-          # with a new first one, it must stay off.
-          Remove-Item (Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password")
-          $remote = [System.Reflection.Assembly]::LoadFile($exe).GetType("PiWeb.RemoteAccess")
-          $null = $remote.GetMethod("SetFirstPassword").Invoke($null, @($password))
-          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name PhoneAccess -Value 1 -Type DWord
-          # An earlier build's key file, with less in it: phone access starts with it.
-          Set-Content (Join-Path $env:LOCALAPPDATA "Pi Web\phone-access.json") '{"networkName":"pi-web-0123456789abcdef","networkSecret":"made-up-for-this-runner-0123456789","nodes":null}'
+          # 3. Phone access. The password goes (the old one stays moved: that
+          # happens once), so the switch for other devices must go off.
+          Remove-Item (Join-Path $env:PI_CODING_AGENT_DIR "pi-web-password")
           $app = Start-Process -FilePath $exe -PassThru
-          $null = Wait-Page "http://127.0.0.1:$port/login"
+          $null = Wait-Page "http://127.0.0.1:$port/"
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
           "listening on: $($listen -join ', ')"
-          if (($listen -join ",") -ne "127.0.0.1") { throw "phone access opened Pi Web's port to the network" }
+          if (($listen -join ",") -ne "127.0.0.1") { throw "Pi Web listened on the network without a password" }
+          if ((Get-ItemProperty -Path "HKCU:\Software\Pi Web").RemoteAccess -ne 0) { throw "the switch for other devices stayed on" }
+          # As Change Password… does it: on stdin, and the running server takes it.
+          $passwordFile = Join-Path $env:RUNNER_TEMP "password.txt"
+          Set-Content $passwordFile $password -NoNewline
+          $node = Join-Path $dir "Pi Web\payload\node\node.exe"
+          $cli = Join-Path $dir "Pi Web\payload\app\node_modules\@agegr\pi-web\bin\pi-web.js"
+          $set = Start-Process -FilePath $node -ArgumentList "`"$cli`"", "set-password" -RedirectStandardInput $passwordFile -NoNewWindow -Wait -PassThru
+          if ($set.ExitCode) { throw "set-password failed" }
           $core = Join-Path $dir "Pi Web\payload\easytier\easytier-core.exe"
-          & node packaging/phone-access/e2e.mjs $core (Join-Path $env:LOCALAPPDATA "Pi Web\Logs\phone-access.log") $port $password
+          & node packaging/phone-access/e2e.mjs $core $port $password
           if ($LASTEXITCODE) { throw "the phone did not reach Pi Web" }
           function Assert-NoTunnel($when) {
             for ($i = 0; $i -lt 20; $i++) {
@@ -219,6 +235,46 @@ jobs:
           Assert-NoTunnel "while the app shows the error"
           if ($app.HasExited) { throw "the app showed no error" }
           Stop-Process -Id $app.Id -Force
+
+      # Pi Web as npm installs it has no EasyTier: it downloads it as Settings
+      # does, with the DLL easytier-core.exe does not start without, and a
+      # "phone" opens it. easytier-core.exe ends with the server.
+      - name: Phone access without the app (x64)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $port = 30197
+          $password = "ci-remote-password"
+          $env:PI_CODING_AGENT_DIR = Join-Path $env:RUNNER_TEMP "pi-agent-npm"
+          $passwordFile = Join-Path $env:RUNNER_TEMP "password-npm.txt"
+          Set-Content $passwordFile $password -NoNewline
+          $set = Start-Process -FilePath node -ArgumentList "bin/pi-web.js", "set-password" -RedirectStandardInput $passwordFile -NoNewWindow -Wait -PassThru
+          if ($set.ExitCode) { throw "set-password failed" }
+          $log = Join-Path $env:RUNNER_TEMP "npm-server.log"
+          $server = Start-Process -FilePath node -ArgumentList "bin/pi-web.js", "--port", "$port", "--no-open" -RedirectStandardOutput $log -PassThru -WindowStyle Hidden
+          $headers = @{ Authorization = "Basic " + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("pi:$password")) }
+          $api = "http://127.0.0.1:$port/api/phone-access"
+          $status = $null
+          for ($i = 0; $i -lt 120 -and -not $status; $i++) {
+            try { $status = Invoke-RestMethod -TimeoutSec 5 -Headers $headers $api } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $status) { Get-Content $log; throw "no answer on $api" }
+          if ($status.easytier.ready) { throw "EasyTier is there before the download" }
+          $status = Invoke-RestMethod -Method Post -Headers $headers -ContentType "application/json" -Body '{"action":"download"}' $api
+          for ($i = 0; $i -lt 300 -and $status.easytier.downloading; $i++) {
+            Start-Sleep -Seconds 1
+            $status = Invoke-RestMethod -Headers $headers $api
+          }
+          if (-not $status.easytier.ready) { throw "the download failed: $($status.easytier.error)" }
+          $core = Get-ChildItem -Recurse -Filter easytier-core.exe (Join-Path $env:PI_CODING_AGENT_DIR "pi-web-easytier")
+          "downloaded: $((Get-ChildItem $core.DirectoryName).Name -join ', ')"
+          & node packaging/phone-access/e2e.mjs $core.FullName $port $password
+          if ($LASTEXITCODE) { Get-Content $log; throw "the phone did not reach Pi Web" }
+          if (-not @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { throw "no tunnel to begin with" }
+          Stop-Process -Id $server.Id -Force
+          for ($i = 0; $i -lt 20 -and @(Get-Process easytier-core -ErrorAction SilentlyContinue).Count; $i++) { Start-Sleep -Milliseconds 500 }
+          if (@(Get-Process easytier-core -ErrorAction SilentlyContinue).Count) { throw "easytier-core.exe outlived the server" }
+          "no tunnel after the server ended"
 
       # One artifact per architecture, so a tester downloads only the one
       # they need (an artifact downloads as a zip of everything in it).

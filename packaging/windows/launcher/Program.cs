@@ -4,6 +4,10 @@
 //   Pi Web.exe                              this, the tray icon
 //     └─ payload\node\node.exe pi-web.js    the npm package's launcher, unchanged
 //          └─ next-server                   in node's own kill-on-close job (libuv)
+//               └─ easytier-core.exe        phone access, when Settings turns it on
+//
+// Each menu item stands for a start option or a command of pi-web: what Pi Web
+// itself does (phone access among it) stays in Pi Web.
 //
 // It runs where it was unzipped: Windows has no signed bundle to keep intact.
 //
@@ -41,14 +45,13 @@ namespace PiWeb
         public const string AppName = "Pi Web";
         const string ReleasesUrl = "https://github.com/agegr/pi-web/releases";
 
-        readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
+        readonly PiWebCommand command = new PiWebCommand(Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "payload"));
         string port = Port.Initial;
         readonly Control ui = new Control();
         readonly UpdateCheck updates = new UpdateCheck();
         Mutex single;
         NotifyIcon tray;
         ToolStripMenuItem remoteItem;
-        ToolStripMenuItem phoneItem;
         ToolStripMenuItem portItem;
         /// Check for Updates, or once one is found, Download Pi Web <version>.
         ToolStripMenuItem updateItem;
@@ -68,15 +71,6 @@ namespace PiWeb
         /// shows this, not the stored switch, so the user can always turn off
         /// what runs.
         bool serverRemote;
-        /// Whether the running server asks for the password: phone access
-        /// needs it.
-        bool serverProtected;
-        readonly PhoneAccess phone;
-
-        public TrayApp()
-        {
-            phone = new PhoneAccess(ui, Open, WriteLog, PhoneFailed);
-        }
 
         string Url { get { return "http://127.0.0.1:" + port; } }
 
@@ -134,13 +128,7 @@ namespace PiWeb
 
         void StartServer(bool opensPage)
         {
-            var payload = Path.Combine(appDir, "payload");
-            var nodeDir = Path.Combine(payload, "node");
-            var node = Path.Combine(nodeDir, "node.exe");
-            var script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
-            var preload = Path.Combine(payload, "exit-with-app.cjs");
-            if (!File.Exists(node) || !File.Exists(script) || !File.Exists(preload))
-                throw new Exception(L.T("error.payloadMissing"));
+            if (!command.Complete) throw new Exception(L.T("error.payloadMissing"));
 
             var logs = Path.Combine(Settings.DataDir, "Logs");
             Directory.CreateDirectory(logs);
@@ -152,41 +140,24 @@ namespace PiWeb
                 logTail.Clear();
             }
 
+            if (!Settings.MovedToPiWeb) MoveOldSettings();
+            // Never on the network without a password: a switch left on next
+            // to one that is gone (removed in Settings, say) goes off.
+            var remote = RemoteAccess.Enabled && command.HasPassword();
+            if (RemoteAccess.Enabled && !remote) RemoteAccess.Enabled = false;
+
             // exit-with-app.cjs stops the server once this app is gone: a second
             // line behind the job below, should the job not take.
-            var info = new ProcessStartInfo(node, "-r " + Quote(preload) + " " + Quote(script) + " --port " + Quote(port))
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            };
+            var info = command.Info("-r " + Quote(command.Preload) + " " + Quote(command.Script)
+                + " --port " + Quote(port) + " --hostname " + (remote ? "0.0.0.0" : "127.0.0.1"));
+            info.RedirectStandardOutput = true;
+            info.RedirectStandardError = true;
+            info.RedirectStandardInput = true;
+            info.StandardOutputEncoding = Encoding.UTF8;
+            info.StandardErrorEncoding = Encoding.UTF8;
             var env = info.EnvironmentVariables;
             env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
             if (!opensPage) env["PI_WEB_NO_OPEN"] = "1";
-            // The bundled Node comes last: a Node the user installed stays the
-            // one their own projects get.
-            env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
-            // The tray menu's switches alone decide where the server listens
-            // and whether it asks for the password: a
-            // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
-            // expose it while the switch is off. Phone access comes in through
-            // 127.0.0.1 and needs no more than that.
-            var password = RemoteAccess.Enabled || PhoneAccess.Enabled ? RemoteAccess.Password : null;
-            if (password != null)
-            {
-                env["PI_WEB_HOSTNAME"] = RemoteAccess.Enabled ? "0.0.0.0" : "127.0.0.1";
-                env["PI_WEB_PASSWORD"] = password;
-            }
-            else
-            {
-                env["PI_WEB_HOSTNAME"] = "127.0.0.1";
-                env.Remove("PI_WEB_PASSWORD");
-            }
 
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
             process.OutputDataReceived += (sender, e) => WriteLog(e.Data);
@@ -197,26 +168,16 @@ namespace PiWeb
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             server = process;
-            serverProtected = password != null;
-            serverRemote = serverProtected && RemoteAccess.Enabled;
-            if (serverProtected && PhoneAccess.Enabled) StartPhone();
+            serverRemote = remote;
         }
 
-        void PhoneFailed(string reason)
+        /// Once; a failure leaves Pi Web to start without them and is tried
+        /// again at the next start. What was kept stays for an older app.
+        void MoveOldSettings()
         {
-            Dialog.Show(L.T("phone.failed"), reason, L.T("button.ok"));
-        }
-
-        /// The server runs without it: a failure here is a line in the log,
-        /// and a dialog when the user `asked` for the page.
-        void StartPhone(bool asked = false)
-        {
-            try { phone.Start(Path.Combine(appDir, "payload"), port, Path.GetDirectoryName(logPath)); }
-            catch (Exception error) when (error is IOException || error is Win32Exception || error is InvalidOperationException)
-            {
-                WriteLog("[Pi Web] phone access did not start: " + error.Message);
-                if (asked) PhoneFailed(error.Message);
-            }
+            var problem = command.MoveOldSettings(RemoteAccess.OldPassword ?? "", Settings.Get("PhoneAccess") is int on && on == 1);
+            if (problem == null) Settings.MovedToPiWeb = true;
+            else WriteLog("[Pi Web] the old settings were not moved to Pi Web: " + problem);
         }
 
         void WriteLog(string line)
@@ -242,14 +203,13 @@ namespace PiWeb
         /// SIGTERM to forward: pi-web's own `pi-web stop` ends the tree too.
         void StopServer()
         {
-            phone.Stop();
             var stopping = server;
             server = null;
             KillOnCloseJob.End(stopping, ref job);
         }
 
-        /// A new address or password takes effect only in a new server. The
-        /// open pages reconnect by themselves, except at a new port.
+        /// A new address takes effect only in a new server. The open pages
+        /// reconnect by themselves, except at a new port.
         void RestartServer(bool opensPage = false)
         {
             StopServer();
@@ -274,8 +234,9 @@ namespace PiWeb
             menu.Items.Add(new ToolStripSeparator());
             remoteItem = new ToolStripMenuItem(L.T("remote.menu"), null, (s, e) => ToggleRemoteAccess());
             menu.Items.Add(remoteItem);
-            phoneItem = new ToolStripMenuItem(L.T("phone.menu"), null, (s, e) => TogglePhoneAccess());
-            menu.Items.Add(phoneItem);
+            // Also with no password: one set here guards phone access, which
+            // Pi Web's Settings turns on.
+            menu.Items.Add(L.T("remote.changeMenu"), null, (s, e) => ChangePassword());
             portItem = new ToolStripMenuItem("", null, (s, e) => ChangePort());
             menu.Items.Add(portItem);
             var loginItem = new ToolStripMenuItem(L.T("login.menu"), null, (s, e) => ToggleLoginItem());
@@ -309,30 +270,19 @@ namespace PiWeb
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
         }
 
-        /// The remote access lines follow the switches and the current network:
+        /// The addresses to copy follow the switch and the current network:
         /// rebuilt each time the menu opens.
         void RefreshRemoteItems(ContextMenuStrip menu)
         {
             foreach (var item in remoteDetails) menu.Items.Remove(item);
             remoteDetails.Clear();
             remoteItem.Checked = serverRemote;
-            phoneItem.Checked = PhoneOn;
+            if (!serverRemote) return;
             var index = menu.Items.IndexOf(remoteItem);
-            if (serverRemote)
+            foreach (var address in RemoteAccess.Addresses())
             {
-                foreach (var address in RemoteAccess.Addresses())
-                {
-                    var url = "http://" + address + ":" + port;
-                    InsertDetail(menu, ++index, L.T("remote.copy", url), () => Clipboard.SetText(url));
-                }
-                InsertDetail(menu, ++index, L.T("remote.changeMenu"), ChangePassword);
-            }
-            if (PhoneOn)
-            {
-                index = menu.Items.IndexOf(phoneItem);
-                InsertDetail(menu, ++index, L.T("phone.setup"), OpenPhoneSetup);
-                // One password for both: its item is there once.
-                if (!serverRemote) InsertDetail(menu, ++index, L.T("remote.changeMenu"), ChangePassword);
+                var url = "http://" + address + ":" + port;
+                InsertDetail(menu, ++index, L.T("remote.copy", url), () => Clipboard.SetText(url));
             }
         }
 
@@ -381,46 +331,26 @@ namespace PiWeb
         }
 
         /// Asks before turning access on, for a password too when there is none.
-        static bool ConfirmAccess(string title, string detail)
+        bool ConfirmAccess(string title, string detail)
         {
-            if (RemoteAccess.Password != null)
+            if (command.HasPassword())
                 return Dialog.Show(title, detail, L.T("remote.turnOn"), L.T("button.cancel")) == 0;
             var password = PasswordDialog.Ask(title, detail, L.T("remote.turnOn"));
-            if (password == null) return false;
-            RemoteAccess.SetFirstPassword(password);
-            return true;
+            return password != null && SavePassword(password);
         }
 
-        /// On in the running server: the switch as it took effect.
-        bool PhoneOn { get { return PhoneAccess.Enabled && serverProtected; } }
-
-        void TogglePhoneAccess()
-        {
-            if (PhoneOn)
-            {
-                PhoneAccess.Enabled = false;
-                RestartServer();
-                return;
-            }
-            if (!ConfirmAccess(L.T("phone.title"), L.T("phone.detail"))) return;
-            PhoneAccess.Enabled = true;
-            RestartServer();
-            if (PhoneOn) OpenPhoneSetup();
-        }
-
-        /// Starts it again first, should it have ended on its own.
-        void OpenPhoneSetup()
-        {
-            if (!phone.IsRunning) StartPhone(true);
-            if (phone.IsRunning) phone.OpenSetup();
-        }
-
+        /// `pi-web set-password`: the running server takes it at once.
         void ChangePassword()
         {
             var password = PasswordDialog.Ask(L.T("remote.changeTitle"), L.T("remote.changeDetail"), L.T("remote.changeButton"));
-            if (password == null) return;
-            RemoteAccess.Password = password;
-            RestartServer();
+            if (password != null) SavePassword(password);
+        }
+
+        bool SavePassword(string password)
+        {
+            var problem = command.SetPassword(password);
+            if (problem != null) Dialog.Show(L.T("password.failed"), problem, L.T("button.ok"));
+            return problem == null;
         }
 
         void ChangePort()
@@ -548,7 +478,6 @@ namespace PiWeb
 
         void Fail(string message, bool withLog)
         {
-            phone.Stop();  // Now, not once the user has answered.
             var detail = message;
             if (withLog)
             {
@@ -593,9 +522,6 @@ namespace PiWeb
         static readonly Regex Line = new Regex("^\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\";\\s*$");
         static readonly Dictionary<string, string> table = Load();
 
-        /// The table of the language in use, for the phone access page.
-        public static string File { get { return FileOf(Pick(CultureInfo.CurrentUICulture)); } }
-
         public static string T(string key, params string[] args)
         {
             string format;
@@ -610,8 +536,8 @@ namespace PiWeb
             foreach (var lang in new[] { "en", Pick(CultureInfo.CurrentUICulture) })
             {
                 var file = FileOf(lang);
-                if (!System.IO.File.Exists(file)) continue;
-                foreach (var line in System.IO.File.ReadAllLines(file, Encoding.UTF8))
+                if (!File.Exists(file)) continue;
+                foreach (var line in File.ReadAllLines(file, Encoding.UTF8))
                 {
                     var match = Line.Match(line);
                     if (match.Success) result[Unescape(match.Groups[1].Value)] = Unescape(match.Groups[2].Value);

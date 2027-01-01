@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Put EasyTier's easytier-core, which carries phone access (../phone-access),
-# into a payload folder, from the official release that `release` pins: its tag,
+# Put EasyTier's easytier-core, which carries phone access, into a desktop
+# app's payload folder, from the official release that `release` pins: its tag,
 # then the SHA-256 of each platform's zip. To move to a new release, replace
-# both (GitHub lists the digests) and run phone-access/e2e.mjs.
+# both (GitHub lists the digests).
 #
 #   packaging/easytier/fetch.sh <macos|windows> <arm64|x64> <work dir> <target dir>
 set -euo pipefail
@@ -32,7 +32,8 @@ if command -v unzip >/dev/null; then unzip -qoj "$work/$zip" "*/$binary" -d "$wo
 else /c/Windows/System32/tar.exe -xf "$work/$zip" --strip-components 1 -C "$work/easytier"; fi
 # Only the program itself: the web console, the CLI and the drivers in the zip
 # serve modes Pi Web does not use. Its Packet.dll is Npcap's, whose license
-# does not let Pi Web pass it on (packet-stub/).
+# does not let Pi Web pass it on (packet-stub/); who has Pi Web from npm gets it
+# from EasyTier with the download (lib/phone-access/easytier.ts).
 cp "$work/easytier/$binary" "$target/"
 chmod +x "$target/$binary"
 cp "$here/LICENSE" "$here/GPL-3.0.txt" "$here/NOTICE.txt" "$target/"

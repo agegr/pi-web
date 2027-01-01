@@ -1,7 +1,9 @@
-// The tray app's settings, remote access, update check and password dialog.
+// The tray app's settings, the pi-web commands it runs, remote access, update
+// check and password dialog.
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -15,6 +17,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -41,6 +44,13 @@ namespace PiWeb
         {
             using (var key = Registry.CurrentUser.CreateSubKey(Key))
                 key.SetValue(name, value);
+        }
+
+        /// Whether what older versions kept here went to Pi Web (MoveOldSettings).
+        public static bool MovedToPiWeb
+        {
+            get { return Get("MovedToPiWeb") is int moved && moved == 1; }
+            set { Set("MovedToPiWeb", value ? 1 : 0); }
         }
 
         /// The update whose red dot the user has seen (opened the menu on).
@@ -179,12 +189,121 @@ namespace PiWeb
         }
     }
 
-    /// Access from other devices: the tray menu's switch binds the server to
-    /// every interface (PI_WEB_HOSTNAME=0.0.0.0) behind a password the user
-    /// sets (PI_WEB_PASSWORD). Never one without the other.
-    ///
-    /// The password is kept encrypted for this Windows user (DPAPI), so only
-    /// their login can read it back, and an app update does not lose it.
+    /// The npm package's launcher, bin/pi-web.js, under the bundled Node.js:
+    /// the server and the commands this app runs.
+    sealed class PiWebCommand
+    {
+        public readonly string Script;
+        /// Ends the server once this app is gone (packaging/exit-with-app.cjs).
+        public readonly string Preload;
+        readonly string mover;
+        readonly string payload;
+        readonly string nodeDir;
+        readonly string node;
+
+        public PiWebCommand(string payload)
+        {
+            this.payload = payload;
+            nodeDir = Path.Combine(payload, "node");
+            node = Path.Combine(nodeDir, "node.exe");
+            Script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
+            Preload = Path.Combine(payload, "exit-with-app.cjs");
+            mover = Path.Combine(payload, "move-old-settings.cjs");
+        }
+
+        public bool Complete
+        {
+            get { return File.Exists(node) && File.Exists(Script) && File.Exists(Preload) && File.Exists(mover); }
+        }
+
+        public ProcessStartInfo Info(string arguments)
+        {
+            var info = new ProcessStartInfo(node, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            };
+            var env = info.EnvironmentVariables;
+            // The bundled Node comes last: a Node the user installed stays the
+            // one their own projects get.
+            env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
+            // The menu alone decides where the server listens, and Pi Web's own
+            // file holds the password: a PI_WEB_HOSTNAME or PI_WEB_PASSWORD this
+            // app inherited must not open it to the network or replace that one.
+            env.Remove("PI_WEB_HOSTNAME");
+            env.Remove("PI_WEB_PASSWORD");
+            // Phone access runs the EasyTier that comes with the app.
+            env["PI_WEB_EASYTIER"] = Path.Combine(payload, "easytier", "easytier-core.exe");
+            return info;
+        }
+
+        /// `pi-web set-password --check`: whether Pi Web has a password.
+        public bool HasPassword()
+        {
+            try
+            {
+                using (var process = Process.Start(Info(Quote(Script) + " set-password --check")))
+                {
+                    process.WaitForExit();
+                    return process.ExitCode == 0;
+                }
+            }
+            catch (Win32Exception) { return false; }
+        }
+
+        /// `pi-web set-password`, the password on its input. Null once it is
+        /// saved, else why it is not.
+        public string SetPassword(string password)
+        {
+            return Run(Quote(Script) + " set-password", password);
+        }
+
+        /// What older versions of this app kept in their own folder goes to
+        /// pi's agent folder (packaging/move-old-settings.cjs). Null once done.
+        public string MoveOldSettings(string password, bool phoneAccess)
+        {
+            return Run(Quote(mover) + " " + Quote(Script) + " " + Quote(Path.Combine(Settings.DataDir, "phone-access.json"))
+                + (phoneAccess ? " on" : " off"), password);
+        }
+
+        string Run(string arguments, string input)
+        {
+            var info = Info(arguments);
+            info.RedirectStandardInput = true;
+            info.RedirectStandardError = true;
+            info.StandardErrorEncoding = Encoding.UTF8;
+            try
+            {
+                using (var process = Process.Start(info))
+                {
+                    // Bytes, not the writer, whose encoding is the ANSI code page
+                    // (where that is UTF-8, .NET has put a BOM in front already,
+                    // which both skip).
+                    var bytes = new UTF8Encoding(false).GetBytes(input);
+                    process.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+                    process.StandardInput.Close();
+                    var errors = process.StandardError.ReadToEnd().Trim();
+                    process.WaitForExit();
+                    if (process.ExitCode == 0) return null;
+                    return errors != "" ? errors : "exit code " + process.ExitCode.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            catch (Exception error) when (error is Win32Exception || error is IOException)
+            {
+                return error.Message;
+            }
+        }
+
+        static string Quote(string path)
+        {
+            return "\"" + path + "\"";
+        }
+    }
+
+    /// Access from other devices: the tray menu's switch has the server listen
+    /// on every interface (--hostname 0.0.0.0), never without Pi Web's
+    /// password (`pi-web set-password`).
     static class RemoteAccess
     {
         /// Short enough to type on a phone; pi-web throttles wrong passwords
@@ -192,48 +311,28 @@ namespace PiWeb
         public const int MinimumLength = 8;
         static readonly byte[] Entropy = Encoding.UTF8.GetBytes("io.github.agegr.pi-web remote access");
 
-        static string PasswordPath
-        {
-            get { return Path.Combine(Settings.DataDir, "remote-access-password"); }
-        }
-
         public static bool Enabled
         {
-            get { return Settings.Get("RemoteAccess") is int on && on == 1 && Password != null; }
+            get { return Settings.Get("RemoteAccess") is int on && on == 1; }
             set { Settings.Set("RemoteAccess", value ? 1 : 0); }
         }
 
-        public static string Password
+        /// The password older versions of this app kept, encrypted for this
+        /// Windows user (DPAPI). They still read it, so it stays.
+        public static string OldPassword
         {
             get
             {
                 try
                 {
-                    var plain = ProtectedData.Unprotect(File.ReadAllBytes(PasswordPath), Entropy, DataProtectionScope.CurrentUser);
-                    var text = Encoding.UTF8.GetString(plain);
+                    var stored = File.ReadAllBytes(Path.Combine(Settings.DataDir, "remote-access-password"));
+                    var text = Encoding.UTF8.GetString(ProtectedData.Unprotect(stored, Entropy, DataProtectionScope.CurrentUser));
                     return text.Length > 0 ? text : null;
                 }
                 catch (IOException) { return null; }
                 catch (UnauthorizedAccessException) { return null; }
                 catch (CryptographicException) { return null; }
             }
-            set
-            {
-                Directory.CreateDirectory(Settings.DataDir);
-                File.WriteAllBytes(PasswordPath,
-                    ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser));
-            }
-        }
-
-        /// The password that turns access on when there is none. It starts
-        /// with both switches off: one stored next to a password that is gone
-        /// since (deleted with its folder, say) must not come back on with
-        /// this one.
-        public static void SetFirstPassword(string password)
-        {
-            Enabled = false;
-            PhoneAccess.Enabled = false;
-            Password = password;
         }
 
         /// The IPv4 addresses other devices can reach, as pi-web prints them

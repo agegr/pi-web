@@ -56,6 +56,7 @@ No section does not mean no rule. When only a note's `Files:` line names the fil
 - [mcp-add.md](docs/agents/mcp-add.md): Settings › MCP add pane and the paste importer.
 - [models.md](docs/agents/models.md): default model and reasoning level, the first-run providers and the default after a sign-in, provider catalogs and credentials, `enabledModels`, the models.json editor.
 - [files-and-access.md](docs/agents/files-and-access.md): the `/api/files` allow-list (the security boundary), worktrees and project grouping, the file tree, new folder / rename / move / delete, in-place text editing (ADR 0009), uploads and chat drops, file previews, web password throttling.
+- [phone-access.md](docs/agents/phone-access.md): Settings › Phone access (EasyTier, the gate, pairing, one server at a time) and the password set in Settings or with `pi-web set-password` (ADR 0010).
 - [settings-ui.md](docs/agents/settings-ui.md): General settings, the Plugins and Skills routes, sidebar group switches, the shared `SettingsUi` blocks. Also before adding a settings section or add pane.
 - [side-sessions.md](docs/agents/side-sessions.md): side chats (ADR 0007): the fork copy, the tool allow-list, the hidden boundary message, the shared tab, usage.
 - [subagents.md](docs/agents/subagents.md): the built-in subagent setting, profiles, run status, completion notifications, the subagent tab, the Agents strip.

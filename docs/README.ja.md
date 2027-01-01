@@ -52,6 +52,7 @@ pi-web status           # 実行中のサーバーを一覧表示
 pi-web stop [--port N]  # 実行中のサーバーを停止
 pi-web open [--port N]  # 実行中のサーバーをブラウザーで開く
 pi-web update [--check] # グローバル npm インストールを更新
+pi-web set-password     # ログイン用パスワードを設定
 ```
 
 更新時は `pi-web stop` を実行してから `pi-web update` を実行します。アンインストールするには `npm uninstall -g @agegr/pi-web` を実行します。
@@ -71,7 +72,8 @@ pi-web update [--check] # グローバル npm インストールを更新
 | `PI_WEB_ALLOWED_HOSTS` | Pi Web が受け付けるほかのホスト名（リバースプロキシのものなど）、カンマ区切り | 未設定 |
 | `PI_WEB_FRAME_ANCESTORS` | Pi Web を iframe に埋め込めるオリジン、カンマ区切り | 同一オリジンのみ |
 | `PI_WEB_WORKTREE_BASE_SUFFIX` | 新しい worktree を作成するフォルダ名の末尾 | `-worktrees` |
-| `PI_WEB_PASSWORD` | ログイン用のパスワード。API クライアントはユーザー名 `pi` の Basic Auth を使用 | パスワードなし |
+| `PI_WEB_PASSWORD` | ログイン用のパスワード。設定画面や `pi-web set-password` で設定したものより優先されます。API クライアントはユーザー名 `pi` の Basic Auth を使用 | パスワードなし |
+| `PI_WEB_EASYTIER` | スマートフォンからのアクセスに使う `easytier-core` のパス。指定するとダウンロードは不要 | 設定画面でダウンロード |
 | `PI_WEB_IDLE_TIMEOUT_MS` | アイドル状態のセッションを閉じるまでのミリ秒。`0` で閉じない | `600000`（10 分） |
 | `PI_WEB_SHUTDOWN_DEADLINE_MS` | 拡張機能が `session_shutdown` を処理できるミリ秒 | `5000`（5 秒） |
 | `PI_CODEMODE_MAX_WORKERS` | すべてのセッションで同時に実行できる codemode スクリプト数。各スクリプトは最大 256 MB | `8` |
@@ -88,10 +90,13 @@ PI_WEB_APP_NAME='Work Pi' pi-web
 Pi Web にアクセスできる人は、エージェントを通じてこのコンピューターでコマンドを実行できます。デスクトップアプリでは、メニューの **Allow Access from Other Devices** を選んでパスワードを設定します。npm から実行する場合は、十分に長いランダムなパスワードを設定し、信頼できるネットワークでのみループバック以外のアドレスにバインドしてください：
 
 ```bash
-PI_WEB_PASSWORD='十分に長いランダムなパスワード' pi-web --hostname 0.0.0.0
+pi-web set-password
+pi-web --hostname 0.0.0.0
 ```
 
-パスワードは接続を暗号化しません。インターネット経由で使う場合は、リバースプロキシによる HTTPS か VPN を使い、プロキシのホスト名を `PI_WEB_ALLOWED_HOSTS` に追加してください。
+新しいパスワードは実行中の Pi Web にもすぐ反映されます。pi の agent フォルダーの `pi-web-password` に、本人だけが読める形で保存されます。
+
+パスワードは接続を暗号化しません。インターネット経由で使う場合は、**設定 › スマートフォンからのアクセス**（英語表示では Phone access、ベータ版）か、リバースプロキシによる HTTPS か VPN を使い、プロキシのホスト名を `PI_WEB_ALLOWED_HOSTS` に追加してください。
 
 Shared Worker に対応していないブラウザー（一部の Android ブラウザー）では、平文 HTTP でチャット、ターミナル、プレビューを多数開くとリクエストが待たされます。[Serving Pi Web over HTTP/2](./http2.md) を参照してください。
 

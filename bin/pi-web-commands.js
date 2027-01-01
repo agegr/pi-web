@@ -12,6 +12,8 @@ const { openInBrowser } = require("./browser-opener");
 const { runUpdate } = require("./pi-web-update");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const records = require("./run-records");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { setPassword } = require("./set-password");
 
 const STOP_TIMEOUT_MS = 10_000;
 const STOP_POLL_MS = 200;
@@ -111,6 +113,8 @@ async function runCommand(options, {
         log,
         error,
       });
+    case "set-password":
+      return setPassword(options, { log, error });
     default:
       error(`Unknown command: ${options.command}`);
       return 1;
