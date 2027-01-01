@@ -10,6 +10,7 @@ import { SIDE_SESSION_NAME } from "./session-family";
 import { writeUnflushedSession } from "./session-file-write";
 import { createSessionToolSelectionEntry, readSessionToolSelection } from "./session-tool-selection";
 import { createSideBoundaryEntry, createSideMetadataEntry, readSideRelation, sideExecutableToolNames } from "./side-session";
+import type { SessionEntry } from "./types";
 
 /**
  * The sidebar's Fork: pi's `/clone` (a copy of the current branch, positioned
@@ -29,6 +30,50 @@ export class SessionForkError extends Error {
 
 /** The session list's first message for a session with no user text (scanSessionFileInfo()). */
 const NO_USER_TEXT = "(no messages)";
+
+/** The tool-call ids an assistant entry is still asking for; empty for any other entry. */
+function requestedToolCallIds(entry: SessionEntry | undefined): Set<string> {
+  const ids = new Set<string>();
+  if (!entry || entry.type !== "message" || entry.message.role !== "assistant") return ids;
+  for (const block of entry.message.content) {
+    if (block.type === "toolCall" && typeof block.id === "string") ids.add(block.id);
+  }
+  return ids;
+}
+
+function toolResultCallId(entry: SessionEntry): string | undefined {
+  return entry.type === "message" && entry.message.role === "toolResult" ? entry.message.toolCallId : undefined;
+}
+
+/**
+ * The recorded result of a trailing tool call, when it sits below the cut.
+ *
+ * A live leaf can point at an assistant message whose calls were answered
+ * later on disk (a navigated branch): the copy would then end on a request
+ * with no answer, and the model reads it as one. Walks the entries below
+ * `tail` while they answer its calls, so the copy stops at the batch's end.
+ * Undefined when nothing was recorded (a call still running): no result is
+ * invented for it.
+ */
+function recordedToolResultId(manager: SessionManager, tail: SessionEntry | undefined): string | undefined {
+  const pending = requestedToolCallIds(tail);
+  if (!tail || pending.size === 0) return undefined;
+  const entries = manager.getEntries();
+  let parentId = tail.id;
+  let cutId: string | undefined;
+  while (pending.size > 0) {
+    const answer = entries.find((entry) => {
+      const callId = toolResultCallId(entry);
+      return entry.parentId === parentId && callId !== undefined && pending.has(callId);
+    });
+    const callId = answer ? toolResultCallId(answer) : undefined;
+    if (!answer || callId === undefined) break;
+    pending.delete(callId);
+    cutId = answer.id;
+    parentId = answer.id;
+  }
+  return cutId;
+}
 
 /**
  * The title the sidebar shows for the source, read as the session list reads
@@ -57,8 +102,11 @@ export async function readForkSourceTitle(sourcePath: string): Promise<string | 
  *
  * Only entries already on disk are copied: pi appends each finished entry
  * synchronously in this process, so a run in progress contributes what it has
- * finished. Opens its own SessionManager, because createBranchedSession()
- * repoints the instance it runs on: never the cached reader of
+ * finished. A cut on an assistant message whose tool calls were answered below
+ * it takes those recorded results along (recordedToolResultId()): the copy
+ * must not end on a request with no answer. Opens its own SessionManager,
+ * because createBranchedSession() repoints the instance it runs on: never the
+ * cached reader of
  * openSessionManager() nor a wrapper's. The name is a `session_info` entry
  * appended on that instance, as a rename appends one, so only the copy gets
  * it. pi's open-time migration may rewrite an old-version source, as viewing
@@ -191,7 +239,8 @@ function copySessionBranch(
   const sourceSessionId = manager.getSessionId();
   const toolSelection = readSessionToolSelection(manager.getEntries());
   const branchSystemMessages = collectBranchSystemMessages(branch);
-  const path = manager.createBranchedSession(leafId);
+  const cutId = recordedToolResultId(manager, branch[branch.length - 1]) ?? leafId;
+  const path = manager.createBranchedSession(cutId);
   // Appended to the copy's file; a shell-only copy keeps it in memory until
   // it is written below.
   if (name) manager.appendSessionInfo(name);
