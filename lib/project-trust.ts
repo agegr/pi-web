@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import {
   hasTrustRequiringProjectResources,
   ProjectTrustStore,
+  SettingsManager,
   type ProjectTrustStoreEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { FreshFolderTrustBreadth, ProjectTrustStatus } from "./api-types";
@@ -11,6 +12,16 @@ import { serializeByKey } from "./key-serializer";
 import { isPathWithinRoots } from "./path-security";
 import { realPathOrResolved, samePath } from "./paths";
 import { errorMessage } from "./errors";
+
+/**
+ * pi's global `defaultProjectTrust: "always"`, which trusts a folder `trust.json` says nothing
+ * about, as `resolveProjectTrusted()` does in the CLI. A project's own settings cannot set it.
+ * `never` and the default `ask` both leave the folder untrusted until someone trusts it here.
+ * Settings that cannot be read are pi's defaults, so they trust nothing.
+ */
+function trustsUndecidedProjects(cwd: string, agentDir: string): boolean {
+  return SettingsManager.create(cwd, agentDir, { projectTrusted: false }).getDefaultProjectTrust() === "always";
+}
 
 function describeDecision(
   cwd: string,
@@ -57,6 +68,9 @@ export function getProjectTrustStatus(cwd: string, agentDir: string): ProjectTru
   }
 
   const entry = trustStore.getEntry(cwd);
+  if (!entry && trustsUndecidedProjects(cwd, agentDir)) {
+    return { requiresTrust: true, trusted: true, decision: true, inherited: false };
+  }
   return {
     requiresTrust: true,
     trusted: entry?.decision === true,
@@ -94,7 +108,7 @@ export function mayReadProjectConfigNow(cwd: string, agentDir: string): boolean 
     // requires no trust, which this answers false whatever its decision. Twice
     // per prompt, that would lock and read trust.json for nothing.
     if (!cwd || !hasTrustRequiringProjectResources(cwd)) return false;
-    return new ProjectTrustStore(agentDir).get(cwd) === true;
+    return new ProjectTrustStore(agentDir).get(cwd) ?? trustsUndecidedProjects(cwd, agentDir);
   } catch (error) {
     const trustPath = join(agentDir, "trust.json");
     const message = errorMessage(error);
@@ -136,7 +150,8 @@ export function trustProject(cwd: string, agentDir: string): ProjectTrustStatus 
  * denying trust keeps them dormant.
  *
  * Pi Web and the `pi` CLI share the same trust store. Projects with gated
- * resources default to untrusted until either client records a trust decision.
+ * resources default to untrusted until either client records a trust decision,
+ * unless pi's `defaultProjectTrust` setting is `always`.
  * Returns `undefined` when the project has no trust-requiring resources,
  * leaving ordinary projects on their existing load path.
  */
@@ -146,7 +161,7 @@ export function projectTrustReloadOptions(
 ): { resolveProjectTrust: () => Promise<boolean> } | undefined {
   if (!cwd || !hasTrustRequiringProjectResources(cwd)) return undefined;
   const trustStore = new ProjectTrustStore(agentDir);
-  return { resolveProjectTrust: async () => trustStore.get(cwd) === true };
+  return { resolveProjectTrust: async () => trustStore.get(cwd) ?? trustsUndecidedProjects(cwd, agentDir) };
 }
 
 // ---------------------------------------------------------------------------
