@@ -19,8 +19,10 @@ enum RemoteAccess {
     /// gone since (removed in Settings, say) turns off rather than open the
     /// server to the network without one.
     static func hostname(_ piWeb: PiWeb) -> String {
-        if enabled && !piWeb.hasPassword { enabled = false }
-        return enabled ? "0.0.0.0" : "127.0.0.1"
+        guard enabled else { return "127.0.0.1" }
+        if piWeb.hasPassword { return "0.0.0.0" }
+        enabled = false
+        return "127.0.0.1"
     }
 
     static var folder: URL {

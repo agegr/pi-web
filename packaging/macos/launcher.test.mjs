@@ -41,8 +41,10 @@ case "move":
     OldSettings.move(to: piWeb, with: URL(fileURLWithPath: env["MOVE"]!))
 case "set":
     do { try piWeb.setPassword(arguments[2]); print("saved") } catch { print("error:", error.localizedDescription) }
+case "switch":
+    print(RemoteAccess.enabled)
 default:
-    print(RemoteAccess.hostname(piWeb), RemoteAccess.enabled)
+    print(RemoteAccess.hostname(piWeb))
 }
 `;
 
@@ -102,10 +104,12 @@ test("the Mac launcher", { skip }, async (t) => {
   await t.test("a network switch left on without a password turns off", () => {
     fresh();
     run("old", "ignored-here", "lan");
-    assert.equal(run("hostname"), "127.0.0.1 false");
+    assert.equal(run("hostname"), "127.0.0.1");
+    assert.equal(run("switch"), "false", "at the next start too");
     run("old", "ignored-here", "lan");
     run("set", "now-there-is-one");
-    assert.equal(run("hostname"), "0.0.0.0 true");
+    assert.equal(run("hostname"), "0.0.0.0");
+    assert.equal(run("switch"), "true");
   });
 
   await t.test("has what an older app kept moved once, and again only after a failure", () => {
