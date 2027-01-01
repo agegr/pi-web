@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM node:22-bookworm-slim AS build
+# Runs on the machine's own architecture whatever the target: the output is JavaScript,
+# and the same build under emulation takes ten times as long.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -12,7 +14,10 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 # What the npm package holds, as `files` in package.json: no build cache, no dev dependencies.
-RUN rm -rf .next/cache && find .next -name '*.js.map' -delete && npm prune --omit=dev
+RUN rm -rf .next/cache && find .next -name '*.js.map' -delete
+# The target's native packages, not this machine's.
+ARG TARGETARCH
+RUN npm ci --omit=dev --ignore-scripts --os=linux --libc=glibc --cpu="$(echo "$TARGETARCH" | sed s/amd64/x64/)"
 
 # What only `next build` and `next dev` use, SWC above all, as the desktop apps leave it out.
 RUN node --input-type=module -e "import { slimNext } from './packaging/slim-next.mjs'; await slimNext('node_modules', '.')" \
