@@ -1781,7 +1781,7 @@ export const koLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "{model} 이미지 크기 제한: 양의 정수(바이트)를 입력하세요.",
     "models.samplingParamsInvalid": "{model} 샘플링 파라미터: JSON 객체를 입력하세요.",
     "models.samplingByLevelInvalid": "{model} 추론 강도별 샘플링: 강도마다 객체를 담은 JSON 객체를 입력하세요.",
-    "models.contextOverrideHelp": "토큰 단위의 컨텍스트 창 크기입니다. 비워 두면 기본값을 씁니다.",
+    "models.contextOverrideHelp": "아래에서 모델별로 컨텍스트 창 크기(토큰 수)를 설정하세요. 입력란을 비워 두면 해당 모델의 기본값을 사용합니다.",
     "models.applyHelp": "열려 있는 세션에는 모델을 다시 선택해야 반영됩니다.",
     "models.maxOutputTokens": "최대 출력 토큰",
     "models.costPerMillion": "100만 토큰당 비용 ($)",

@@ -1781,7 +1781,7 @@ export const zhTWLocale: LocalePlugin = {
     "models.imageMaxBytesInvalid": "{model} 的圖片大小上限：請輸入正整數位元組數。",
     "models.samplingParamsInvalid": "{model} 的取樣參數：請輸入 JSON 物件。",
     "models.samplingByLevelInvalid": "{model} 的依思考層級取樣：請輸入 JSON 物件，每個層級對應一個物件。",
-    "models.contextOverrideHelp": "上下文視窗（Token），留空使用預設值。",
+    "models.contextOverrideHelp": "在下方各模型的輸入框中設定上下文視窗（Token）。留空即可使用該模型的預設值。",
     "models.applyHelp": "已開啟的工作階段：重選該模型後生效。",
     "models.maxOutputTokens": "最大輸出 Token 數",
     "models.costPerMillion": "每百萬 Token 費用",
