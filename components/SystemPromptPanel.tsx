@@ -16,6 +16,24 @@ interface Props {
   translate: Translate;
 }
 
+// pi escapes the <available_skills> block as XML, so every quote in a skill
+// description reaches us as &quot;. This panel is for reading the prompt, so
+// unfold those entities back. One pass, left to right: "&amp;quot;" came from a
+// literal "&quot;" in the source and must not unfold a second time.
+const promptEntities = /&(?:amp|lt|gt|quot|#39|apos);/g;
+const promptEntityText: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+};
+
+export function decodePromptEntities(text: string): string {
+  return text.replace(promptEntities, (entity) => promptEntityText[entity] ?? entity);
+}
+
 /** How far the text is scrolled when the part at `index` is at the top. */
 function partOffset(text: Element, index: number): number {
   return text.children[index].getBoundingClientRect().top - text.children[0].getBoundingClientRect().top;
@@ -23,7 +41,10 @@ function partOffset(text: Element, index: number): number {
 
 /** The whole prompt as the model gets it, with a list of pi's sections that jumps to each. */
 export function SystemPromptPanel({ cwd, loading, onOpenFile, prompt, translate }: Props) {
-  const parts = useMemo(() => splitSystemPrompt(prompt ?? ""), [prompt]);
+  const parts = useMemo(
+    () => splitSystemPrompt(prompt ?? "").map((part) => ({ ...part, text: decodePromptEntities(part.text) })),
+    [prompt],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
