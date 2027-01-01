@@ -6,7 +6,7 @@ The design and its reasons are in [ADR 0010](../adr/0010-phone-access.md). Throt
 
 ## The password
 - `currentWebPassword()` (`lib/web-password.ts`) is the one reader: a non-empty `PI_WEB_PASSWORD`, else `<agentDir>/pi-web-password`. `proxy.ts` asks it per request, so it must not import the pi SDK; `lib/web-auth.ts` stays pure and takes the password as an argument. The file is looked at with one `stat` each time and read when it is another one, which is how `pi-web set-password` reaches a running server.
-- A file that exists and cannot be read throws, so the request fails; it never counts as no password. While phone access runs (`holdWebPassword()`), a file deleted or emptied by hand leaves the last password in force.
+- A file that exists and cannot be read throws, so the request fails; it never counts as no password. While phone access runs (`holdWebPassword()`) or Pi Web listens beyond loopback, a file deleted or emptied by hand leaves the last password in force until the server ends.
 - Plain text on purpose: sessions are HMACs keyed by the password, and the desktop apps hand over the one that paired phones are signed in with. Another storage form or key signs out every phone.
 - An open event stream is never asked for the password again, nor is an HTML preview's token, so a change ends all of them (`onWebPasswordChange()` in `instrumentation-node.ts`). The streams a second later: the browser that made the change must have its new cookie before its streams reconnect, or it lands on `/login`.
 - `DELETE /api/web-auth/password` refuses while the phone switch is on (running or not) and while Pi Web listens beyond loopback. The present password is not asked for again: whoever is signed in can run commands, `set-password` included.

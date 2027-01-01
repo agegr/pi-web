@@ -1,5 +1,6 @@
 import { rmSync, statSync } from "node:fs";
 import { checkWebPassword, getWebPasswordFile, readWebPassword, writeWebPassword } from "../bin/web-password.js";
+import { isLoopbackBind } from "./bind-address";
 
 /**
  * The password browsers sign in with: PI_WEB_PASSWORD, or the one set in
@@ -39,7 +40,8 @@ function storedPassword(): string {
   const key = found ? `${file}\0${found.mtimeMs}:${found.size}:${found.ino}` : file;
   if (key === state.key) return state.value;
   const value = found ? readWebPassword(file) : "";
-  if (!value && state.held && state.value) return state.value;
+  // Deleted or emptied by hand, which does not open a server that others can reach.
+  if (!value && state.value && (state.held || !isLoopbackBind())) return state.value;
   const changed = state.key !== null && value !== state.value;
   state.key = key;
   state.value = value;
