@@ -212,6 +212,27 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.evaluate(() => localStorage.removeItem("pi-web:model-selector-folded"));
     console.log(`PASS: ${page.viewportSize().width}px model picker folds a provider`);
 
+    if (!mobile) {
+      // Folded providers leave their headings above the first option the arrows can reach.
+      const folded = Array.from({ length: 24 }, (_, i) => `earlier-${i}`);
+      const earlier = folded.map((provider) => ({ provider, id: "one", name: "One" }));
+      await page.unroute(modelRoute);
+      await page.route(modelRoute, (route) => route.fulfill({ json: body([...earlier, ...models]) }));
+      await page.evaluate((ids) => localStorage.setItem("pi-web:model-selector-folded", JSON.stringify(ids)), folded);
+      await openPicker();
+      await filter.press("ArrowDown");
+      assert.equal(await highlighted(), "Model 1");
+      await filter.press("ArrowUp");
+      assert.equal(await highlighted(), "Model 0");
+      assert.ok(await filter.evaluate((input) => {
+        const row = document.getElementById(input.getAttribute("aria-activedescendant"));
+        const list = row.closest('[role="listbox"]').getBoundingClientRect();
+        const rect = row.getBoundingClientRect();
+        return rect.top >= list.top - 0.5 && rect.bottom <= list.bottom + 0.5;
+      }), "the first option stays in view below the folded headings");
+      await page.evaluate(() => localStorage.removeItem("pi-web:model-selector-folded"));
+    }
+
     // An active enabledModels scope: pi's /model "scoped | all" row, the full list fetched on demand,
     // no default star outside the scope.
     await page.unroute(modelRoute);

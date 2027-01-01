@@ -240,13 +240,12 @@ export function ModelSelector({
     const row = activeRowId ? document.getElementById(activeRowId) : null;
     if (!list || !row) return;
     revealHighlight.current = false;
-    if (highlightIndex === 0) {
-      list.scrollTop = 0;
-      return;
-    }
     const listRect = list.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
-    if (rowRect.top < listRect.top) list.scrollTop -= listRect.top - rowRect.top;
+    if (highlightIndex === 0) {
+      // Show as many provider headings as fit above the first option. Folded providers can fill the list.
+      list.scrollTop = Math.max(0, Math.ceil(list.scrollTop + rowRect.bottom - listRect.bottom));
+    } else if (rowRect.top < listRect.top) list.scrollTop -= listRect.top - rowRect.top;
     else if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom;
   }, [open, activeRowId, highlighted, highlightIndex, filter, showAll]);
 
