@@ -47,6 +47,7 @@ import { checkCopyToProject } from "./copy-to-project.mjs";
 import { checkMissingCwdLink, createMissingCwdLinkFixtures } from "./missing-cwd-link.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
+import { checkSkillSearchKeyboard } from "./skill-search-keyboard.mjs";
 import { checkManyTabs } from "./many-tabs.mjs";
 import { checkBackButton } from "./back-button.mjs";
 import { checkPublishedPreviewId } from "./proxy-bypass.mjs";
@@ -937,6 +938,7 @@ try {
   await checkSavedLayout({ browser, base, project, session: { id: BRANCH, text: "Active branch answer" } });
   await checkManyTabs({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkThemes({ browser, base, artifacts });
+  await checkSkillSearchKeyboard({ browser, base, project, artifacts });
   await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
   await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
   await checkMathSelection({ browser, base, project, sessionId: BRANCH });

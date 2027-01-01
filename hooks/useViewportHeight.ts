@@ -83,11 +83,13 @@ export function useViewportHeight(): void {
       });
       if (keyboardOpen) {
         root.style.setProperty("--app-viewport-height", `${viewport.height}px`);
+        root.style.setProperty("--app-viewport-top", `${viewport.offsetTop}px`);
         // CSS collapses secondary composer chrome while typing so the few
         // hundred pixels above the keyboard go to the conversation.
         root.dataset.keyboardOpen = "true";
       } else {
         root.style.removeProperty("--app-viewport-height");
+        root.style.removeProperty("--app-viewport-top");
         delete root.dataset.keyboardOpen;
       }
 
@@ -179,6 +181,7 @@ export function useViewportHeight(): void {
       for (const timer of settleTimers) window.clearTimeout(timer);
       settleTimers.clear();
       root.style.removeProperty("--app-viewport-height");
+      root.style.removeProperty("--app-viewport-top");
       delete root.dataset.keyboardOpen;
       delete root.dataset.zoomed;
     };
