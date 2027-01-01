@@ -669,6 +669,34 @@ export function applySessionUiStateRequest(
 }
 
 /**
+ * Pure: a NEW state with every project-keyed entry of `keys` gone — the pin, the
+ * place in `projectOrder`, the display name — and whether that changed anything.
+ * Does not touch `revision`, and never mutates the state given.
+ *
+ * This is the only way project-keyed state leaves the state: the server drops it
+ * for a project whose folder no longer exists (`forgetSessionUiState()`,
+ * `lib/session-ui-state.ts`). Nothing else removes a key — a project merely not
+ * shown keeps its place and its name, so it comes back to them.
+ */
+export function dropProjectUiState(state: SessionUiState, keys: readonly string[]): { state: SessionUiState; changed: boolean } {
+  const next = copyState(state);
+  const wanted = new Set(keys);
+  let changed = false;
+  for (const key of wanted) {
+    if (!hasOwn(next.projects, key)) continue;
+    delete next.projects[key];
+    changed = true;
+  }
+  if (next.projectOrder && writeProjectOrder(next, next.projectOrder.filter((key) => !wanted.has(key)))) changed = true;
+  if (next.projectNames) {
+    for (const key of wanted) {
+      if (writeProjectName(next, key, null)) changed = true;
+    }
+  }
+  return { state: next, changed };
+}
+
+/**
  * `items` in slices of at most `size` (a request's limit), in order. A change
  * to more families than one request may carry ("Archive sessions older than 7
  * days" in a busy project, and its Undo) is sent as several requests.
