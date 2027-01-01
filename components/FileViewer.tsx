@@ -44,7 +44,7 @@ import { isPlantUmlLang } from "@/lib/plantuml";
 import { DelimitedTable } from "./DelimitedTable";
 import { FrontmatterCard } from "./FrontmatterCard";
 import { FileTextEditor } from "./FileTextEditor";
-import { HighlightedText } from "./HighlightedText";
+import { changedWordClass, HighlightedText, markedText } from "./HighlightedText";
 import { MarkdownContentsButton } from "./MarkdownContentsButton";
 import { copyText } from "@/lib/clipboard";
 import {
@@ -64,7 +64,7 @@ import type { MessageKey } from "@/lib/i18n/types";
 import { editableText } from "@/lib/text-editor";
 import { MentionIcon } from "./SidebarIcons";
 import { QuoteSelectionPopover, type QuoteSelectionPopoverProps } from "./QuoteSelectionPopover";
-import { diffGapLabel, isOneSidedPatch, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
+import { diffGapLabel, isOneSidedPatch, markChangedWords, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import type { GitFileDiffResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
 import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
@@ -398,7 +398,7 @@ function formatSize(bytes: number): string {
 function diffLines(patch: string): Array<DiffLine | DiffGap> {
   const files = parseUnifiedPatch(patch);
   if (!files) return [];
-  return files.flatMap(unifiedDiffLines);
+  return files.flatMap((file) => unifiedDiffLines({ ...file, rows: markChangedWords(file.rows) }));
 }
 
 /** Two code columns side by side, or one column; the chat's patch cards take the same two. */
@@ -433,7 +433,7 @@ type DiffRow = Extract<SplitDiffRow, { type: "line" }>;
 function diffRows(patch: string): Array<DiffRow | DiffGap> {
   const files = parseUnifiedPatch(patch);
   if (!files) return [];
-  return files.flatMap((file) => file.rows.filter((row): row is DiffRow | DiffGap => row.type !== "hunk"));
+  return files.flatMap((file) => markChangedWords(file.rows).filter((row): row is DiffRow | DiffGap => row.type !== "hunk"));
 }
 
 type DiffSegment<T> = { hidden: true; count: number | null } | { hidden: false; items: T[] };
@@ -638,9 +638,13 @@ export function DiffView({
                       prismReady={prismReady}
                       isDark={isDark}
                       wrapLines={wrapLines}
+                      marks={line.changed}
+                      markClassName={line.type === "context" ? undefined : changedWordClass(line.type)}
                     />
                   )
-                  : (line.text || " ")}
+                  : line.type === "context"
+                  ? (line.text || " ")
+                  : (markedText(line.text, line.changed, changedWordClass(line.type)) || " ")}
               </span>
             </div>
           );
@@ -720,7 +724,11 @@ export function SplitDiffView({
           color: "var(--text)",
         }}
       >
-        {highlight && cell.type !== "empty"
+        {cell.type === "added" || cell.type === "removed"
+          ? highlight
+            ? <HighlightedText text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines marks={cell.changed} markClassName={changedWordClass(cell.type)} />
+            : (markedText(cell.text, cell.changed, changedWordClass(cell.type)) || " ")
+          : highlight && cell.type !== "empty"
           ? <HighlightedText text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines />
           : (cell.text || " ")}
       </span>

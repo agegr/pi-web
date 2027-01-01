@@ -87,6 +87,18 @@ html.dark {
   --diff-removed-bg: rgba(248, 113, 113, 0.13);
 }
 
+/* The words that changed on a removed line paired with one added line (`markChangedWords()`),
+   as pi's TUI marks them: a stronger tint of the line's own color over the line's tint. */
+.diff-word-added {
+  background-color: color-mix(in srgb, var(--success) 16%, transparent);
+  border-radius: 2px;
+}
+
+.diff-word-removed {
+  background-color: color-mix(in srgb, var(--danger) 16%, transparent);
+  border-radius: 2px;
+}
+
 html.dark,
 [data-theme="dark"] {
   color-scheme: dark;

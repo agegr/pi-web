@@ -1,11 +1,14 @@
 "use client";
 
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
+import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
+import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
 import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
 import { useHighlightTurn } from "@/hooks/usePrismLanguages";
 import { useTheme } from "@/hooks/useTheme";
+import type { WordRange } from "@/lib/changed-words";
 import { languageOfFile } from "@/lib/file-languages";
 
 // The light theme colors <pre> with backgroundColor, the dark one with the background shorthand:
@@ -17,6 +20,71 @@ const darkTheme = {
   },
 };
 delete darkTheme['pre[class*="language-"]'].background;
+
+/** The class that marks a changed word on a diff line of that kind (globals.css). */
+export function changedWordClass(type: "added" | "removed"): string {
+  return type === "added" ? "diff-word-added" : "diff-word-removed";
+}
+
+/** Plain text with its changed words in marking spans; the text itself as it was when none. */
+export function markedText(text: string, ranges: readonly WordRange[] | undefined, className: string): ReactNode {
+  if (!ranges?.length) return text;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([start, end], index) => {
+    if (start > at) parts.push(text.slice(at, start));
+    parts.push(<span key={index} className={className}>{text.slice(start, end)}</span>);
+    at = end;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+}
+
+type SyntaxRenderer = NonNullable<SyntaxHighlighterProps["renderer"]>;
+type SyntaxNode = Parameters<SyntaxRenderer>[0]["rows"][number];
+
+/**
+ * The highlighter's nodes with each text node split where a mark starts or ends, the marked
+ * pieces wrapped in a span inside the token's own: tokens keep their colors, the text stays one
+ * run for copying and find, and the mark only adds a background.
+ */
+function markNodes(nodes: SyntaxNode[], ranges: readonly WordRange[], className: string, cursor: { at: number }): SyntaxNode[] {
+  return nodes.flatMap((node): SyntaxNode[] => {
+    if (node.type !== "text") {
+      return [{ ...node, children: node.children ? markNodes(node.children, ranges, className, cursor) : node.children }];
+    }
+    const value = String(node.value ?? "");
+    const start = cursor.at;
+    const end = start + value.length;
+    cursor.at = end;
+    const pieces: SyntaxNode[] = [];
+    let at = start;
+    for (const [markStart, markEnd] of ranges) {
+      const from = Math.max(markStart, at);
+      const to = Math.min(markEnd, end);
+      if (from >= to) continue;
+      if (from > at) pieces.push({ type: "text", value: value.slice(at - start, from - start) });
+      pieces.push({
+        type: "element",
+        tagName: "span",
+        properties: { className: [className] },
+        children: [{ type: "text", value: value.slice(from - start, to - start) }],
+      });
+      at = to;
+    }
+    if (pieces.length === 0) return [node];
+    if (at < end) pieces.push({ type: "text", value: value.slice(at - start) });
+    return pieces;
+  });
+}
+
+function markedRenderer(ranges: readonly WordRange[], className: string): SyntaxRenderer {
+  return function MarkedRows({ rows, stylesheet, useInlineStyles }) {
+    return markNodes(rows, ranges, className, { at: 0 }).map((node, index) =>
+      renderSyntaxNode({ node, stylesheet, useInlineStyles, key: `marked-${index}` }),
+    );
+  };
+}
 
 /**
  * Text in a language's colors, for a box that draws its own background, padding and lines: only the
@@ -32,15 +100,20 @@ export const HighlightedText = memo(function HighlightedText({
   prismReady,
   isDark,
   wrapLines,
+  marks,
+  markClassName = "",
 }: {
   text: string;
   language: string;
   prismReady: boolean;
   isDark: boolean;
   wrapLines: boolean;
+  /** Changed words to mark, in `markClassName`: keep the array stable, or the memo runs Prism again. */
+  marks?: readonly WordRange[];
+  markClassName?: string;
 }) {
   if (!prismReady || language === "text" || !text) {
-    return <>{text || "\u00a0"}</>;
+    return <>{text ? markedText(text, marks, markClassName) : "\u00a0"}</>;
   }
   return (
     <SyntaxHighlighter
@@ -48,6 +121,7 @@ export const HighlightedText = memo(function HighlightedText({
       style={isDark ? darkTheme : vs}
       showLineNumbers={false}
       wrapLongLines={wrapLines}
+      renderer={marks?.length ? markedRenderer(marks, markClassName) : undefined}
       PreTag="span"
       CodeTag="span"
       customStyle={{

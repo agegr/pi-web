@@ -1,3 +1,4 @@
+import { changedWords, type WordRange } from "./changed-words";
 import type { Translate } from "./i18n/types";
 
 export type SplitDiffCellType = "context" | "removed" | "added" | "empty";
@@ -6,6 +7,8 @@ export interface SplitDiffCell {
   lineNo: number | null;
   text: string;
   type: SplitDiffCellType;
+  /** The words that changed, on a removed or added line paired with one other (`markChangedWords()`). */
+  changed?: WordRange[];
 }
 
 export type SplitDiffRow =
@@ -185,12 +188,35 @@ export function isOneSidedPatch(patch: string): boolean {
     && (rows.every((row) => row.left.type === "empty") || rows.every((row) => row.right.type === "empty"));
 }
 
+type SplitDiffLineRow = Extract<SplitDiffRow, { type: "line" }>;
+
+function isChangeRow(row: SplitDiffRow | undefined): row is SplitDiffLineRow {
+  return row?.type === "line" && (row.left.type !== "context" || row.right.type !== "context");
+}
+
+/**
+ * The rows with the changed words of each lone pair marked, as pi's TUI marks them: only where
+ * exactly one removed line is followed by exactly one added line. In a larger block the n-th
+ * removed line need not be the one the n-th added line replaced. Run on rows about to be shown,
+ * never on a folded card's.
+ */
+export function markChangedWords(rows: SplitDiffRow[]): SplitDiffRow[] {
+  return rows.map((row, index) => {
+    if (row.type !== "line" || row.left.type !== "removed" || row.right.type !== "added") return row;
+    if (isChangeRow(rows[index - 1]) || isChangeRow(rows[index + 1])) return row;
+    const words = changedWords(row.left.text, row.right.text);
+    if (!words) return row;
+    return { ...row, left: { ...row.left, changed: words.removed }, right: { ...row.right, changed: words.added } };
+  });
+}
+
 /** One line of a single-column diff: old and new numbering, whichever applies. */
 export interface UnifiedDiffLine {
   type: "context" | "removed" | "added";
   text: string;
   oldLineNo: number | null;
   newLineNo: number | null;
+  changed?: WordRange[];
 }
 
 /**
@@ -217,10 +243,10 @@ export function unifiedDiffLines(file: SplitDiffFile): Array<UnifiedDiffLine | S
       continue;
     }
     if (row.left.type !== "empty") {
-      lines.push({ type: "removed", text: row.left.text, oldLineNo: row.left.lineNo, newLineNo: null });
+      lines.push({ type: "removed", text: row.left.text, oldLineNo: row.left.lineNo, newLineNo: null, ...(row.left.changed && { changed: row.left.changed }) });
     }
     if (row.right.type !== "empty") {
-      lines.push({ type: "added", text: row.right.text, oldLineNo: null, newLineNo: row.right.lineNo });
+      lines.push({ type: "added", text: row.right.text, oldLineNo: null, newLineNo: row.right.lineNo, ...(row.right.changed && { changed: row.right.changed }) });
     }
   }
   return lines;

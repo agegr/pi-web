@@ -8,7 +8,7 @@ import { EXPANDABLE_TITLE_STYLE, ExpandableBlock } from "./ExpandableBlock";
 import { splitSessionReferences } from "@/lib/session-reference-block";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
-import { FileText } from "./HighlightedText";
+import { changedWordClass, FileText, markedText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import type { Locale } from "@/lib/i18n/types";
@@ -24,7 +24,7 @@ import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
 import { formatStepStart, toolCallStartTimes } from "@/lib/step-start";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
-import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
+import { diffGapLabel, markChangedWords, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { editPreviewFile } from "@/lib/edit-preview";
 import { applyPatchPreviewToFiles, applyPatchResultHasFailures, extractApplyPatchPaths, getApplyPatchInputText, parseApplyPatchInput } from "@/lib/apply-patch";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
@@ -1491,7 +1491,8 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
         <div style={{ borderTop: divider, background: "var(--bg)" }}>
-          <SplitFilesView files={patchFiles} />
+          {/* A patch still streaming in changes with every chunk: its words are marked once it is complete. */}
+          <SplitFilesView files={patchFiles} markWords={!isStreamingInput} />
         </div>
       )}
 
@@ -1561,13 +1562,17 @@ export type PatchDiffLayout = "split" | "stacked";
  * — a removed line above the line that replaces it, each with its own number —
  * the way the file viewer's diff has always been drawn. See `unifiedDiffLines()`.
  */
-function SplitFilesView({ files, noToolHeader = false }: { files: SplitDiffFile[]; noToolHeader?: boolean }) {
+function SplitFilesView({ files, noToolHeader = false, markWords = true }: { files: SplitDiffFile[]; noToolHeader?: boolean; markWords?: boolean }) {
   const layout: PatchDiffLayout = useIsMobile() ? "stacked" : "split";
-  return <PatchDiffFiles files={files} layout={layout} noToolHeader={noToolHeader} />;
+  return <PatchDiffFiles files={files} layout={layout} noToolHeader={noToolHeader} markWords={markWords} />;
 }
 
-export function PatchDiffFiles({ files, layout, noToolHeader = false }: { files: SplitDiffFile[]; layout: PatchDiffLayout; noToolHeader?: boolean }) {
+export function PatchDiffFiles({ files: parsedFiles, layout, noToolHeader = false, markWords = true }: { files: SplitDiffFile[]; layout: PatchDiffLayout; noToolHeader?: boolean; markWords?: boolean }) {
   const { t } = useI18n();
+  const files = useMemo(
+    () => markWords ? parsedFiles.map((file) => ({ ...file, rows: markChangedWords(file.rows) })) : parsedFiles,
+    [parsedFiles, markWords],
+  );
   const multipleFiles = files.length > 1;
   const showHeader = (file: SplitDiffFile) => multipleFiles || (noToolHeader && Boolean(file.oldPath || file.newPath));
 
@@ -1689,6 +1694,7 @@ function StackedDiffLineView({ line }: { line: UnifiedDiffLine }) {
         lineNo: line.type === "removed" ? line.oldLineNo : line.newLineNo,
         text: line.text,
         type: line.type,
+        changed: line.changed,
       }}
     />
   );
@@ -1771,7 +1777,9 @@ function SplitDiffCellView({ cell, side }: { cell: SplitDiffCell; side: "left" |
           overflowWrap: "anywhere",
         }}
       >
-        {cell.text || "\u00a0"}
+        {cell.type === "added" || cell.type === "removed"
+          ? markedText(cell.text, cell.changed, changedWordClass(cell.type)) || "\u00a0"
+          : cell.text || "\u00a0"}
       </span>
     </div>
   );
