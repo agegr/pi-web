@@ -473,9 +473,10 @@ export function createSubagentExtension(
           const callerId = ctx?.sessionManager?.getSessionId?.();
           const progress = run.status === "running" && callerId ? runtime.getProgress(run.sessionId, callerId) : undefined;
           if (progress) return { content: [{ type: "text", text: subagentProgressText(run, progress) }], details: subagentToolDetails(run) };
-          // A foreground call that hit its wait limit also owes a completion notification.
-          // Mark every collected terminal run so either notification path can suppress duplicates.
-          if (TERMINAL_SUBAGENT_STATUSES.has(run.status)) runtime.markResultConsumed(run);
+          // A fork can read the same child id, but its read must not suppress the parent's report.
+          if (TERMINAL_SUBAGENT_STATUSES.has(run.status) && (!callerId || callerId === run.parentSessionId)) {
+            runtime.markResultConsumed(run);
+          }
           return {
             content: [{ type: "text", text: subagentFinalText(run) }],
             details: subagentToolDetails(run),
