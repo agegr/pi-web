@@ -17,6 +17,7 @@ import type { FileLinkTarget } from "@/lib/file-links";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
+import { isWritingIn } from "@/lib/extension-ui-focus";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import {
   getTurnAnchors,
@@ -1310,21 +1311,6 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
         >
           <NoticeShelf notices={notices} floating onPauseChange={setNoticePaused} onClose={dismissNotice} closeLabel={t("chat.close")} />
         </div>
-        {extensionDialog && (
-          <ExtensionDialog key={extensionDialog.id} request={extensionDialog} waitingCount={waitingExtensionDialogCount} sessionId={session?.id ?? sessionIdRef.current ?? undefined} onRespond={respondToExtensionUi} />
-        )}
-        {extensionCustomUi && (
-          <ExtensionCustomPanel
-            key={extensionCustomUi.id}
-            request={extensionCustomUi}
-            waitingCount={waitingExtensionCustomUiCount}
-            onInput={sendExtensionCustomInput}
-            onResize={resizeExtensionCustomUi}
-            card={commandSessionId && showsPluginUiCard(extensionCustomUi, webCardFallbacks)
-              ? { sessionId: commandSessionId, onAnswer: answerWebCard, onMessage: messageWebCard, onFallBack: fallBackWebCard }
-              : null}
-          />
-        )}
         {!isEmptyNew && <>
         <div
           ref={scrollContainerRef}
@@ -1418,6 +1404,22 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
             minimap itself is the chat's full-height rail below. */}
         {isMobile ? null : <div aria-hidden="true" style={{ width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }} />}
         </>}
+        {/* After the transcript, so Shift+Tab from the composer reaches a question left beside a draft. */}
+        {extensionDialog && (
+          <ExtensionDialog key={extensionDialog.id} request={extensionDialog} waitingCount={waitingExtensionDialogCount} sessionId={session?.id ?? sessionIdRef.current ?? undefined} onRespond={respondToExtensionUi} />
+        )}
+        {extensionCustomUi && (
+          <ExtensionCustomPanel
+            key={extensionCustomUi.id}
+            request={extensionCustomUi}
+            waitingCount={waitingExtensionCustomUiCount}
+            onInput={sendExtensionCustomInput}
+            onResize={resizeExtensionCustomUi}
+            card={commandSessionId && showsPluginUiCard(extensionCustomUi, webCardFallbacks)
+              ? { sessionId: commandSessionId, onAnswer: answerWebCard, onMessage: messageWebCard, onFallBack: fallBackWebCard }
+              : null}
+          />
+        )}
       </div>
 
       {quoteSelectionEnabled && (
@@ -1782,6 +1784,39 @@ function ExtensionSizeIcon({ expanded }: { expanded: boolean }) {
   );
 }
 
+/**
+ * Whether an extension's dialog or panel takes the focus, decided once when it opens: not over
+ * writing (`isWritingIn()`). A question answered beside a draft gives the focus back to it, unless
+ * it has gone elsewhere, such as to the next question. `status` tells a screen reader of a question
+ * the focus did not go to.
+ */
+function useQuestionFocus(text: string) {
+  const takesFocusRef = useRef<boolean | null>(null);
+  const writingRef = useRef<HTMLElement | null>(null);
+  const [announced, setAnnounced] = useState("");
+  const decide = useCallback(() => {
+    if (takesFocusRef.current === null) {
+      const active = document.activeElement;
+      takesFocusRef.current = !isWritingIn(active as HTMLElement | null);
+      if (!takesFocusRef.current) writingRef.current = active as HTMLElement;
+    }
+    return takesFocusRef.current;
+  }, []);
+  const takeFocus = useCallback(() => { takesFocusRef.current = true; }, []);
+  // A live region is read when its text changes, so it is there first and filled after.
+  useEffect(() => {
+    if (!decide()) setAnnounced(text);
+  }, [decide, text]);
+  useEffect(() => () => {
+    const active = document.activeElement;
+    // Not on a phone or tablet, whose keyboard would come up again.
+    if ((active && active !== document.body) || window.matchMedia?.("(pointer: coarse)").matches) return;
+    if (writingRef.current?.isConnected) writingRef.current.focus({ preventScroll: true });
+  }, []);
+  const status = <span role="status" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>{announced}</span>;
+  return { decide, takeFocus, status };
+}
+
 function ExtensionDialog({
   request,
   waitingCount,
@@ -1807,7 +1842,12 @@ function ExtensionDialog({
   const [full, setFull] = useState(false);
   const toggleFull = useCallback(() => setFull((prev) => !prev), []);
   const [now, setNow] = useState(() => Date.now());
-  const focusFirstOption = useCallback((element: HTMLDivElement | null) => element?.focus(), []);
+  // Runs in the commit that removes a dialog answered just before, whose own field no longer
+  // holds the focus. Expanded by the person, the dialog takes it.
+  const { decide: decideFocus, takeFocus, status: focusStatus } = useQuestionFocus(stripAnsi(request.title));
+  const focusOnOpen = useCallback((element: HTMLElement | null) => {
+    if (element && decideFocus()) element.focus();
+  }, [decideFocus]);
   const summary = getExtensionDialogSummary(request);
   const remainingSeconds = request.expiresAt === undefined
     ? null
@@ -1889,10 +1929,14 @@ function ExtensionDialog({
         pointerEvents: "none",
       }}
     >
+      {focusStatus}
       {collapsed ? (
         <button
           type="button"
-          onClick={() => setCollapsed(false)}
+          onClick={() => {
+            takeFocus();
+            setCollapsed(false);
+          }}
           aria-expanded={false}
           style={{
             pointerEvents: "auto",
@@ -2041,7 +2085,7 @@ function ExtensionDialog({
                   tabIndex={0}
                   data-extension-option
                   aria-label={stripAnsi(option)}
-                  ref={index === 0 ? focusFirstOption : undefined}
+                  ref={index === 0 ? focusOnOpen : undefined}
                   onClick={() => onRespond(request, { value: option })}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
@@ -2074,7 +2118,7 @@ function ExtensionDialog({
           )}
           {request.method === "input" && (
             <input
-              autoFocus
+              ref={focusOnOpen}
               value={value}
               placeholder={request.placeholder}
               onChange={(e) => setValue(e.target.value)}
@@ -2095,7 +2139,7 @@ function ExtensionDialog({
           )}
           {request.method === "editor" && (
             <textarea
-              autoFocus
+              ref={focusOnOpen}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {
@@ -2121,7 +2165,7 @@ function ExtensionDialog({
 
         <div style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
           <button
-            autoFocus={request.method === "confirm" || (request.method === "select" && request.options.length === 0)}
+            ref={request.method === "confirm" || (request.method === "select" && request.options.length === 0) ? focusOnOpen : undefined}
             onClick={() => onRespond(request, { cancelled: true })}
             style={{
               padding: "6px 10px",
@@ -2233,10 +2277,13 @@ function ExtensionCustomPanel({
   const sendExtraKey = (key: TerminalExtraKey) => onInput(request, terminalExtraKeySequence(key, consumeModifiers(), false));
 
   // On a phone the extra keys navigate; focusing the input would open the soft keyboard
-  // over the panel. A tap on the panel still focuses it for typing.
+  // over the panel. A tap on the panel still focuses it for typing. Over a draft being
+  // written (`isWritingIn()`, decided when the panel opens) it leaves the focus alone,
+  // unless the person expands the panel themself.
+  const { decide: decideFocus, takeFocus, status: focusStatus } = useQuestionFocus(t("chat.extensionPending"));
   useEffect(() => {
-    if (!collapsed && !card && !showExtraKeys) inputRef.current?.focus();
-  }, [card, collapsed, showExtraKeys]);
+    if (decideFocus() && !collapsed && !card && !showExtraKeys) inputRef.current?.focus();
+  }, [decideFocus, card, collapsed, showExtraKeys]);
 
   return (
     <div
@@ -2252,10 +2299,14 @@ function ExtensionCustomPanel({
         pointerEvents: "none",
       }}
     >
+      {focusStatus}
       {collapsed ? (
         <button
           type="button"
-          onClick={() => setCollapsed(false)}
+          onClick={() => {
+            takeFocus();
+            setCollapsed(false);
+          }}
           aria-expanded={false}
           style={{
             pointerEvents: "auto",

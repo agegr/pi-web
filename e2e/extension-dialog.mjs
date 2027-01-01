@@ -10,6 +10,17 @@ export const extensionSource = `export default function (pi) {
         result = await ctx.ui.input("E2E after timeout");
       } else if (mode === "select") {
         result = await ctx.ui.select("E2E select", Array.from({ length: 30 }, (_, i) => "Option " + (i + 1)));
+      } else if (mode === "delayed-select") {
+        // Opens while the person is already typing their next message.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        result = await ctx.ui.select("E2E delayed-select", ["Yes", "No"]);
+      } else if (mode === "delayed-panel") {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        result = await ctx.ui.custom((tui, theme, keybindings, done) => ({
+          render: () => ["E2E delayed-panel"],
+          handleInput: (data) => done(data === "\\x1b" ? "closed" : "key " + JSON.stringify(data)),
+          invalidate() {},
+        }), { overlay: true });
       } else if (mode === "prose" || mode === "prose-again") {
         result = await ctx.ui.confirm("E2E prose", "A long sentence that wraps. ".repeat(60));
       } else if (mode === "code") {
@@ -131,6 +142,54 @@ export async function checkExtensionDialogs(page, artifacts, width) {
     await page.keyboard.press("Enter");
     await select.waitFor({ state: "hidden" });
     await finish("select", "Option 30");
+
+    // A question that opens while the person writes leaves the focus in the draft, where the
+    // next Space would otherwise answer its first option; Shift+Tab from the composer reaches it.
+    // Over an empty composer, as right after sending, it takes the focus.
+    for (const mode of ["delayed-select", "delayed-panel"]) {
+      await page.mouse.move(0, 0);
+      await page.locator("[data-minimap-preview-box]").waitFor({ state: "hidden" });
+      const composer = page.locator("textarea").last();
+      await composer.fill(`/e2e-dialog ${mode}`);
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await composer.focus();
+      await page.keyboard.type("Next message");
+      const dialog = mode === "delayed-select"
+        ? page.getByRole("dialog", { name: "E2E delayed-select", exact: true })
+        : page.getByRole("dialog").filter({ hasText: "E2E delayed-panel" });
+      await dialog.waitFor();
+      const before = commands.length;
+      await page.keyboard.type(" too");
+      assert.equal(await composer.inputValue(), "Next message too", "Keys typed after the question opens stay in the draft");
+      await page.waitForTimeout(300);
+      assert.equal(commands.slice(before).some(command => command.type === "extension_ui_response" || command.type === "extension_ui_input"), false, "The draft's keys must not answer the question");
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await page.locator(":focus").evaluate(element => !!element.closest('[role="dialog"]')), "Shift+Tab from the composer reaches the question");
+      if (mode === "delayed-select") {
+        // Past Cancel, the last option; Enter on it answers as before.
+        await page.keyboard.press("Shift+Tab");
+        assert.equal(await page.locator(":focus").textContent(), "No");
+        await page.keyboard.press("Enter");
+      } else {
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      }
+      await dialog.waitFor({ state: "hidden" });
+      await finish(mode, mode === "delayed-select" ? "No" : "closed");
+      await page.waitForFunction((element) => document.activeElement === element, await composer.elementHandle());
+      await composer.fill("");
+    }
+    {
+      const composer = page.locator("textarea").last();
+      await composer.fill("/e2e-dialog delayed-select");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await composer.focus();
+      const dialog = page.getByRole("dialog", { name: "E2E delayed-select", exact: true });
+      await dialog.waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent === "Yes");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await finish("delayed-select", "undefined");
+    }
 
     for (const mode of ["select", "confirm", "input", "editor"]) {
       const dialog = await start(mode);
