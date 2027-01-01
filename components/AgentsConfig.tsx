@@ -181,6 +181,7 @@ export function AgentsConfig({
     providerName: model.providerName,
     modelId: model.id,
     name: model.name,
+    label: model.label,
   })), [modelOptions]);
 
   /**

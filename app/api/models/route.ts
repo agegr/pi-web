@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
   const nameMap = new Map<string, string>();
-  let modelList: { id: string; name: string; provider: string; providerName: string }[] = [];
+  let modelList: ModelsData["modelList"] = [];
   let defaultModel: { provider: string; modelId: string } | null = null;
   const thinkingLevels: Record<string, string[]> = {};
   const thinkingLevelMaps: Record<string, Record<string, string | null>> = {};
@@ -42,6 +42,7 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
   modelList = orderSelectorModels(scope).map((m) => ({
     id: m.id,
     name: m.name,
+    ...(m.label ? { label: m.label } : {}),
     provider: m.provider,
     // The selector groups by provider id, but labels the group with its display
     // name; models.json providers get theirs from `name` too.
