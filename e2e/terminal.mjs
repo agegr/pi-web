@@ -372,6 +372,7 @@ try {
     }
   }
   if (!only || only.includes("touch-paste")) await touchPaste(browser);
+  if (!only || only.includes("links")) await links(browser);
 } finally {
   await browser?.close();
   server.kill("SIGTERM");
@@ -489,6 +490,107 @@ async function touchPaste(browser) {
     console.log("PASS touch paste: Paste key, press-and-hold text box, drag target");
   } catch (error) {
     await page.screenshot({ path: join(artifacts, "failure-touch-paste.png") });
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+// --- Addresses the terminal prints open in a new tab (lib/terminal-links.ts) ---
+
+async function links(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  await context.route("http://link.test/**", (route) => route.fulfill({ body: "link", contentType: "text/plain" }));
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const opened = [];
+  context.on("page", (tab) => opened.push(tab));
+  try {
+    await page.goto(`${base}/?session=terminal-a1`);
+    await page.getByText("Terminal session one message", { exact: true }).waitFor();
+    await showSidebarFiles(page);
+    await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+    await page.locator(".terminal-panel:visible .is-ready").waitFor();
+    const textarea = page.locator(".terminal-panel:visible .xterm-helper-textarea");
+    const rows = page.locator(".terminal-panel:visible .xterm-rows > div");
+    const run = async (command) => {
+      await textarea.focus();
+      await page.keyboard.type(command);
+      await page.keyboard.press("Enter");
+    };
+    const long = `http://link.test/${"x".repeat(300)}/end`;
+    await run(`clear; printf 'http://link.test/plain\\n打开 http://link.test/zh，然后\\n(http://link.test/paren)\\n${long}\\nLINKS_SHOWN\\n'; stty size`);
+    await page.locator(".terminal-panel:visible .xterm-rows").getByText(/^\d+ \d+$/).waitFor();
+    const columns = Number((await rows.allInnerTexts()).find((line) => /^\d+ \d+$/.test(line.trim())).trim().split(" ")[1]);
+    const screen = await page.locator(".terminal-panel:visible .xterm-screen").boundingBox();
+    // The middle of cell `column` on row `row` (both from 0, after the clear).
+    const at = async (row, column) => {
+      const box = await rows.nth(row).boundingBox();
+      return { x: screen.x + (column + 0.5) * (screen.width / columns), y: box.y + box.height / 2 };
+    };
+    const clicked = async (point, act = (p) => page.mouse.click(p.x, p.y)) => {
+      const before = opened.length;
+      await page.mouse.move(point.x, point.y);
+      await page.waitForTimeout(100);
+      await act(point);
+      await page.waitForTimeout(400);
+      return opened.slice(before).map((tab) => tab.url());
+    };
+
+    assert.deepEqual(await clicked(await at(0, 8)), ["http://link.test/plain"]);
+    // Chinese punctuation after the address ends it (the CJK characters take two cells each).
+    assert.deepEqual(await clicked(await at(1, 10)), ["http://link.test/zh"]);
+    assert.deepEqual(await clicked(await at(1, 5 + "http://link.test/zh".length)), [], "the full-width comma is no part of it");
+    assert.deepEqual(await clicked(await at(2, 5)), ["http://link.test/paren"]);
+    // Wrapped over rows, it opens whole from either.
+    assert.deepEqual(await clicked(await at(3, 4)), [long]);
+    assert.deepEqual(await clicked(await at(4, 4)), [long]);
+    // Only the primary button, and not a press that ends a selection.
+    assert.deepEqual(await clicked(await at(0, 8), (p) => page.mouse.click(p.x, p.y, { button: "right" })), []);
+    assert.deepEqual(await clicked(await at(0, 3), async () => {
+      const end = await at(0, 15);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 5 });
+      await page.mouse.up();
+    }), [], "a drag inside the address selects it");
+    // The tab keeps its terminal: the shell still gets the keys.
+    await page.bringToFront();
+    assert.ok(await textarea.evaluate((el) => el === document.activeElement));
+    await page.keyboard.type("printf '\\nAFTER_%s\\n' LINK");
+    await page.keyboard.press("Enter");
+    await page.locator(".terminal-panel:visible .xterm-rows").getByText("AFTER_LINK", { exact: true }).waitFor();
+
+    // A program that reports the mouse (SGR, as vim, htop and tmux ask) gets the click; Shift opens the link.
+    const reports = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/terminal/")) {
+        const body = request.postDataJSON();
+        if (body?.type === "input") reports.push(body.data);
+      }
+    });
+    await run("clear; printf '\\033[?1000h\\033[?1006hhttp://link.test/mouse\\n'; read -rs -t 30 -d q");
+    await page.locator(".terminal-panel:visible .xterm.enable-mouse-events").waitFor();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await clicked(await at(0, 8)), []);
+    assert.ok(reports.some((data) => /^\x1b\[<0;9;1M/.test(data)), JSON.stringify(reports));
+    assert.deepEqual(await clicked(await at(0, 8), async (p) => {
+      await page.keyboard.down("Shift");
+      await page.mouse.click(p.x, p.y);
+      await page.keyboard.up("Shift");
+    }), ["http://link.test/mouse"]);
+    await page.bringToFront();
+    await textarea.focus();
+    await page.keyboard.type("q");
+    await run("printf '\\033[?1000l\\033[?1006l'");
+
+    await page.getByRole("button", { name: /^Terminate terminal/ }).click();
+    await page.locator(".terminal-panel").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log("PASS links: click opens, Chinese punctuation, wrapped, buttons, selection, focus, mouse reporting");
+  } catch (error) {
+    await page.screenshot({ path: join(artifacts, "failure-links.png") });
     throw error;
   } finally {
     await context.close();

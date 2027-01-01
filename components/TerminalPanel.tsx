@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
 import { useI18n } from "@/hooks/useI18n";
@@ -12,6 +13,7 @@ import { readFontWeight } from "@/lib/font-preferences";
 import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
 import { terminalStream } from "@/lib/terminal-stream";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
+import { terminalLinkHandler, TERMINAL_URL_REGEX } from "@/lib/terminal-links";
 import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
 import { attachTouchPaste, canReadClipboard, keepPasteOutOfTextarea } from "@/lib/terminal-touch-paste";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
@@ -119,6 +121,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
     terminalRef.current = terminal;
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    terminal.loadAddon(new WebLinksAddon(terminalLinkHandler(terminal), { urlRegex: TERMINAL_URL_REGEX }));
     terminal.open(container);
     if (activeRef.current && (!restored || reconnectKey > 0) && shouldAutofocusTerminal()) terminal.focus();
     const screen = terminal.element?.querySelector<HTMLElement>(".xterm-screen");
