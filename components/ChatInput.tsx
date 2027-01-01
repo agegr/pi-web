@@ -2371,6 +2371,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                 color: dormant ? "var(--text-dim)" : undefined,
                               }}>
                                 /{command.name}
+                                {command.source === "prompt" && command.argumentHint && (
+                                  <span style={{ color: "var(--text-dim)" }}>{` ${command.argumentHint}`}</span>
+                                )}
                                 {dormant && (
                                   <span style={{
                                     marginLeft: 6,
