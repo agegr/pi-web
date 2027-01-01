@@ -334,7 +334,7 @@ export const koLocale: LocalePlugin = {
     "debug.time.due": "만료 도래",
     "debug.poll.waiting": "서버 응답 대기 중…",
     "debug.poll.inFlight": "{time}째 응답 대기 중",
-    "debug.poll.timeout": "5초 동안 응답 없음: 브라우저의 서버 연결 슬롯이 모두 차 있을 수 있습니다(HTTP/1.1은 모든 탭을 합쳐 오리진당 최대 6개 연결만 허용)",
+    "debug.poll.timeout": "{seconds}초 동안 응답 없음: 브라우저의 서버 연결 슬롯이 모두 차 있을 수 있습니다(HTTP/1.1은 모든 탭을 합쳐 오리진당 최대 6개 연결만 허용)",
     "debug.poll.http": "서버가 HTTP {status}(으)로 응답함",
     "debug.poll.network": "요청 실패(네트워크 끊김 또는 서버 중지)",
     "debug.poll.invalid": "서버 응답이 올바른 디버그 스냅샷이 아닙니다",
