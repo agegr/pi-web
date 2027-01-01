@@ -88,7 +88,13 @@ function visibleContent(
  * (`clipToolText()`), so none of them crowds out the latest turns.
  */
 export function parentContextMessages(messages: ParentMessages): object[] {
-  return convertToLlm(messages).flatMap((message): object[] => {
+  // Clip ! output before pi renders it as user text, when we can still tell the two apart.
+  const clipped = messages.map((message) =>
+    message.role === "bashExecution" && !message.excludeFromContext
+      ? { ...message, output: clipToolText(message.output) }
+      : message,
+  );
+  return convertToLlm(clipped).flatMap((message): object[] => {
     switch (message.role) {
       case "user":
         return [{ role: "user", content: visibleContent(message.content) }];
