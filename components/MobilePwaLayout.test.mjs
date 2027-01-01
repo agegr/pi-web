@@ -10,6 +10,7 @@ const mcpConfigSource = await readFile(new URL("./McpConfig.tsx", import.meta.ur
 const mcpSignInSource = await readFile(new URL("./McpSignIn.tsx", import.meta.url), "utf8");
 const mcpAddSource = await readFile(new URL("./McpAddServer.tsx", import.meta.url), "utf8");
 const newSessionBarSource = await readFile(new URL("./NewSessionContextBar.tsx", import.meta.url), "utf8");
+const skillsConfigSource = await readFile(new URL("./SkillsConfig.tsx", import.meta.url), "utf8");
 
 test("every class the keyboard-open rules target exists on its component", () => {
   // Every selector the keyboard rules target must exist on the element it
@@ -19,6 +20,9 @@ test("every class the keyboard-open rules target exists on its component", () =>
   assert.match(extensionStatusBarSource, /className=\{`extension-status-shelf/);
   assert.match(chatWindowSource, /className="chat-content /);
   assert.match(newSessionBarSource, /<div className="new-session-context">/);
+  assert.match(skillsConfigSource, /className="is-full-height skill-search"/);
+  assert.match(skillsConfigSource, /className="skill-search-controls"/);
+  assert.match(skillsConfigSource, /className="skill-search-results"/);
 });
 
 test("every .mcp-* rule in settings.css matches a class the MCP panel renders, and back", () => {

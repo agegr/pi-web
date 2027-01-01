@@ -28,7 +28,7 @@ test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
   const frames = new Map();
   const timers = new Map();
   let nextId = 0;
-  const viewport = emitter({ height: 844, scale: 1 });
+  const viewport = emitter({ height: 844, scale: 1, offsetTop: 0 });
   const properties = new Map();
   const root = { dataset: {}, style: {
     setProperty: (key, value) => properties.set(key, value),
@@ -68,6 +68,13 @@ test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
     assert.equal(root.dataset.keyboardOpen, "true");
     assert.equal(root.dataset.zoomed, undefined, "an open keyboard is not a zoom");
     assert.deepEqual(scrolls, [[0, 0]], "sizing the shell does not move the page");
+
+    assert.equal(properties.get("--app-viewport-top"), "0px");
+    viewport.offsetTop = 70;
+    viewport.emit("scroll");
+    flush(frames);
+    assert.equal(properties.get("--app-viewport-top"), "70px");
+
     for (const tagName of ["IFRAME", "BUTTON"]) {
       document.activeElement = new Element(tagName);
       viewport.emit("resize");
@@ -102,6 +109,7 @@ test("the keyboard sizes the shell; only an unzoomed page is put back", () => {
     flush(frames);
     assert.equal(root.dataset.zoomed, undefined, "100% takes the root lock back");
     assert.equal(window.scrollY, 0, "and puts the page back");
+    assert.equal(properties.has("--app-viewport-top"), false);
     assert.equal(scrolls.length, resetsAtFullSize + 1);
 
     viewport.scale = 2;

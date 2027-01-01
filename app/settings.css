@@ -785,6 +785,24 @@
   height: 100%;
 }
 
+.skill-search-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.skill-search-controls input {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.skill-search-results {
+  flex: 1;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .config-detail-header {
   display: flex;
   flex-wrap: wrap;
@@ -2229,6 +2247,14 @@
 }
 
 @media (max-width: 640px) {
+  .skill-search-controls input {
+    font-size: 16px;
+  }
+
+  .skill-search-results .config-button {
+    min-height: 44px;
+  }
+
   .config-add-source-example.has-label {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2957,6 +2983,42 @@ select.mcp-add-input {
   font-family: var(--font-mono);
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  html[data-keyboard-open] :is(.settings-dialog-backdrop, .config-panel-root.is-modal) {
+    top: var(--app-viewport-top, 0px);
+    bottom: auto;
+    height: var(--app-viewport-height, 100dvh);
+    padding-bottom: 0;
+  }
+
+  html[data-keyboard-open] :is(.settings-dialog-surface, .config-panel-root.is-modal > .config-panel-surface) {
+    max-height: 100%;
+  }
+
+  html[data-keyboard-open] .config-panel-surface:has(.skill-search) .config-footer,
+  html[data-keyboard-open] .skill-search .config-add-source-heading {
+    display: none;
+  }
+
+  html[data-keyboard-open] .config-detail:has(.skill-search) {
+    padding-block: 4px;
+  }
+
+  .config-detail-stack.is-fill:has(> .skill-search) {
+    height: 100%;
+  }
+
+  .skill-search-results {
+    min-height: min(72px, 100%);
+  }
+
+  html[data-keyboard-open] .skill-search,
+  html[data-keyboard-open] .skill-search-controls {
+    gap: 4px;
+    margin-bottom: 0;
+  }
 }
 
 /* iOS standalone: env() can report 0, so keep a device-sized fallback on the
