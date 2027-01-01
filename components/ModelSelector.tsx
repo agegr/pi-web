@@ -230,6 +230,8 @@ export function ModelSelector({
   }, [open]);
 
   // Keep the keyboard's row in view by scrolling the list alone: scrollIntoView can scroll the page too.
+  // The filter and the scope are dependencies of their own: after one of them changes the first match can
+  // be the same row as before, scrolled out of sight since, and Enter would pick a row nobody sees.
   useLayoutEffect(() => {
     if (!open || !revealHighlight.current) return;
     const list = listRef.current;
@@ -244,7 +246,7 @@ export function ModelSelector({
     const rowRect = row.getBoundingClientRect();
     if (rowRect.top < listRect.top) list.scrollTop -= listRect.top - rowRect.top;
     else if (rowRect.bottom > listRect.bottom) list.scrollTop += rowRect.bottom - listRect.bottom;
-  }, [open, activeRowId, highlighted, highlightIndex]);
+  }, [open, activeRowId, highlighted, highlightIndex, filter, showAll]);
 
   useEffect(() => {
     if (!locked) return;

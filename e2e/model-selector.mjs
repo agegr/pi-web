@@ -114,6 +114,16 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       await filter.press("ArrowDown");
       assert.equal(await highlighted(), "Model 0", "ArrowDown wraps to the first row");
       assert.equal(await listScroll(), 0);
+      // Scrolled away with the wheel, a filter whose first match is still the same row shows it again:
+      // Enter picks that row.
+      await filter.fill("m");
+      await page.getByRole("listbox").evaluate((list) => { list.scrollTop = list.scrollHeight; });
+      assert.ok(await listScroll() > 0);
+      await filter.press("End");
+      await filter.press("o");
+      assert.equal(await highlighted(), "Model 0");
+      assert.equal(await listScroll(), 0, "a filter brings its first match into view");
+      await filter.fill("model");
       await filter.press("ArrowDown");
       // The pointer moving over a row takes the highlight; the arrows go on from there.
       const box = await page.getByRole("option", { name: "Model 5", exact: true }).boundingBox();
