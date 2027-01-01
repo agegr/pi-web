@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -13,8 +13,14 @@ const skip = process.platform !== "darwin" || spawnSync("xcrun", ["--find", "swi
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "launcher-")));
 const home = join(dir, "home");
 const children = [];
+// UserDefaults of each scratch home. CFFIXED_USER_HOME does not move them: they are in the real one until the end.
+const domains = [];
 after(() => {
   for (const child of children) child.kill("SIGKILL");
+  for (const domain of domains) {
+    spawnSync("defaults", ["delete", domain]);
+    rmSync(join(homedir(), "Library/Preferences", `${domain}.plist`), { force: true });
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -26,8 +32,8 @@ struct LaunchError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 let env = ProcessInfo.processInfo.environment
-// In the scratch home: CFFIXED_USER_HOME does not move UserDefaults.
-let defaults = UserDefaults(suiteName: env["CFFIXED_USER_HOME"]! + "/Library/Preferences/launcher-test")!
+// By name, as the app's own: one at a path does not keep a switch turned off.
+let defaults = UserDefaults(suiteName: env["DEFAULTS"]!)!
 let piWeb = PiWeb(node: URL(fileURLWithPath: env["NODE"]!), script: URL(fileURLWithPath: env["SCRIPT"]!), environment: env)
 let arguments = CommandLine.arguments
 switch arguments[1] {
@@ -83,10 +89,11 @@ test("the Mac launcher", { skip }, async (t) => {
     appHome = mkdtempSync(join(dir, "home-"));
     agent = join(appHome, ".pi/agent");
     mkdirSync(agent, { recursive: true });
+    domains.push(`pi-web-${basename(dir)}-${basename(appHome)}`);
   };
   // The app's environment, with PI_CODING_AGENT_DIR as a shell profile may set it.
   const run = (...args) => execFileSync(join(dir, "launcher-test"), args, {
-    env: { ...process.env, CFFIXED_USER_HOME: appHome, PI_CODING_AGENT_DIR: agent, NODE: process.execPath, SCRIPT: join(dir, "pi-web.js"), MOVE: join(dir, "move.js") },
+    env: { ...process.env, CFFIXED_USER_HOME: appHome, DEFAULTS: domains.at(-1), PI_CODING_AGENT_DIR: agent, NODE: process.execPath, SCRIPT: join(dir, "pi-web.js"), MOVE: join(dir, "move.js") },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
