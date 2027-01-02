@@ -1,5 +1,8 @@
 /** What Settings › Phone access is told. Client-safe: types and constants only. */
 
+/** The Android app's latest release. */
+export const ANDROID_APP_URL = "https://github.com/agegr/pi-web-android/releases/latest";
+
 /** At least this long: short enough to type on a phone, and wrong ones are throttled (lib/auth-throttle.ts). */
 export const WEB_PASSWORD_MIN_LENGTH = 8;
 
@@ -81,6 +84,8 @@ export interface QrCode {
 /** Holds the network's key: shown, never stored. */
 export interface PhoneAccessCode {
   codeId: string;
+  /** Where the phone gets the Pi Web app: for its camera. */
+  install: QrCode;
   /** For the Pi Web app. It signs the phone in, once. */
   app: QrCode;
   /** What that one says, for packaging/phone-access/e2e.mjs, which cannot scan. */

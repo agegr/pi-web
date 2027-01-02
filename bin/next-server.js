@@ -26,5 +26,14 @@ http.Server.prototype.emit = function (event, request, ...rest) {
 const hostname = process.argv[process.argv.indexOf("-H") + 1];
 if (process.argv.includes("-H") && hostname) process.env.PI_WEB_HOSTNAME = hostname;
 
+// Node.js closes a connection 5 s after its last request. The page's poll keeps one
+// open, but opening a session asks for several things at once, and each of the others
+// then pays for a new one: a round trip more from a phone. Chromium keeps an unused
+// one for 5 minutes; a little longer here, so that the browser is the one to close it.
+const KEEP_ALIVE = "--keepAliveTimeout";
+if (process.argv[2] === "start" && !process.argv.some((arg) => arg.split("=")[0] === KEEP_ALIVE)) {
+  process.argv.push(KEEP_ALIVE, "330000");
+}
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 require("next/dist/bin/next");

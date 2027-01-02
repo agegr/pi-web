@@ -2357,6 +2357,14 @@
   border-radius: 4px;
 }
 
+.settings-phone-qr.is-small {
+  width: 132px;
+}
+
+.settings-phone-way li > .settings-phone-qr {
+  margin: 8px 0 12px;
+}
+
 .settings-phone-way > .settings-general-description {
   margin-bottom: 10px;
 }
