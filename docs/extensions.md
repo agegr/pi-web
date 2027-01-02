@@ -124,6 +124,7 @@ What `ctx.ui` does in Pi Web:
 | `notify` | A notice in the chat |
 | `setStatus` | The status bar, in key order |
 | `setWidget` | An entry in the status bar; click to open |
+| `getToolsExpanded` | Always `true`: there is no expand key, so draw a widget in full |
 | `setFooter` | Under the input box, in place of the status bar. The footer reads the statuses from `footerData` and draws them |
 | `setHeader` | Above the first message |
 | `custom` | A panel above the input box; keys go to the component |

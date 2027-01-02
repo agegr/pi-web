@@ -124,6 +124,7 @@ Pi Web 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 | `notify` | 聊天里的提示 |
 | `setStatus` | 状态栏，按 key 排序 |
 | `setWidget` | 状态栏里的入口，点击展开 |
+| `getToolsExpanded` | 始终为 `true`：网页没有展开键，widget 请直接画完整内容 |
 | `setFooter` | 输入框下方，取代状态栏。状态由 footer 从 `footerData` 读取并绘制 |
 | `setHeader` | 第一条消息上方 |
 | `custom` | 输入框上方的面板，按键传给组件 |
