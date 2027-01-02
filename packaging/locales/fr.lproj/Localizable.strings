@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web est peut-être déjà lancé.";
 "port.inUse.open" = "Ouvrir dans le navigateur";
 "port.menu" = "Port : %@…";
+"hint.title" = "Pi Web s'ouvrira dans le navigateur une fois démarré";
+"hint.menuBar" = "Cliquez sur cette icône à tout moment pour ouvrir Pi Web, modifier ses réglages ou le quitter.";
+"hint.tray" = "Son icône se trouve dans le coin de la barre des tâches : cliquez pour ouvrir Pi Web, faites un clic droit pour les réglages ou pour quitter. Si elle est cachée derrière la flèche ^, faites-la glisser pour la garder visible.";
 "login.menu" = "Lancer à l'ouverture de session";
 "login.failed" = "Pi Web n'a pas pu modifier ce réglage";
 "login.moveFirst" = "Placez Pi Web dans le dossier Applications et ouvrez-le depuis ce dossier, puis activez cette option.";
