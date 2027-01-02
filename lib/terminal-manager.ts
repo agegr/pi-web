@@ -1,7 +1,9 @@
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
+import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import { homedir, userInfo } from "os";
+import { dirname, join } from "path";
 import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
@@ -177,6 +179,31 @@ function sliceFrom(text: string, start: number): string {
   return text.slice(from);
 }
 
+/** Linux without glibc (Alpine). */
+function isMusl(): boolean {
+  if (process.platform !== "linux") return false;
+  const { report } = process as { report: NodeJS.ProcessReport & { excludeNetwork?: boolean } };
+  const { excludeNetwork } = report;
+  // Without this the report looks up a host name for every open socket.
+  report.excludeNetwork = true;
+  try {
+    return !(report.getReport() as { header: { glibcVersionRuntime?: string } }).header.glibcVersionRuntime;
+  } finally {
+    report.excludeNetwork = excludeNetwork;
+  }
+}
+
+/**
+ * Whether node-pty was compiled on this machine; it prefers that build to its prebuilt binary.
+ * Looked up from the server's folder, the package root. `createRequire` comes from
+ * getBuiltinModule() because Turbopack turns an imported one's `resolve()` into a module id.
+ */
+function hasOwnPtyBuild(): boolean {
+  const { createRequire } = process.getBuiltinModule("module");
+  const root = dirname(createRequire(join(process.cwd(), "package.json")).resolve("node-pty/package.json"));
+  return existsSync(join(root, "build", "Release", "pty.node"));
+}
+
 export function createTerminal(cwd: string, cols: number, rows: number, id: string = randomUUID()): string {
   const existing = registry().get(id);
   if (existing) {
@@ -184,7 +211,11 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     return id;
   }
   let spawn: typeof import("node-pty").spawn;
+  const musl = isMusl();
   try {
+    // With a glibc compatibility layer (gcompat) the prebuilt binary loads, then takes the whole
+    // server down with a segmentation fault at the first spawn, which nothing here could catch.
+    if (musl && !hasOwnPtyBuild()) throw new Error("node-pty's prebuilt binary needs glibc, and this system uses musl");
     // Load inside creation so native module failures reach the API's JSON error handler.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     ({ spawn } = require("node-pty") as typeof import("node-pty"));
@@ -193,7 +224,9 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
       `Cannot load the node-pty native terminal module for ${process.platform}-${process.arch}. ` +
       "The binary may be missing or incompatible. In the pi-web installation directory " +
       "(the npx cache directory when using npx), run: npm rebuild node-pty --build-from-source --ignore-scripts=false --foreground-scripts. " +
-      "On Debian/Ubuntu, install build tools first: sudo apt-get install -y python3 build-essential. " +
+      (musl
+        ? "On Alpine, install build tools first: apk add python3 make g++. "
+        : "On Debian/Ubuntu, install build tools first: sudo apt-get install -y python3 build-essential. ") +
       `Then restart pi-web. Original error: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
