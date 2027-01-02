@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web이 이미 실행 중일 수 있습니다.";
 "port.inUse.open" = "브라우저에서 열기";
 "port.menu" = "포트: %@…";
+"hint.title" = "Pi Web이 시작되면 브라우저에서 열립니다";
+"hint.menuBar" = "이 아이콘을 클릭하면 언제든지 Pi Web을 열거나 설정을 바꾸거나 종료할 수 있습니다.";
+"hint.tray" = "아이콘은 작업 표시줄 오른쪽 모서리에 있습니다. 클릭하면 Pi Web이 열리고, 마우스 오른쪽 버튼으로 클릭하면 설정을 바꾸거나 종료할 수 있습니다. ^ 화살표 안에 숨어 있으면 밖으로 끌어다 놓으세요.";
 "login.menu" = "로그인 시 시작";
 "login.failed" = "이 설정을 변경할 수 없습니다";
 "login.moveFirst" = "Pi Web을 응용 프로그램 폴더로 옮긴 다음 그곳에서 열고 이 항목을 켜세요.";

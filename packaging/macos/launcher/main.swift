@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var piWeb: PiWeb?
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
+    private let hint = Hint()
     /// Check for Updates, or once one is found, Update to <version>.
     private var updateItem: NSMenuItem?
     private var checking = false
@@ -63,6 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             port = other
         }
         buildStatusItem()
+        if !openedAtLogin, let button = statusItem?.button {
+            hint.showOnce(at: button, opensPage: ProcessInfo.processInfo.environment["PI_WEB_NO_OPEN"] == nil)
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let runtime = try self.prepareRuntime()
@@ -373,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private func updateAvailable(_ update: AvailableUpdate) {
         guard !updating else { return }
         updateItem?.title = L("update.menu", update.version)
-        // A red dot on the π, not an alert: nothing interrupts. Clicking the
+        // A red dot on the icon, not an alert: nothing interrupts. Clicking the
         // menu item still asks before the restart.
         if defaults.string(forKey: Self.seenUpdateKey) != update.version {
             showUpdateBadge(update)
@@ -532,7 +536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = Self.statusImage()
+        item.button?.image = StatusIcon.image()
         item.button?.toolTip = appName
         let menu = NSMenu()
         menu.addItem(withTitle: L("menu.open"), action: #selector(openInBrowser), keyEquivalent: "")
@@ -672,39 +676,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// The π of the app icon. Plain, a template image the menu bar tints. With
-    /// a red dot (an update): not a template, which could hold no red, so the
-    /// π takes the menu bar's text color, resolved at each draw, light or dark.
-    private static func statusImage(badge: Bool = false) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let text = NSAttributedString(string: "π", attributes: [
-                .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-                .foregroundColor: badge ? NSColor.labelColor : NSColor.black,
-            ])
-            let bounds = text.size()
-            text.draw(at: NSPoint(x: (rect.width - bounds.width) / 2, y: (rect.height - bounds.height) / 2))
-            if badge {
-                NSColor.systemRed.setFill()
-                NSBezierPath(ovalIn: NSRect(x: rect.width - 7, y: rect.height - 7, width: 6, height: 6)).fill()
-            }
-            return true
-        }
-        image.isTemplate = !badge
-        return image
-    }
-
     private static let seenUpdateKey = "seenUpdateVersion"
 
-    /// The update's red dot and tooltip, or the plain π.
+    /// The update's red dot and tooltip, or the plain icon.
     private func showUpdateBadge(_ update: AvailableUpdate?) {
-        statusItem?.button?.image = Self.statusImage(badge: update != nil)
+        statusItem?.button?.image = StatusIcon.image(badge: update != nil)
         statusItem?.button?.toolTip = update.map { L("update.title", $0.version) } ?? appName
     }
 
     /// Opening the menu is seeing the update: the dot goes, for this version
     /// for good; the menu item stays.
     func menuWillOpen(_ menu: NSMenu) {
+        hint.close()
         updateSeen()
     }
 

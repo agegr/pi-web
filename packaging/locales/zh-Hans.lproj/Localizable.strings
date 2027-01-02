@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web 可能已在运行。";
 "port.inUse.open" = "在浏览器中打开";
 "port.menu" = "端口：%@…";
+"hint.title" = "Pi Web 启动后会在浏览器中打开";
+"hint.menuBar" = "以后点这个图标可以打开、设置或退出 Pi Web。";
+"hint.tray" = "图标在任务栏右下角：单击打开 Pi Web，右键点击可以设置或退出。它可能收在 ^ 箭头里，拖出来就能一直看到。";
 "login.menu" = "登录时启动";
 "login.failed" = "Pi Web 无法更改这项设置";
 "login.moveFirst" = "请先将 Pi Web 移到“应用程序”文件夹，从那里打开它，再开启这一项。";

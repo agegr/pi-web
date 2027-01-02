@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web 可能已在執行。";
 "port.inUse.open" = "在瀏覽器中打開";
 "port.menu" = "連接埠：%@…";
+"hint.title" = "Pi Web 啟動後會在瀏覽器中打開";
+"hint.menuBar" = "之後點這個圖示可以打開、設定或結束 Pi Web。";
+"hint.tray" = "圖示在工作列右下角：點一下打開 Pi Web，按右鍵可以設定或結束。它可能收在 ^ 箭頭裡，拖出來就能一直看到。";
 "login.menu" = "登入時啟動";
 "login.failed" = "Pi Web 無法更改這項設定";
 "login.moveFirst" = "請先將 Pi Web 移到「應用程式」檔案夾，從那裡打開它，再開啟這一項。";
