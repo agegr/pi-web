@@ -19,7 +19,7 @@ import { writePrivateFileAtomicSync } from "../atomic-file";
 import { answersOnLoopback } from "../bind-address";
 import { webSessionCookie } from "../web-auth";
 import { currentWebPassword, holdWebPassword } from "../web-password";
-import { easyTierCore, easyTierStatus } from "./easytier";
+import { EASYTIER_VERSION, cancelEasyTierDownload, downloadEasyTier, easyTierCore, easyTierStatus, isOutdatedEasyTier, removeOtherEasyTiers } from "./easytier";
 import { startGate, type Gate } from "./gate";
 import { LoginCode, loginServer } from "./login";
 import { COMPUTER_ADDRESS, DEFAULT_NODES, computerConfig, coreArguments, isPhoneAccessEnabled, loadNetwork, newKey, nodeAt, nodesOf, parseNodes, phoneCode, phoneConfig, phoneNetworkFile, phoneSettings, saveNetwork, withNodes, type PhoneNetwork } from "./network";
@@ -32,6 +32,8 @@ const RETRY_MS = [1_000, 5_000, 30_000];
 const STEADY_MS = 60_000;
 /** How long the first connection to a node may take before Settings says it fails. */
 const NODE_GRACE_MS = 15_000;
+/** After a failed download of a newer EasyTier. The first is soon: at a computer's start the network may not be there yet. */
+const UPDATE_RETRY_MS = [60_000, 600_000, 6 * 3_600_000];
 /** How often a server whose switch is on looks for what keeps it from running, or for a switch turned off elsewhere. */
 const LOOK_MS = 5_000;
 
@@ -83,6 +85,9 @@ interface Running {
   failures: number;
   retry?: NodeJS.Timeout;
   error: string | null;
+  /** A newer EasyTier is being downloaded. */
+  updating: boolean;
+  updateRetry?: NodeJS.Timeout;
 }
 
 /** As the user knows it: a Mac's host name can be one the router gave it. */
@@ -273,10 +278,12 @@ export class PhoneAccess {
         network.gatePort = gate.port;
         saveNetwork(this.#file, network);
       }
-      this.#running = { network, webPort, gate, loginCode, phoneNames, child: null, corePort: 0, starting: false, since: Date.now(), failures: 0, error: null };
+      const running: Running = { network, webPort, gate, loginCode, phoneNames, child: null, corePort: 0, starting: false, since: Date.now(), failures: 0, error: null, updating: false };
+      this.#running = running;
       this.#error = null;
       holdWebPassword(true);
-      await this.#startCore(this.#running);
+      await this.#startCore(running);
+      void this.#updateCore(running);
     } catch (error) {
       this.#error = (error as Error).message;
       console.warn(`[phone-access] ${this.#error}`);
@@ -300,6 +307,8 @@ export class PhoneAccess {
     holdWebPassword(false);
     if (running) {
       clearTimeout(running.retry);
+      clearTimeout(running.updateRetry);
+      if (running.updating) cancelEasyTierDownload();
       running.gate.close();
       const { child } = running;
       running.child = null;  // Its end is no news.
@@ -318,8 +327,8 @@ export class PhoneAccess {
 
   async #startCore(running: Running): Promise<void> {
     running.starting = true;
-    const core = easyTierCore();
     const { port, args } = await coreArguments();
+    const core = easyTierCore();
     running.starting = false;
     if (this.#running !== running) return;
     running.since = Date.now();
@@ -328,6 +337,7 @@ export class PhoneAccess {
       running.error = "easytier-core is gone";
       return;
     }
+    removeOtherEasyTiers(core);
     // easytier-core reads ET_* variables over its configuration.
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ET_|PI_WEB_)/i.test(name))) as NodeJS.ProcessEnv;
     const child = process.platform === "win32"
@@ -375,6 +385,27 @@ export class PhoneAccess {
       if (this.#running === running) void this.#startCore(running);
     });
     endCore(old);
+  }
+
+  /**
+   * After an update of Pi Web that needs another EasyTier. Nobody is asked: who
+   * turned phone access on agreed to the download, and may be away with only the
+   * phone. Until it is in, the version that is there carries on.
+   */
+  async #updateCore(running: Running, failures = 0): Promise<void> {
+    if (this.#running !== running || !isOutdatedEasyTier(easyTierCore())) return;
+    running.updating = true;
+    await downloadEasyTier();
+    running.updating = false;
+    if (this.#running !== running) return;
+    if (!isOutdatedEasyTier(easyTierCore())) {
+      console.log(`[phone-access] EasyTier is now ${EASYTIER_VERSION}`);
+      this.#restartCore(running);
+      return;
+    }
+    console.warn(`[phone-access] EasyTier ${EASYTIER_VERSION} could not be downloaded: ${easyTierStatus().error}`);
+    running.updateRetry = setTimeout(() => void this.#updateCore(running, failures + 1), UPDATE_RETRY_MS[Math.min(failures, UPDATE_RETRY_MS.length - 1)]);
+    running.updateRetry.unref();
   }
 
   // MARK: What Settings shows

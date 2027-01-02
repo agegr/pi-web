@@ -1962,7 +1962,7 @@ export const koLocale: LocalePlugin = {
     "phone.status.noEasyTier": "휴대폰 접속에 EasyTier가 필요합니다.",
     "phone.passwordFirst": "먼저 비밀번호를 설정하세요. 모든 브라우저와 휴대폰이 이 비밀번호로 로그인합니다.",
     "phone.turnOn": "켜기",
-    "phone.download": "Pi Web이 휴대폰 연결에 쓰는 EasyTier {version}({size}MB)을 GitHub에서 다운로드합니다.",
+    "phone.download": "Pi Web이 휴대폰 연결에 쓰는 EasyTier {version}({size}MB)을 GitHub에서 다운로드하고, 이후 자동으로 업데이트합니다.",
     "phone.downloadAndTurnOn": "다운로드하고 켜기",
     "phone.downloading": "EasyTier 다운로드 중: {received} / {size}MB",
     "phone.noDownload": "EasyTier가 없습니다. Pi Web 데스크톱 앱에는 포함되어 있습니다. 또는 PI_WEB_EASYTIER를 easytier-core 경로로 설정하고 Pi Web을 시작하세요.",

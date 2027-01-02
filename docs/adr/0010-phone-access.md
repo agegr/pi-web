@@ -91,6 +91,11 @@ Web at the phone's own `127.0.0.1`.
   On Windows the `Packet.dll` named below comes out of the same zip: there
   EasyTier passes it on, straight to the user, and Pi Web has no copy. `PI_WEB_EASYTIER` names a copy that someone fetched
   by hand, where GitHub is slow or blocked.
+- **EasyTier's version is Pi Web's to choose.** Each Pi Web pins the one it was
+  tried with, and an update of Pi Web brings another, never EasyTier's own newest.
+  The user agreed to the download with the switch, so a later version comes
+  without a question: whoever updates Pi Web from the phone is not at the
+  computer to answer it. The old one carries the phones until then.
 - **The default nodes introduce, and three of them relay.** Both sides connect to
   each, so one may be down. Every phone's configuration holds them, so they
   are names, behind which a server can move without a phone being set up again.

@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       case "disable": await phone.disable(); break;
       case "new-key": await phone.newKey(); break;
       case "nodes": await phone.changeNodes(String(body.nodes ?? "")); break;
-      case "download": downloadEasyTier(); break;
+      case "download": void downloadEasyTier(); break;
       case "cancel-download": cancelEasyTierDownload(); break;
       default: return refuse(400, "invalid-request", "Unknown action");
     }

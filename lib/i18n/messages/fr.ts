@@ -1962,7 +1962,7 @@ export const frLocale: LocalePlugin = {
     "phone.status.noEasyTier": "L'accès depuis le téléphone attend EasyTier.",
     "phone.passwordFirst": "Définissez d'abord un mot de passe : chaque navigateur et chaque téléphone se connecte avec.",
     "phone.turnOn": "Activer",
-    "phone.download": "Pi Web télécharge EasyTier {version} ({size} Mo) depuis GitHub pour relier le téléphone.",
+    "phone.download": "Pi Web télécharge EasyTier {version} ({size} Mo) depuis GitHub pour relier le téléphone, puis le met à jour automatiquement.",
     "phone.downloadAndTurnOn": "Télécharger et activer",
     "phone.downloading": "Téléchargement d'EasyTier : {received} sur {size} Mo",
     "phone.noDownload": "EasyTier est absent. L'application de bureau Pi Web l'inclut ; sinon, lancez Pi Web avec PI_WEB_EASYTIER réglée sur le chemin d'easytier-core.",

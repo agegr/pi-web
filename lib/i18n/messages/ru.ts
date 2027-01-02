@@ -1962,7 +1962,7 @@ export const ruLocale: LocalePlugin = {
     "phone.status.noEasyTier": "Для доступа с телефона нужен EasyTier.",
     "phone.passwordFirst": "Сначала задайте пароль: с ним входят все браузеры и телефоны.",
     "phone.turnOn": "Включить",
-    "phone.download": "Pi Web скачает с GitHub EasyTier {version} ({size} МБ), через который подключается телефон.",
+    "phone.download": "Pi Web скачает с GitHub EasyTier {version} ({size} МБ), через который подключается телефон, и дальше будет обновлять его сам.",
     "phone.downloadAndTurnOn": "Скачать и включить",
     "phone.downloading": "Загрузка EasyTier: {received} из {size} МБ",
     "phone.noDownload": "EasyTier нет. Он входит в настольное приложение Pi Web; или запустите Pi Web с PI_WEB_EASYTIER, указывающей путь к easytier-core.",
