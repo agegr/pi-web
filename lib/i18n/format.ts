@@ -90,6 +90,7 @@ const SHORT_TIME_UNITS: Record<Locale, { now: string; minute: string; hour: stri
   ru: { now: "сейчас", minute: "мин", hour: "ч", day: "д", week: "нед", month: "мес", year: "г" },
   ar: { now: "الآن", minute: " د", hour: " س", day: " ي", week: " أسبوع", month: " شهر", year: " سنة" },
   fr: { now: "à l’instant", minute: " min", hour: " h", day: " j", week: " sem", month: " mois", year: " an" },
+  ja: { now: "今", minute: "分", hour: "時間", day: "日", week: "週", month: "か月", year: "年" },
 };
 
 /**
