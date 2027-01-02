@@ -25,6 +25,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace PiWeb
 {
@@ -57,8 +58,8 @@ namespace PiWeb
         ToolStripMenuItem updateItem;
         readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
         System.Windows.Forms.Timer updateTimer;
-        Icon plainIcon;
-        Icon badgedIcon;
+        bool updateBadge;
+        bool darkTaskbar;
         Process server;
         IntPtr job = IntPtr.Zero;
         StreamWriter log;
@@ -121,7 +122,17 @@ namespace PiWeb
             // At login the network may not be up yet, and a failed check
             // waits a day for the next one.
             StartUpdateChecks(atLogin ? 5 * 60 * 1000 : 5000);
+            if (!atLogin) ShowHintOnce();
             return true;
+        }
+
+        /// The first time the user opens the app, a notification says where it
+        /// is: it has no window, and Windows 11 keeps a new icon behind the ^.
+        void ShowHintOnce()
+        {
+            if (Settings.HintShown) return;
+            Settings.HintShown = true;
+            tray.ShowBalloonTip(10000, L.T("hint.title"), L.T("hint.tray"), ToolTipIcon.None);
         }
 
         // MARK: Server
@@ -259,15 +270,21 @@ namespace PiWeb
                 UpdateSeen();
             };
 
-            plainIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            tray = new NotifyIcon
+            tray = new NotifyIcon { Text = AppName, ContextMenuStrip = menu };
+            DrawTrayIcon();
+            tray.Visible = true;
+            // Windows changed between light and dark, among other settings.
+            SystemEvents.UserPreferenceChanged += (s, e) => ui.BeginInvoke(new Action(() =>
             {
-                Icon = plainIcon,
-                Text = AppName,
-                ContextMenuStrip = menu,
-                Visible = true,
-            };
+                if (TrayIcon.TaskbarIsDark != darkTaskbar) DrawTrayIcon();
+            }));
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
+        }
+
+        void DrawTrayIcon()
+        {
+            darkTaskbar = TrayIcon.TaskbarIsDark;
+            tray.Icon = TrayIcon.Draw(darkTaskbar, updateBadge);
         }
 
         /// The addresses to copy follow the switch and the current network:
@@ -416,15 +433,9 @@ namespace PiWeb
         /// The update's red dot and tooltip, or the plain icon.
         void ShowUpdateBadge(AvailableUpdate update)
         {
-            if (update == null)
-            {
-                tray.Icon = plainIcon;
-                tray.Text = AppName;
-                return;
-            }
-            if (badgedIcon == null) badgedIcon = Badged(plainIcon);
-            tray.Icon = badgedIcon;
-            var tip = L.T("update.title", update.Version);
+            updateBadge = update != null;
+            DrawTrayIcon();
+            var tip = update == null ? AppName : L.T("update.title", update.Version);
             tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;  // NotifyIcon's limit
         }
 
@@ -436,35 +447,6 @@ namespace PiWeb
             if (update == null || Settings.SeenUpdateVersion == update.Version) return;
             Settings.SeenUpdateVersion = update.Version;
             ShowUpdateBadge(null);
-        }
-
-        /// The icon with a red dot in its top right corner, ringed in white so
-        /// it shows on a dark taskbar and a light one.
-        static Icon Badged(Icon icon)
-        {
-            var size = SystemInformation.SmallIconSize;
-            using (var bitmap = new Bitmap(size.Width, size.Height))
-            {
-                using (var graphics = Graphics.FromImage(bitmap))
-                using (var plain = new Icon(icon, size))
-                {
-                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    graphics.DrawIcon(plain, new Rectangle(Point.Empty, size));
-                    var dot = size.Width * 0.45f;
-                    var corner = new RectangleF(size.Width - dot, 0, dot, dot);
-                    using (var ring = new SolidBrush(Color.White)) graphics.FillEllipse(ring, corner);
-                    corner.Inflate(-dot * 0.15f, -dot * 0.15f);
-                    using (var red = new SolidBrush(Color.FromArgb(0xE5, 0x39, 0x35))) graphics.FillEllipse(red, corner);
-                }
-                var handle = bitmap.GetHicon();
-                // An Icon from a handle does not own it: copy it, then free the handle.
-                using (var owner = Icon.FromHandle(handle))
-                {
-                    var copy = (Icon)owner.Clone();
-                    Native.DestroyIcon(handle);
-                    return copy;
-                }
-            }
         }
 
         void OfferUpdate(AvailableUpdate update)

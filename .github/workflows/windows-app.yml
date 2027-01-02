@@ -149,6 +149,7 @@ jobs:
           $windows = Get-Windows $app.Id
           "update noticed; windows open: $($windows.Count)"
           if ($windows.Count) { throw "the update opened a window: $($windows[0].Current.Name)" }
+          if ((Get-ItemProperty -Path "HKCU:\Software\Pi Web").HintShown -ne 1) { throw "the first start did not say where the icon is" }
           Stop-App $app
           Stop-Process -Id $server.Id -Force
           Remove-Item Env:PI_WEB_UPDATE_URL

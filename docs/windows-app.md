@@ -27,7 +27,7 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 ## Using It
 
 - Pi Web opens in your default browser.
-- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Allow Access from Other Devices, Change Password, Port, Start at Login, the version, Check for Updates and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view.
+- The app has no window. It lives in the notification area (the system tray) as the Pi Web icon: click it to open Pi Web, right-click it for Open Pi Web, Show Server Log, Allow Access from Other Devices, Change Password, Port, Start at Login, the version, Check for Updates and Quit Pi Web. Windows may tuck it under the **^** arrow; drag it out to keep it in view. A notification says so the first time you open the app.
 - Run Pi Web.exe again while it runs and it opens the page.
 - Quit stops the server. Ending Pi Web.exe any other way, Task Manager included, stops it too.
 - If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.

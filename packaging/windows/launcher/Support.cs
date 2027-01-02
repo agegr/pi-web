@@ -59,6 +59,13 @@ namespace PiWeb
             get { return Get("SeenUpdateVersion") as string; }
             set { Set("SeenUpdateVersion", value); }
         }
+
+        /// Whether the notification that says where the icon is was shown.
+        public static bool HintShown
+        {
+            get { return Get("HintShown") is int shown && shown == 1; }
+            set { Set("HintShown", value ? 1 : 0); }
+        }
     }
 
     /// Start at Login: this app in the user's Run key. Task Manager and

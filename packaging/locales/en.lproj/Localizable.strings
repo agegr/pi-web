@@ -5,6 +5,9 @@
 "port.inUse.detail" = "Pi Web may already be running.";
 "port.inUse.open" = "Open in Browser";
 "port.menu" = "Port: %@…";
+"hint.title" = "Pi Web opens in your browser once it has started";
+"hint.menuBar" = "Click this icon any time to open Pi Web, change its settings or quit.";
+"hint.tray" = "Its icon is in the corner of the taskbar: click it to open Pi Web, right-click it for settings and to quit. Windows may keep it behind the ^ arrow: drag it out to keep it in view.";
 "login.menu" = "Start at Login";
 "login.failed" = "Pi Web could not change this setting";
 "login.moveFirst" = "Move Pi Web to the Applications folder and open it from there, then turn this on.";
