@@ -746,14 +746,12 @@ export async function resolveSessionIdByPath(filePath: string): Promise<string |
 }
 
 /**
- * The listed session for `filePath`, or null when Pi Web does not list that file.
+ * The listed row for `filePath`, or null when Pi Web does not list that file.
  * Accepts only a session file from `listAllSessions()` (with one forced rescan when
  * the path sits inside the default sessions directory and wasn't in the cached list),
  * and checks that the file still exists on disk.
  */
-export async function resolveListedSessionByPath(
-  filePath: string,
-): Promise<{ sessionId: string; sessionFile: string } | null> {
+export async function resolveListedSessionByPath(filePath: string): Promise<SessionInfo | null> {
   if (typeof filePath !== "string" || !filePath || filePath.includes("\0")) return null;
   const candidate = resolvePathWithinDefaultSessions(filePath);
   if (!candidate) return null;
@@ -764,8 +762,7 @@ export async function resolveListedSessionByPath(
   if (!match) {
     match = findIn(await listAllSessions({ force: true }));
   }
-  if (!match || !existsSync(match.path)) return null;
-  return { sessionId: match.id, sessionFile: match.path };
+  return match && existsSync(match.path) ? match : null;
 }
 
 export function cacheSessionPath(sessionId: string, filePath: string): void {

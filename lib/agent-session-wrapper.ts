@@ -2741,17 +2741,18 @@ export class AgentSessionWrapper {
     if (!startNewSession) return { cancelled: true };
     this.switchingSession = true;
     try {
-      const next = target.sessionId === this.sessionId
+      const next = target.id === this.sessionId
         ? this
-        : await startNewSession(target.sessionId, target.sessionFile, {});
+        : await startNewSession(target.id, target.path, {});
       await next.waitUntilReady();
       // Before withSession: what it starts there streams to a page already on it.
       // Unlike newSession/fork, this session stays alive (no `replacedBy`, no shutdown).
       this.emitPiWeb({
         type: "session_replaced",
         sessionId: this.sessionId,
-        newSessionId: target.sessionId,
+        newSessionId: target.id,
         keepSource: true,
+        session: target,
       });
       if (options?.withSession) {
         const createContext = (next.inner as { createReplacedSessionContext?: () => unknown }).createReplacedSessionContext;

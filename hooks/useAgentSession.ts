@@ -249,7 +249,7 @@ export interface UseAgentSessionOptions {
   /** A fork to open. `session` is its row when it may belong to another project (a fork into another folder). */
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
   /** An extension's `ctx.switchSession()` asked the page to open another listed session while keeping this one alive. */
-  onSessionSwitched?: (sessionId: string) => void;
+  onSessionSwitched?: (sessionId: string, session?: SessionInfo) => void;
   onMissingFolderLinked?: () => void;
   /** `/side`: a side chat was forked from this session; open its tab. The
    *  prompt argument, if any, seeds the new chat's composer. */
@@ -1591,8 +1591,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const sid = sessionIdRef.current;
         if (!sid || event.sessionId !== sid || typeof event.newSessionId !== "string" || !event.newSessionId) return;
         if (event.keepSource) {
-          if (onSessionSwitched) onSessionSwitched(event.newSessionId);
-          else onSessionForked?.(event.newSessionId);
+          if (onSessionSwitched) onSessionSwitched(event.newSessionId, event.session);
+          else onSessionForked?.(event.newSessionId, event.session);
           return;
         }
         endedSessionRef.current = sid;

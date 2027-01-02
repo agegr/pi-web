@@ -1826,11 +1826,12 @@ export function AppShell() {
   }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
 
   // An extension's ctx.switchSession() (#2647): open the target as picking its sidebar row
-  // does (adopting its project, or opening a side chat as a tab), falling back to a direct
-  // open when the sidebar list has not seen it yet.
-  const handleSessionSwitched = useCallback((targetSessionId: string) => {
+  // does (adopting its project, or opening a side chat as a tab). One the sidebar list has not
+  // seen yet, as a file the extension just wrote, opens with the row the server sent: with this
+  // session's project kept, one of another project lost its place in the URL.
+  const handleSessionSwitched = useCallback((targetSessionId: string, session?: SessionInfo) => {
     if (openSessionInPage(targetSessionId)) return;
-    handleSessionForked(targetSessionId);
+    handleSessionForked(targetSessionId, session);
   }, [handleSessionForked, openSessionInPage]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the

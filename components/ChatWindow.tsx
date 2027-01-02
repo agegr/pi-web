@@ -107,7 +107,7 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
-  onSessionSwitched?: (sessionId: string) => void;
+  onSessionSwitched?: (sessionId: string, session?: SessionInfo) => void;
   /** The session's missing folder is a link to its new place now: what was read without it is read again. */
   onMissingFolderLinked?: () => void;
   /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */

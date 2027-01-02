@@ -574,3 +574,19 @@ test("a new session or a fork reads no session list of its own: the sidebar's re
   assert.equal(merged.projectKey, "/p-key");
   assert.equal(merged.transient, false);
 });
+
+// A file the extension just wrote is not in the sidebar's list, and may be another project's (#2647).
+test("ctx.switchSession() opens a session the sidebar has not listed with the row the server sent", () => {
+  const opened = [];
+  const context = vm.createContext({
+    useCallback: (callback) => callback,
+    openSessionInPage: (id) => id === "listed",
+    handleSessionForked: (id, session) => { opened.push([id, session]); },
+  });
+  vm.runInContext(stripTypeScriptTypes(`${callbackBody("handleSessionSwitched", "handleSessionEnded")}
+    globalThis.switched = handleSessionSwitched;`), context);
+  const row = { id: "fresh", cwd: "/other", path: "/fresh.jsonl" };
+  context.switched("listed", { ...row, id: "listed" });
+  context.switched("fresh", row);
+  assert.deepEqual(opened, [["fresh", row]]);
+});
