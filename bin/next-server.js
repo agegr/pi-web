@@ -22,5 +22,9 @@ http.Server.prototype.emit = function (event, request, ...rest) {
   return emit.call(this, event, request, ...rest);
 };
 
+// `npm run start:lan` has no bin/pi-web.js to say where the server listens (lib/bind-address.ts).
+const hostname = process.argv[process.argv.indexOf("-H") + 1];
+if (process.argv.includes("-H") && hostname) process.env.PI_WEB_HOSTNAME = hostname;
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 require("next/dist/bin/next");

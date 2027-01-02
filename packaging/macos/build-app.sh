@@ -105,8 +105,9 @@ rm -rf "$payload/node/lib/node_modules/npm/docs" "$payload/node/lib/node_modules
 after="$(du -sk "$payload" | cut -f1)"
 echo "    $((before / 1024)) MB -> $((after / 1024)) MB"
 
-"$here/../phone-access/bundle.sh" macos "$arch" "$work" "$payload"
-cp "$here/../exit-with-app.cjs" "$payload/"
+# Phone access runs this one (PI_WEB_EASYTIER) instead of downloading it.
+"$here/../easytier/fetch.sh" macos "$arch" "$work" "$payload/easytier"
+cp "$here/../exit-with-app.cjs" "$here/../move-old-settings.cjs" "$payload/"
 echo "$version-$(date -u +%Y%m%d%H%M%S)" > "$payload/payload-id"
 
 echo "==> Launcher"

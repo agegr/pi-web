@@ -54,6 +54,7 @@ pi-web status           # 列出正在运行的服务
 pi-web stop [--port N]  # 停止正在运行的服务
 pi-web open [--port N]  # 在浏览器中打开正在运行的服务
 pi-web update [--check] # 更新全局 npm 安装
+pi-web set-password     # 设置登录密码
 ```
 
 更新时先运行 `pi-web stop`，再运行 `pi-web update`。卸载时运行 `npm uninstall -g @agegr/pi-web`。
@@ -73,7 +74,8 @@ pi-web update [--check] # 更新全局 npm 安装
 | `PI_WEB_ALLOWED_HOSTS` | Pi Web 还接受的主机名，例如反向代理的主机名，用逗号分隔 | 未设置 |
 | `PI_WEB_FRAME_ANCESTORS` | 允许用 iframe 嵌入 Pi Web 的来源，用逗号分隔 | 仅限同源 |
 | `PI_WEB_WORKTREE_BASE_SUFFIX` | 新建 worktree 所在文件夹名的后缀 | `-worktrees` |
-| `PI_WEB_PASSWORD` | 登录密码；API 客户端用 Basic Auth，用户名 `pi` | 不设密码 |
+| `PI_WEB_PASSWORD` | 登录密码，优先于在设置里或用 `pi-web set-password` 设的密码；API 客户端用 Basic Auth，用户名 `pi` | 不设密码 |
+| `PI_WEB_EASYTIER` | 手机访问使用的 `easytier-core` 路径，设了就不用下载 | 在设置里下载 |
 | `PI_WEB_IDLE_TIMEOUT_MS` | 会话空闲多少毫秒后关闭；`0` 表示不关闭 | `600000`（10 分钟） |
 | `PI_WEB_SHUTDOWN_DEADLINE_MS` | 留给扩展处理 `session_shutdown` 的毫秒数 | `5000`（5 秒） |
 | `PI_CODEMODE_MAX_WORKERS` | 所有会话合计可同时运行的 codemode 脚本数；每个脚本最多用 256 MB | `8` |
@@ -90,10 +92,13 @@ PI_WEB_APP_NAME='工作 Pi' pi-web
 能访问 Pi Web 的人，都能通过智能体在你的电脑上执行命令。桌面版在菜单里选**允许其他设备访问**并设置密码即可。通过 npm 运行时，只有设置了足够长的随机密码、并且在可信网络中，才监听非回环地址：
 
 ```bash
-PI_WEB_PASSWORD='足够长的随机密码' pi-web --hostname 0.0.0.0
+pi-web set-password
+pi-web --hostname 0.0.0.0
 ```
 
-密码不会加密连接。要通过互联网访问，可以用桌面版的**手机远程访问**（测试版，[Mac](./macos-app.zh-CN.md#手机远程访问)、[Windows](./windows-app.zh-CN.md#手机远程访问)），或者用反向代理提供 HTTPS，或者用 VPN；使用反向代理时把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。
+新密码对正在运行的 Pi Web 立即生效。它保存在 pi 的 agent 目录下的 `pi-web-password`，只有你自己能读；也可以用 `PI_WEB_PASSWORD` 只为某一次启动设密码。
+
+密码不会加密连接。要通过互联网访问，可以用**设置 › 手机访问**（测试版），它为手机建立加密连接，或者用反向代理提供 HTTPS，或者用 VPN；使用反向代理时把代理的主机名加入 `PI_WEB_ALLOWED_HOSTS`。
 
 在不支持 Shared Worker 的浏览器里（部分 Android 浏览器），明文 HTTP 下同时开着很多会话、终端或预览时请求会排队；见 [Serving Pi Web over HTTP/2](./http2.md)。
 

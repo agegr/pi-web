@@ -52,6 +52,7 @@ pi-web status           # 列出執行中的伺服器
 pi-web stop [--port N]  # 停止執行中的伺服器
 pi-web open [--port N]  # 在瀏覽器中開啟執行中的伺服器
 pi-web update [--check] # 更新全域 npm 安裝
+pi-web set-password     # 設定登入密碼
 ```
 
 更新時，先執行 `pi-web stop`，再執行 `pi-web update`。解除安裝請執行 `npm uninstall -g @agegr/pi-web`。
@@ -71,7 +72,8 @@ pi-web update [--check] # 更新全域 npm 安裝
 | `PI_WEB_ALLOWED_HOSTS` | Pi Web 另外接受的主機名稱（例如反向代理伺服器的主機名稱），以逗號分隔 | 未設定 |
 | `PI_WEB_FRAME_ANCESTORS` | 允許以 iframe 嵌入 Pi Web 的來源，以逗號分隔 | 僅限同源 |
 | `PI_WEB_WORKTREE_BASE_SUFFIX` | 建立新 worktree 時所在資料夾的後綴 | `-worktrees` |
-| `PI_WEB_PASSWORD` | 登入用密碼；API 用戶端使用 Basic Auth，使用者名稱為 `pi` | 無密碼 |
+| `PI_WEB_PASSWORD` | 登入用密碼，優先於在設定中或以 `pi-web set-password` 設定的密碼；API 用戶端使用 Basic Auth，使用者名稱為 `pi` | 無密碼 |
+| `PI_WEB_EASYTIER` | 手機存取使用的 `easytier-core` 路徑，設定後不必下載 | 在設定中下載 |
 | `PI_WEB_IDLE_TIMEOUT_MS` | 工作階段閒置多少毫秒後關閉；`0` 表示保持開啟 | `600000`（10 分鐘） |
 | `PI_WEB_SHUTDOWN_DEADLINE_MS` | 擴充功能處理 `session_shutdown` 可用的毫秒數 | `5000`（5 秒） |
 | `PI_CODEMODE_MAX_WORKERS` | 所有工作階段合計可同時執行的 codemode 指令稿數量；每個最多可使用 256 MB | `8` |
@@ -88,10 +90,13 @@ PI_WEB_APP_NAME='工作 Pi' pi-web
 任何能連到 Pi Web 的人，都能透過 Agent 在你的電腦上執行指令。桌面版應用程式請在選單中選擇**允許其他裝置存取**並設定密碼。透過 npm 安裝時，只有在設定了夠長的隨機密碼、且處於你信任的網路中，才可綁定到非回送（non-loopback）位址：
 
 ```bash
-PI_WEB_PASSWORD='夠長的隨機密碼' pi-web --hostname 0.0.0.0
+pi-web set-password
+pi-web --hostname 0.0.0.0
 ```
 
-密碼並不會加密連線。若要透過網際網路存取，請使用桌面版應用程式的**手機遠端存取**（測試版；[Mac](./macos-app.md#phone-access-from-anywhere)、[Windows](./windows-app.md#phone-access-from-anywhere)）、透過反向代理伺服器使用 HTTPS，或使用 VPN；並將代理伺服器的主機名稱加入 `PI_WEB_ALLOWED_HOSTS`。
+新密碼對執行中的 Pi Web 立即生效，保存在 pi 的 agent 資料夾中的 `pi-web-password`，只有您自己能讀取。
+
+密碼並不會加密連線。若要透過網際網路存取，請使用**設定 › 手機存取**（測試版）、透過反向代理伺服器使用 HTTPS，或使用 VPN；並將代理伺服器的主機名稱加入 `PI_WEB_ALLOWED_HOSTS`。
 
 在不支援 Shared Worker 的瀏覽器中（部分 Android 瀏覽器），使用純 HTTP 同時開啟許多聊天、終端機或預覽會讓請求排隊等待；請參閱 [Serving Pi Web over HTTP/2](./http2.md)。
 

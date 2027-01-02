@@ -29,6 +29,8 @@ const { createRunRecordTracker, getOpenUrl, getRunDir } = require("./run-records
 const { checkStartPort, getPackageVersion, runCommand } = require("./pi-web-commands");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { formatReachableAddresses } = require("./network-addresses");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { readWebPassword } = require("./web-password");
 
 let launchOptions;
 try {
@@ -78,7 +80,7 @@ function startServer({ port, hostname, openBrowser }) {
   const nextDir = path.join(pkgDir, ".next");
 
   const loopbackHostnames = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-  const passwordEnabled = Boolean(process.env.PI_WEB_PASSWORD);
+  const passwordEnabled = Boolean(process.env.PI_WEB_PASSWORD || readWebPassword());
 
   if (!fs.existsSync(nextDir)) {
     console.error("Build artifacts not found. Please report this issue.");

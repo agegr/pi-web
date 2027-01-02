@@ -37,6 +37,8 @@ Browsers offer notifications only over HTTPS, so serve Pi Web over HTTPS rather 
 
 On another kind of private network, a reverse proxy with a certificate the devices trust does the same; see [Serving Pi Web over HTTP/2](http2.md#remote-access).
 
+For a phone, **Settings › Phone access** (beta) needs neither a certificate nor a private network of your own. EasyTier is downloaded into the agent volume and runs without extra privileges. Most containers only reach a phone through a relay, which is slower; `network_mode: host` gives it a direct way more often.
+
 ## Persistent and injected volumes
 
 `compose.yaml` deliberately shows two different kinds of mount:
@@ -110,7 +112,7 @@ The Compose file explicitly sets the following:
 | `PI_WEB_HOSTNAME` | `0.0.0.0` | Required for access through the container network; Pi Web's normal non-container default is loopback-only. |
 | `PI_WEB_NO_OPEN` | `1` | Prevents attempts to open a browser in the container. |
 | `PI_CODING_AGENT_DIR` | `/home/node/.pi/agent` | Explicitly points Pi and Pi Web at the persistent agent mount; normally this defaults to `$HOME/.pi/agent`. |
-| `PI_WEB_PASSWORD` | Required by the Compose interpolation | Enables browser password login. Use a strong secret. |
+| `PI_WEB_PASSWORD` | Required by the Compose interpolation | Password for the browser login; Settings cannot change it then. Use a strong secret. |
 | `PI_WEB_ALLOWED_HOSTS` | Optional, empty by default | Comma-separated, exact proxy/custom hostnames. Set this when a reverse proxy forwards a hostname not otherwise accepted by Pi Web. |
 | `PI_WEB_FRAME_ANCESTORS` | Optional, empty by default | Comma-separated CSP sources of other origins allowed to embed Pi Web in an iframe, for example `https://portal.example`. Unset, only Pi Web's own origin may frame it. |
 | `PI_WEB_SKIP_VERSION_CHECK` | `1` | Disables the Pi Web update check in this deployment. |

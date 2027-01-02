@@ -13,7 +13,7 @@
 #                 shared by both apps: bump it for each Node.js security release)
 #
 # Needs node, npm, curl and this checkout's node_modules (npm ci). The launcher
-# needs the .NET SDK (`dotnet`), and phone access the Visual Studio C++ tools
+# needs the .NET SDK (`dotnet`), and EasyTier's packet.dll the Visual Studio C++ tools
 # (../easytier/packet-stub); without `dotnet` (a Mac, say) the payload is built and checked but no zip is made, unless
 # REQUIRE_LAUNCHER=1 turns that into an error.
 set -euo pipefail
@@ -93,7 +93,8 @@ rm -rf "$payload/node/node_modules/npm/docs" "$payload/node/node_modules/npm/man
 after="$(du -sk "$payload" | cut -f1)"
 echo "    $((before / 1024)) MB -> $((after / 1024)) MB"
 
-"$here/../phone-access/bundle.sh" windows "$arch" "$work" "$payload"
+# Phone access runs it (PI_WEB_EASYTIER, set by the launcher).
+"$here/../easytier/fetch.sh" windows "$arch" "$work" "$payload/easytier"
 
 # Explorer's own unzip gives up on paths over 260 characters. Leave room for
 # C:\Users\<name>\Downloads\Pi-Web-windows-x64\ in front of "Pi Web\...".
@@ -102,7 +103,7 @@ echo "    longest path: $longest"
 (( ${longest%% *} <= 180 )) || { echo "a path in the payload is too long for Explorer's unzip" >&2; exit 1; }
 
 # Stops the server if the launcher is gone, behind the launcher's job.
-cp "$here/../exit-with-app.cjs" "$payload/"
+cp "$here/../exit-with-app.cjs" "$here/../move-old-settings.cjs" "$payload/"
 # The update check reads this copy's own file (Pi-Web-windows-<arch>.json).
 printf '%s\n' "$arch" > "$payload/arch"
 

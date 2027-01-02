@@ -7,22 +7,18 @@ import {
 } from "@/lib/auth-throttle";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 import {
-  createWebSessionToken,
   hasValidWebSession,
+  isSecureRequest,
   isValidBasicAuthorization,
   isValidWebPassword,
   isWebPasswordEnabled,
   PI_WEB_HTTP_SESSION_COOKIE,
   PI_WEB_SESSION_COOKIE,
-  PI_WEB_SESSION_MAX_AGE,
+  webSessionCookie,
 } from "@/lib/web-auth";
+import { currentWebPassword } from "@/lib/web-password";
 
 export const dynamic = "force-dynamic";
-
-function isSecureRequest(request: Request): boolean {
-  return new URL(request.url).protocol === "https:"
-    || request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() === "https";
-}
 
 function tooManyAttempts(retryAfterMs: number): NextResponse {
   return NextResponse.json(
@@ -57,7 +53,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
   }
 
-  const password = process.env.PI_WEB_PASSWORD;
+  const password = currentWebPassword()?.value;
   const enabled = isWebPasswordEnabled(password);
   const authenticated = !enabled
     || isValidBasicAuthorization(request.headers.get("authorization"), password)
@@ -76,7 +72,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
   }
 
-  const password = process.env.PI_WEB_PASSWORD;
+  const password = currentWebPassword()?.value;
   if (!isWebPasswordEnabled(password)) {
     return NextResponse.json({ error: "Password authentication is disabled" }, { status: 404 });
   }
@@ -100,16 +96,7 @@ export async function POST(request: NextRequest) {
 
   recordAuthSuccess();
   const response = NextResponse.json({ ok: true });
-  const secure = isSecureRequest(request);
-  response.cookies.set({
-    name: secure ? PI_WEB_SESSION_COOKIE : PI_WEB_HTTP_SESSION_COOKIE,
-    value: createWebSessionToken(password),
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    path: "/",
-    maxAge: PI_WEB_SESSION_MAX_AGE,
-  });
+  response.cookies.set(webSessionCookie(password, isSecureRequest(request)));
   return response;
 }
 

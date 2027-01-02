@@ -89,6 +89,11 @@ export function lookupHtmlPreview(token: string, now = Date.now()): HtmlPreviewG
   return grant;
 }
 
+/** With another password: a token is a way in of its own. Open previews ask for a new one when their file changes or the page loads again. */
+export function endHtmlPreviews(): void {
+  grants().clear();
+}
+
 function realHome(): string | null {
   try {
     return fs.realpathSync(os.homedir());

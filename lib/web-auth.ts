@@ -21,21 +21,21 @@ function secretsEqual(actual: string, expected: string): boolean {
 }
 
 export function isWebPasswordEnabled(
-  password: string | undefined = process.env.PI_WEB_PASSWORD,
+  password: string | undefined,
 ): password is string {
   return typeof password === "string" && password.length > 0;
 }
 
 export function isValidWebPassword(
   suppliedPassword: string,
-  password = process.env.PI_WEB_PASSWORD,
+  password: string | undefined,
 ): boolean {
   return isWebPasswordEnabled(password) && secretsEqual(suppliedPassword, password);
 }
 
 export function isValidBasicAuthorization(
   authorization: string | null,
-  password = process.env.PI_WEB_PASSWORD,
+  password: string | undefined,
 ): boolean {
   if (!isWebPasswordEnabled(password) || !authorization) return false;
 
@@ -76,7 +76,7 @@ export function createWebSessionToken(
 
 export function isValidWebSessionToken(
   token: string | undefined,
-  password = process.env.PI_WEB_PASSWORD,
+  password: string | undefined,
   now = Date.now(),
 ): boolean {
   if (!token || !isWebPasswordEnabled(password)) return false;
@@ -96,8 +96,26 @@ export function isValidWebSessionToken(
  */
 export function hasValidWebSession(
   cookies: { get(name: string): { value: string } | undefined },
-  password = process.env.PI_WEB_PASSWORD,
+  password: string | undefined,
 ): boolean {
   return [PI_WEB_SESSION_COOKIE, PI_WEB_HTTP_SESSION_COOKIE]
     .some((name) => isValidWebSessionToken(cookies.get(name)?.value, password));
+}
+
+/** The cookie a sign-in answers with. */
+export function webSessionCookie(password: string, secure: boolean) {
+  return {
+    name: secure ? PI_WEB_SESSION_COOKIE : PI_WEB_HTTP_SESSION_COOKIE,
+    value: createWebSessionToken(password),
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure,
+    path: "/",
+    maxAge: PI_WEB_SESSION_MAX_AGE,
+  };
+}
+
+export function isSecureRequest(request: Request): boolean {
+  return new URL(request.url).protocol === "https:"
+    || request.headers.get("x-forwarded-proto")?.split(",", 1)[0]?.trim() === "https";
 }

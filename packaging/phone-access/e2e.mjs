@@ -1,23 +1,27 @@
-// Opens a running desktop app's Pi Web as a phone does, over EasyTier: a node
-// and a "phone", both easytier-core on this computer, and the configuration
-// from the app's setup page. Needs phone access on in the app, and replaces its
-// network's nodes: run it against a scratch copy, as the Windows workflow does.
+// Opens a running Pi Web as a phone does, over EasyTier: a node and a "phone",
+// both easytier-core on this computer, and the configuration from Settings.
+// Turns phone access on, and replaces its network's nodes: run it against a
+// scratch copy, as the Windows workflow does. The password must be set.
 //
-//   node packaging/phone-access/e2e.mjs <easytier-core> <phone-access.log> <Pi Web port> <password>
+//   node packaging/phone-access/e2e.mjs <easytier-core> <Pi Web port> <password>
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { request } from "node:https";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { connect } from "node:tls";
 
-import { WEB_PROTOCOL, gatePin } from "./gate.mjs";
-import { COMPUTER_ADDRESS, coreArguments } from "./network.mjs";
+import { createJiti } from "jiti";
 
-const [core, logFile, port, password] = process.argv.slice(2);
+const jiti = createJiti(import.meta.url);
+const { WEB_PROTOCOL, gatePin } = await jiti.import("../../lib/phone-access/gate.ts");
+const { COMPUTER_ADDRESS, coreArguments } = await jiti.import("../../lib/phone-access/network.ts");
+
+const [core, port, password] = process.argv.slice(2);
+const origin = `http://127.0.0.1:${port}`;
+const basic = (secret) => `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until(what, check, seconds = 25) {
@@ -52,6 +56,10 @@ function ownAddress() {
   return found.address;
 }
 
+/** A service of this computer that no phone may reach. */
+const hidden = createServer((socket) => socket.end("private")).listen(0, "127.0.0.1");
+await new Promise((resolve) => hidden.once("listening", resolve));
+
 const children = [];
 async function easytier(name, config) {
   const child = spawn(core, (await coreArguments()).args, { stdio: ["pipe", "pipe", "pipe"] });
@@ -64,9 +72,17 @@ async function easytier(name, config) {
 }
 
 try {
-  const setup = await until("a setup page in the log", () => /setup page: (http:\S+)/.exec(readFileSync(logFile, "utf8"))?.[1]);
-  const { origin, port: setupPort } = new URL(setup);
-  const state = async () => (await fetch(`${setup}status`)).json();
+  const ask = async (path, body) => {
+    const response = await fetch(`${origin}/api/phone-access${path}`, {
+      headers: { Authorization: basic(password), "Content-Type": "application/json" },
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    });
+    const answer = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(answer));
+    return answer;
+  };
+  const state = () => ask("");
+  await ask("", { action: "enable" });
 
   const node = `tcp://${ownAddress()}:${await freePort()}`;
   await easytier("node", `instance_name = "node"
@@ -77,21 +93,21 @@ network_secret = "e2e-node"
 [flags]
 no_tun = true
 `);
-  const changed = await fetch(`${setup}nodes`, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ nodes: node }) });
-  assert.equal(changed.status, 200);
+  await ask("", { action: "nodes", nodes: node });
   await until("the computer at the node", async () => (await state()).state === "waiting");
   console.log("computer: at the node, no phone yet");
 
   // Pi Web has the phone's port on this computer. The second forward tries
   // for a port of this computer that is not Pi Web's.
   const [phonePort, otherPort, gatePort] = [await freePort(), await freePort(), await freePort()];
-  const code = JSON.parse(JSON.parse(/^const code = (".*");$/m.exec(await (await fetch(setup)).text())[1]));
-  const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
+  const { appText, configText } = await ask("/code");
+  const code = JSON.parse(appText);
+  const config = configText.replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
   assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
   await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
 proto = "tcp"
 bind_addr = "127.0.0.1:${otherPort}"
-dst_addr = "${COMPUTER_ADDRESS}:${setupPort}"
+dst_addr = "${COMPUTER_ADDRESS}:${hidden.address().port}"
 
 [[port_forward]]
 proto = "tcp"
@@ -106,7 +122,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
   await until("the phone in the status, connected directly", async () => { const { phones } = await state(); return phones.length === 1 && phones[0].direct; });
   console.log("phone: Pi Web answers, connected directly");
 
-  const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}` } : {} })).status;
+  const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: basic(secret) } : {} })).status;
   // The right one first: a wrong one makes the next attempt wait.
   const answers = { page: await get("/"), right: await get("/api/sessions", password), none: await get("/api/sessions"), wrong: await get("/api/sessions", `${password}-wrong`) };
   console.log("phone:", answers);
@@ -176,9 +192,9 @@ dst_addr = "${address}:${service.address().port}"
   console.log("other device: the phone's own ports do not answer");
 } catch (error) {
   for (const [name, child] of children) console.error(`--- ${name}\n${child.output.slice(-3_000)}`);
-  console.error(`--- app\n${readFileSync(logFile, "utf8").slice(-3_000)}`);
   console.error(error);
   process.exitCode = 1;
 } finally {
   for (const [, child] of children) child.kill();
+  hidden.close();
 }

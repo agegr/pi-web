@@ -4,6 +4,12 @@ import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
 import { closeAllStreamHubs } from "@/lib/stream-hub";
 import { closeAllPageStreams } from "@/lib/page-stream-registry";
+import { endHtmlPreviews } from "@/lib/html-preview";
+import { getPhoneAccess } from "@/lib/phone-access/runtime";
+import { onWebPasswordChange } from "@/lib/web-password";
+
+/** Long enough for the browser that changed the password to have its new cookie before its streams reconnect. */
+const PASSWORD_CHANGE_GRACE_MS = 1_000;
 
 export function registerNodeInstrumentation(): void {
   // Before anything else: a dead stdout or stderr must not become an
@@ -28,8 +34,23 @@ export function registerNodeInstrumentation(): void {
     closeAllStreamHubs();
     closeAllPageStreams();
   };
-  process.on("SIGINT", shutdownStreams);
-  process.on("SIGTERM", shutdownStreams);
+  const shutdown = () => {
+    shutdownStreams();
+    getPhoneAccess().end();
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  // An open stream is not asked for the password again: with another one, whoever
+  // watches has to come back through the sign-in.
+  onWebPasswordChange("sign-in", () => {
+    endHtmlPreviews();
+    setTimeout(shutdownStreams, PASSWORD_CHANGE_GRACE_MS).unref();
+  });
+
+  // Not by itself under `next dev`: it would take phone access from the Pi Web
+  // that the developer uses. The switch in its Settings still does.
+  if (process.env.NODE_ENV === "production") void getPhoneAccess().resume().catch((error) => console.warn("[phone-access]", error));
 
   // Next evaluates a route's code on its first request, so the first
   // /api/sessions used to pay for importing the whole pi SDK, seconds on
