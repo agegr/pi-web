@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { execFile } from "child_process";
 import { readFile } from "fs/promises";
-import { homedir } from "os";
+import { homedir, userInfo } from "os";
 import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
@@ -106,15 +106,31 @@ export function shellEnvironment(
 }
 
 /**
+ * The account's own shell, for a server started without SHELL (a root systemd service, cron, a
+ * container). `/bin/sh` is often dash, which has no line editing: an arrow key prints `^[[A`.
+ * Null for an account without an entry (a container's `--user 1234`) or without a login.
+ */
+function accountShell(): string | null {
+  try {
+    const shell = userInfo().shell;
+    return shell && !/\/(?:nologin|false)$/.test(shell) ? shell : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A new terminal's shell. Windows: PowerShell as pi's `powershell` tool resolves it (PowerShell 7,
  * then Windows PowerShell; `where` keeps a Store install's WindowsApps alias), else ComSpec / cmd.
+ * Elsewhere: SHELL, then the account's shell, then /bin/sh.
  */
 export function terminalShell(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   powerShell: () => { shell: string } = getPowerShellConfig,
+  account: () => string | null = accountShell,
 ): { file: string; args: string[] } {
-  if (platform !== "win32") return { file: env.SHELL || "/bin/sh", args: ["-l"] };
+  if (platform !== "win32") return { file: env.SHELL || account() || "/bin/sh", args: ["-l"] };
   try {
     return { file: powerShell().shell, args: [] };
   } catch {
