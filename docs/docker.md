@@ -1,5 +1,7 @@
 # Running Pi Web in Docker
 
+[简体中文](./docker.zh-CN.md)
+
 This project ships a production image and a Compose example. The image runs as the unprivileged `node` user, listens on port `30141` inside the container, and includes `bash`, `git` and `openssh-client` for Pi Web's terminal, shell, and Git features. The application itself does not require a Docker-specific environment variable to start; the image supplies its container bind address and port. The Compose example requires a password so the high-privilege UI is not accidentally exposed without authentication.
 
 ## Start with Compose

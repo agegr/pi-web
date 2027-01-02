@@ -227,7 +227,7 @@ namespace PiWeb
 
         void BuildTray()
         {
-            var menu = new ContextMenuStrip();
+            var menu = new ContextMenuStrip { RightToLeft = L.Direction };
             var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenUrl());
             open.Font = new Font(open.Font, FontStyle.Bold);
             menu.Items.Add(L.T("menu.showLog"), null, (s, e) => ShowLog());
@@ -518,9 +518,14 @@ namespace PiWeb
     /// `"key" = "value";` per line (packaging/locales/strings.mjs).
     static class L
     {
-        // Before `table`: static fields initialize in textual order, and Load uses it.
+        // Static fields initialize in textual order: Load uses the two before `table`.
         static readonly Regex Line = new Regex("^\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\";\\s*$");
+        static readonly string lang = Pick(CultureInfo.CurrentUICulture);
         static readonly Dictionary<string, string> table = Load();
+
+        /// Of the language shown, not of Windows: English text stays left to right.
+        public static readonly RightToLeft Direction =
+            CultureInfo.GetCultureInfo(lang).TextInfo.IsRightToLeft ? RightToLeft.Yes : RightToLeft.No;
 
         public static string T(string key, params string[] args)
         {
@@ -533,9 +538,9 @@ namespace PiWeb
         static Dictionary<string, string> Load()
         {
             var result = new Dictionary<string, string>();
-            foreach (var lang in new[] { "en", Pick(CultureInfo.CurrentUICulture) })
+            foreach (var name in new[] { "en", lang })
             {
-                var file = FileOf(lang);
+                var file = FileOf(name);
                 if (!File.Exists(file)) continue;
                 foreach (var line in File.ReadAllLines(file, Encoding.UTF8))
                 {
@@ -556,16 +561,12 @@ namespace PiWeb
             return Regex.Replace(text, "\\\\(.)", m => m.Groups[1].Value == "n" ? "\n" : m.Groups[1].Value);
         }
 
-        /// zh-CN and zh-SG reach zh-Hans, zh-TW, zh-HK and zh-MO zh-Hant,
-        /// through .NET's culture parents.
+        /// The first of the culture and its parents that has a table: zh-CN and
+        /// zh-SG reach zh-Hans, zh-TW, zh-HK and zh-MO zh-Hant, fr-CA fr.
         static string Pick(CultureInfo culture)
         {
-            var known = new[] { "zh-Hans", "zh-Hant", "ko", "ru", "en" };
             for (var c = culture; c != null && c.Name != ""; c = c.Parent)
-            {
-                foreach (var lang in known)
-                    if (string.Equals(c.Name, lang, StringComparison.OrdinalIgnoreCase)) return lang;
-            }
+                if (File.Exists(FileOf(c.Name))) return c.Name;
             return "en";
         }
     }
@@ -601,6 +602,8 @@ namespace PiWeb
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Font = SystemFonts.MessageBoxFont,
+                RightToLeft = L.Direction,
+                RightToLeftLayout = true,
             };
             form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             return form;

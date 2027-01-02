@@ -104,7 +104,7 @@ pi-web --hostname 0.0.0.0
 
 ### Docker
 
-每个版本都会向 `ghcr.io/agegr/pi-web` 发布镜像，见 [Running Pi Web in Docker](./docker.md)。
+每个版本都会向 `ghcr.io/agegr/pi-web` 发布镜像，见[在 Docker 里运行 Pi Web](./docker.zh-CN.md)。
 
 ### HTTP 代理
 

@@ -45,7 +45,7 @@ If macOS says Pi Web **is damaged**, the download is incomplete. Download it aga
 - If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
 - **Port: 30141…** in the π menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
 - **Start at Login** in the π menu starts Pi Web each time you log in, without opening the page: choose Open Pi Web in the π menu when you need it. macOS lists it under System Settings → General → Login Items, where you can turn it off too. After a restart, Pi Web answers only once you have logged in.
-- Menus follow the macOS language: English, Simplified and Traditional Chinese, Korean and Russian.
+- Menus follow the macOS language: English, Simplified and Traditional Chinese, Japanese, Korean, Russian, Arabic and French.
 
 Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared.
 
