@@ -524,6 +524,24 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
   const forkFromMessage = useCallback((entryId: string, message: UserMessage) => {
     void handleForkRef.current(entryId, { value: getUserMessageText(message), images: getUserMessageDraftImages(message) });
   }, []);
+  // A status's `command:` button. pi runs an extension command at once, also beside a run, so
+  // during one the button sends what typing the command would (#2650).
+  const [statusCommandPending, setStatusCommandPending] = useState(false);
+  const sendStatusCommand = (command: string) => {
+    if (!agentRunningRef.current) {
+      void handleSend(command);
+      return;
+    }
+    // Answered once the command has ended or its panel has opened: until then a second press
+    // would run it twice.
+    setStatusCommandPending(true);
+    void handlePromptWithStreamingBehavior(command, "steer").finally(() => setStatusCommandPending(false));
+  };
+  // Beside a run, what holds back the composer's own command holds back the button: a question
+  // that waits, a message being edited. So does a command that is itself what runs.
+  const statusCommandsDisabled = statusCommandPending || (agentRunning
+    ? agentPhase?.kind === "running_command" || extensionUiWaiting || Boolean(editEntryId)
+    : bashRunning);
   // While this session's run is under way its chime may come with the phone
   // locked, where a suspended context cannot start again (#1157).
   useEffect(() => {
@@ -1501,8 +1519,8 @@ function ChatWindowView({ session, searchTarget, onSearchTargetHandled, initialS
             widgets={extensionWidgets}
             footer={extensionFooter}
             onFooterResize={resizeExtensionFooter}
-            onCommand={handleSend}
-            commandsDisabled={sessionBusy}
+            onCommand={sendStatusCommand}
+            commandsDisabled={statusCommandsDisabled}
           />
         </div>
       </div>
