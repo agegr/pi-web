@@ -97,6 +97,8 @@ If a native binary cannot load, run
 installation directory (for npx, the cache directory containing `node_modules`).
 On Debian/Ubuntu, install `python3` and `build-essential` first. This forces a
 source build instead of reusing a missing or incompatible prebuilt binary.
+On Alpine and other musl systems this step is required, after
+`apk add python3 make g++`: node-pty only ships glibc binaries.
 Restart Pi Web after repair.
 
 ## Verification
