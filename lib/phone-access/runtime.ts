@@ -25,7 +25,7 @@ import { LoginCode, loginServer } from "./login";
 import { COMPUTER_ADDRESS, DEFAULT_NODES, computerConfig, coreArguments, isPhoneAccessEnabled, loadNetwork, newKey, nodeAt, nodesOf, parseNodes, phoneCode, phoneConfig, phoneNetworkFile, phoneSettings, saveNetwork, withNodes, type PhoneNetwork } from "./network";
 import { members } from "./peers";
 import { qrCode } from "./qr";
-import type { PhoneAccessCode, PhoneAccessState, PhoneAccessStatus } from "./types";
+import { ANDROID_APP_URL, type PhoneAccessCode, type PhoneAccessState, type PhoneAccessStatus } from "./types";
 
 const RETRY_MS = [1_000, 5_000, 30_000];
 /** easytier-core that ran this long had no trouble to start. */
@@ -436,7 +436,8 @@ export class PhoneAccess {
     if (!running) return null;
     const app = this.#codeText(running);
     const configText = phoneConfig(running.network, running.webPort);
-    return { codeId: codeId(app), app: qrCode(app), appText: app, config: qrCode(configText), configText, address: `http://127.0.0.1:${running.webPort}` };
+    const install = qrCode(`${ANDROID_APP_URL}/download/pi-web-android.apk`);
+    return { codeId: codeId(app), install, app: qrCode(app), appText: app, config: qrCode(configText), configText, address: `http://127.0.0.1:${running.webPort}` };
   }
 }
 

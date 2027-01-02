@@ -7,6 +7,7 @@ import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
 import {
+  ANDROID_APP_URL,
   WEB_PASSWORD_MIN_LENGTH,
   type PhoneAccessCode,
   type PhoneAccessState,
@@ -22,7 +23,6 @@ type PhoneAction =
   | { action: "nodes"; nodes: string };
 
 const POLL_MS = 2000;
-const ANDROID_APP_URL = "https://github.com/agegr/pi-web-android/releases/latest";
 const IPHONE_APP_URL = "https://apps.apple.com/app/easytier/id6788989728";
 
 const STATE_KEYS: Partial<Record<PhoneAccessState, MessageKey>> = {
@@ -44,9 +44,9 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 }
 
 /** Black on white in every theme: some scanners cannot read an inverted code. */
-function QrImage({ code, label }: { code: QrCode; label: string }) {
+function QrImage({ code, label, small = false }: { code: QrCode; label: string; small?: boolean }) {
   return (
-    <svg className="settings-phone-qr" viewBox={`0 0 ${code.size} ${code.size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
+    <svg className={`settings-phone-qr${small ? " is-small" : ""}`} viewBox={`0 0 ${code.size} ${code.size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
       <path fill="#fff" d={`M0 0h${code.size}v${code.size}H0z`} />
       <path fill="#000" d={code.path} />
     </svg>
@@ -174,10 +174,15 @@ const PhoneWays = memo(function PhoneWays({ code, t, locale }: { code: PhoneAcce
       <details className="settings-phone-way" name="phone-way" open>
         <summary>{t("phone.wayApp")}</summary>
         <ol>
-          <li><Sentence text={t("phone.appInstall", { name: LINK_MARKER })}><ExternalLink href={ANDROID_APP_URL}>Pi Web</ExternalLink></Sentence></li>
-          <li>{t("phone.appScan")}</li>
+          <li>
+            <Sentence text={t("phone.appInstall", { name: LINK_MARKER })}><ExternalLink href={ANDROID_APP_URL}>Pi Web</ExternalLink></Sentence>
+            <QrImage code={code.install} label={ANDROID_APP_URL} small />
+          </li>
+          <li>
+            {t("phone.appScan")}
+            <QrImage code={code.app} label={t("phone.wayApp")} />
+          </li>
         </ol>
-        <QrImage code={code.app} label={t("phone.wayApp")} />
       </details>
       <details className="settings-phone-way" name="phone-way">
         <summary>{t("phone.wayEasyTier")}</summary>
