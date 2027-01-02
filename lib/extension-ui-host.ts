@@ -1245,7 +1245,10 @@ export class ExtensionUiHost {
       getAllThemes: () => [],
       getTheme: () => undefined,
       setTheme: () => ({ success: false, error: "Theme switching is not supported in Pi Web extension UI yet" }),
-      getToolsExpanded: () => false,
+      // pi's "expand tool output" key (Ctrl+O) has no counterpart here: each tool card, and each
+      // widget in the status bar, opens with a click of its own. Widgets read this to choose
+      // between a short form and the whole list, and an open widget is the whole one (#2645).
+      getToolsExpanded: () => true,
       setToolsExpanded: () => {},
     };
   }
