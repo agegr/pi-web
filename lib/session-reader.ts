@@ -3,7 +3,7 @@ import {
   SessionManager,
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import { closeSync, type Dirent, fstatSync, openSync, readSync, statSync } from "fs";
+import { closeSync, type Dirent, existsSync, fstatSync, openSync, readSync, statSync } from "fs";
 import { open, readdir } from "fs/promises";
 import { isAbsolute, join, normalize as normalizePath, relative, resolve as resolvePath, sep } from "path";
 import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext, SourceImageContent } from "./types";
@@ -743,6 +743,29 @@ export async function resolveSessionIdByPath(filePath: string): Promise<string |
 
   await listAllSessions();
   return getPathToIdCache().get(pathKey);
+}
+
+/**
+ * The listed session for `filePath`, or null when Pi Web does not list that file.
+ * Accepts only a session file from `listAllSessions()` (with one forced rescan when
+ * the path sits inside the default sessions directory and wasn't in the cached list),
+ * and checks that the file still exists on disk.
+ */
+export async function resolveListedSessionByPath(
+  filePath: string,
+): Promise<{ sessionId: string; sessionFile: string } | null> {
+  if (typeof filePath !== "string" || !filePath || filePath.includes("\0")) return null;
+  const candidate = resolvePathWithinDefaultSessions(filePath);
+  if (!candidate) return null;
+  const targetKey = sessionPathKey(candidate);
+  const findIn = (sessions: readonly SessionInfo[]) =>
+    sessions.find((session) => sessionPathKey(session.path) === targetKey);
+  let match = findIn(await listAllSessions());
+  if (!match) {
+    match = findIn(await listAllSessions({ force: true }));
+  }
+  if (!match || !existsSync(match.path)) return null;
+  return { sessionId: match.id, sessionFile: match.path };
 }
 
 export function cacheSessionPath(sessionId: string, filePath: string): void {

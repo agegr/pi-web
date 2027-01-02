@@ -248,6 +248,8 @@ export interface UseAgentSessionOptions {
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   /** A fork to open. `session` is its row when it may belong to another project (a fork into another folder). */
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
+  /** An extension's `ctx.switchSession()` asked the page to open another listed session while keeping this one alive. */
+  onSessionSwitched?: (sessionId: string) => void;
   onMissingFolderLinked?: () => void;
   /** `/side`: a side chat was forked from this session; open its tab. The
    *  prompt argument, if any, seeds the new chat's composer. */
@@ -392,7 +394,7 @@ type SessionLoad =
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
-    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onMissingFolderLinked, onSideSession,
+    session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSessionSwitched, onMissingFolderLinked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings, onDebugSnapshotReaderChange, onPromptSent, onStreamOutput, isReadingHistory,
   } = opts;
@@ -1582,11 +1584,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         return;
       }
       case "session_replaced": {
-        // An extension command's ctx.newSession() (#2155) or ctx.fork(): the page goes to the new
-        // session as after a fork, the composer's draft with it; this session closes once the
-        // command ends. A fork before a message puts that message in the composer, as pi's TUI does.
+        // An extension command's ctx.newSession() (#2155), ctx.fork() (#2624) or
+        // ctx.switchSession() (#2647): `newSession` and `fork` close this session and carry
+        // its draft over (or a forked user message as `editorText`). `switchSession` keeps the
+        // source alive (`keepSource: true`) and leaves each session's own draft in place.
         const sid = sessionIdRef.current;
         if (!sid || event.sessionId !== sid || typeof event.newSessionId !== "string" || !event.newSessionId) return;
+        if (event.keepSource) {
+          if (onSessionSwitched) onSessionSwitched(event.newSessionId);
+          else onSessionForked?.(event.newSessionId);
+          return;
+        }
         endedSessionRef.current = sid;
         cancelEventStreamGrace();
         closeEvents();
@@ -1996,7 +2004,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         removeExtensionDialog(event.id);
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onSessionSwitched, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   /** `branchFrom`: the user entry this prompt replaces, on a branch of its own. */

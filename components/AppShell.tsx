@@ -1183,7 +1183,10 @@ export function AppShell() {
       const sameProject =
         workspaceKeyOf(selectedSession) === workspaceKeyOf(session);
       if (selectedSession.id === session.id && sameProject) {
-        if (isMobile) setSidebarOpen(false);
+        if (isMobile) {
+          setSidebarOpen(false);
+          setRightPanelOpen(false);
+        }
         return;
       }
     }
@@ -1191,9 +1194,13 @@ export function AppShell() {
     setSelectedSession(session);
     setSessionKey((k) => k + 1);
     setInitialSessionRestored(true);
-    // On mobile, collapse the overlay drawer so the chat is revealed after pick
-    // (unless the sidebar still has something to show: a fork's row and toast).
-    if (isMobile && !isRestore && !options?.keepSidebarOpen) setSidebarOpen(false);
+    // On mobile, collapse the overlay drawer and right panel so the chat is
+    // revealed after pick (unless the sidebar still has something to show: a
+    // fork's row and toast).
+    if (isMobile && !isRestore && !options?.keepSidebarOpen) {
+      setSidebarOpen(false);
+      setRightPanelOpen(false);
+    }
     if (isRestore) {
       // Suppress the redundant sessionKey bump that would come from the
       // onCwdChange effect firing after setSelectedCwd in the sidebar
@@ -1817,6 +1824,14 @@ export function AppShell() {
     setActiveFileTabId((cur) => (cur === tabId ? next : cur));
     if (!next) setRightPanelOpen(false);
   }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
+
+  // An extension's ctx.switchSession() (#2647): open the target as picking its sidebar row
+  // does (adopting its project, or opening a side chat as a tab), falling back to a direct
+  // open when the sidebar list has not seen it yet.
+  const handleSessionSwitched = useCallback((targetSessionId: string) => {
+    if (openSessionInPage(targetSessionId)) return;
+    handleSessionForked(targetSessionId);
+  }, [handleSessionForked, openSessionInPage]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -3339,6 +3354,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onSessionSwitched={handleSessionSwitched}
               onMissingFolderLinked={handleMissingFolderLinked}
               onSideSession={handleSideSession}
               mobileMinimapOpen={mobileMinimapOpen}
