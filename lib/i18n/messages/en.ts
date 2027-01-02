@@ -1962,7 +1962,7 @@ export const enMessages = {
   "phone.status.noEasyTier": "Phone access waits for EasyTier.",
   "phone.passwordFirst": "Set a password first: every browser and phone signs in with it.",
   "phone.turnOn": "Turn on",
-  "phone.download": "Pi Web downloads EasyTier {version} ({size} MB) from GitHub, which connects the phone.",
+  "phone.download": "Pi Web downloads EasyTier {version} ({size} MB) from GitHub, which connects the phone, and later versions by itself.",
   "phone.downloadAndTurnOn": "Download and turn on",
   "phone.downloading": "Downloading EasyTier: {received} of {size} MB",
   "phone.noDownload": "EasyTier is missing. The Pi Web desktop app includes it; otherwise start Pi Web with PI_WEB_EASYTIER set to the path of easytier-core.",

@@ -1962,7 +1962,7 @@ export const arLocale: LocalePlugin = {
     "phone.status.noEasyTier": "ينتظر الوصول من الهاتف توفّر EasyTier.",
     "phone.passwordFirst": "عيّن كلمة مرور أولًا: بها يسجّل كل متصفح وكل هاتف الدخول.",
     "phone.turnOn": "تشغيل",
-    "phone.download": "ينزّل Pi Web الإصدار {version} من EasyTier ({size} ميغابايت) من GitHub، وبه يتصل الهاتف.",
+    "phone.download": "ينزّل Pi Web الإصدار {version} من EasyTier ({size} ميغابايت) من GitHub، وبه يتصل الهاتف، ثم يحدّثه تلقائيًا.",
     "phone.downloadAndTurnOn": "تنزيل وتشغيل",
     "phone.downloading": "جارٍ تنزيل EasyTier: {received} من {size} ميغابايت",
     "phone.noDownload": "EasyTier غير موجود. يتضمنه تطبيق Pi Web لسطح المكتب؛ أو شغّل Pi Web مع تعيين PI_WEB_EASYTIER إلى مسار easytier-core.",

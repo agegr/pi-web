@@ -7,7 +7,8 @@ import type { EasyTierStatus } from "./types";
 
 // EasyTier's easytier-core, which carries a phone's connection. The desktop
 // apps bundle it and name it in PI_WEB_EASYTIER; elsewhere it is downloaded
-// from EasyTier's own release once the user agrees.
+// from EasyTier's own release once the user agrees. A later Pi Web may pin a
+// later version: the one there runs until runtime.ts has fetched that.
 
 /** As packaging/easytier/release pins it for the desktop apps; a test holds the two together. */
 export const EASYTIER_VERSION = "2.7.2";
@@ -40,6 +41,8 @@ const STALL_MS = 30_000;
 interface Download {
   received: number;
   abort: AbortController;
+  /** When it is over, however it went. */
+  over: Promise<void>;
 }
 
 interface Store {
@@ -56,12 +59,39 @@ const store = (): Store => ((globalThis as Record<symbol, unknown>)[STORE] ??= {
  * replaces. In Docker only this folder is kept, and a Mac may share it with a
  * container.
  */
-const downloadedCore = () => join(getAgentDir(), "pi-web-easytier", PLATFORM, `v${EASYTIER_VERSION}`, PROGRAM);
+const downloads = () => join(getAgentDir(), "pi-web-easytier", PLATFORM);
+const PINNED = `v${EASYTIER_VERSION}`;
+const downloadedCore = () => join(downloads(), PINNED, PROGRAM);
 
-/** The program to run, or null while there is none. */
+/** Versions that another Pi Web downloaded, the newest first. */
+function otherVersions(): string[] {
+  try {
+    return readdirSync(downloads()).filter((name) => name !== PINNED)
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+  } catch {
+    return [];
+  }
+}
+
+/** The program to run, or null while there is none. Another version than the pinned one is better than none. */
 export function easyTierCore(): string | null {
   const given = process.env.PI_WEB_EASYTIER;
-  return [given, downloadedCore()].find((path) => path && existsSync(path)) ?? null;
+  if (given && existsSync(given)) return given;
+  return [PINNED, ...otherVersions()].map((name) => join(downloads(), name, PROGRAM)).find((path) => existsSync(path)) ?? null;
+}
+
+/** Whether `core` is a download of another version than the pinned one, which there is for this system. */
+export const isOutdatedEasyTier = (core: string | null): boolean =>
+  core !== null && build() !== undefined && core !== process.env.PI_WEB_EASYTIER && core !== downloadedCore();
+
+/** Once `core` is what runs. Not before: Windows does not let go of a running program. */
+export function removeOtherEasyTiers(core: string): void {
+  if (core !== downloadedCore()) return;
+  for (const name of otherVersions()) {
+    try {
+      rmSync(join(downloads(), name), { recursive: true, force: true });
+    } catch {}  // The next start tries again.
+  }
 }
 
 export function easyTierStatus(): EasyTierStatus {
@@ -123,15 +153,19 @@ async function fetchZip(url: string, size: number, download: Download): Promise<
   }
 }
 
-/** Starts the download, if none runs. It goes on when the page that asked is closed. */
-export function downloadEasyTier(): void {
+/**
+ * Starts the download, if none runs, and resolves when it is over; whether it
+ * failed is in the status. It goes on when the page that asked is closed.
+ */
+export function downloadEasyTier(): Promise<void> {
   const state = store();
   const wanted = build();
-  if (state.download || !wanted) return;
-  const download: Download = { received: 0, abort: new AbortController() };
+  if (state.download) return state.download.over;
+  if (!wanted) return Promise.resolve();
+  const download: Download = { received: 0, abort: new AbortController(), over: Promise.resolve() };
   state.download = download;
   state.error = null;
-  void (async () => {
+  download.over = (async () => {
     const zip = await fetchZip(downloadUrl(wanted.zip), wanted.size, download);
     if (createHash("sha256").update(zip).digest("hex") !== wanted.sha256) throw new Error("the download is damaged");
     install(FILES.map((name) => [name, unzipFile(zip, name)]));
@@ -141,6 +175,7 @@ export function downloadEasyTier(): void {
   }).finally(() => {
     if (state.download === download) state.download = null;
   });
+  return download.over;
 }
 
 function install(files: [name: string, contents: Buffer][]): void {
@@ -151,13 +186,6 @@ function install(files: [name: string, contents: Buffer][]): void {
     writeFileSync(temp, contents);
     chmodSync(temp, 0o755);
     renameSync(temp, join(folder, name));
-  }
-  // Versions before this one.
-  for (const name of readdirSync(dirname(folder))) {
-    if (name === `v${EASYTIER_VERSION}`) continue;
-    try {
-      rmSync(join(dirname(folder), name), { recursive: true, force: true });
-    } catch {}  // Another Pi Web still runs it, and Windows does not let go of it.
   }
 }
 

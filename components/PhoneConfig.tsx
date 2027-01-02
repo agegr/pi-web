@@ -492,7 +492,7 @@ export function PhoneConfig({ active, onPasswordChange }: {
           {status.available ? t("phone.description") : t("phone.unavailable")}
         </p>
         {step}
-        {asking && easytier.error && !easytier.downloading && (
+        {(asking || status.state === "failed") && easytier.error && !easytier.downloading && (
           <>
             <p role="alert" className="settings-general-error">{t("phone.downloadFailed", { error: easytier.error })}</p>
             {easytier.downloadUrl && (

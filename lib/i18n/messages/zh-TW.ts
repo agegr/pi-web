@@ -1962,7 +1962,7 @@ export const zhTWLocale: LocalePlugin = {
     "phone.status.noEasyTier": "手機存取需要 EasyTier。",
     "phone.passwordFirst": "請先設定密碼：所有瀏覽器和手機都用它登入。",
     "phone.turnOn": "開啟",
-    "phone.download": "Pi Web 會從 GitHub 下載 EasyTier {version}（{size} MB），用它連接手機。",
+    "phone.download": "Pi Web 會從 GitHub 下載 EasyTier {version}（{size} MB），用它連接手機，以後自動更新。",
     "phone.downloadAndTurnOn": "下載並開啟",
     "phone.downloading": "正在下載 EasyTier：{received} / {size} MB",
     "phone.noDownload": "缺少 EasyTier。Pi Web 桌面應用程式已內建；也可以將 PI_WEB_EASYTIER 設為 easytier-core 的路徑後啟動 Pi Web。",
