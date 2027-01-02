@@ -25,6 +25,7 @@ import {
   invalidateSessionPathCache,
   openSessionManager,
   readLatestSessionEntryId,
+  resolveListedSessionByPath,
   resolveSessionPath,
 } from "./session-reader";
 import { expandSessionReferences, resolveSessionReferenceForSend } from "./session-reference";
@@ -135,6 +136,11 @@ type ForkOptionsLike = {
   withSession?: (ctx: unknown) => Promise<void>;
 };
 
+/** What `ctx.switchSession()` takes after the session file path. */
+type SwitchSessionOptionsLike = {
+  withSession?: (ctx: unknown) => Promise<void>;
+};
+
 /** Starts a replacement session as the registry starts any (`startRpcSession()` in lib/rpc-manager.ts). */
 type StartNewSession = (sessionId: string, sessionFile: string, options: RpcSessionStartOptions) => Promise<AgentSessionWrapper>;
 
@@ -152,7 +158,7 @@ type ExtensionCommandContextActionsLike = {
   newSession: (options?: NewSessionOptionsLike) => Promise<{ cancelled: boolean }>;
   fork: (entryId: string, options?: ForkOptionsLike) => Promise<{ cancelled: boolean }>;
   navigateTree: (targetId: string, options?: NavigateTreeOptions) => Promise<{ cancelled: boolean }>;
-  switchSession: () => Promise<{ cancelled: boolean }>;
+  switchSession: (sessionPath: string, options?: SwitchSessionOptionsLike) => Promise<{ cancelled: boolean }>;
   reload: () => Promise<void>;
 };
 
@@ -434,6 +440,8 @@ export class AgentSessionWrapper {
   private parkedDuringCompaction: ParkedPrompt[] = [];
   private activeMutatingCommands = 0;
   private sessionReplacement: "fork" | "clone" | "new" | null = null;
+  /** True while an extension's `ctx.switchSession()` is opening another session; leaves this session alive. */
+  private switchingSession = false;
   /** The session an extension command's ctx.newSession() opened for this one; told to every stream that opens after. */
   private replacedBy: string | null = null;
   private agentRunNeedsCompletion = false;
@@ -2703,10 +2711,70 @@ export class AgentSessionWrapper {
     return this.replaceFromExtension("fork", options, {}, () => this.copyBranch(currentSessionFile, leafId), editorText);
   }
 
+  /**
+   * `ctx.switchSession()` of an extension command, as pi's runtime does it
+   * (`AgentSessionRuntime.switchSession`): `session_before_switch` (reason "resume") may cancel;
+   * only a session file Pi Web itself lists can be opened; the page follows through
+   * `session_replaced` (`keepSource: true`), `withSession` runs on the opened session, and this
+   * session stays alive (so a command's panel card stays open until the user returns to it).
+   */
+  private async runExtensionSwitchSession(
+    sessionPath: string,
+    options?: SwitchSessionOptionsLike,
+  ): Promise<{ cancelled: boolean }> {
+    if (!this.canSwitchFromExtension()) return { cancelled: true };
+    const runner = this.inner.extensionRunner;
+    if (runner.hasHandlers?.("session_before_switch")) {
+      const result = await runner.emit?.({
+        type: "session_before_switch",
+        reason: "resume",
+        targetSessionFile: sessionPath,
+      }) as { cancel?: boolean } | undefined;
+      if (result?.cancel === true) return { cancelled: true };
+    }
+    // A handler may have waited on a dialog meanwhile.
+    if (!this.canSwitchFromExtension()) return { cancelled: true };
+    const target = await resolveListedSessionByPath(sessionPath);
+    if (!target) throw refusal("Session file is not listed", 404);
+    if (!this.canSwitchFromExtension()) return { cancelled: true };
+    const startNewSession = this.startNewSession;
+    if (!startNewSession) return { cancelled: true };
+    this.switchingSession = true;
+    try {
+      const next = target.id === this.sessionId
+        ? this
+        : await startNewSession(target.id, target.path, {});
+      await next.waitUntilReady();
+      // Before withSession: what it starts there streams to a page already on it.
+      // Unlike newSession/fork, this session stays alive (no `replacedBy`, no shutdown).
+      this.emitPiWeb({
+        type: "session_replaced",
+        sessionId: this.sessionId,
+        newSessionId: target.id,
+        keepSource: true,
+        session: target,
+      });
+      if (options?.withSession) {
+        const createContext = (next.inner as { createReplacedSessionContext?: () => unknown }).createReplacedSessionContext;
+        if (typeof createContext !== "function") throw new Error("The switched session cannot give extensions its context");
+        await options.withSession(createContext.call(next.inner));
+      }
+      return { cancelled: false };
+    } finally {
+      this.switchingSession = false;
+    }
+  }
+
+  /** Whether an extension command may switch the page to another session from this one. */
+  private canSwitchFromExtension(): boolean {
+    return Boolean(this.startNewSession) && !this.sideChat && this._alive && !this.closing
+      && this.sessionReplacement === null && !this.switchingSession;
+  }
+
   /** Whether an extension command may replace this session now; a refusal is all it is told. */
   private canReplaceFromExtension(): boolean {
-    return Boolean(this.startNewSession) && !this.sideChat && this._alive && !this.closing
-      && this.sessionReplacement === null && !this.shellRunning && !this.inner.isStreaming && !this.inner.isCompacting;
+    return this.canSwitchFromExtension()
+      && !this.shellRunning && !this.inner.isStreaming && !this.inner.isCompacting;
   }
 
   /** The shared half of `ctx.newSession()` and `ctx.fork()`: starts the file `create` wrote and moves the page to it. */
@@ -2773,7 +2841,7 @@ export class AgentSessionWrapper {
           replaceInstructions: options?.replaceInstructions,
           label: options?.label,
         }),
-      switchSession: async () => ({ cancelled: true }),
+      switchSession: (sessionPath, options) => this.runExtensionSwitchSession(sessionPath, options),
       reload: async () => {
         // As pi's TUI: a command runs inside its own prompt, so the pending
         // prompt does not count; only a streaming or compacting turn does.

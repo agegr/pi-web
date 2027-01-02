@@ -875,15 +875,21 @@ export class ExtensionUiHost {
       return;
     }
     if (json === undefined || json.length > WEB_CARD_MAX_MESSAGE_CHARS) return;
-    try {
-      claim.onMessage(JSON.parse(json) as unknown);
-    } catch (error) {
+    const emitError = (error: unknown) => {
       this.options.emit({
         type: "extension_error",
         extensionPath: `custom-ui:${id}`,
         event: "web_card_message",
         error: error instanceof Error ? error.message : String(error),
       });
+    };
+    try {
+      const result = claim.onMessage(JSON.parse(json) as unknown) as unknown;
+      if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+        void Promise.resolve(result).catch(emitError);
+      }
+    } catch (error) {
+      emitError(error);
     }
     if (this.activeCustomUis.get(id) === custom) this.emitCustomUiRender(id, custom);
   }

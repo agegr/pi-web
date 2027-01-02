@@ -1,7 +1,7 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ToolOutputDelta } from "./tool-output-delta";
 import type { TranscriptNotice } from "./transcript-notices";
-import type { AgentMessage, ExtensionStatusItem, ExtensionUiRequest, ExtensionWidgetItem } from "./types";
+import type { AgentMessage, ExtensionStatusItem, ExtensionUiRequest, ExtensionWidgetItem, SessionInfo } from "./types";
 
 // A session's events on both sides of its stream (`GET /api/agent/[id]/events`), as
 // discriminated unions. Types only, so client and server share them.
@@ -112,10 +112,13 @@ export type PiWebAgentEvent =
   /** The session's runtime is gone: its owner shut it down, deleted it or the server stops. */
   | { type: "session_ended"; sessionId: string }
   /**
-   * An extension command's `ctx.newSession()` or `ctx.fork()` opened `newSessionId` for this session: the page
-   * goes there, as after a fork. `editorText`: the message a fork was made before, for the composer there.
+   * An extension command's `ctx.newSession()`, `ctx.fork()`, or `ctx.switchSession()` opened
+   * `newSessionId` for this session: the page goes there. `editorText`: the message a fork was
+   * made before, for the composer there. `keepSource` (`switchSession`): the source session stays
+   * alive and each session keeps its own draft; `session` is the opened one's row, which the
+   * page's list may not have yet and which may belong to another project.
    */
-  | { type: "session_replaced"; sessionId: string; newSessionId: string; editorText?: string }
+  | { type: "session_replaced"; sessionId: string; newSessionId: string; editorText?: string; keepSource?: boolean; session?: SessionInfo }
   | { type: "session_shutdown" }
   /**
    * A prompt sent through the wrapper settled; `failed` when its run ended on an error,
