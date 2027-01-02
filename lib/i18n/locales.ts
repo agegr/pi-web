@@ -13,6 +13,7 @@ const LOCALES: Record<Locale, { label: string; load: () => LocalePlugin | Promis
   ru: { label: "Русский", load: () => import("./messages/ru").then((pack) => pack.ruLocale) },
   ar: { label: "العربية", load: () => import("./messages/ar").then((pack) => pack.arLocale) },
   fr: { label: "Français", load: () => import("./messages/fr").then((pack) => pack.frLocale) },
+  ja: { label: "日本語", load: () => import("./messages/ja").then((pack) => pack.jaLocale) },
 };
 
 /** The language menu's rows, in the registry's order. */
@@ -48,6 +49,7 @@ export function resolveBrowserLocale(languages: readonly string[]): Locale {
     if (normalized === "ru" || normalized.startsWith("ru-")) return "ru";
     if (normalized === "ar" || normalized.startsWith("ar-")) return "ar";
     if (normalized === "fr" || normalized.startsWith("fr-")) return "fr";
+    if (normalized === "ja" || normalized.startsWith("ja-")) return "ja";
   }
   return "en";
 }
